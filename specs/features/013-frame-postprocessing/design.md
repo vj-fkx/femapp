@@ -1,6 +1,6 @@
 # Design — 013 frame-postprocessing
 
-Status: rascunho · Data: 2026-11-27
+Status: aprovado · Data: 2026-11-27
 Requisitos: [requirements.md](requirements.md)
 
 ## 1. Resumo da abordagem

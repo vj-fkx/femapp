@@ -1,0 +1,195 @@
+# Tarefas — 013 frame-postprocessing
+
+Status: rascunho
+Design: [design.md](design.md) · Requisitos: [requirements.md](requirements.md)
+
+Regras:
+- Uma tarefa = uma mudança pequena, compilável e testável.
+- Testes vêm antes ou junto da implementação que verificam.
+- `[P]` marca tarefas que podem ser feitas em paralelo com a anterior.
+- `[M]` marca tarefas que dependem de ação do mantenedor.
+- Marque `[x]` somente com build e testes passando.
+- Os IDs abaixo omitem o prefixo: `01` significa `REQ-013-01`; `N01`
+  significa `NFR-013-01`.
+- Em toda tarefa, as suítes da 001 a 012 continuam passando.
+- Textos da interface em inglês, por `tr()`.
+- Antes de cada push: o g++ 13 com `-Wall -Wextra -Wpedantic -Werror` e
+  `-O2` nos arquivos alterados **e nos arquivos gerados pelo moc** das
+  classes com sinais alterados, e o clang-tidy (aprendido na 012: o
+  clang-tidy 19 do Linux é mais estrito com `optional`; acesse por uma
+  referência local ou por ponteiro).
+
+## Fase 1 — `core`
+
+- [ ] **T01** Eixos e rotações por amostra (design §5.1):
+  - testes primeiro: com `frames`, os eixos de cada amostra são os de
+    `placementAt` e a rotação, `axes · at().rotation`, em 1e−12, numa viga
+    reta, num arco e numa `Line3`; nas estações de nó e nas treliças, os
+    eixos da barra e a rotação nodal; sem `frames`, os vetores ficam vazios;
+  - depois `SampleOptions::frames`, `ShapeSamples::axes` e `rotations`.
+  Arquivos: `result_sampling.hpp/.cpp`, `test_result_sampling.cpp`.
+  Cobre: 02, 09.
+- [ ] **T02** [P] A direção dos diagramas: `diagramAxis` (Vy, N, T → +y;
+  Vz → +z; Mz → −y; My → +z), com o teste do lado tracionado
+  (σ = −Mz y/Iz, σ = My z/Iy). Arquivos: `result_sampling.hpp/.cpp`,
+  `test_result_sampling.cpp`. Cobre: 02.
+- [ ] **T03** Os extremos dentro da barra (design §5.2):
+  - testes primeiro (`test_bar_extremes.cpp`):
+    - biapoiada com q: Mz máximo qL²/8 em L/2 (1e−9 no valor, 1e−6·L na
+      posição), nenhum extremo interno de Vy (linear) (AC-1);
+    - carga concentrada a 0,3 L: o extremo de Mz na carga, nenhum outro
+      (AC-2);
+    - engastada-apoiada com q: 9qL²/128 em 5L/8 do engaste, entre as
+      amostras (AC-3);
+    - uma barra da segunda ordem e uma com fundação elástica: o extremo
+      bate com uma varredura fina em 1e−9;
+    - o mesmo resultado com 1 thread e com todas;
+  - depois `BarExtreme` e `barExtremes` (intervalos entre estações
+    separados nas cargas, 8 pontos internos, seção áurea).
+  Arquivos: `result_sampling.hpp/.cpp`, `tests/unit/core/test_bar_extremes.cpp`,
+  `tests/CMakeLists.txt`. Cobre: 05.
+- [ ] **T04** A geometria do modelo sem análise (design §4):
+  - testes primeiro (`test_bar_geometry.cpp`): para vigas retas com
+    excentricidade, arcos, `Line3` e treliças, `geometryOf(model)` dá as
+    mesmas posições e eixos (`placementAt`) que a análise do mesmo modelo,
+    em 1e−12; os nomes das seções por elemento; os deslocamentos zero;
+  - depois `ModelGeometry` e `geometryOf` (a partir de `detail::beamSetup`
+    e do que a análise já faz para montar cada `BeamResult`).
+  Arquivos: `core/include/fem/core/bar_geometry.hpp`, `bar_geometry.cpp`,
+  `core/CMakeLists.txt`, `tests/unit/core/test_bar_geometry.cpp`.
+  Cobre: 07, 08.
+
+## Fase 2 — `render` e contornos, sem GPU
+
+- [ ] **T05** A cena do diagrama (design §5.3):
+  - testes primeiro: as ordenadas dos vértices são valor × direção nas
+    estações (AC-1); o salto numa carga concentrada (dois valores no mesmo
+    ponto) (AC-2); num pórtico 3D com ângulo de rotação de 30°, o plano
+    girado com a barra, e numa barra curva, o plano ao longo dela (AC-4);
+    `diagramAutoScale` = 8% da maior dimensão; bytes por vértice;
+  - depois `DiagramScene`, `buildDiagramScene` e `diagramAutoScale`.
+  Arquivos: `render/include/fem/render/diagram_scene.hpp`, `.cpp`,
+  `tests/unit/render/test_diagram_scene.cpp`. Cobre: 02, 03, 04.
+- [ ] **T06** [P] O contorno nos eixos principais (design §5.4):
+  - testes primeiro (`test_section_outlines.cpp`): retângulo com ângulo
+    principal 0, cantoneira (ângulo principal ≠ 0), perfil I, tubo
+    (anel e furo), polígono com furo, seção genérica (quadrado de área A,
+    `generic`) (AC-5);
+  - depois `sectionOutline`.
+  Arquivos: `app/section_outlines.hpp/.cpp`,
+  `tests/unit/app/test_section_outlines.cpp`, `tests/CMakeLists.txt`.
+  Cobre: 08.
+- [ ] **T07** A cena da seção extrudada (design §5.5):
+  - testes primeiro (`test_section_scene.cpp`):
+    - um retângulo b × h numa barra girada 30°: os vértices em 1e−6
+      (float) nas posições esperadas (AC-5);
+    - numa barra curva, os anéis seguem o arco;
+    - tampas nos contornos sem furo, nenhuma nos com furo;
+    - o orçamento: simplificado (anéis de 16 pontos, barras retas com 2
+      estações) e, abaixo dele, `Lines` (AC-7);
+    - `sectionValues` por vértice; bytes por vértice;
+  - depois `SectionOutline`, `SectionScene`, `buildSectionScene`,
+    `sectionValues` e o ear clipping das tampas.
+  Arquivos: `render/include/fem/render/section_scene.hpp`, `.cpp`,
+  `tests/unit/render/test_section_scene.cpp`. Cobre: 08, 10.
+
+## Fase 3 — `render` na GPU e no viewport
+
+- [ ] **T08** A camada do diagrama: `DiagramLayer`, `diagram.vert/.frag`
+  (ponta × escala × valor × direção; duas cores translúcidas, contorno
+  opaco; sem escrever profundidade), no `SceneRenderer`; teste de fumaça
+  no backend `Null`, e a escala sem reenviar a geometria (contadores).
+  Arquivos: `diagram_layer.hpp/.cpp`, `shaders/diagram.*`,
+  `scene_renderer.*`, `render/CMakeLists.txt`, `test_scene_renderer.cpp`.
+  Cobre: 04, 06, N03.
+- [ ] **T09** A camada da seção: `SectionLayer`, `section.vert/.frag`
+  (centro + r + escala · (deslocamento + rotação × r); sombreado dos dois
+  lados; cor pela textura da 012 ou a cor 1D), no `SceneRenderer`; teste de
+  fumaça no backend `Null`; escala, grandeza e faixas sem reenviar a
+  geometria (AC-6). Arquivos: `section_layer.hpp/.cpp`,
+  `shaders/section.*`, `scene_renderer.*`, `test_scene_renderer.cpp`.
+  Cobre: 08, 09, N03.
+- [ ] **T10** O viewport e os rótulos:
+  - `setDiagramScene`, `setDiagramDisplay`, `setSectionScene`,
+    `setSectionValues`, `setSectionsShown`;
+  - `ResultLabel::Kind::Diagram` com a escala do diagrama na sobreposição
+    e a prioridade depois das reações (teste da disposição);
+  - testes com o backend `Null` dos passes ligados e desligados.
+  Arquivos: `viewport.hpp/.cpp`, `result_display.hpp/.cpp`,
+  `result_overlay.*`, `test_result_overlay.cpp`. Cobre: 05, 07.
+
+## Fase 4 — App
+
+- [ ] **T11** As opções e os rótulos do diagrama:
+  - `ResultDisplaySettings`: o esforço do diagrama, a escala (Auto, User)
+    e os rótulos;
+  - `diagramAnnotations`: pontas e extremos com a unidade do documento e
+    "x = …"; omite as barras com menos de 40 px; nenhum diagrama na
+    flambagem;
+  - testes com o pórtico 2×2 (valores, unidades, extremos do
+    `barExtremes`).
+  Arquivos: `result_display_settings.*`, `test_result_display.cpp`.
+  Cobre: 01, 05.
+- [ ] **T12** O `ResultView` com o diagrama e a seção do resultado:
+  - o trabalho da thread pede `frames` quando preciso, faz a
+    `DiagramScene`, os extremos e a `SectionScene` (contornos do
+    documento, só se a malha do resultado é a do modelo);
+  - trocar a escala do diagrama não refaz nada; trocar o esforço refaz só
+    o diagrama; trocar a grandeza da 012 refaz só os valores da seção;
+  - testes com a interface falsa (`ResultSink` ampliada) e contadores
+    (AC-6).
+  Arquivos: `result_view.*`, `test_result_view.cpp`. Cobre: 01, 04, 09.
+- [ ] **T13** [P] O `SectionView` (a seção do modelo): o `setup::build`
+  do caso ativo, `geometryOf`, a amostragem com `frames` e a
+  `SectionScene` numa `QThread`, depois de cada mudança do modelo,
+  enquanto ligado; o modelo que não monta deixa as seções indisponíveis;
+  testes com a interface falsa. Arquivos: `section_view.hpp/.cpp`,
+  `tests/unit/app/test_section_view.cpp`. Cobre: 07, 08, 10.
+- [ ] **T14** A interface:
+  - a barra de opções: Diagram (None, N, Vy, Vz, T, My, Mz), a escala do
+    diagrama e Values, desabilitados na flambagem;
+  - View ▸ Show Sections, ligando o `SectionView` ou o `ResultView`;
+  - o aviso da barra de status quando a seção vira linhas;
+  - teste da barra no `test_app_widgets`.
+  Arquivos: `result_display_bar.*`, `main_window.*`,
+  `tests/unit/app_widgets/test_result_display_bar.cpp`. Cobre: 01, 07, 10.
+- [ ] **T15** O benchmark dos diagramas: `bench_diagrams` com o pórtico do
+  `bench_line_mesh` (Release): o diagrama de Mz com os extremos, tempo
+  ≤ 2 s e maior intervalo do laço ≤ 100 ms; a seção extrudada do pórtico
+  de 10⁴ barras: triângulos e memória. Arquivos:
+  `tests/perf/bench_diagrams.cpp`, `tests/CMakeLists.txt`. Cobre: N01, N02.
+- [ ] **T16** [M] Roteiro manual (AC-8, N01, N02): os seis diagramas no
+  pórtico 2×2 e num pórtico 3D, com os rótulos; a seção extrudada de
+  perfis I, cantoneiras, tubos e uma barra curva, no modelo e no resultado
+  deformado e colorido; 30 FPS com o pórtico grande (diagrama) e com 10⁴
+  barras (seção). Adiado para a sessão de testes manuais, como os da 009 a
+  012.
+- [ ] **T17** [P] Documentação: `architecture.md` (§3: `geometryOf`,
+  `frames`, `barExtremes`; §4: as duas camadas; §5: diagrama e seções no
+  `ResultView` e no `SectionView`) e o `README.md`.
+
+## Fase 5 — Fechamento
+
+- [ ] **T90** Build e testes verdes nos presets das três plataformas (CI)
+- [ ] **T91** `clang-format` e `clang-tidy` sem pendências; `core` sem
+  headers do Qt (`check_no_qt_includes`)
+- [ ] **T92** Conferir todos os critérios de aceite de `requirements.md`
+- [ ] **T93** Atualizar `specs/roadmap.md` (status) e documentação afetada
+
+## Matriz de rastreabilidade
+
+| Requisito | Tarefas | Testes |
+|-----------|---------|--------|
+| REQ-013-01 | T11, T12, T14 | `test_result_display.cpp`, `test_result_view.cpp`, `test_result_display_bar.cpp`, roteiro T16 |
+| REQ-013-02 | T01, T02, T05 | `test_result_sampling.cpp`, `test_diagram_scene.cpp` |
+| REQ-013-03 | T05 | `test_diagram_scene.cpp` |
+| REQ-013-04 | T05, T08, T12 | `test_diagram_scene.cpp`, `test_scene_renderer.cpp`, `test_result_view.cpp` |
+| REQ-013-05 | T03, T10, T11 | `test_bar_extremes.cpp`, `test_result_overlay.cpp`, `test_result_display.cpp` |
+| REQ-013-06 | T08 | `test_scene_renderer.cpp`, roteiro T16 |
+| REQ-013-07 | T04, T10, T13, T14 | `test_bar_geometry.cpp`, `test_section_view.cpp`, roteiro T16 |
+| REQ-013-08 | T04, T06, T07, T09, T13 | `test_bar_geometry.cpp`, `test_section_outlines.cpp`, `test_section_scene.cpp`, `test_scene_renderer.cpp` |
+| REQ-013-09 | T01, T09, T12 | `test_result_sampling.cpp`, `test_scene_renderer.cpp`, `test_result_view.cpp` |
+| REQ-013-10 | T07, T13, T14 | `test_section_scene.cpp`, `test_section_view.cpp` |
+| NFR-013-01 | T15, T16 | `bench_diagrams.cpp`, roteiro T16 |
+| NFR-013-02 | T15, T16 | `bench_diagrams.cpp`, roteiro T16 |
+| NFR-013-03 | T08, T09, T91 | `test_scene_renderer.cpp` (Null), testes sem GPU |
