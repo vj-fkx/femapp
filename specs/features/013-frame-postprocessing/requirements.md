@@ -1,6 +1,6 @@
 # Requisitos — 013 frame-postprocessing
 
-Status: rascunho · Data: 2026-11-27
+Status: aprovado · Data: 2026-11-27
 
 ## 1. Contexto e objetivo
 
@@ -43,7 +43,7 @@ As tensões na seção ficam para uma feature própria.
 | REQ-013-01 | O sistema DEVE oferecer, na barra de opções do dock Results, o diagrama de um esforço de cada vez: N, Vy, Vz, T, My ou Mz, ou nenhum. O diagrama vale para os resultados estáticos e de segunda ordem; num modo de flambagem fica indisponível. Ele é independente do mapa de cores da 012, e os dois podem aparecer juntos. | US-1 |
 | REQ-013-02 | O sistema DEVE desenhar o diagrama de cada barra no seu plano local, sobre a forma original: <br>• Vy e Mz no plano x-y local, com as ordenadas ao longo de y; <br>• Vz e My no plano x-z local, ao longo de z; <br>• N e T no plano x-y local. <br>Os momentos ficam do lado tracionado (Mz > 0 para −y, My > 0 para +z, pela convenção do `core`, REQ-008-21); os demais esforços positivos ficam no sentido positivo do eixo local. Nas barras curvas, o plano acompanha os eixos locais ao longo da barra. | US-1 |
 | REQ-013-03 | A forma do diagrama DEVE seguir os valores do `core` nas estações da 012 (REQ-012-05), incluindo o salto numa carga concentrada no vão (as ordenadas dos dois lados no mesmo ponto) e os pontos de extremo do REQ-013-05. | US-1, US-2 |
-| REQ-013-04 | A escala das ordenadas DEVE ser automática, com o maior valor absoluto do esforço no resultado valendo uma fração fixa da maior dimensão da estrutura. O usuário DEVE poder trocar o fator da escala. Trocar o fator NÃO DEVE refazer a geometria. | US-1, US-5 |
+| REQ-013-04 | A escala das ordenadas DEVE ser automática, com o maior valor absoluto do esforço no resultado valendo 8% da maior dimensão da estrutura. O usuário DEVE poder trocar o fator da escala. Trocar o fator NÃO DEVE refazer a geometria. | US-1, US-5 |
 | REQ-013-05 | O sistema DEVE mostrar como texto, com a unidade do documento e o formato da 012 (REQ-012-19): <br>• o valor do esforço nas duas pontas de cada barra; <br>• o valor e a posição x do extremo dentro da barra, quando ele não está numa ponta. <br>O extremo DEVE ser o do `core`, na posição exata (onde a derivada do esforço muda de sinal), e não só o maior entre as amostras. Um rótulo que cobriria outro ou ficaria sobre uma barra muito pequena na tela não aparece. Os rótulos podem ser desligados. | US-2 |
 | REQ-013-06 | O diagrama DEVE ser preenchido em cor translúcida, com uma cor para os valores positivos e outra para os negativos, e o contorno das ordenadas em traço contínuo. | US-1 |
 
@@ -54,7 +54,7 @@ As tensões na seção ficam para uma feature própria.
 | REQ-013-07 | O sistema DEVE oferecer, no menu View, a exibição das barras com a seção extrudada, ligada e desligada, no modelo e na exibição de resultados. | US-3, US-4 |
 | REQ-013-08 | A seção extrudada DEVE usar o contorno real da seção atribuída (retângulo, círculo, tubos, perfis I, U, T e cantoneira, paredes finas e polígono com furos), centrado no eixo da barra e girado pelos eixos principais locais. Ela DEVE seguir o comprimento flexível, curvo nas barras curvas, e as ligações rígidas DEVEM aparecer como linhas finas. Uma seção genérica, sem forma, aparece como um quadrado da mesma área, em cor própria. As treliças também aparecem. | US-3 |
 | REQ-013-09 | ENQUANTO a exibição de resultados estiver ligada, a seção extrudada DEVE seguir a deformada (cada estação deslocada e girada pela escala vezes o deslocamento e a rotação) e as cores da grandeza escolhida na 012. Trocar a escala, a grandeza ou as faixas NÃO DEVE refazer a geometria. | US-4, US-5 |
-| REQ-013-10 | SE a seção extrudada do modelo passar de um orçamento de triângulos, ENTÃO o sistema DEVE simplificar os contornos (menos pontos nas curvas) e, se ainda não couber, desenhar as barras como linhas, avisando na barra de status. | US-5 |
+| REQ-013-10 | SE a seção extrudada do modelo passar de 4·10⁶ triângulos, ENTÃO o sistema DEVE simplificar os contornos (menos pontos nas curvas) e, se ainda não couber, desenhar as barras como linhas, avisando na barra de status. | US-5 |
 
 ## 4. Requisitos não funcionais
 
@@ -127,7 +127,6 @@ deformada sobre a seção extrudada), REQ-G-20 (≥ 30 FPS), constituição §3
 - [x] Seção extrudada: forma real, no modelo e no resultado, deformada e
   colorida (decidido em 2026-11-27).
 - [x] Tensões: ficam para uma feature própria (decidido em 2026-11-27).
-- [ ] A fração da escala automática dos diagramas (proposta: 8% da maior
-  dimensão, um pouco menos que a deformada, para os dois juntos não se
-  confundirem) e o orçamento de triângulos da seção extrudada (proposta:
-  4·10⁶ triângulos).
+- [x] A escala automática dos diagramas leva o maior valor absoluto a 8%
+  da maior dimensão da estrutura, e o orçamento da seção extrudada é de
+  4·10⁶ triângulos (decidido em 2026-11-27).
