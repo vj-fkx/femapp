@@ -80,6 +80,11 @@ struct ShapeSamples
     std::vector<Eigen::Vector3d> positions;     // per sample, global, original
     std::vector<Eigen::Vector3d> displacements; // per sample, global
     BoundingBox bounds;                         // of the positions
+    // REQ-013-02, 09 (SampleOptions::frames, else empty), per sample: the
+    // principal local axes (columns, global) and the global rotation. A
+    // truss has the axes of its chord (x along it).
+    std::vector<Eigen::Matrix3d> axes;
+    std::vector<Eigen::Vector3d> rotations;
 };
 
 // The samples of a beam: from the budget when 0, else this odd count >= 3.
@@ -89,8 +94,13 @@ inline constexpr int kMaxSamplesPerBeam = 17;
 struct SampleOptions
 {
     int perBeam = 0;
-    int threads = 0; // 0: all cores
+    int threads = 0;     // 0: all cores
+    bool frames = false; // the axes and rotations of the samples too
 };
+
+// The axes of a straight chord from a to b: x along it, y and z square to
+// it (z up when the chord is not vertical).
+[[nodiscard]] Eigen::Matrix3d chordAxes(const Eigen::Vector3d& a, const Eigen::Vector3d& b);
 
 // The uniform samples of each of `beams` beams: kSampleBudget / beams,
 // odd, within [kMinSamplesPerBeam, kMaxSamplesPerBeam].

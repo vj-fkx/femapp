@@ -5,6 +5,7 @@
 #include <tbb/parallel_for.h>
 #include <tbb/task_arena.h>
 
+#include <Eigen/Geometry>
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -156,7 +157,68 @@ double motionOf(const Motion& m, ResultQuantity quantity)
     }
 }
 
+// The samples of one bar: where they are, how they move and, when asked
+// (`out.axes` sized), their axes and rotations.
+void fillBar(const ResultFields& fields, std::size_t e, const SampledBar& bar,
+             const std::vector<Station>& stations, ShapeSamples& out)
+{
+    const Mesh& mesh = *fields.mesh;
+    const bool frames = !out.axes.empty();
+    const BeamResult* beam = beamOf(fields, e);
+    const auto nodes = mesh.elementNodes(bar.element);
+    // The axes of the bar at a node station: those of its flexible end, or
+    // of its chord for a truss.
+    const auto barAxes = [&](double x) {
+        return beam != nullptr
+                   ? beam->placementAt(x).axes
+                   : chordAxes(mesh.nodeCoordinates(nodes[0]), mesh.nodeCoordinates(nodes[1]));
+    };
+    for (std::uint32_t k = 0; k < bar.count; ++k) {
+        const std::size_t at = bar.first + k;
+        const Station& station = stations[k];
+        out.stations[at] = station;
+        if (station.node >= 0) {
+            // A truss end or the node of a rigid link.
+            out.positions[at] = mesh.nodeCoordinates(station.node);
+            out.displacements[at] = nodal(fields.displacements, station.node);
+            if (frames) {
+                out.axes[at] = barAxes(station.x);
+                out.rotations[at] = nodal(fields.rotations, station.node);
+            }
+            continue;
+        }
+        if (beam == nullptr) {
+            continue;
+        }
+        const BeamPlacement placement = beam->placementAt(station.x);
+        const BeamPoint point = beam->at(station.x, station.side);
+        out.positions[at] = placement.position;
+        out.displacements[at] = placement.axes * point.displacement;
+        if (frames) {
+            out.axes[at] = placement.axes;
+            out.rotations[at] = placement.axes * point.rotation;
+        }
+    }
+}
+
 } // namespace
+
+Eigen::Matrix3d chordAxes(const Eigen::Vector3d& a, const Eigen::Vector3d& b)
+{
+    Eigen::Matrix3d axes = Eigen::Matrix3d::Identity();
+    const Eigen::Vector3d d = b - a;
+    if (!(d.norm() > 0.0)) {
+        return axes;
+    }
+    const Eigen::Vector3d x = d.normalized();
+    const Eigen::Vector3d up =
+        std::abs(x.z()) < 0.9 ? Eigen::Vector3d::UnitZ() : Eigen::Vector3d::UnitX();
+    const Eigen::Vector3d y = up.cross(x).normalized();
+    axes.col(0) = x;
+    axes.col(1) = y;
+    axes.col(2) = x.cross(y);
+    return axes;
+}
 
 bool isForce(ResultQuantity quantity) noexcept
 {
@@ -282,37 +344,16 @@ ShapeSamples sampleShape(const ResultFields& fields, const SampleOptions& option
     out.positions.resize(total);
     out.displacements.resize(total);
 
+    if (options.frames) {
+        out.axes.resize(total);
+        out.rotations.resize(total);
+    }
     // Second pass: where each sample is and how it moves.
     arena.execute([&] {
         tbb::parallel_for(tbb::blocked_range<std::size_t>(0, bars.size()),
                           [&](const tbb::blocked_range<std::size_t>& range) {
                               for (std::size_t i = range.begin(); i != range.end(); ++i) {
-                                  const std::size_t e = bars[i];
-                                  const SampledBar& bar = out.bars[i];
-                                  for (std::uint32_t k = 0; k < bar.count; ++k) {
-                                      const std::size_t at = bar.first + k;
-                                      const Station& station = stations[i][k];
-                                      out.stations[at] = station;
-                                      if (station.node >= 0) {
-                                          // A truss end or the node of a rigid link.
-                                          const auto n = static_cast<std::size_t>(station.node);
-                                          out.positions[at] = mesh.nodeCoordinates(station.node);
-                                          out.displacements[at] = n < fields.displacements.size()
-                                                                      ? fields.displacements[n]
-                                                                      : Eigen::Vector3d::Zero();
-                                          continue;
-                                      }
-                                      const BeamResult* found = beamOf(fields, e);
-                                      if (found == nullptr) {
-                                          continue;
-                                      }
-                                      const BeamResult& beam = *found;
-                                      const BeamPlacement placement = beam.placementAt(station.x);
-                                      out.positions[at] = placement.position;
-                                      out.displacements[at] =
-                                          placement.axes *
-                                          beam.at(station.x, station.side).displacement;
-                                  }
+                                  fillBar(fields, bars[i], out.bars[i], stations[i], out);
                               }
                           });
     });

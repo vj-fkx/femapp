@@ -1,6 +1,6 @@
 # Tarefas — 013 frame-postprocessing
 
-Status: rascunho
+Status: em andamento
 Design: [design.md](design.md) · Requisitos: [requirements.md](requirements.md)
 
 Regras:
@@ -21,7 +21,7 @@ Regras:
 
 ## Fase 1 — `core`
 
-- [ ] **T01** Eixos e rotações por amostra (design §5.1):
+- [x] **T01** Eixos e rotações por amostra (design §5.1):
   - testes primeiro: com `frames`, os eixos de cada amostra são os de
     `placementAt` e a rotação, `axes · at().rotation`, em 1e−12, numa viga
     reta, num arco e numa `Line3`; nas estações de nó e nas treliças, os
@@ -29,6 +29,9 @@ Regras:
   - depois `SampleOptions::frames`, `ShapeSamples::axes` e `rotations`.
   Arquivos: `result_sampling.hpp/.cpp`, `test_result_sampling.cpp`.
   Cobre: 02, 09.
+  *Feito:* o laço de cada barra virou `fillBar`. As treliças têm os eixos da
+  corda (`chordAxes`, público: x ao longo dela, z para cima quando ela não
+  é vertical).
 - [ ] **T02** [P] A direção dos diagramas: `diagramAxis` (Vy, N, T → +y;
   Vz → +z; Mz → −y; My → +z), com o teste do lado tracionado
   (σ = −Mz y/Iz, σ = My z/Iy). Arquivos: `result_sampling.hpp/.cpp`,

@@ -638,3 +638,90 @@ TEST_CASE("the samples do not depend on the threads", "[core][result][sampling]"
         CHECK(a.min.sample == b.min.sample);
     }
 }
+
+// REQ-013-02, 09: with frames, the axes and the global rotation of every
+// sample.
+TEST_CASE("the axes and rotations of the samples", "[core][result][sampling]")
+{
+    using namespace fem::core::test;
+    const auto checkBeams = [](const fem::core::StaticResult& result,
+                               const fem::core::ShapeSamples& shape) {
+        REQUIRE(shape.axes.size() == shape.positions.size());
+        REQUIRE(shape.rotations.size() == shape.positions.size());
+        for (const fem::core::SampledBar& bar : shape.bars) {
+            const auto& beam = result.beams.at(static_cast<std::size_t>(bar.element));
+            REQUIRE(beam.has_value());
+            const BeamResult& b = beam.value_or(BeamResult(BeamResult::Data{}));
+            for (std::uint32_t k = 0; k < bar.count; ++k) {
+                const std::size_t at = bar.first + k;
+                const fem::core::Station& s = shape.stations[at];
+                if (s.node >= 0) {
+                    continue;
+                }
+                CAPTURE(at, s.x);
+                const BeamPlacement p = b.placementAt(s.x);
+                CHECK((shape.axes[at] - p.axes).norm() <= 1e-12);
+                const Vec rotation = p.axes * b.at(s.x, s.side).rotation;
+                CHECK(close(shape.rotations[at], rotation, 1e-12, std::max(1.0, rotation.norm())));
+            }
+        }
+    };
+    SECTION("a straight beam")
+    {
+        const fem::core::StaticResult result = solve(simpleBeam());
+        const fem::core::ResultFields fields = fem::core::fieldsOf(result);
+        const fem::core::ShapeSamples shape =
+            fem::core::sampleShape(fields, {.perBeam = 9, .threads = 0, .frames = true});
+        checkBeams(result, shape);
+        // Without frames: nothing.
+        const fem::core::ShapeSamples plain = fem::core::sampleShape(fields, {.perBeam = 9});
+        CHECK(plain.axes.empty());
+        CHECK(plain.rotations.empty());
+    }
+    SECTION("an arc and a Line3")
+    {
+        for (const auto curved :
+             {fem::core::CurvedFormulation::Arc, fem::core::CurvedFormulation::Isoparametric}) {
+            const fem::core::StaticResult result = solve(quarterRing(2.0, curved));
+            const fem::core::ShapeSamples shape = fem::core::sampleShape(
+                fem::core::fieldsOf(result), {.perBeam = 7, .threads = 0, .frames = true});
+            checkBeams(result, shape);
+        }
+    }
+    SECTION("the node of a rigid link and a truss")
+    {
+        const TrussSpec spec{.nodes = {Vec(0, 0, 0), Vec(4, 0, 0)},
+                             .bars = {{0, 1}},
+                             .lineGroups = {},
+                             .pointGroups = {}};
+        fem::core::Model model = beamModel(spec, ElementKind::Beam3D);
+        model.rigidOffsets.push_back(
+            {.elements = fem::core::ElementIds{{1}}, .start = Vec(0.2, 0.1, 0.0)});
+        fixAll(model, {1}, ElementKind::Beam3D);
+        model.nodalForces.push_back(
+            {.nodes = fem::core::NodeIds{{2}}, .force = Vec(0, 0, -1e3), .moment = Vec(0, 50, 0)});
+        const fem::core::StaticResult result = solve(model);
+        const fem::core::ShapeSamples shape = fem::core::sampleShape(
+            fem::core::fieldsOf(result), {.perBeam = 5, .threads = 0, .frames = true});
+        REQUIRE(shape.stations[0].node == 0);
+        const BeamResult& beam = beamOf(result, 0);
+        CHECK((shape.axes[0] - beam.placementAt(0.0).axes).norm() <= 1e-12);
+        CHECK(close(shape.rotations[0], result.rotations[0], 1e-15, 1.0));
+
+        const TrussSpec truss{.nodes = {Vec(0, 0, 0), Vec(3, 4, 0), Vec(6, 0, 0)},
+                              .bars = {{0, 1}, {1, 2}, {0, 2}},
+                              .lineGroups = {},
+                              .pointGroups = {}};
+        fem::core::Model t = beamModel(truss, ElementKind::Truss2D);
+        restrain(t, {1}, {fem::core::DofType::U, fem::core::DofType::V});
+        restrain(t, {3}, {fem::core::DofType::V});
+        t.nodalForces.push_back({.nodes = fem::core::NodeIds{{2}}, .force = Vec(1e3, -2e3, 0)});
+        const fem::core::StaticResult tr = solve(t);
+        const fem::core::ShapeSamples ts = fem::core::sampleShape(
+            fem::core::fieldsOf(tr), {.perBeam = 0, .threads = 0, .frames = true});
+        // The first bar goes from (0, 0) to (3, 4): x along it.
+        CHECK(close(Vec(ts.axes[0].col(0)), Vec(0.6, 0.8, 0.0), 1e-15, 1.0));
+        CHECK((ts.axes[0].transpose() * ts.axes[0] - Eigen::Matrix3d::Identity()).norm() <= 1e-15);
+        CHECK(ts.axes[0].determinant() > 0.0);
+    }
+}
