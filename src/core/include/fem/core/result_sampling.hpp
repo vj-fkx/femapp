@@ -39,6 +39,17 @@ inline constexpr int kResultQuantityCount = 13;
 // N, Vy, Vz, T, My, Mz.
 [[nodiscard]] bool isForce(ResultQuantity quantity) noexcept;
 
+// REQ-013-02: the principal local axis (1: y, 2: z) the diagram of a force
+// is drawn along, and its sign: Vy, N, T: +y; Vz: +z; Mz: -y and My: +z,
+// the side in tension (sigma = N/A - Mz y/Iz + My z/Iy). Other quantities:
+// +y.
+struct DiagramAxis
+{
+    int axis = 1;
+    double sign = 1.0;
+};
+[[nodiscard]] DiagramAxis diagramAxis(ResultQuantity force) noexcept;
+
 // The response to draw: a static result or a buckling mode.
 struct ResultFields
 {

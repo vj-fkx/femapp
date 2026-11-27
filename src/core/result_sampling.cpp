@@ -225,6 +225,19 @@ bool isForce(ResultQuantity quantity) noexcept
     return quantity >= ResultQuantity::N;
 }
 
+DiagramAxis diagramAxis(ResultQuantity force) noexcept
+{
+    switch (force) {
+    case ResultQuantity::Vz:
+    case ResultQuantity::My:
+        return {.axis = 2, .sign = 1.0};
+    case ResultQuantity::Mz:
+        return {.axis = 1, .sign = -1.0};
+    default:
+        return {.axis = 1, .sign = 1.0};
+    }
+}
+
 ResultFields fieldsOf(const StaticResult& result)
 {
     return ResultFields{.mesh = result.mesh,

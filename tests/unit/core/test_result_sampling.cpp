@@ -7,6 +7,7 @@
 #include <fem/core/beam_result.hpp>
 #include <fem/core/mesh_builder.hpp>
 #include <fem/core/result_sampling.hpp>
+#include <fem/core/section.hpp>
 #include <fem/core/stability_analysis.hpp>
 #include <fem/core/static_analysis.hpp>
 
@@ -723,5 +724,41 @@ TEST_CASE("the axes and rotations of the samples", "[core][result][sampling]")
         CHECK(close(Vec(ts.axes[0].col(0)), Vec(0.6, 0.8, 0.0), 1e-15, 1.0));
         CHECK((ts.axes[0].transpose() * ts.axes[0] - Eigen::Matrix3d::Identity()).norm() <= 1e-15);
         CHECK(ts.axes[0].determinant() > 0.0);
+    }
+}
+
+// REQ-013-02: the plane and the side of each diagram; the bending moments
+// on the side in tension.
+TEST_CASE("the side each internal force is drawn on", "[core][result][sampling]")
+{
+    using fem::core::ResultQuantity;
+    const auto axisOf = [](ResultQuantity q) { return fem::core::diagramAxis(q); };
+    CHECK(axisOf(ResultQuantity::N).axis == 1);
+    CHECK(axisOf(ResultQuantity::N).sign == 1.0);
+    CHECK(axisOf(ResultQuantity::Vy).axis == 1);
+    CHECK(axisOf(ResultQuantity::Vy).sign == 1.0);
+    CHECK(axisOf(ResultQuantity::T).axis == 1);
+    CHECK(axisOf(ResultQuantity::Vz).axis == 2);
+    CHECK(axisOf(ResultQuantity::Vz).sign == 1.0);
+    CHECK(axisOf(ResultQuantity::Mz).axis == 1);
+    CHECK(axisOf(ResultQuantity::Mz).sign == -1.0);
+    CHECK(axisOf(ResultQuantity::My).axis == 2);
+    CHECK(axisOf(ResultQuantity::My).sign == 1.0);
+
+    // A positive moment drawn toward its side stretches the fibres there.
+    auto properties = fem::core::sectionProperties(fem::core::test::genericSection());
+    REQUIRE(properties.has_value());
+    const fem::core::SectionProperties& section =
+        properties.value_or(fem::core::SectionProperties{});
+    for (const auto q : {ResultQuantity::My, ResultQuantity::Mz}) {
+        CAPTURE(static_cast<int>(q));
+        fem::core::BeamForces forces;
+        (q == ResultQuantity::My ? forces.my : forces.mz) = 1e3;
+        const fem::core::DiagramAxis d = axisOf(q);
+        const double c = 0.1 * d.sign;
+        const Eigen::Vector2d point =
+            d.axis == 1 ? Eigen::Vector2d(c, 0.0) : Eigen::Vector2d(0.0, c);
+        CHECK(fem::core::normalStress(section, forces, point) > 0.0);
+        CHECK(fem::core::normalStress(section, forces, -point) < 0.0);
     }
 }

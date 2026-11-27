@@ -32,10 +32,13 @@ Regras:
   *Feito:* o laço de cada barra virou `fillBar`. As treliças têm os eixos da
   corda (`chordAxes`, público: x ao longo dela, z para cima quando ela não
   é vertical).
-- [ ] **T02** [P] A direção dos diagramas: `diagramAxis` (Vy, N, T → +y;
+- [x] **T02** [P] A direção dos diagramas: `diagramAxis` (Vy, N, T → +y;
   Vz → +z; Mz → −y; My → +z), com o teste do lado tracionado
   (σ = −Mz y/Iz, σ = My z/Iy). Arquivos: `result_sampling.hpp/.cpp`,
   `test_result_sampling.cpp`. Cobre: 02.
+  *Feito:* o teste confere o lado tracionado com o `normalStress` do
+  `core`: um momento positivo desenhado para o seu lado estica as fibras
+  dali.
 - [ ] **T03** Os extremos dentro da barra (design §5.2):
   - testes primeiro (`test_bar_extremes.cpp`):
     - biapoiada com q: Mz máximo qL²/8 em L/2 (1e−9 no valor, 1e−6·L na
