@@ -65,7 +65,7 @@ Regras:
   medido: numa viga exata da segunda ordem, cada `at()` custa caro (em
   Debug, cerca de 15 ms), um risco para o benchmark da T15 com
   resultados de segunda ordem.
-- [ ] **T04** A geometria do modelo sem análise (design §4):
+- [x] **T04** A geometria do modelo sem análise (design §4):
   - testes primeiro (`test_bar_geometry.cpp`): para vigas retas com
     excentricidade, arcos, `Line3` e treliças, `geometryOf(model)` dá as
     mesmas posições e eixos (`placementAt`) que a análise do mesmo modelo,
@@ -75,6 +75,13 @@ Regras:
   Arquivos: `core/include/fem/core/bar_geometry.hpp`, `bar_geometry.cpp`,
   `core/CMakeLists.txt`, `tests/unit/core/test_bar_geometry.cpp`.
   Cobre: 07, 08.
+  *Feito:* cada viga é um `BeamResult` com a origem, os eixos, o arco
+  (marcado exato, com o estado das pontas zero do tamanho que o elemento
+  exato lê) ou a curva `Line3` (com os valores nodais zero), e sem
+  deslocamentos; as treliças têm `axialForce` 0; os elementos sem
+  atribuição ou cuja montagem falha ficam de fora. A primeira versão
+  esquecia o tamanho do estado das pontas no arco: uma asserção do Eigen
+  abriu a janela de erro do Debug do Windows na tela do mantenedor.
 
 ## Fase 2 — `render` e contornos, sem GPU
 

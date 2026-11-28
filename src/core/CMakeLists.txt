@@ -9,6 +9,7 @@ configure_file(version_config.hpp.in "${CMAKE_CURRENT_BINARY_DIR}/generated/vers
 femapp_add_module(core
     SOURCES
         assembler.cpp
+        bar_geometry.cpp
         beam_element.cpp
         beam_exact.cpp
         beam_iso.cpp
