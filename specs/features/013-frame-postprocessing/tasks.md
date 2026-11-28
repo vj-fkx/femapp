@@ -85,7 +85,7 @@ Regras:
 
 ## Fase 2 — `render` e contornos, sem GPU
 
-- [ ] **T05** A cena do diagrama (design §5.3):
+- [x] **T05** A cena do diagrama (design §5.3):
   - testes primeiro: as ordenadas dos vértices são valor × direção nas
     estações (AC-1); o salto numa carga concentrada (dois valores no mesmo
     ponto) (AC-2); num pórtico 3D com ângulo de rotação de 30°, o plano
@@ -94,6 +94,11 @@ Regras:
   - depois `DiagramScene`, `buildDiagramScene` e `diagramAutoScale`.
   Arquivos: `render/include/fem/render/diagram_scene.hpp`, `.cpp`,
   `tests/unit/render/test_diagram_scene.cpp`. Cobre: 02, 03, 04.
+  *Feito:* dois vértices por amostra (no eixo e na ponta), as faixas por
+  índices e o contorno ao longo das pontas, fechado nas pontas da barra;
+  entre os dois lados de uma carga a faixa é plana e o contorno faz o
+  degrau. Num arco horizontal o y local fica vertical (008b): My, ao
+  longo de z, gira com o anel, e Vy não.
 - [ ] **T06** [P] O contorno nos eixos principais (design §5.4):
   - testes primeiro (`test_section_outlines.cpp`): retângulo com ângulo
     principal 0, cantoneira (ângulo principal ≠ 0), perfil I, tubo

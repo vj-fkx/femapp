@@ -9,6 +9,7 @@ femapp_add_module(render
         backend.cpp
         camera.cpp
         colormap.cpp
+        diagram_scene.cpp
         drawing_gpu.cpp
         drawing_gpu.hpp
         drawing_picker.cpp
