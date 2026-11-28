@@ -153,6 +153,24 @@ struct FieldSamples
 [[nodiscard]] FieldSamples sampleField(const ResultFields& fields, const ShapeSamples& shape,
                                        ResultQuantity quantity, int threads = 0);
 
+// REQ-013-05 (design 013 §5.2): the largest and the smallest value of a
+// force inside each beam, where it turns, when they beat both ends of the
+// bar: found from the samples of `field` (that force on `shape`), then
+// refined with the core by Brent's method (parabolas, golden sections)
+// between the neighbouring samples, to `tolerance` x the length. A corner
+// at a concentrated load is an extreme at its station. Nothing for trusses
+// and modes. In the order of the bars, the largest first.
+struct BarExtreme
+{
+    ElementIndex element = -1;
+    Station at;
+    double value = 0.0;
+};
+[[nodiscard]] std::vector<BarExtreme> barExtremes(const ResultFields& fields,
+                                                  const ShapeSamples& shape,
+                                                  const FieldSamples& field,
+                                                  double tolerance = 1e-9, int threads = 0);
+
 // REQ-012-18: the quantity and the global displacement at one point of a
 // bar, straight from the core (trusses: linear between their nodes).
 [[nodiscard]] double valueAt(const ResultFields& fields, ElementIndex element, const Station& at,

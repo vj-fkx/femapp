@@ -39,7 +39,7 @@ Regras:
   *Feito:* o teste confere o lado tracionado com o `normalStress` do
   `core`: um momento positivo desenhado para o seu lado estica as fibras
   dali.
-- [ ] **T03** Os extremos dentro da barra (design §5.2):
+- [x] **T03** Os extremos dentro da barra (design §5.2):
   - testes primeiro (`test_bar_extremes.cpp`):
     - biapoiada com q: Mz máximo qL²/8 em L/2 (1e−9 no valor, 1e−6·L na
       posição), nenhum extremo interno de Vy (linear) (AC-1);
@@ -54,6 +54,17 @@ Regras:
     separados nas cargas, 8 pontos internos, seção áurea).
   Arquivos: `result_sampling.hpp/.cpp`, `tests/unit/core/test_bar_extremes.cpp`,
   `tests/CMakeLists.txt`. Cobre: 05.
+  *Feito, com uma mudança no algoritmo:* as 8 avaliações por intervalo e a
+  seção áurea custariam cerca de 1,6·10⁷ chamadas ao `core` no pórtico de
+  10⁵ barras. O extremo parte da melhor amostra de `field` (os valores
+  que o diagrama já tem) e é refinado pelo método de Brent (parábolas,
+  com recurso à seção áurea) entre as amostras vizinhas, sem atravessar
+  uma carga concentrada; num esforço quadrático, a parábola acerta em um
+  passo. Por isso `barExtremes` recebe também o `FieldSamples` (design §4
+  anotado). Uma quina numa carga é o extremo na própria estação. Custo
+  medido: numa viga exata da segunda ordem, cada `at()` custa caro (em
+  Debug, cerca de 15 ms), um risco para o benchmark da T15 com
+  resultados de segunda ordem.
 - [ ] **T04** A geometria do modelo sem análise (design §4):
   - testes primeiro (`test_bar_geometry.cpp`): para vigas retas com
     excentricidade, arcos, `Line3` e treliças, `geometryOf(model)` dá as

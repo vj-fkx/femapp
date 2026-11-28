@@ -86,8 +86,11 @@ struct DiagramAxis { int axis = 1; double sign = 1.0; };
 struct BarExtreme { ElementIndex element; Station at; double value; };
 [[nodiscard]] std::vector<BarExtreme> barExtremes(const ResultFields& fields,
                                                   const ShapeSamples& shape,
-                                                  ResultQuantity force,
+                                                  const FieldSamples& field, // the force sampled
                                                   double tolerance = 1e-9, int threads = 0);
+// (Alterado na T03: a partir da melhor amostra de `field`, refinado pelo
+// método de Brent entre as amostras vizinhas, em vez de 8 pontos por
+// intervalo e da seção áurea.)
 
 // ---- core/bar_geometry.hpp (novo) ----------------------------------------
 // REQ-013-08: the bars of a model without an analysis: a BeamResult per

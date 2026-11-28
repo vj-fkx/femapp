@@ -201,6 +201,156 @@ void fillBar(const ResultFields& fields, std::size_t e, const SampledBar& bar,
     }
 }
 
+// Brent's method: the x of [a, b] where f is smallest, from a point `x`
+// inside with f(x) below f(a) and f(b), to `tol` in x (Numerical Recipes'
+// brent, without derivatives).
+template <typename F>
+std::pair<double, double> brent(const F& f, double a, double b, double x, double tol)
+{
+    constexpr double kGold = 0.3819660112501051; // (3 - sqrt 5) / 2
+    constexpr int kIterations = 100;
+    double w = x;
+    double v = x;
+    double fx = f(x);
+    double fw = fx;
+    double fv = fx;
+    double d = 0.0;
+    double e = 0.0;
+    for (int i = 0; i < kIterations; ++i) {
+        const double middle = 0.5 * (a + b);
+        const double tol1 = tol + 1e-14 * std::abs(x);
+        const double tol2 = 2.0 * tol1;
+        if (std::abs(x - middle) <= tol2 - 0.5 * (b - a)) {
+            break;
+        }
+        bool golden = true;
+        if (std::abs(e) > tol1) {
+            // A parabola through x, w and v.
+            const double r = (x - w) * (fx - fv);
+            double q = (x - v) * (fx - fw);
+            double p = (x - v) * q - (x - w) * r;
+            q = 2.0 * (q - r);
+            if (q > 0.0) {
+                p = -p;
+            }
+            q = std::abs(q);
+            const double previous = e;
+            e = d;
+            if (std::abs(p) < std::abs(0.5 * q * previous) && p > q * (a - x) && p < q * (b - x)) {
+                d = p / q;
+                const double u = x + d;
+                if (u - a < tol2 || b - u < tol2) {
+                    d = middle >= x ? tol1 : -tol1;
+                }
+                golden = false;
+            }
+        }
+        if (golden) {
+            e = x >= middle ? a - x : b - x;
+            d = kGold * e;
+        }
+        const double u = std::abs(d) >= tol1 ? x + d : x + (d > 0.0 ? tol1 : -tol1);
+        const double fu = f(u);
+        if (fu <= fx) {
+            (u >= x ? a : b) = x;
+            v = w;
+            fv = fw;
+            w = x;
+            fw = fx;
+            x = u;
+            fx = fu;
+        } else {
+            (u < x ? a : b) = u;
+            if (fu <= fw || w == x) {
+                v = w;
+                fv = fw;
+                w = u;
+                fw = fu;
+            } else if (fu <= fv || v == x || v == w) {
+                v = u;
+                fv = fu;
+            }
+        }
+    }
+    return {x, fx};
+}
+
+// The extremes of `force` inside one beam: its samples from `first` to
+// `first + count` (the flexible ones), values in `values`.
+void barExtremesOf(const BeamResult& beam, ElementIndex element, ResultQuantity force,
+                   std::span<const Station> stations, std::span<const double> values,
+                   double tolerance, std::vector<BarExtreme>& out)
+{
+    // The flexible samples (not the nodes of rigid links) with a value.
+    std::vector<std::size_t> flexible;
+    for (std::size_t k = 0; k < stations.size(); ++k) {
+        if (stations[k].node < 0 && std::isfinite(values[k])) {
+            flexible.push_back(k);
+        }
+    }
+    if (flexible.size() < 3) {
+        return;
+    }
+    const double first = values[flexible.front()];
+    const double last = values[flexible.back()];
+    double scale = 0.0;
+    for (const std::size_t k : flexible) {
+        scale = std::max(scale, std::abs(values[k]));
+    }
+    const double margin = 1e-12 * scale;
+    const double length = beam.length();
+    const auto forceAt = [&](double x, Side side) {
+        const BeamForces f = beam.at(x, side).forces;
+        switch (force) {
+        case ResultQuantity::N:
+            return f.n;
+        case ResultQuantity::Vy:
+            return f.vy;
+        case ResultQuantity::Vz:
+            return f.vz;
+        case ResultQuantity::T:
+            return f.t;
+        case ResultQuantity::My:
+            return f.my;
+        default:
+            return f.mz;
+        }
+    };
+    for (const double sign : {1.0, -1.0}) {
+        // The best sample, inside the bar.
+        std::size_t best = 0;
+        for (std::size_t i = 1; i + 1 < flexible.size(); ++i) {
+            if (best == 0 || sign * values[flexible[i]] > sign * values[flexible[best]]) {
+                best = i;
+            }
+        }
+        // It must beat both ends of the bar.
+        const double ends = std::max(sign * first, sign * last);
+        if (best == 0 || !(sign * values[flexible[best]] > ends + margin)) {
+            continue;
+        }
+        const Station& at = stations[flexible[best]];
+        // Its neighbours on the same smooth piece: a station at the same x
+        // (the other side of a load) ends the piece.
+        const Station& before = stations[flexible[best - 1]];
+        const Station& after = stations[flexible[best + 1]];
+        const bool cornerBefore = before.x == at.x;
+        const bool cornerAfter = after.x == at.x;
+        BarExtreme found{.element = element, .at = at, .value = values[flexible[best]]};
+        if (!cornerBefore && !cornerAfter) {
+            // A smooth turn: refined between the neighbours.
+            const auto f = [&](double x) { return -sign * forceAt(x, Side::After); };
+            const auto [x, fx] = brent(f, before.x, after.x, at.x, tolerance * length);
+            // fx is -sign x the force: the refined point is kept when it is
+            // at least as good as the sample.
+            if (-fx >= sign * found.value) {
+                found.at = Station{.x = x, .side = Side::After, .node = -1};
+                found.value = -sign * fx;
+            }
+        }
+        out.push_back(found);
+    }
+}
 } // namespace
 
 Eigen::Matrix3d chordAxes(const Eigen::Vector3d& a, const Eigen::Vector3d& b)
@@ -492,6 +642,38 @@ double autoScale(const ShapeSamples& shape) noexcept
         return 1.0;
     }
     return kAutoScaleFraction * side / largest;
+}
+
+std::vector<BarExtreme> barExtremes(const ResultFields& fields, const ShapeSamples& shape,
+                                    const FieldSamples& field, double tolerance, int threads)
+{
+    if (fields.mode || field.values.size() != shape.stations.size()) {
+        return {};
+    }
+    std::vector<std::vector<BarExtreme>> perBar(shape.bars.size());
+    tbb::task_arena arena(threads > 0 ? threads : tbb::task_arena::automatic);
+    arena.execute([&] {
+        tbb::parallel_for(
+            tbb::blocked_range<std::size_t>(0, shape.bars.size()),
+            [&](const tbb::blocked_range<std::size_t>& range) {
+                for (std::size_t i = range.begin(); i != range.end(); ++i) {
+                    const SampledBar& bar = shape.bars[i];
+                    const BeamResult* beam = beamOf(fields, static_cast<std::size_t>(bar.element));
+                    if (beam == nullptr) {
+                        continue; // a truss: constant forces
+                    }
+                    barExtremesOf(*beam, bar.element, field.quantity,
+                                  std::span(shape.stations).subspan(bar.first, bar.count),
+                                  std::span(field.values).subspan(bar.first, bar.count), tolerance,
+                                  perBar[i]);
+                }
+            });
+    });
+    std::vector<BarExtreme> out;
+    for (const auto& extremes : perBar) {
+        out.insert(out.end(), extremes.begin(), extremes.end());
+    }
+    return out;
 }
 
 } // namespace fem::core
