@@ -16,6 +16,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
 #include <memory>
 #include <optional>
 #include <stdexcept>
@@ -54,6 +55,33 @@ struct Sink : fem::app::ResultSink
         annotations = std::move(a);
     }
     void setResultsShown(bool on) override { shown = on; }
+
+    // Feature 013.
+    int diagrams = 0;
+    int sectionScenes = 0;
+    int sectionValueSets = 0;
+    std::shared_ptr<const fem::render::DiagramScene> diagram;
+    std::optional<fem::render::DiagramDisplay> diagramDisplay;
+    std::shared_ptr<const fem::render::SectionScene> sections;
+    std::shared_ptr<const std::vector<float>> sectionValues;
+    void setDiagramScene(std::shared_ptr<const fem::render::DiagramScene> d) override
+    {
+        ++diagrams;
+        diagram = std::move(d);
+    }
+    void setDiagramDisplay(const fem::render::DiagramDisplay& d) override { diagramDisplay = d; }
+    void setSectionScene(std::shared_ptr<const fem::render::SectionScene> s,
+                         std::shared_ptr<const std::vector<float>> v) override
+    {
+        ++sectionScenes;
+        sections = std::move(s);
+        sectionValues = std::move(v);
+    }
+    void setSectionValues(std::shared_ptr<const std::vector<float>> v) override
+    {
+        ++sectionValueSets;
+        sectionValues = std::move(v);
+    }
 };
 
 const fem::render::ResultDisplay& displayOf(const Sink& sink)
@@ -236,4 +264,102 @@ TEST_CASE("an older request of the result display is dropped", "[app][result][vi
     CHECK(sink.scenes == 1);
     REQUIRE(view.prepared());
     CHECK(view.prepared()->result->item == a.vertical);
+}
+
+// REQ-013-01, 04, 09, AC-6: the diagram and the sections of the result: the
+// factor of the diagram makes nothing; another force, the diagram only;
+// another quantity, the values of the sections only.
+TEST_CASE("the diagram and the sections of a result", "[app][result][view][diagram]")
+{
+    using Kind = fem::render::ResultLabel::Kind;
+    fem::app::test::application();
+    Analysed a;
+    QUndoStack undo;
+    fem::app::ModelController controller(&undo, a.frame.drawing);
+    fill(a, controller);
+    Sink sink;
+    ResultView view(&controller, &sink);
+    view.showResult(a.setup.loadCase, 0);
+    view.setShown(true);
+    waitReady(view);
+    CHECK(view.sceneBuilds() == 1);
+    CHECK(sink.diagrams == 0);
+    REQUIRE(view.prepared());
+    CHECK_FALSE(fem::app::hasFrames(*view.prepared()));
+
+    const auto diagramLabels = [&] {
+        return std::ranges::count_if(sink.annotations.labels,
+                                     [](const auto& l) { return l.kind == Kind::Diagram; });
+    };
+
+    // The first diagram: the samples need their frames.
+    fem::app::ResultDisplaySettings settings = view.settings();
+    settings.diagram = ResultQuantity::Mz;
+    view.setSettings(settings);
+    waitReady(view);
+    CHECK(view.sceneBuilds() == 2);
+    REQUIRE(sink.diagram);
+    CHECK(sink.diagram->quantity() == ResultQuantity::Mz);
+    CHECK(sink.diagramDisplay.value_or(fem::render::DiagramDisplay{.scale = -1.0, .labels = true})
+              .scale == view.prepared()->diagramAutoScale);
+    CHECK(diagramLabels() > 0);
+
+    // Another force: the diagram only.
+    settings.diagram = ResultQuantity::Vy;
+    view.setSettings(settings);
+    waitReady(view);
+    CHECK(view.sceneBuilds() == 2);
+    CHECK(view.diagramBuilds() == 1);
+    REQUIRE(sink.diagram);
+    CHECK(sink.diagram->quantity() == ResultQuantity::Vy);
+
+    // REQ-013-04: the factor and the labels: no job, nothing sent again.
+    const int diagrams = sink.diagrams;
+    settings.diagramScaleMode = fem::app::ScaleMode::User;
+    settings.diagramUserScale = 0.5;
+    settings.diagramLabels = false;
+    view.setSettings(settings);
+    CHECK(view.sceneBuilds() == 2);
+    CHECK(view.diagramBuilds() == 1);
+    CHECK(sink.diagrams == diagrams);
+    CHECK(sink.diagramDisplay.value_or(fem::render::DiagramDisplay{.scale = -1.0, .labels = true})
+              .scale == 0.5);
+    CHECK(diagramLabels() == 0);
+
+    // REQ-013-07: the sections of the result.
+    view.setSectionsShown(true);
+    waitReady(view);
+    CHECK(view.sceneBuilds() == 2);
+    CHECK(view.sectionBuilds() == 1);
+    CHECK(sink.sectionScenes == 1);
+    REQUIRE(sink.sections);
+    CHECK_FALSE(sink.sections->triangles().empty());
+    REQUIRE(sink.sectionValues);
+    CHECK(sink.sectionValues->size() == sink.sections->vertices().size());
+
+    // REQ-013-09: another quantity: the values, of the lines and the sections.
+    const auto drawn = sink.sections;
+    settings.quantity = ResultQuantity::Mz;
+    view.setSettings(settings);
+    waitReady(view);
+    CHECK(view.sceneBuilds() == 2);
+    CHECK(view.valueBuilds() == 1);
+    CHECK(view.sectionBuilds() == 1);
+    CHECK(sink.sectionScenes == 1);
+    CHECK(sink.sectionValueSets == 1);
+    CHECK(sink.sections == drawn);
+
+    // No diagram: it goes, nothing is made.
+    settings.diagram.reset();
+    view.setSettings(settings);
+    CHECK_FALSE(sink.diagram);
+    CHECK(view.diagramBuilds() == 1);
+
+    // Another case: all of it again, the diagram none, the sections on.
+    view.showResult(a.vertical, 0);
+    waitReady(view);
+    CHECK(view.sceneBuilds() == 3);
+    CHECK(sink.sectionScenes == 2);
+    REQUIRE(sink.sections);
+    CHECK(sink.sections != drawn);
 }

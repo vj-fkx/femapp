@@ -10,10 +10,14 @@
 #include "result_display_settings.hpp"
 
 #include <fem/core/result_sampling.hpp>
+#include <fem/geom/drawing.hpp>
+#include <fem/render/diagram_scene.hpp>
 #include <fem/render/result_display.hpp>
 #include <fem/render/result_picker.hpp>
 #include <fem/render/result_scene.hpp>
+#include <fem/render/section_scene.hpp>
 #include <fem/setup/analysis.hpp>
+#include <fem/setup/build.hpp>
 #include <fem/setup/document.hpp>
 
 #include <QObject>
@@ -45,6 +49,22 @@ public:
     virtual void setResultDisplay(const render::ResultDisplay& display) = 0;
     virtual void setResultAnnotations(render::ResultAnnotations annotations) = 0;
     virtual void setResultsShown(bool shown) = 0;
+    // Feature 013: the diagram (REQ-013-01, 04) and the sections of the
+    // result (REQ-013-07, 09).
+    virtual void setDiagramScene(std::shared_ptr<const render::DiagramScene> scene) = 0;
+    virtual void setDiagramDisplay(const render::DiagramDisplay& display) = 0;
+    virtual void setSectionScene(std::shared_ptr<const render::SectionScene> scene,
+                                 std::shared_ptr<const std::vector<float>> values) = 0;
+    virtual void setSectionValues(std::shared_ptr<const std::vector<float>> values) = 0;
+};
+
+// Feature 013 (design §5.7): where the outlines of the bars come from: the
+// model as it is now (its sections by name, per element).
+struct SectionSource
+{
+    setup::Document document;
+    geom::Drawing drawing;
+    setup::MeshContext mesh;
 };
 
 // A result made ready to draw: a copy of the result (the analysis may
@@ -59,15 +79,33 @@ struct PreparedResult
     std::shared_ptr<const render::ResultScene> scene;
     std::shared_ptr<const std::vector<float>> values;
     double autoScale = 1.0;
+    // Feature 013: the diagram of a force (REQ-013-01, 04, 05) and the
+    // sections (REQ-013-07, 09), when asked for; the samples then have their
+    // frames.
+    std::shared_ptr<const render::DiagramScene> diagram;
+    core::FieldSamples diagramField;
+    std::vector<core::BarExtreme> extremes;
+    double diagramAutoScale = 1.0;
+    std::shared_ptr<const render::SectionScene> sections;
+    std::shared_ptr<const std::vector<float>> sectionValues;
 };
 
-// The work of the worker thread, without Qt: the whole result, or the
-// values of another quantity on the samples already made.
+// The work of the worker thread, without Qt: the whole result (with the
+// diagram of `diagram` and the sections of `sections`, if given), the
+// values of another quantity on the samples already made, another diagram,
+// or the sections. The last two need the frames of the samples
+// (hasFrames).
 [[nodiscard]] std::shared_ptr<const PreparedResult>
 prepareResult(std::shared_ptr<const setup::AnalysisResult> result, int mode,
-              core::ResultQuantity quantity);
+              core::ResultQuantity quantity, std::optional<core::ResultQuantity> diagram = {},
+              const SectionSource* sections = nullptr);
 [[nodiscard]] std::shared_ptr<const PreparedResult> revalueResult(const PreparedResult& prepared,
                                                                   core::ResultQuantity quantity);
+[[nodiscard]] std::shared_ptr<const PreparedResult>
+rediagramResult(const PreparedResult& prepared, std::optional<core::ResultQuantity> diagram);
+[[nodiscard]] std::shared_ptr<const PreparedResult> resectionResult(const PreparedResult& prepared,
+                                                                    const SectionSource& sections);
+[[nodiscard]] bool hasFrames(const PreparedResult& prepared) noexcept;
 
 class ResultView : public QObject
 {
@@ -91,9 +129,19 @@ public:
     // REQ-012-18: the point clicked, or none.
     void setQuery(std::optional<render::ResultPick> query);
 
+    // REQ-013-07, 09: the sections drawn with the result (View > Show
+    // Sections); made only while asked for, and only when the result is on
+    // the mesh of the model.
+    void setSectionsShown(bool shown);
+    [[nodiscard]] bool sectionsShown() const noexcept { return m_sectionsShown; }
+
     // For the tests (REQ-012-08, 13): the jobs started so far.
     [[nodiscard]] int sceneBuilds() const noexcept { return m_sceneBuilds; }
     [[nodiscard]] int valueBuilds() const noexcept { return m_valueBuilds; }
+    // REQ-013-04, 09: the diagrams and the sections made apart from a whole
+    // result.
+    [[nodiscard]] int diagramBuilds() const noexcept { return m_diagramBuilds; }
+    [[nodiscard]] int sectionBuilds() const noexcept { return m_sectionBuilds; }
     [[nodiscard]] const std::shared_ptr<const PreparedResult>& prepared() const noexcept
     {
         return m_prepared;
@@ -106,7 +154,13 @@ signals:
     void ready();
 
 private:
-    enum class Job : std::uint8_t { None, Values, Whole };
+    // What a job makes: flags, merged while one runs.
+    using Job = std::uint8_t;
+    static constexpr Job kNone = 0;
+    static constexpr Job kValues = 1;
+    static constexpr Job kDiagram = 2;
+    static constexpr Job kSections = 4;
+    static constexpr Job kWhole = 8;
 
     void resultsChanged();
     void modelChanged();
@@ -118,6 +172,14 @@ private:
     void updateSymbols();
     [[nodiscard]] const setup::AnalysisResult* chosen() const;
     [[nodiscard]] core::ResultQuantity quantityFor(const setup::AnalysisResult& result) const;
+    // Feature 013: the diagram wanted, the sections wanted (the result on
+    // the mesh of the model) and what of them the prepared result lacks.
+    [[nodiscard]] std::optional<core::ResultQuantity>
+    diagramFor(const setup::AnalysisResult& result) const;
+    [[nodiscard]] bool wantsSections(const setup::AnalysisResult& result) const;
+    [[nodiscard]] Job missing() const;
+    void sendDiagram();
+    void sendSections();
 
     ModelController* m_controller = nullptr;
     ResultSink* m_sink = nullptr;
@@ -127,10 +189,16 @@ private:
     std::shared_ptr<const PreparedResult> m_prepared;
     std::optional<render::ResultPick> m_query;
     std::uint64_t m_requestId = 0; // the last request: older jobs are dropped
-    Job m_pending = Job::None;
+    Job m_pending = kNone;
     int m_sceneBuilds = 0;
     int m_valueBuilds = 0;
+    int m_diagramBuilds = 0;
+    int m_sectionBuilds = 0;
     bool m_shown = false;
+    bool m_sectionsShown = false;
+    // What the sink has: the diagram and the sections of m_prepared.
+    const render::DiagramScene* m_diagramSent = nullptr;
+    const render::SectionScene* m_sectionsSent = nullptr;
     bool m_available = false;
     bool m_running = false;
 };

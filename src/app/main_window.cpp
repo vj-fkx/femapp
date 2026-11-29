@@ -875,6 +875,31 @@ void MainWindow::createResultDisplay()
                 m_viewport->setResultsShown(shown);
             }
         }
+        void setDiagramScene(std::shared_ptr<const render::DiagramScene> scene) override
+        {
+            if (m_viewport) {
+                m_viewport->setDiagramScene(std::move(scene));
+            }
+        }
+        void setDiagramDisplay(const render::DiagramDisplay& display) override
+        {
+            if (m_viewport) {
+                m_viewport->setDiagramDisplay(display);
+            }
+        }
+        void setSectionScene(std::shared_ptr<const render::SectionScene> scene,
+                             std::shared_ptr<const std::vector<float>> values) override
+        {
+            if (m_viewport) {
+                m_viewport->setSectionScene(std::move(scene), std::move(values));
+            }
+        }
+        void setSectionValues(std::shared_ptr<const std::vector<float>> values) override
+        {
+            if (m_viewport) {
+                m_viewport->setSectionValues(std::move(values));
+            }
+        }
 
     private:
         QPointer<render::Viewport> m_viewport;

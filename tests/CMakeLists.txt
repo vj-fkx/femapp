@@ -224,6 +224,7 @@ add_executable(bench_result_view perf/bench_result_view.cpp
     "${PROJECT_SOURCE_DIR}/src/app/result_view.cpp"
     "${PROJECT_SOURCE_DIR}/src/app/result_view.hpp"
     "${PROJECT_SOURCE_DIR}/src/app/section_geometry.cpp"
+    "${PROJECT_SOURCE_DIR}/src/app/section_outlines.cpp"
     "${PROJECT_SOURCE_DIR}/src/app/symbol_builder.cpp")
 set_target_properties(bench_result_view PROPERTIES AUTOMOC ON)
 target_include_directories(bench_result_view PRIVATE "${PROJECT_SOURCE_DIR}/src/app")

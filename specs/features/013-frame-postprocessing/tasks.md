@@ -197,7 +197,7 @@ Regras:
   cada um com as pontas da barra. A posição e os eixos do extremo saem de
   `placementAt`. O teste usa o pórtico 2×2 com uma carga uniforme nas vigas
   do último andar, para haver extremos no vão.
-- [ ] **T12** O `ResultView` com o diagrama e a seção do resultado:
+- [x] **T12** O `ResultView` com o diagrama e a seção do resultado:
   - o trabalho da thread pede `frames` quando preciso, faz a
     `DiagramScene`, os extremos e a `SectionScene` (contornos do
     documento, só se a malha do resultado é a do modelo);
@@ -206,6 +206,14 @@ Regras:
   - testes com a interface falsa (`ResultSink` ampliada) e contadores
     (AC-6).
   Arquivos: `result_view.*`, `test_result_view.cpp`. Cobre: 01, 04, 09.
+  *Feito:* os trabalhos viraram sinalizadores somados enquanto um roda
+  (valores, diagrama, seções, tudo); o primeiro diagrama ou as primeiras
+  seções refazem a amostragem, porque ela só tem `frames` quando
+  preciso. Os contornos saem de `setup::buildModel` + `geometryOf` sobre
+  uma cópia do documento, do desenho e da malha (`SectionSource`), na
+  thread. O `ResultSink` ganhou os quatro métodos, já ligados ao
+  `Viewport` na janela principal; o `bench_result_view` passou a compilar
+  `section_outlines.cpp`.
 - [ ] **T13** [P] O `SectionView` (a seção do modelo): o `setup::build`
   do caso ativo, `geometryOf`, a amostragem com `frames` e a
   `SectionScene` numa `QThread`, depois de cada mudança do modelo,

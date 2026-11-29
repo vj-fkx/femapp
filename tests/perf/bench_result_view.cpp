@@ -52,6 +52,12 @@ struct Sink : fem::app::ResultSink
     void setResultDisplay(const fem::render::ResultDisplay& /*display*/) override {}
     void setResultAnnotations(fem::render::ResultAnnotations /*annotations*/) override {}
     void setResultsShown(bool /*shown*/) override {}
+    void setDiagramScene(std::shared_ptr<const fem::render::DiagramScene> /*scene*/) override {}
+    void setDiagramDisplay(const fem::render::DiagramDisplay& /*display*/) override {}
+    void setSectionScene(std::shared_ptr<const fem::render::SectionScene> /*scene*/,
+                         std::shared_ptr<const std::vector<float>> /*values*/) override
+    {}
+    void setSectionValues(std::shared_ptr<const std::vector<float>> /*values*/) override {}
 };
 
 struct Timed

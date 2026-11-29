@@ -2,12 +2,17 @@
 
 #include "analysis_text.hpp"
 #include "model_controller.hpp"
+#include "section_outlines.hpp"
 #include "symbol_builder.hpp"
+
+#include <fem/core/bar_geometry.hpp>
 
 #include <QThread>
 #include <QUndoStack>
 
 #include <algorithm>
+#include <map>
+#include <string>
 #include <utility>
 #include <variant>
 
@@ -37,22 +42,86 @@ core::ResultFields fieldsFor(const setup::AnalysisResult& result, int mode)
     return {};
 }
 
+// REQ-013-01, 04, 05: the diagram of `force` (none: no diagram).
+void makeDiagram(PreparedResult& out, std::optional<core::ResultQuantity> force)
+{
+    out.diagram.reset();
+    out.diagramField = {};
+    out.extremes.clear();
+    out.diagramAutoScale = 1.0;
+    if (!force) {
+        return;
+    }
+    out.diagramField = core::sampleField(out.fields, *out.shape, *force);
+    out.extremes = core::barExtremes(out.fields, *out.shape, out.diagramField);
+    out.diagram = render::buildDiagramScene(*out.shape, out.diagramField);
+    out.diagramAutoScale = render::diagramAutoScale(*out.shape, out.diagramField);
+}
+
+// REQ-013-08: the outline of each bar of the samples, by the section of its
+// element in the model as it is now.
+std::vector<render::SectionOutline> outlinesOf(const SectionSource& source,
+                                               const core::ShapeSamples& shape)
+{
+    std::vector<render::SectionOutline> out(shape.bars.size());
+    const setup::BuildResult built =
+        setup::buildModel(source.document, source.drawing, source.mesh, {});
+    const auto geometry = core::geometryOf(built.model);
+    if (!geometry) {
+        return out;
+    }
+    std::map<std::string, render::SectionOutline> byName;
+    for (const core::Section& section : built.model.sections) {
+        byName.emplace(section.name, sectionOutline(section));
+    }
+    for (std::size_t b = 0; b < shape.bars.size(); ++b) {
+        const auto e = static_cast<std::size_t>(shape.bars[b].element);
+        if (e >= geometry->sections.size()) {
+            continue;
+        }
+        const auto found = byName.find(geometry->sections[e]);
+        if (found != byName.end()) {
+            out[b] = found->second;
+        }
+    }
+    return out;
+}
+
+// REQ-013-07, 09: the sections, colored by the quantity of the colors.
+void makeSections(PreparedResult& out, const SectionSource* source)
+{
+    out.sections.reset();
+    out.sectionValues.reset();
+    if (source == nullptr) {
+        return;
+    }
+    const std::vector<render::SectionOutline> outlines = outlinesOf(*source, *out.shape);
+    out.sections = render::buildSectionScene(*out.shape, outlines);
+    out.sectionValues = render::sectionValues(*out.sections, out.field);
+}
+
 } // namespace
 
 std::shared_ptr<const PreparedResult>
 prepareResult(std::shared_ptr<const setup::AnalysisResult> result, int mode,
-              core::ResultQuantity quantity)
+              core::ResultQuantity quantity, std::optional<core::ResultQuantity> diagram,
+              const SectionSource* sections)
 {
     auto out = std::make_shared<PreparedResult>();
     out->result = std::move(result);
     out->mode = mode;
     out->fields = fieldsFor(*out->result, mode);
-    auto shape = std::make_shared<core::ShapeSamples>(core::sampleShape(out->fields));
+    // REQ-013-02, 09: the frames only for the diagram or the sections.
+    const bool frames = diagram.has_value() || sections != nullptr;
+    auto shape = std::make_shared<core::ShapeSamples>(
+        core::sampleShape(out->fields, {.perBeam = 0, .threads = 0, .frames = frames}));
     out->field = core::sampleField(out->fields, *shape, quantity);
     out->autoScale = core::autoScale(*shape);
     out->scene = render::buildResultScene(*shape, out->result->mesh);
     out->values = render::segmentValues(*out->scene, out->field);
     out->shape = std::move(shape);
+    makeDiagram(*out, diagram);
+    makeSections(*out, sections);
     return out;
 }
 
@@ -62,7 +131,32 @@ std::shared_ptr<const PreparedResult> revalueResult(const PreparedResult& prepar
     auto out = std::make_shared<PreparedResult>(prepared);
     out->field = core::sampleField(out->fields, *out->shape, quantity);
     out->values = render::segmentValues(*out->scene, out->field);
+    // REQ-013-09: the sections take the colors of the new quantity.
+    if (out->sections) {
+        out->sectionValues = render::sectionValues(*out->sections, out->field);
+    }
     return out;
+}
+
+std::shared_ptr<const PreparedResult> rediagramResult(const PreparedResult& prepared,
+                                                      std::optional<core::ResultQuantity> diagram)
+{
+    auto out = std::make_shared<PreparedResult>(prepared);
+    makeDiagram(*out, diagram);
+    return out;
+}
+
+std::shared_ptr<const PreparedResult> resectionResult(const PreparedResult& prepared,
+                                                      const SectionSource& sections)
+{
+    auto out = std::make_shared<PreparedResult>(prepared);
+    makeSections(*out, &sections);
+    return out;
+}
+
+bool hasFrames(const PreparedResult& prepared) noexcept
+{
+    return prepared.shape && prepared.shape->axes.size() == prepared.shape->positions.size();
 }
 
 ResultView::ResultView(ModelController* controller, ResultSink* sink, QObject* parent)
@@ -87,6 +181,90 @@ core::ResultQuantity ResultView::quantityFor(const setup::AnalysisResult& result
     return shownQuantity(result, m_settings.quantity);
 }
 
+std::optional<core::ResultQuantity>
+ResultView::diagramFor(const setup::AnalysisResult& result) const
+{
+    return shownDiagram(result, m_settings);
+}
+
+bool ResultView::wantsSections(const setup::AnalysisResult& result) const
+{
+    // Design §5.7: the outlines of the model fit only its own mesh.
+    return m_sectionsShown && result.mesh && result.mesh == m_controller->mesh().mesh;
+}
+
+ResultView::Job ResultView::missing() const
+{
+    if (!m_prepared) {
+        return kWhole;
+    }
+    const setup::AnalysisResult& result = *m_prepared->result;
+    Job job = kNone;
+    if (quantityFor(result) != m_prepared->field.quantity) {
+        job |= kValues;
+    }
+    const std::optional<core::ResultQuantity> diagram = diagramFor(result);
+    if (diagram && (!m_prepared->diagram || m_prepared->diagramField.quantity != *diagram)) {
+        job |= kDiagram;
+    }
+    if (wantsSections(result) && !m_prepared->sections) {
+        job |= kSections;
+    }
+    if ((job & (kDiagram | kSections)) != 0 && !hasFrames(*m_prepared)) {
+        job = kWhole; // the samples need their frames
+    }
+    return job;
+}
+
+// REQ-013-01: the diagram wanted, if the prepared result has it.
+void ResultView::sendDiagram()
+{
+    const render::DiagramScene* wanted = nullptr;
+    if (m_prepared && m_prepared->diagram) {
+        const std::optional<core::ResultQuantity> diagram = diagramFor(*m_prepared->result);
+        if (diagram && m_prepared->diagramField.quantity == *diagram) {
+            wanted = m_prepared->diagram.get();
+        }
+    }
+    if (wanted != m_diagramSent) {
+        m_diagramSent = wanted;
+        m_sink->setDiagramScene(wanted != nullptr ? m_prepared->diagram : nullptr);
+    }
+}
+
+// REQ-013-07, 09: the sections of the result, while they are wanted.
+void ResultView::sendSections()
+{
+    if (!m_sectionsShown || !m_prepared) {
+        return; // the model's, if any (the SectionView), stay
+    }
+    const render::SectionScene* wanted =
+        wantsSections(*m_prepared->result) ? m_prepared->sections.get() : nullptr;
+    if (wanted != m_sectionsSent) {
+        m_sectionsSent = wanted;
+        m_sink->setSectionScene(wanted != nullptr ? m_prepared->sections : nullptr,
+                                wanted != nullptr ? m_prepared->sectionValues : nullptr);
+    }
+}
+
+void ResultView::setSectionsShown(bool shown)
+{
+    if (shown == m_sectionsShown) {
+        return;
+    }
+    m_sectionsShown = shown;
+    m_sectionsSent = nullptr; // the model's sections may have replaced them
+    if (!m_shown || !shown) {
+        return;
+    }
+    const Job job = missing();
+    if (job != kNone) {
+        request(job);
+    } else {
+        sendSections();
+    }
+}
+
 void ResultView::updateAvailability()
 {
     const bool available = chosen() != nullptr;
@@ -108,6 +286,12 @@ void ResultView::setShown(bool shown)
         return;
     }
     m_shown = shown;
+    // Hidden, the viewport keeps nothing of this result to draw.
+    m_diagramSent = nullptr;
+    m_sectionsSent = nullptr;
+    if (!shown) {
+        m_sink->setDiagramScene(nullptr);
+    }
     m_sink->setResultsShown(shown);
     updateSymbols();
     emit shownChanged(shown);
@@ -117,10 +301,17 @@ void ResultView::setShown(bool shown)
                           m_prepared->result->item == result->item &&
                           m_prepared->result->state == result->state &&
                           m_prepared->result->settings == result->settings;
-        if (same) {
+        if (!same) {
+            request(kWhole);
+        } else if (const Job job = missing(); job != kNone) {
+            sendDiagram();
+            sendSections();
             apply();
+            request(job);
         } else {
-            request(Job::Whole);
+            sendDiagram();
+            sendSections();
+            apply();
         }
     }
 }
@@ -135,7 +326,7 @@ void ResultView::showResult(setup::ItemId item, int mode)
     m_query.reset();
     updateAvailability();
     if (m_shown) {
-        request(Job::Whole);
+        request(kWhole);
     }
 }
 
@@ -149,12 +340,12 @@ void ResultView::setSettings(const ResultDisplaySettings& settings)
     if (reactions) {
         updateSymbols();
     }
-    // REQ-012-13: another quantity: the values only; the rest: uniforms
-    // and texts (REQ-012-08).
-    if (m_prepared && quantityFor(*m_prepared->result) != m_prepared->field.quantity) {
-        request(Job::Values);
-    } else {
-        apply();
+    // REQ-012-13: another quantity: the values only; REQ-013-04: another
+    // force: the diagram only; the rest: uniforms and texts (REQ-012-08).
+    sendDiagram();
+    apply();
+    if (const Job job = missing(); job != kNone) {
+        request(job);
     }
 }
 
@@ -179,7 +370,7 @@ void ResultView::resultsChanged()
                       m_prepared->result->settings == result->settings;
     if (!same) {
         m_query.reset();
-        request(Job::Whole);
+        request(kWhole);
     }
 }
 
@@ -192,12 +383,12 @@ void ResultView::modelChanged()
 
 void ResultView::request(Job job)
 {
-    if (job == Job::Values && !m_prepared) {
-        job = Job::Whole;
+    if (!m_prepared) {
+        job = kWhole;
     }
     ++m_requestId;
     if (m_running) {
-        m_pending = std::max(m_pending, job);
+        m_pending |= job;
         return;
     }
     start(job);
@@ -210,23 +401,52 @@ void ResultView::start(Job job)
         return;
     }
     const core::ResultQuantity quantity = quantityFor(*result);
+    const std::optional<core::ResultQuantity> diagram = diagramFor(*result);
     const std::uint64_t id = m_requestId;
     auto out = std::make_shared<std::shared_ptr<const PreparedResult>>();
+    if (!m_prepared || ((job & (kDiagram | kSections)) != 0 && !hasFrames(*m_prepared))) {
+        job = kWhole;
+    }
+    // REQ-013-07: the model as it is now, for the outlines.
+    std::shared_ptr<const SectionSource> sections;
+    if (wantsSections(*result) && ((job & kWhole) != 0 || (job & kSections) != 0)) {
+        auto source = std::make_shared<SectionSource>();
+        source->document = m_controller->document();
+        source->drawing = m_controller->drawing();
+        source->mesh = m_controller->mesh();
+        sections = std::move(source);
+    }
     QThread* thread = nullptr;
-    if (job == Job::Whole || !m_prepared) {
+    if ((job & kWhole) != 0) {
         ++m_sceneBuilds;
-        job = Job::Whole;
+        job = kWhole;
         // Shared: the analysis may replace it here while this runs.
         const std::shared_ptr<const setup::AnalysisResult> copy =
             m_controller->results().share(result->item);
         const int mode = m_mode;
-        thread = QThread::create(
-            [out, copy, mode, quantity] { *out = prepareResult(copy, mode, quantity); });
+        thread = QThread::create([out, copy, mode, quantity, diagram, sections] {
+            *out = prepareResult(copy, mode, quantity, diagram, sections.get());
+        });
     } else {
-        ++m_valueBuilds;
+        const bool values = (job & kValues) != 0;
+        const bool newDiagram = (job & kDiagram) != 0;
+        m_valueBuilds += values ? 1 : 0;
+        m_diagramBuilds += newDiagram ? 1 : 0;
+        m_sectionBuilds += sections ? 1 : 0;
         const std::shared_ptr<const PreparedResult> prepared = m_prepared;
-        thread = QThread::create(
-            [out, prepared, quantity] { *out = revalueResult(*prepared, quantity); });
+        thread = QThread::create([out, prepared, quantity, diagram, sections, values, newDiagram] {
+            std::shared_ptr<const PreparedResult> next = prepared;
+            if (values) {
+                next = revalueResult(*next, quantity);
+            }
+            if (newDiagram) {
+                next = rediagramResult(*next, diagram);
+            }
+            if (sections) {
+                next = resectionResult(*next, *sections);
+            }
+            *out = std::move(next);
+        });
     }
     m_running = true;
     // Queued: QThread::finished is emitted on the worker thread.
@@ -240,20 +460,34 @@ void ResultView::start(Job job)
 void ResultView::finished(std::uint64_t id, Job job, std::shared_ptr<const PreparedResult> prepared)
 {
     m_running = false;
-    const Job pending = std::exchange(m_pending, Job::None);
+    const Job pending = std::exchange(m_pending, kNone);
     // Older than the last request, or hidden meanwhile: dropped.
     if (id == m_requestId && prepared && m_shown) {
-        m_prepared = std::move(prepared);
-        if (job == Job::Whole) {
+        const std::shared_ptr<const PreparedResult> before = std::exchange(m_prepared, prepared);
+        if (job == kWhole) {
             m_sink->setResultScene(m_prepared->scene, m_prepared->values);
+            m_sectionsSent = nullptr;
             updateSymbols();
-        } else {
+        } else if ((job & kValues) != 0) {
             m_sink->setResultValues(m_prepared->values);
+            // REQ-013-09: the same sections, other values.
+            if (m_sectionsSent != nullptr && m_sectionsSent == m_prepared->sections.get() &&
+                (before == nullptr || before->sectionValues != m_prepared->sectionValues)) {
+                m_sink->setSectionValues(m_prepared->sectionValues);
+            }
         }
+        sendDiagram();
+        sendSections();
         apply();
+        // A change of the settings meanwhile: what is still missing.
+        if (const Job more = missing(); more != kNone && pending == kNone) {
+            ++m_requestId;
+            start(more);
+            return;
+        }
         emit ready();
     }
-    if (pending != Job::None) {
+    if (pending != kNone) {
         start(pending);
     }
 }
@@ -281,7 +515,25 @@ void ResultView::apply()
                                     analysisTypeName(result.settings.type));
     in.current = setup::ResultSet::isCurrent(result, m_controller->state());
     in.query = m_query;
-    m_sink->setResultAnnotations(annotationsFor(in));
+    render::ResultAnnotations annotations = annotationsFor(in);
+    // REQ-013-04, 05: the factor and the labels of the diagram.
+    const render::DiagramDisplay diagram =
+        diagramDisplayFor(m_settings, m_prepared->diagramAutoScale);
+    m_sink->setDiagramDisplay(diagram);
+    if (m_diagramSent != nullptr && diagram.labels) {
+        DiagramLabelInput labels;
+        labels.result = &result;
+        labels.fields = &m_prepared->fields;
+        labels.shape = m_prepared->shape.get();
+        labels.field = &m_prepared->diagramField;
+        labels.extremes = m_prepared->extremes;
+        labels.settings = m_settings;
+        labels.units = in.units;
+        for (render::ResultLabel& label : diagramAnnotations(labels)) {
+            annotations.labels.push_back(std::move(label));
+        }
+    }
+    m_sink->setResultAnnotations(std::move(annotations));
 }
 
 void ResultView::updateSymbols()
