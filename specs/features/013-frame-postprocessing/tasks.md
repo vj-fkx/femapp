@@ -136,13 +136,18 @@ Regras:
 
 ## Fase 3 — `render` na GPU e no viewport
 
-- [ ] **T08** A camada do diagrama: `DiagramLayer`, `diagram.vert/.frag`
+- [x] **T08** A camada do diagrama: `DiagramLayer`, `diagram.vert/.frag`
   (ponta × escala × valor × direção; duas cores translúcidas, contorno
   opaco; sem escrever profundidade), no `SceneRenderer`; teste de fumaça
   no backend `Null`, e a escala sem reenviar a geometria (contadores).
   Arquivos: `diagram_layer.hpp/.cpp`, `shaders/diagram.*`,
   `scene_renderer.*`, `render/CMakeLists.txt`, `test_scene_renderer.cpp`.
   Cobre: 04, 06, N03.
+  *Feito:* `DiagramDisplay` (escala e rótulos) em `result_display.hpp` e o
+  `DiagramFrame` no `FrameParams`; o diagrama é desenhado depois das barras
+  e do desenho, antes dos símbolos, com dois blocos de uniformes (o
+  preenchimento e o contorno). O backend `Null` grava os quadros; as
+  cores na tela ficam para o roteiro T16.
 - [ ] **T09** A camada da seção: `SectionLayer`, `section.vert/.frag`
   (centro + r + escala · (deslocamento + rotação × r); sombreado dos dois
   lados; cor pela textura da 012 ou a cor 1D), no `SceneRenderer`; teste de

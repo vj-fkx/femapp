@@ -8,6 +8,7 @@
 #include <fem/geom/commands.hpp>
 #include <fem/geom/drawing.hpp>
 #include <fem/render/camera.hpp>
+#include <fem/render/diagram_scene.hpp>
 #include <fem/render/mesh_scene.hpp>
 #include <fem/render/result_display.hpp>
 #include <fem/render/result_scene.hpp>
@@ -382,5 +383,86 @@ TEST_CASE("the result pass draws with the Null backend", "[render][renderer][res
     frame(display, &second, 2, true);
     CHECK(renderer.resultUploads().geometry == 1);
     CHECK(renderer.resultUploads().values == 2);
+    renderer.release();
+}
+
+// REQ-013-04, 06, NFR-013-03: the diagram pass records frames with the Null
+// backend; its scale is a uniform, so changing it sends nothing.
+TEST_CASE("the diagram pass draws with the Null backend", "[render][renderer][diagram]")
+{
+    ensureGuiApplication();
+    QRhiNullInitParams initParams;
+    const std::unique_ptr<QRhi> rhi(QRhi::create(QRhi::Null, &initParams));
+    REQUIRE(rhi != nullptr);
+    const QSize size(320, 240);
+    const std::unique_ptr<QRhiTexture> color(
+        rhi->newTexture(QRhiTexture::RGBA8, size, 1, QRhiTexture::RenderTarget));
+    REQUIRE(color->create());
+    const std::unique_ptr<QRhiRenderBuffer> depth(
+        rhi->newRenderBuffer(QRhiRenderBuffer::DepthStencil, size, 1));
+    REQUIRE(depth->create());
+    const std::unique_ptr<QRhiTextureRenderTarget> target(rhi->newTextureRenderTarget(
+        QRhiTextureRenderTargetDescription(QRhiColorAttachment(color.get()), depth.get())));
+    const std::unique_ptr<QRhiRenderPassDescriptor> renderPass(
+        target->newCompatibleRenderPassDescriptor());
+    target->setRenderPassDescriptor(renderPass.get());
+    REQUIRE(target->create());
+
+    fem::render::Camera camera;
+    camera.setViewportSize(size.width(), size.height());
+    fem::render::SceneRenderer renderer;
+    const bool initialized = renderer.initialize(rhi.get(), renderPass.get(), 1);
+    INFO(renderer.errorString().toStdString());
+    REQUIRE(initialized);
+
+    // Two bars, three samples each, with their frames and a force.
+    using Vec = Eigen::Vector3d;
+    fem::core::ShapeSamples shape;
+    shape.bars = {{.element = 0, .first = 0, .count = 3}, {.element = 1, .first = 3, .count = 3}};
+    for (const double x : {0.0, 1.0, 2.0, 0.0, 1.0, 2.0}) {
+        shape.stations.push_back({.x = x, .side = fem::core::Side::After, .node = -1});
+        shape.axes.emplace_back(Eigen::Matrix3d::Identity());
+        shape.rotations.emplace_back(Vec::Zero());
+    }
+    shape.positions = {Vec(0, 0, 0), Vec(1, 0, 0), Vec(2, 0, 0),
+                       Vec(2, 0, 0), Vec(2, 1, 0), Vec(2, 2, 0)};
+    shape.displacements.assign(6, Vec::Zero());
+    shape.bounds = {.min = Vec(0, 0, 0), .max = Vec(2, 2, 0), .empty = false};
+    fem::core::FieldSamples field;
+    field.quantity = fem::core::ResultQuantity::Mz;
+    field.values = {0.0, 5.0, -3.0, -3.0, 1.0, 4.0};
+    const auto scene = fem::render::buildDiagramScene(shape, field);
+    REQUIRE_FALSE(scene->triangles().empty());
+
+    const auto frame = [&](double scale, const fem::render::DiagramScene* drawn) {
+        QRhiCommandBuffer* commandBuffer = nullptr;
+        REQUIRE(rhi->beginOffscreenFrame(&commandBuffer) == QRhi::FrameOpSuccess);
+        const bool rendered = renderer.render(
+            commandBuffer, target.get(),
+            {.camera = &camera,
+             .pixelSize = size,
+             .devicePixelRatio = 1.0,
+             .showGrid = true,
+             .showAxes = false,
+             .mesh = {},
+             .drawing = {},
+             .symbols = {},
+             .results = {},
+             .resultsShown = false,
+             .diagram = {
+                 .scene = drawn, .version = 1, .display = {.scale = scale, .labels = true}}});
+        INFO(renderer.errorString().toStdString());
+        CHECK(rendered);
+        CHECK(rhi->endOffscreenFrame() == QRhi::FrameOpSuccess);
+    };
+    frame(0.1, scene.get());
+    CHECK(renderer.diagramUploads() == 1);
+    frame(0.5, scene.get());
+    frame(2.0, scene.get());
+    CHECK(renderer.diagramUploads() == 1);
+    // None, then the same scene again: sent again (the layer keeps none).
+    frame(1.0, nullptr);
+    frame(1.0, scene.get());
+    CHECK(renderer.diagramUploads() == 2);
     renderer.release();
 }

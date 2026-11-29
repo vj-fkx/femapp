@@ -39,6 +39,14 @@ struct ResultDisplay
     bool playing = false;
 };
 
+// Feature 013 (REQ-013-04, 05): how a force diagram is drawn: the factor of
+// its ordinates (a uniform) and whether its values are written.
+struct DiagramDisplay
+{
+    double scale = 1.0;
+    bool labels = true;
+};
+
 // REQ-012-15: the factor drawn `seconds` after the animation started: the
 // factor itself when it does not play; 0 to f, f (1 - cos(2 pi t / T)) / 2,
 // for Static; -f to f, f sin(2 pi t / T), for Mode.

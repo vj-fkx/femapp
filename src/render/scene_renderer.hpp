@@ -1,5 +1,6 @@
 #pragma once
 
+#include "diagram_layer.hpp"
 #include "drawing_gpu.hpp"
 #include "mesh_gpu.hpp"
 #include "result_layer.hpp"
@@ -39,6 +40,8 @@ struct FrameParams
     // drawn instead of the mesh.
     ResultFrame results;
     bool resultsShown = false;
+    // REQ-013-01: the diagram of a force over the bars, if any.
+    DiagramFrame diagram{};
 };
 
 // Owns the GPU resources of the viewport and draws a frame into any render
@@ -74,6 +77,8 @@ public:
     {
         return m_results.uploads();
     }
+    // REQ-013-04: the diagram scenes sent so far.
+    [[nodiscard]] int diagramUploads() const noexcept { return m_diagram.uploads(); }
 
 private:
     [[nodiscard]] bool createGrid(QRhiRenderPassDescriptor* renderPass, int sampleCount,
@@ -91,6 +96,7 @@ private:
     DrawingGpu m_drawing;
     SymbolLayer m_symbols;
     ResultLayer m_results;
+    DiagramLayer m_diagram;
     QString m_error;
     // Uploads of static data recorded by initialize(), submitted with the
     // first frame. Owned by the QRhi until then.

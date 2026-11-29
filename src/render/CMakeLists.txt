@@ -9,6 +9,8 @@ femapp_add_module(render
         backend.cpp
         camera.cpp
         colormap.cpp
+        diagram_layer.cpp
+        diagram_layer.hpp
         diagram_scene.cpp
         drawing_gpu.cpp
         drawing_gpu.hpp
@@ -60,6 +62,8 @@ qt_add_shaders(fem_render "fem_render_shaders"
     PREFIX "/fem/render"
     GLSL "300es,330"
     FILES
+        shaders/diagram.vert
+        shaders/diagram.frag
         shaders/grid.vert
         shaders/grid.frag
         shaders/gizmo.vert
