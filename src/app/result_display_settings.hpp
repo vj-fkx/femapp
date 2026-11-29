@@ -16,6 +16,7 @@
 
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <vector>
 
 namespace fem::app {
@@ -39,6 +40,13 @@ struct ResultDisplaySettings
     bool extremes = true;  // REQ-012-17
     bool playing = false;  // REQ-012-15
     double period = 2.0;   // seconds per cycle
+    // Feature 013: the force whose diagram is drawn (REQ-013-01), the factor
+    // of its ordinates (REQ-013-04: Automatic or User) and its values
+    // (REQ-013-05).
+    std::optional<core::ResultQuantity> diagram;
+    ScaleMode diagramScaleMode = ScaleMode::Automatic;
+    double diagramUserScale = 1.0;
+    bool diagramLabels = true;
 };
 
 // REQ-012-09: the quantities a result offers (a buckling mode: the
@@ -91,6 +99,35 @@ struct AnnotationInput
 // and its factor, the warning), and the labels: the query, the extremes
 // and the reactions of the supported nodes, each as the user chose.
 [[nodiscard]] render::ResultAnnotations annotationsFor(const AnnotationInput& in);
+
+// REQ-013-01: the force whose diagram is drawn: the one chosen, if it is a
+// force and the result is not a buckling mode.
+[[nodiscard]] std::optional<core::ResultQuantity>
+shownDiagram(const setup::AnalysisResult& result, const ResultDisplaySettings& settings);
+
+// REQ-013-04, 05: the factor (automatic or the user's) and the labels.
+[[nodiscard]] render::DiagramDisplay diagramDisplayFor(const ResultDisplaySettings& settings,
+                                                       double autoScale);
+
+// REQ-013-05 (design §5.6): what the labels of a diagram are made from:
+// `shape` with its frames, `field` the force of the diagram and `extremes`
+// its barExtremes.
+struct DiagramLabelInput
+{
+    const setup::AnalysisResult* result = nullptr;
+    const core::ResultFields* fields = nullptr;
+    const core::ShapeSamples* shape = nullptr;
+    const core::FieldSamples* field = nullptr;
+    std::span<const core::BarExtreme> extremes;
+    ResultDisplaySettings settings;
+    setup::UnitSystem units = setup::UnitSystem::NewtonMetre;
+};
+
+// Diagram labels at the tips of the ordinates: the values at the two ends
+// of each bar, and the extremes inside them with "x = ..."; each with the
+// ends of its bar. None in a buckling mode, without a diagram or with its
+// labels off.
+[[nodiscard]] std::vector<render::ResultLabel> diagramAnnotations(const DiagramLabelInput& in);
 
 // The static result of a linear or second-order result; nothing for a
 // buckling one.

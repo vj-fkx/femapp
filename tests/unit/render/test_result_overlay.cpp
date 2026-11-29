@@ -12,6 +12,7 @@
 #include <cmath>
 #include <cstddef>
 #include <optional>
+#include <utility>
 #include <vector>
 
 using fem::render::ResultLabel;
@@ -36,7 +37,8 @@ QSizeF fixedSize(const QString& /*text*/)
 ResultLabel label(ResultLabel::Kind kind, const Vec& at, const QString& text,
                   const Vec& displacement = Vec::Zero())
 {
-    return ResultLabel{.kind = kind, .at = at, .displacement = displacement, .text = text};
+    return ResultLabel{
+        .kind = kind, .at = at, .displacement = displacement, .text = text, .bar = {}};
 }
 
 std::vector<std::size_t> indices(const std::vector<fem::render::PlacedLabel>& placed)
@@ -111,4 +113,24 @@ TEST_CASE("where the labels of a diagram go", "[render][result][overlay][diagram
     // By default the diagram is not scaled.
     const auto unscaled = fem::render::placeLabels(labels, 10.0, toPixel, fixedSize, view);
     CHECK(unscaled.back().anchor == QPointF(400.0, 350.0));
+}
+
+// REQ-013-05: the label of a bar shorter than 40 px on the screen, or with
+// an end behind the camera, is left out.
+TEST_CASE("the labels of the short bars of a diagram", "[render][result][overlay][diagram]")
+{
+    using Kind = ResultLabel::Kind;
+    const QSizeF view(800.0, 600.0);
+    std::vector<ResultLabel> labels = {
+        label(Kind::Diagram, Vec(1.0, 1.0, 0.0), "short"),
+        label(Kind::Diagram, Vec(4.0, 4.0, 0.0), "long"),
+        label(Kind::Diagram, Vec(6.0, 1.0, 0.0), "behind"),
+        label(Kind::Reaction, Vec(1.0, 5.0, 0.0), "no bar"),
+    };
+    // 0.39 and 0.41 world units: 39 and 41 pixels.
+    labels[0].bar = std::pair{Vec(1.0, 1.0, 0.0), Vec(1.39, 1.0, 0.0)};
+    labels[1].bar = std::pair{Vec(4.0, 4.0, 0.0), Vec(4.41, 4.0, 0.0)};
+    labels[2].bar = std::pair{Vec(6.0, 1.0, 0.0), Vec(7.0, 1.0, -1.0)};
+    const auto placed = fem::render::placeLabels(labels, 1.0, toPixel, fixedSize, view);
+    CHECK(indices(placed) == std::vector<std::size_t>{3, 1});
 }

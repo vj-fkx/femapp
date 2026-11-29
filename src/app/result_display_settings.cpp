@@ -9,6 +9,7 @@
 #include <cmath>
 #include <cstddef>
 #include <iterator>
+#include <utility>
 #include <variant>
 
 namespace fem::app {
@@ -179,6 +180,93 @@ render::ResultDisplay displayFor(const ResultDisplaySettings& settings,
     return display;
 }
 
+std::optional<ResultQuantity> shownDiagram(const setup::AnalysisResult& result,
+                                           const ResultDisplaySettings& settings)
+{
+    if (!settings.diagram || !core::isForce(*settings.diagram) || isBuckling(result)) {
+        return std::nullopt;
+    }
+    return settings.diagram;
+}
+
+render::DiagramDisplay diagramDisplayFor(const ResultDisplaySettings& settings, double autoScale)
+{
+    return {.scale = settings.diagramScaleMode == ScaleMode::User ? settings.diagramUserScale
+                                                                  : autoScale,
+            .labels = settings.diagramLabels};
+}
+
+std::vector<render::ResultLabel> diagramAnnotations(const DiagramLabelInput& in)
+{
+    std::vector<render::ResultLabel> out;
+    if (in.result == nullptr || in.fields == nullptr || in.shape == nullptr ||
+        in.field == nullptr || !in.settings.diagramLabels) {
+        return out;
+    }
+    const std::optional<ResultQuantity> force = shownDiagram(*in.result, in.settings);
+    const core::ShapeSamples& shape = *in.shape;
+    if (!force || in.field->quantity != *force || shape.axes.size() != shape.positions.size() ||
+        in.field->values.size() != shape.positions.size()) {
+        return out;
+    }
+    const core::DiagramAxis axis = core::diagramAxis(*force);
+    const QString unit = unitText(*force, in.units, false);
+    const auto ordinate = [&](const Eigen::Matrix3d& axes, double value) -> Eigen::Vector3d {
+        return value * axis.sign * axes.col(axis.axis);
+    };
+    // The ends of each bar, and where its samples are.
+    std::vector<std::pair<Eigen::Vector3d, Eigen::Vector3d>> ends;
+    const auto elements =
+        in.fields->mesh ? static_cast<std::size_t>(in.fields->mesh->elementCount()) : 0;
+    std::vector<std::size_t> barOf(elements, shape.bars.size());
+    ends.reserve(shape.bars.size());
+    for (const core::SampledBar& bar : shape.bars) {
+        if (bar.count == 0) {
+            ends.emplace_back();
+            continue;
+        }
+        const std::size_t first = bar.first;
+        const std::size_t last = first + bar.count - 1;
+        const auto span = std::pair{shape.positions[first], shape.positions[last]};
+        const auto e = static_cast<std::size_t>(bar.element);
+        if (e < barOf.size()) {
+            barOf[e] = ends.size();
+        }
+        ends.push_back(span);
+        for (const std::size_t k : {first, last}) {
+            const double value = in.field->values[k];
+            if (!std::isfinite(value)) {
+                continue;
+            }
+            out.push_back({.kind = render::ResultLabel::Kind::Diagram,
+                           .at = shape.positions[k],
+                           .displacement = ordinate(shape.axes[k], value),
+                           .text = formatResult(value) + unit,
+                           .bar = span});
+        }
+    }
+    // The extremes inside the bars (REQ-013-05: where the core has them).
+    for (const core::BarExtreme& extreme : in.extremes) {
+        const auto e = static_cast<std::size_t>(extreme.element);
+        if (e >= barOf.size() || barOf[e] >= ends.size() || e >= in.fields->beams.size()) {
+            continue;
+        }
+        const std::optional<core::BeamResult>& beam = in.fields->beams[e];
+        if (!beam.has_value()) {
+            continue;
+        }
+        const core::BeamPlacement placement = beam->placementAt(extreme.at.x);
+        out.push_back({.kind = render::ResultLabel::Kind::Diagram,
+                       .at = placement.position,
+                       .displacement = ordinate(placement.axes, extreme.value),
+                       .text = QStringLiteral("%1%2\nx = %3 %4")
+                                   .arg(formatResult(extreme.value), unit,
+                                        formatResult(extreme.at.x), lengthText(in.units)),
+                       .bar = ends[barOf[e]]});
+    }
+    return out;
+}
+
 const core::StaticResult* staticOf(const setup::AnalysisResult& result)
 {
     if (const auto* linear = std::get_if<core::StaticResult>(&result.data)) {
@@ -257,7 +345,8 @@ render::ResultAnnotations annotationsFor(const AnnotationInput& in)
         out.labels.push_back({.kind = render::ResultLabel::Kind::Query,
                               .at = core::positionAt(*in.fields, pick.element, station),
                               .displacement = u,
-                              .text = lines.join(QLatin1Char('\n'))});
+                              .text = lines.join(QLatin1Char('\n')),
+                              .bar = {}});
     }
 
     // REQ-012-17: the extremes of the quantity colored.
@@ -278,7 +367,8 @@ render::ResultAnnotations annotationsFor(const AnnotationInput& in)
                  .displacement = in.shape->displacements[sample],
                  .text = QStringLiteral("%1 %2 = %3%4\n%5")
                              .arg(label, name, formatResult(extreme.value), unit,
-                                  whereText(mesh, element, station, station.node, in.units))});
+                                  whereText(mesh, element, station, station.node, in.units)),
+                 .bar = {}});
         }
     }
 
@@ -333,7 +423,8 @@ render::ResultAnnotations annotationsFor(const AnnotationInput& in)
                                   .displacement = n < solved->displacements.size()
                                                       ? solved->displacements[n]
                                                       : Eigen::Vector3d::Zero(),
-                                  .text = lines.join(QLatin1Char('\n'))});
+                                  .text = lines.join(QLatin1Char('\n')),
+                                  .bar = {}});
         }
     }
     return out;

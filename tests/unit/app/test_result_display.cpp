@@ -14,6 +14,7 @@
 #include <cmath>
 #include <optional>
 #include <stdexcept>
+#include <utility>
 #include <variant>
 #include <vector>
 
@@ -161,10 +162,23 @@ const s::AnalysisResult& got(const Shown& a)
     return *a.result;
 }
 
-void show(Shown& a, s::AnalysisType type, ResultQuantity quantity)
+void show(Shown& a, s::AnalysisType type, ResultQuantity quantity, bool spanLoad = false)
 {
     fem::setup::test::drawFrame(a.frame);
     fem::setup::test::prepare(a.setup, a.frame);
+    if (spanLoad) {
+        // A uniform load on the beams of the top floor: extremes in the span.
+        s::Document& d = a.setup.document;
+        fem::setup::test::added(
+            d, s::addItem(
+                   d, s::LoadItem{
+                          .id = {},
+                          .loadCase = a.setup.loadCase,
+                          .targets = fem::setup::test::entities({a.frame.bars[8], a.frame.bars[9]}),
+                          .action = fem::core::DistributedLoad{.elements = {},
+                                                               .startValue = {0.0, -6.0, 0.0},
+                                                               .endValue = {0.0, -6.0, 0.0}}}));
+    }
     s::AnalysisSettings settings;
     settings.type = type;
     a.setup.document.apply(s::changeAnalysis(a.setup.document, settings));
@@ -180,7 +194,7 @@ void show(Shown& a, s::AnalysisType type, ResultQuantity quantity)
         REQUIRE(solved != nullptr);
         a.fields = fem::core::fieldsOf(*solved);
     }
-    a.shape = fem::core::sampleShape(a.fields, {.perBeam = 5, .threads = 0});
+    a.shape = fem::core::sampleShape(a.fields, {.perBeam = 5, .threads = 0, .frames = true});
     a.field = fem::core::sampleField(a.fields, a.shape, quantity);
 }
 
@@ -361,4 +375,104 @@ TEST_CASE("the query of a point of a result", "[app][result][display]")
     REQUIRE(node.size() == 1);
     CHECK(node.front().text.startsWith(QStringLiteral("node %1").arg(
         got(a).mesh->nodeId(got(a).mesh->elementNodes(bar.element)[0]))));
+}
+
+// REQ-013-01: the diagram of a force, none of another quantity or in a
+// buckling mode; its factor, automatic or the user's.
+TEST_CASE("the diagram options of a result", "[app][result][display][diagram]")
+{
+    fem::app::ResultDisplaySettings settings;
+    const s::AnalysisResult linear = resultOf(s::AnalysisType::Linear);
+    const s::AnalysisResult second = resultOf(s::AnalysisType::SecondOrder);
+    const s::AnalysisResult buckling = resultOf(s::AnalysisType::Buckling);
+    CHECK_FALSE(fem::app::shownDiagram(linear, settings).has_value());
+    settings.diagram = ResultQuantity::Mz;
+    CHECK(fem::app::shownDiagram(linear, settings) == ResultQuantity::Mz);
+    CHECK(fem::app::shownDiagram(second, settings) == ResultQuantity::Mz);
+    CHECK_FALSE(fem::app::shownDiagram(buckling, settings).has_value());
+    settings.diagram = ResultQuantity::Uy;
+    CHECK_FALSE(fem::app::shownDiagram(linear, settings).has_value());
+
+    CHECK(fem::app::diagramDisplayFor(settings, 0.25).scale == 0.25);
+    settings.diagramScaleMode = fem::app::ScaleMode::User;
+    settings.diagramUserScale = 3.0;
+    settings.diagramLabels = false;
+    const fem::render::DiagramDisplay user = fem::app::diagramDisplayFor(settings, 0.25);
+    CHECK(user.scale == 3.0);
+    CHECK_FALSE(user.labels);
+}
+
+// REQ-013-05: the labels of the diagram of the 2x2 frame: the values at the
+// ends of each bar and the extremes of barExtremes, with the units of the
+// document, at the tips of the ordinates, each with its bar.
+TEST_CASE("the labels of a force diagram", "[app][result][display][diagram]")
+{
+    using Kind = fem::render::ResultLabel::Kind;
+    Shown a;
+    show(a, s::AnalysisType::Linear, ResultQuantity::Mz, true);
+    const auto extremes = fem::core::barExtremes(a.fields, a.shape, a.field);
+    REQUIRE_FALSE(extremes.empty()); // the loaded beams
+    fem::app::DiagramLabelInput in;
+    in.result = &got(a);
+    in.fields = &a.fields;
+    in.shape = &a.shape;
+    in.field = &a.field;
+    in.extremes = extremes;
+    in.settings.diagram = ResultQuantity::Mz;
+    in.units = a.setup.document.units();
+    const auto labels = fem::app::diagramAnnotations(in);
+    REQUIRE(labels.size() == 2 * a.shape.bars.size() + extremes.size());
+    const QString unit = QStringLiteral(" ") + unitOf(a, s::quantity::kMoment);
+    const fem::core::DiagramAxis axis = fem::core::diagramAxis(ResultQuantity::Mz);
+    std::size_t i = 0;
+    for (const fem::core::SampledBar& bar : a.shape.bars) {
+        const std::size_t first = bar.first;
+        const std::size_t last = first + bar.count - 1;
+        for (const std::size_t k : {first, last}) {
+            const fem::render::ResultLabel& l = labels.at(i++);
+            const double value = a.field.values[k];
+            CHECK(l.kind == Kind::Diagram);
+            CHECK(l.at == a.shape.positions[k]);
+            CHECK((l.displacement - value * axis.sign * a.shape.axes[k].col(axis.axis)).norm() <=
+                  1e-12 * (1.0 + std::abs(value)));
+            CHECK(l.text == fem::app::formatResult(value) + unit);
+            const auto ends = l.bar.value_or(
+                std::pair{Eigen::Vector3d::Constant(NAN), Eigen::Vector3d::Constant(NAN)});
+            CHECK(ends.first == a.shape.positions[first]);
+            CHECK(ends.second == a.shape.positions[last]);
+        }
+    }
+    for (const fem::core::BarExtreme& extreme : extremes) {
+        const fem::render::ResultLabel& l = labels.at(i++);
+        CAPTURE(l.text.toStdString());
+        CHECK(l.kind == Kind::Diagram);
+        CHECK(l.text == QStringLiteral("%1%2\nx = %3 %4")
+                            .arg(fem::app::formatResult(extreme.value), unit,
+                                 fem::app::formatResult(extreme.at.x),
+                                 unitOf(a, s::quantity::kLength)));
+        CHECK((l.at - fem::core::positionAt(a.fields, extreme.element, extreme.at)).norm() <=
+              1e-12);
+        CHECK(std::abs(l.displacement.norm() - std::abs(extreme.value)) <=
+              1e-12 * (1.0 + std::abs(extreme.value)));
+        CHECK(l.bar.has_value());
+    }
+    // A sagging beam: its largest moment inside, beyond those at its ends.
+    const auto inside = std::ranges::max_element(
+        extremes, {}, [](const fem::core::BarExtreme& e) { return std::abs(e.value); });
+    CHECK(inside->at.x > 0.0);
+
+    // Off, no diagram, another quantity or a buckling mode: none.
+    fem::app::DiagramLabelInput off = in;
+    off.settings.diagramLabels = false;
+    CHECK(fem::app::diagramAnnotations(off).empty());
+    off = in;
+    off.settings.diagram.reset();
+    CHECK(fem::app::diagramAnnotations(off).empty());
+    off = in;
+    off.settings.diagram = ResultQuantity::Vy;
+    CHECK(fem::app::diagramAnnotations(off).empty());
+    const s::AnalysisResult buckling = resultOf(s::AnalysisType::Buckling);
+    off = in;
+    off.result = &buckling;
+    CHECK(fem::app::diagramAnnotations(off).empty());
 }

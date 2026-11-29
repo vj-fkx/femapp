@@ -135,6 +135,9 @@ sectionValues(const SectionScene& scene, const core::FieldSamples& field); // pe
 struct DiagramDisplay { double scale = 1.0; bool labels = true; };
 // ResultLabel::Kind gains Diagram (after Reaction in priority); its
 // displacement is the ordinate, scaled by the diagram's factor.
+// ResultLabel gains std::optional<std::pair<Vector3d, Vector3d>> bar: the
+// ends of the bar of a Diagram label (original, global); placeLabels omits
+// the label when the bar is shorter than kMinDiagramBarPx = 40 on screen.
 
 // ---- render/viewport.hpp (alterado) --------------------------------------
 void setDiagramScene(std::shared_ptr<const DiagramScene> scene); // nullptr: none
@@ -247,7 +250,7 @@ O pórtico de 10⁵ barras em I (3 anéis de 4 pontos) já precisa de 10⁵ × 2
 
 A posição é a ponta da ordenada. O `ResultLabel` leva a base em `at` e a ordenada sem escala em `displacement`, e a sobreposição a escala pelo fator do diagrama.
 
-Um rótulo de barra com menos de 40 px na tela é omitido, junto com os que se sobrepõem (a regra da 012). A prioridade fica abaixo das reações.
+Um rótulo de barra com menos de 40 px na tela é omitido, junto com os que se sobrepõem (a regra da 012). Como o tamanho na tela muda com a câmera, a regra fica no `placeLabels` (render), a cada quadro: o `ResultLabel` leva as pontas da barra em `bar`, e o rótulo sai quando a projeção delas tem menos de `kMinDiagramBarPx` ou uma delas está atrás da câmera. A prioridade fica abaixo das reações.
 
 ### 5.7 Fluxo e escolhas da interface
 
@@ -294,7 +297,8 @@ Mudança do modelo ─► SectionView: QThread: build → geometryOf → sampleS
 | `sectionOutline`: retângulo girado 30°, I, tubo, polígono com furo, genérica | unitário (app) | REQ-013-08, AC-5 | 1e−12 |
 | `buildSectionScene`: vértices de um retângulo extrudado; arco; tampas; orçamento → simplificado → linhas | unitário (render) | REQ-013-08, 10, AC-5, AC-7 | 1e−6 (float) |
 | Quadros com as duas camadas no backend `Null`; escala, grandeza e faixas sem reenviar a geometria | fumaça (render) | REQ-013-04, 09, NFR-013-03, AC-6 | contadores |
-| `diagramAnnotations`: pontas e extremos com unidade; omissão das barras pequenas | unitário (app) | REQ-013-05 | texto |
+| `diagramAnnotations`: pontas e extremos com unidade e as pontas da barra | unitário (app) | REQ-013-05 | texto |
+| `placeLabels`: rótulo de diagrama de barra curta na tela omitido, de barra longa mantido | unitário (render) | REQ-013-05 | exato |
 | `bench_diagrams`: diagrama do pórtico de 10⁵ barras, tempo e maior intervalo do laço | benchmark | NFR-013-01, AC-9 | ≤ 2 s, ≤ 100 ms |
 | Roteiro manual | manual | AC-8, NFR-013-01, 02 | 30 FPS |
 

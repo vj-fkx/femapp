@@ -1,5 +1,7 @@
 #include <fem/render/result_display.hpp>
 
+#include <QLineF>
+
 #include <algorithm>
 #include <cmath>
 #include <numbers>
@@ -46,6 +48,13 @@ placeLabels(std::span<const ResultLabel> labels, double scale,
     std::vector<PlacedLabel> placed;
     for (const std::size_t i : order) {
         const ResultLabel& label = labels[i];
+        if (label.bar) {
+            const std::optional<QPointF> start = project(label.bar->first);
+            const std::optional<QPointF> end = project(label.bar->second);
+            if (!start || !end || QLineF(*start, *end).length() < kMinDiagramBarPx) {
+                continue;
+            }
+        }
         const double factor = label.kind == ResultLabel::Kind::Diagram ? diagramScale : scale;
         const std::optional<QPointF> anchor = project(label.at + factor * label.displacement);
         if (!anchor || !screen.contains(*anchor)) {

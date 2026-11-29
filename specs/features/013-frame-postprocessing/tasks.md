@@ -178,16 +178,25 @@ Regras:
 
 ## Fase 4 — App
 
-- [ ] **T11** As opções e os rótulos do diagrama:
+- [x] **T11** As opções e os rótulos do diagrama:
   - `ResultDisplaySettings`: o esforço do diagrama, a escala (Auto, User)
     e os rótulos;
   - `diagramAnnotations`: pontas e extremos com a unidade do documento e
-    "x = …"; omite as barras com menos de 40 px; nenhum diagrama na
-    flambagem;
+    "x = …" e as pontas da barra em `ResultLabel::bar`; nenhum diagrama
+    na flambagem;
+  - `placeLabels` omite o rótulo de diagrama cuja barra tem menos de
+    `kMinDiagramBarPx` (40 px) na tela (mudança aprovada no design §5.6);
   - testes com o pórtico 2×2 (valores, unidades, extremos do
-    `barExtremes`).
-  Arquivos: `result_display_settings.*`, `test_result_display.cpp`.
+    `barExtremes`) e da disposição com barra curta e longa.
+  Arquivos: `result_display_settings.*`, `test_result_display.cpp`,
+  `result_display.hpp/.cpp`, `test_result_overlay.cpp`.
   Cobre: 01, 05.
+  *Feito:* `shownDiagram` (um esforço, nunca na flambagem),
+  `diagramDisplayFor` e `diagramAnnotations`: o valor nas pontas de cada
+  barra e os extremos de `barExtremes` com "x = …", na ponta da ordenada,
+  cada um com as pontas da barra. A posição e os eixos do extremo saem de
+  `placementAt`. O teste usa o pórtico 2×2 com uma carga uniforme nas vigas
+  do último andar, para haver extremos no vão.
 - [ ] **T12** O `ResultView` com o diagrama e a seção do resultado:
   - o trabalho da thread pede `frames` quando preciso, faz a
     `DiagramScene`, os extremos e a `SectionScene` (contornos do

@@ -65,7 +65,12 @@ struct ResultLabel
     Eigen::Vector3d at = Eigen::Vector3d::Zero();           // original, global
     Eigen::Vector3d displacement = Eigen::Vector3d::Zero(); // moved with the shape
     QString text;                                           // lines apart by '\n'
+    // REQ-013-05 (design 013 §5.6): the ends of the bar of a Diagram label
+    // (original, global); the label is left out while the bar is shorter
+    // than kMinDiagramBarPx on the screen.
+    std::optional<std::pair<Eigen::Vector3d, Eigen::Vector3d>> bar;
 };
+inline constexpr double kMinDiagramBarPx = 40.0;
 
 struct ResultLegend
 {
@@ -93,7 +98,9 @@ struct ResultAnnotations
 // box above and to the right of it. By kind (Query, Extreme, Reaction,
 // Diagram), then in order; a label whose point is off the view, or whose
 // box would cover one placed before, is left out. REQ-013-05: a Diagram
-// label is moved by diagramScale x displacement.
+// label is moved by diagramScale x displacement; a label with a bar is left
+// out when the bar is shorter than kMinDiagramBarPx on the screen or one of
+// its ends is behind the camera.
 struct PlacedLabel
 {
     std::size_t index = 0; // in the labels given
