@@ -143,3 +143,58 @@ TEST_CASE("the options bar follows the result chosen", "[app][widgets][result]")
     CHECK(quantity->currentText() == QStringLiteral("|u|"));
     CHECK(bar.settings().quantity == ResultQuantity::Mz);
 }
+
+// REQ-013-01, 04, 05: the force diagram, its factor and its values; none in
+// a buckling mode.
+TEST_CASE("the diagram options of the result display", "[app][widgets][result][diagram]")
+{
+    ensureApplication();
+    ResultDisplayBar bar;
+    auto* diagram = child<QComboBox>(bar, "diagram");
+    auto* mode = child<QComboBox>(bar, "diagramScaleMode");
+    auto* user = child<QDoubleSpinBox>(bar, "diagramUserScale");
+    auto* labels = child<QCheckBox>(bar, "diagramLabels");
+    CHECK(diagram->count() == 7); // None, N, Vy, Vz, T, My, Mz
+    CHECK(diagram->currentText() == QStringLiteral("None"));
+    CHECK(diagram->isEnabled());
+    CHECK_FALSE(mode->isEnabled());
+    CHECK_FALSE(labels->isEnabled());
+    CHECK(mode->count() == 2); // Auto, User
+
+    std::optional<ResultDisplaySettings> emitted;
+    QObject::connect(&bar, &ResultDisplayBar::settingsChanged,
+                     [&emitted](const ResultDisplaySettings& s) { emitted = s; });
+    diagram->setCurrentIndex(diagram->findText(QStringLiteral("My")));
+    REQUIRE(emitted.has_value());
+    CHECK(bar.settings().diagram == std::optional(ResultQuantity::My));
+    CHECK(mode->isEnabled());
+    CHECK(labels->isEnabled());
+    CHECK_FALSE(user->isEnabled());
+
+    mode->setCurrentIndex(mode->findText(QStringLiteral("User")));
+    CHECK(bar.settings().diagramScaleMode == fem::app::ScaleMode::User);
+    CHECK(user->isEnabled());
+    user->setValue(0.25);
+    emit user->editingFinished();
+    CHECK(bar.settings().diagramUserScale == 0.25);
+    labels->setChecked(false);
+    CHECK_FALSE(bar.settings().diagramLabels);
+
+    // Given settings show without a signal.
+    emitted.reset();
+    ResultDisplaySettings settings;
+    settings.diagram = ResultQuantity::Vz;
+    bar.setSettings(settings);
+    CHECK_FALSE(emitted.has_value());
+    CHECK(diagram->currentText() == QStringLiteral("Vz"));
+    CHECK(labels->isChecked());
+
+    // A buckling mode: no diagram to choose; the choice is kept.
+    bar.setDiagramAvailable(false);
+    CHECK_FALSE(diagram->isEnabled());
+    CHECK_FALSE(mode->isEnabled());
+    CHECK_FALSE(labels->isEnabled());
+    CHECK(bar.settings().diagram == std::optional(ResultQuantity::Vz));
+    bar.setDiagramAvailable(true);
+    CHECK(diagram->isEnabled());
+}

@@ -10,6 +10,7 @@
 #include "mesh_import.hpp"
 #include "model_controller.hpp"
 #include "model_dialogs.hpp"
+#include "model_section_view.hpp"
 #include "model_tree.hpp"
 #include "property_panel.hpp"
 #include "result_display_bar.hpp"
@@ -324,6 +325,22 @@ void MainWindow::createViewMenu()
         }
     });
     m_viewActions.append(m_showResultsAction);
+
+    // REQ-013-07: the bars with their sections, on the model or the result.
+    m_showSectionsAction = viewMenu->addAction(tr("Show &Sections"));
+    m_showSectionsAction->setCheckable(true);
+    connect(m_showSectionsAction, &QAction::toggled, this, [this](bool on) {
+        if (m_viewport) {
+            m_viewport->setSectionsShown(on);
+        }
+        if (m_modelSections != nullptr) {
+            m_modelSections->setShown(on);
+        }
+        if (m_resultView != nullptr) {
+            m_resultView->setSectionsShown(on);
+        }
+    });
+    m_viewActions.append(m_showSectionsAction);
 }
 
 void MainWindow::createEditMenu()
@@ -838,7 +855,7 @@ MainWindow::~MainWindow() = default;
 void MainWindow::createResultDisplay()
 {
     // The viewport may go (no graphics backend): the sink then does nothing.
-    class ViewportSink : public ResultSink
+    class ViewportSink : public ResultSink, public SectionSink
     {
     public:
         explicit ViewportSink(render::Viewport* viewport)
@@ -887,6 +904,7 @@ void MainWindow::createResultDisplay()
                 m_viewport->setDiagramDisplay(display);
             }
         }
+        // Both the ResultView's and the ModelSectionView's.
         void setSectionScene(std::shared_ptr<const render::SectionScene> scene,
                              std::shared_ptr<const std::vector<float>> values) override
         {
@@ -905,9 +923,31 @@ void MainWindow::createResultDisplay()
         QPointer<render::Viewport> m_viewport;
     };
 
-    m_resultSink = std::make_unique<ViewportSink>(m_viewport);
-    // NOLINTNEXTLINE(cppcoreguidelines-owning-memory): owned by this window.
+    auto sink = std::make_unique<ViewportSink>(m_viewport);
+    m_sectionSink = sink.get();
+    m_resultSink = std::move(sink);
+    // NOLINTBEGIN(cppcoreguidelines-owning-memory): owned by this window.
     m_resultView = new ResultView(m_model, m_resultSink.get(), this);
+    m_modelSections = new ModelSectionView(m_model, m_sectionSink, this);
+    // NOLINTEND(cppcoreguidelines-owning-memory)
+    // REQ-013-07: the result's sections while it is shown, the model's
+    // otherwise.
+    connect(m_resultView, &ResultView::shownChanged, m_modelSections,
+            &ModelSectionView::setResultShown);
+    // REQ-013-10: past the budget, the bars as lines, with a warning.
+    const auto warnLines = [this](const render::SectionScene* scene) {
+        if (scene != nullptr && scene->detail() == render::SectionDetail::Lines) {
+            statusBar()->showMessage(
+                tr("Too many bars to draw with their sections: drawn as lines."));
+        }
+    };
+    connect(m_modelSections, &ModelSectionView::ready, this,
+            [this, warnLines] { warnLines(m_modelSections->scene().get()); });
+    connect(m_resultView, &ResultView::ready, this, [this, warnLines] {
+        if (m_resultView->sectionsShown() && m_resultView->prepared()) {
+            warnLines(m_resultView->prepared()->sections.get());
+        }
+    });
     m_resultBar->setSettings(m_resultView->settings());
     connect(m_resultBar, &ResultDisplayBar::settingsChanged, m_resultView,
             &ResultView::setSettings);
@@ -930,6 +970,7 @@ void MainWindow::createResultDisplay()
         const auto item = static_cast<setup::ItemId>(id);
         if (const setup::AnalysisResult* result = m_model->results().find(item)) {
             m_resultBar->setQuantities(quantitiesOf(*result));
+            m_resultBar->setDiagramAvailable(!isBuckling(*result)); // REQ-013-01
         }
         m_resultView->showResult(item, mode);
     });

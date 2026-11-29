@@ -42,6 +42,8 @@ class ResultsPanel;
 class ResultDisplayBar;
 class ResultSink;
 class ResultView;
+class ModelSectionView;
+class SectionSink;
 class CommandLineWidget;
 class DraftingController;
 class ModelController;
@@ -174,6 +176,10 @@ private:
     std::unique_ptr<ResultSink> m_resultSink;
     ResultView* m_resultView = nullptr;
     QAction* m_showResultsAction = nullptr;
+    // Feature 013: the extruded sections, of the model or of the result.
+    SectionSink* m_sectionSink = nullptr; // the same object as m_resultSink
+    ModelSectionView* m_modelSections = nullptr;
+    QAction* m_showSectionsAction = nullptr;
     std::vector<setup::ItemId> m_runItems;
     std::size_t m_runIndex = 0;
     int m_runAnalysed = 0;

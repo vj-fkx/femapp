@@ -227,7 +227,7 @@ Regras:
   só, na volta seguinte do laço de eventos. `barOutlines` foi para
   `section_outlines`, usada também pelo `ResultView`. A troca entre a
   seção do modelo e a do resultado é `setResultShown`, ligada na T14.
-- [ ] **T14** A interface:
+- [x] **T14** A interface:
   - a barra de opções: Diagram (None, N, Vy, Vz, T, My, Mz), a escala do
     diagrama e Values, desabilitados na flambagem;
   - View ▸ Show Sections, ligando o `ModelSectionView` ou o `ResultView`;
@@ -235,6 +235,14 @@ Regras:
   - teste da barra no `test_app_widgets`.
   Arquivos: `result_display_bar.*`, `main_window.*`,
   `tests/unit/app_widgets/test_result_display_bar.cpp`. Cobre: 01, 07, 10.
+  *Feito:* uma terceira linha na barra (Diagram, Scale Auto/User e Values);
+  a escala e os valores só se habilitam com um diagrama; na flambagem o
+  diagrama fica desabilitado e a escolha é mantida. View ▸ Show Sections
+  liga o viewport, o `ModelSectionView` e o `ResultView`; o
+  `ResultView::shownChanged` passa a vez entre as seções do modelo e as do
+  resultado. O mesmo `ViewportSink` serve aos dois. O aviso aparece na
+  barra de status quando uma das duas cenas sai em linhas. O desenho e o
+  menu numa janela de verdade ficam para o roteiro T16.
 - [ ] **T15** O benchmark dos diagramas: `bench_diagrams` com o pórtico do
   `bench_line_mesh` (Release): o diagrama de Mz com os extremos, tempo
   ≤ 2 s e maior intervalo do laço ≤ 100 ms; a seção extrudada do pórtico

@@ -50,6 +50,13 @@ ResultDisplayBar::ResultDisplayBar(QWidget* parent)
     auto* scaleLabel = new QLabel(tr("Scale"), this);
     auto* bandsLabel = new QLabel(tr("Bands"), this);
     auto* periodLabel = new QLabel(tr("Period"), this);
+    auto* third = new QHBoxLayout;
+    m_diagram = new QComboBox(this);
+    m_diagramScaleMode = new QComboBox(this);
+    m_diagramUserScale = new QDoubleSpinBox(this);
+    m_diagramLabels = new QCheckBox(tr("Values"), this);
+    auto* diagramLabel = new QLabel(tr("Diagram"), this);
+    auto* diagramScaleLabel = new QLabel(tr("Scale"), this);
     // NOLINTEND(cppcoreguidelines-owning-memory)
     rows->setContentsMargins(0, 0, 0, 0);
 
@@ -67,6 +74,10 @@ ResultDisplayBar::ResultDisplayBar(QWidget* parent)
     m_extremes->setObjectName(QStringLiteral("extremes"));
     m_play->setObjectName(QStringLiteral("play"));
     m_period->setObjectName(QStringLiteral("period"));
+    m_diagram->setObjectName(QStringLiteral("diagram"));
+    m_diagramScaleMode->setObjectName(QStringLiteral("diagramScaleMode"));
+    m_diagramUserScale->setObjectName(QStringLiteral("diagramUserScale"));
+    m_diagramLabels->setObjectName(QStringLiteral("diagramLabels"));
 
     m_scaleMode->addItem(tr("Auto"), static_cast<int>(ScaleMode::Automatic));
     m_scaleMode->addItem(tr("User"), static_cast<int>(ScaleMode::User));
@@ -85,6 +96,18 @@ ResultDisplayBar::ResultDisplayBar(QWidget* parent)
     m_period->setRange(0.2, 60.0);
     m_period->setSuffix(QStringLiteral(" s"));
     m_period->setDecimals(1);
+    // REQ-013-01: one force at a time, or none.
+    m_diagram->addItem(tr("None"), kNoQuantity);
+    for (const core::ResultQuantity q :
+         {core::ResultQuantity::N, core::ResultQuantity::Vy, core::ResultQuantity::Vz,
+          core::ResultQuantity::T, core::ResultQuantity::My, core::ResultQuantity::Mz}) {
+        m_diagram->addItem(quantityName(q), static_cast<int>(q));
+    }
+    // REQ-013-04: automatic (8 %) or the user's factor.
+    m_diagramScaleMode->addItem(tr("Auto"), static_cast<int>(ScaleMode::Automatic));
+    m_diagramScaleMode->addItem(tr("User"), static_cast<int>(ScaleMode::User));
+    m_diagramUserScale->setRange(0.0, kLargest);
+    m_diagramUserScale->setDecimals(kDecimals);
 
     first->addWidget(m_shown);
     first->addWidget(m_quantity, 1);
@@ -104,8 +127,16 @@ ResultDisplayBar::ResultDisplayBar(QWidget* parent)
     second->addWidget(periodLabel);
     second->addWidget(m_period);
     second->addStretch(1);
+    third->addWidget(diagramLabel);
+    third->addWidget(m_diagram);
+    third->addWidget(diagramScaleLabel);
+    third->addWidget(m_diagramScaleMode);
+    third->addWidget(m_diagramUserScale);
+    third->addWidget(m_diagramLabels);
+    third->addStretch(1);
     rows->addLayout(first);
     rows->addLayout(second);
+    rows->addLayout(third);
 
     std::vector<core::ResultQuantity> all;
     all.reserve(core::kResultQuantityCount);
@@ -128,6 +159,10 @@ ResultDisplayBar::ResultDisplayBar(QWidget* parent)
         connect(box, &QCheckBox::toggled, this, &ResultDisplayBar::edited);
     }
     connect(m_play, &QToolButton::toggled, this, &ResultDisplayBar::edited);
+    connect(m_diagram, &QComboBox::currentIndexChanged, this, &ResultDisplayBar::edited);
+    connect(m_diagramScaleMode, &QComboBox::currentIndexChanged, this, &ResultDisplayBar::edited);
+    connect(m_diagramUserScale, &QDoubleSpinBox::editingFinished, this, &ResultDisplayBar::edited);
+    connect(m_diagramLabels, &QCheckBox::toggled, this, &ResultDisplayBar::edited);
 }
 
 void ResultDisplayBar::setSettings(const ResultDisplaySettings& settings)
@@ -158,12 +193,32 @@ void ResultDisplayBar::setAvailable(bool available)
     m_shown->setEnabled(available);
 }
 
+void ResultDisplayBar::setDiagramAvailable(bool available)
+{
+    m_diagramAvailable = available;
+    showSettings();
+}
+
 void ResultDisplayBar::showSettings()
 {
     // No signals while the controls take the settings.
-    const std::array<QWidget*, 13> boxes = {
-        m_quantity, m_scaleMode, m_userScale, m_deformed, m_original, m_bands, m_fixed,
-        m_min,      m_max,       m_reactions, m_extremes, m_play,     m_period};
+    const std::array<QWidget*, 17> boxes = {m_quantity,
+                                            m_scaleMode,
+                                            m_userScale,
+                                            m_deformed,
+                                            m_original,
+                                            m_bands,
+                                            m_fixed,
+                                            m_min,
+                                            m_max,
+                                            m_reactions,
+                                            m_extremes,
+                                            m_play,
+                                            m_period,
+                                            m_diagramScaleMode,
+                                            m_diagramUserScale,
+                                            m_diagramLabels,
+                                            m_diagram};
     std::vector<std::pair<QWidget*, bool>> blocked;
     blocked.reserve(boxes.size());
     for (QWidget* box : boxes) {
@@ -191,6 +246,19 @@ void ResultDisplayBar::showSettings()
     m_play->setChecked(s.playing);
     m_play->setText(s.playing ? tr("Pause") : tr("Play"));
     m_period->setValue(s.period);
+    // REQ-013-01, 04, 05: the diagram, unavailable in a buckling mode.
+    const int diagram = s.diagram ? static_cast<int>(*s.diagram) : kNoQuantity;
+    const int diagramAt = m_diagram->findData(diagram);
+    m_diagram->setCurrentIndex(diagramAt >= 0 ? diagramAt : 0);
+    m_diagramScaleMode->setCurrentIndex(
+        s.diagramScaleMode == ScaleMode::User ? 1 : 0); // Real is not offered
+    m_diagramUserScale->setValue(s.diagramUserScale);
+    m_diagramLabels->setChecked(s.diagramLabels);
+    const bool drawn = m_diagramAvailable && s.diagram.has_value();
+    m_diagram->setEnabled(m_diagramAvailable);
+    m_diagramScaleMode->setEnabled(drawn);
+    m_diagramUserScale->setEnabled(drawn && s.diagramScaleMode == ScaleMode::User);
+    m_diagramLabels->setEnabled(drawn);
     for (const auto& [box, was] : blocked) {
         box->blockSignals(was);
     }
@@ -219,6 +287,15 @@ void ResultDisplayBar::edited()
     s.extremes = m_extremes->isChecked();
     s.playing = m_play->isChecked();
     s.period = m_period->value();
+    const int diagram = m_diagram->currentData().toInt();
+    if (diagram == kNoQuantity) {
+        s.diagram.reset();
+    } else {
+        s.diagram = static_cast<core::ResultQuantity>(diagram);
+    }
+    s.diagramScaleMode = static_cast<ScaleMode>(m_diagramScaleMode->currentData().toInt());
+    s.diagramUserScale = m_diagramUserScale->value();
+    s.diagramLabels = m_diagramLabels->isChecked();
     m_settings = s;
     showSettings();
     emit settingsChanged(m_settings);

@@ -4,7 +4,8 @@
 // the options of the display of a result, at the top of the Results dock:
 // shown in the viewport, the quantity (or none), the factor, the deformed
 // and the original shape, the bands, a fixed range, the reactions, the
-// extremes and the animation.
+// extremes and the animation. Feature 013 (REQ-013-01, 04, 05): the force
+// diagram, its factor and its values.
 
 #include "result_display_settings.hpp"
 
@@ -38,6 +39,8 @@ public:
     // REQ-012-01: whether the display is on, and whether there is a result.
     void setShownState(bool shown);
     void setAvailable(bool available);
+    // REQ-013-01: no diagram in a buckling mode.
+    void setDiagramAvailable(bool available);
 
 signals:
     void settingsChanged(const fem::app::ResultDisplaySettings& settings);
@@ -62,6 +65,11 @@ private:
     QCheckBox* m_extremes = nullptr;
     QToolButton* m_play = nullptr;
     QDoubleSpinBox* m_period = nullptr;
+    QComboBox* m_diagram = nullptr;
+    QComboBox* m_diagramScaleMode = nullptr;
+    QDoubleSpinBox* m_diagramUserScale = nullptr;
+    QCheckBox* m_diagramLabels = nullptr;
+    bool m_diagramAvailable = true;
 };
 
 } // namespace fem::app
