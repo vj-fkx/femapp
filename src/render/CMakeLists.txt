@@ -30,6 +30,8 @@ femapp_add_module(render
         result_scene.cpp
         rhi_util.cpp
         rhi_util.hpp
+        section_layer.cpp
+        section_layer.hpp
         section_scene.cpp
         selection.cpp
         selection_overlay.cpp
@@ -81,5 +83,7 @@ qt_add_shaders(fem_render "fem_render_shaders"
         shaders/result_line.frag
         shaders/result_point.vert
         shaders/result_point.frag
+        shaders/section.vert
+        shaders/section.frag
         shaders/symbol.vert
         shaders/symbol.frag)

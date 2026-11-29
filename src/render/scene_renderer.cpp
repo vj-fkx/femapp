@@ -77,7 +77,8 @@ bool SceneRenderer::initialize(QRhi* rhi, QRhiRenderPassDescriptor* renderPass, 
                          m_drawing.create(rhi, renderPass, sampleCount, &m_error) &&
                          m_symbols.create(rhi, renderPass, sampleCount, &m_error) &&
                          m_results.create(rhi, renderPass, sampleCount, &m_error) &&
-                         m_diagram.create(rhi, renderPass, sampleCount, &m_error);
+                         m_diagram.create(rhi, renderPass, sampleCount, &m_error) &&
+                         m_sections.create(rhi, renderPass, sampleCount, &m_error);
     if (!created) {
         updates->release();
         release();
@@ -399,7 +400,8 @@ bool SceneRenderer::render(QRhiCommandBuffer* commandBuffer, QRhiRenderTarget* t
         (params.resultsShown &&
          !m_results.prepare(updates, params.results, *params.camera, params.pixelSize,
                             params.devicePixelRatio, &m_error)) ||
-        !m_diagram.prepare(updates, params.diagram, *params.camera, &m_error)) {
+        !m_diagram.prepare(updates, params.diagram, *params.camera, &m_error) ||
+        !m_sections.prepare(updates, params.sections, *params.camera, &m_error)) {
         updates->release();
         return false;
     }
@@ -427,6 +429,8 @@ bool SceneRenderer::render(QRhiCommandBuffer* commandBuffer, QRhiRenderTarget* t
     }
 
     // REQ-005-33: after the grid, so that lines on the plane z = 0 stay on top.
+    // REQ-013-07: the sections around the bars, depth tested with them.
+    m_sections.draw(commandBuffer, sceneViewport);
     m_drawing.draw(commandBuffer, sceneViewport);
     // REQ-013-01: the diagram over the bars, translucent.
     m_diagram.draw(commandBuffer, sceneViewport);
@@ -464,6 +468,7 @@ void SceneRenderer::release()
     m_symbols.release();
     m_results.release();
     m_diagram.release();
+    m_sections.release();
     if (m_pendingUpdates != nullptr) {
         m_pendingUpdates->release();
         m_pendingUpdates = nullptr;

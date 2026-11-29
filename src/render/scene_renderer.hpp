@@ -4,6 +4,7 @@
 #include "drawing_gpu.hpp"
 #include "mesh_gpu.hpp"
 #include "result_layer.hpp"
+#include "section_layer.hpp"
 #include "symbol_layer.hpp"
 
 #include <fem/render/camera.hpp>
@@ -42,6 +43,8 @@ struct FrameParams
     bool resultsShown = false;
     // REQ-013-01: the diagram of a force over the bars, if any.
     DiagramFrame diagram{};
+    // REQ-013-07: the bars with their sections, if any.
+    SectionFrame sections{};
 };
 
 // Owns the GPU resources of the viewport and draws a frame into any render
@@ -79,6 +82,11 @@ public:
     }
     // REQ-013-04: the diagram scenes sent so far.
     [[nodiscard]] int diagramUploads() const noexcept { return m_diagram.uploads(); }
+    // REQ-013-09: the section buffers sent so far.
+    [[nodiscard]] SectionLayer::Uploads sectionUploads() const noexcept
+    {
+        return m_sections.uploads();
+    }
 
 private:
     [[nodiscard]] bool createGrid(QRhiRenderPassDescriptor* renderPass, int sampleCount,
@@ -97,6 +105,7 @@ private:
     SymbolLayer m_symbols;
     ResultLayer m_results;
     DiagramLayer m_diagram;
+    SectionLayer m_sections;
     QString m_error;
     // Uploads of static data recorded by initialize(), submitted with the
     // first frame. Owned by the QRhi until then.

@@ -12,6 +12,7 @@
 #include <fem/render/mesh_scene.hpp>
 #include <fem/render/result_display.hpp>
 #include <fem/render/result_scene.hpp>
+#include <fem/render/section_scene.hpp>
 #include <fem/render/selection.hpp>
 
 #include <QGuiApplication>
@@ -464,5 +465,106 @@ TEST_CASE("the diagram pass draws with the Null backend", "[render][renderer][di
     frame(1.0, nullptr);
     frame(1.0, scene.get());
     CHECK(renderer.diagramUploads() == 2);
+    renderer.release();
+}
+
+// REQ-013-08, 09, NFR-013-03: the section pass records frames with the Null
+// backend; the scale, the range and the bands are uniforms; another
+// quantity sends the values only.
+TEST_CASE("the section pass draws with the Null backend", "[render][renderer][section]")
+{
+    ensureGuiApplication();
+    QRhiNullInitParams initParams;
+    const std::unique_ptr<QRhi> rhi(QRhi::create(QRhi::Null, &initParams));
+    REQUIRE(rhi != nullptr);
+    const QSize size(320, 240);
+    const std::unique_ptr<QRhiTexture> color(
+        rhi->newTexture(QRhiTexture::RGBA8, size, 1, QRhiTexture::RenderTarget));
+    REQUIRE(color->create());
+    const std::unique_ptr<QRhiRenderBuffer> depth(
+        rhi->newRenderBuffer(QRhiRenderBuffer::DepthStencil, size, 1));
+    REQUIRE(depth->create());
+    const std::unique_ptr<QRhiTextureRenderTarget> target(rhi->newTextureRenderTarget(
+        QRhiTextureRenderTargetDescription(QRhiColorAttachment(color.get()), depth.get())));
+    const std::unique_ptr<QRhiRenderPassDescriptor> renderPass(
+        target->newCompatibleRenderPassDescriptor());
+    target->setRenderPassDescriptor(renderPass.get());
+    REQUIRE(target->create());
+
+    fem::render::Camera camera;
+    camera.setViewportSize(size.width(), size.height());
+    fem::render::SceneRenderer renderer;
+    const bool initialized = renderer.initialize(rhi.get(), renderPass.get(), 1);
+    INFO(renderer.errorString().toStdString());
+    REQUIRE(initialized);
+
+    // One bar of three samples, a rectangle.
+    using Vec = Eigen::Vector3d;
+    fem::core::ShapeSamples shape;
+    shape.bars = {{.element = 0, .first = 0, .count = 3}};
+    for (const double x : {0.0, 1.0, 2.0}) {
+        shape.stations.push_back({.x = x, .side = fem::core::Side::After, .node = -1});
+        shape.positions.emplace_back(x, 0.0, 0.0);
+        shape.displacements.emplace_back(0.0, -0.01 * x, 0.0);
+        shape.rotations.emplace_back(0.0, 0.0, -0.005 * x);
+        shape.axes.emplace_back(Eigen::Matrix3d::Identity());
+    }
+    shape.bounds = {.min = Vec(0, 0, 0), .max = Vec(2, 0, 0), .empty = false};
+    fem::render::SectionOutline outline;
+    outline.rings = {{Eigen::Vector2d(-0.1, -0.05), Eigen::Vector2d(0.1, -0.05),
+                      Eigen::Vector2d(0.1, 0.05), Eigen::Vector2d(-0.1, 0.05)}};
+    outline.holes.assign(1, false);
+    const auto scene = fem::render::buildSectionScene(shape, std::span(&outline, 1));
+    REQUIRE_FALSE(scene->triangles().empty());
+    fem::core::FieldSamples mz;
+    mz.values = {1.0, 2.0, 3.0};
+    fem::core::FieldSamples vy;
+    vy.values = {-1.0, 0.0, 1.0};
+    const auto first = fem::render::sectionValues(*scene, mz);
+    const auto second = fem::render::sectionValues(*scene, vy);
+
+    const auto frame = [&](const fem::render::ResultDisplay& display, double scale,
+                           const std::vector<float>* values, std::uint64_t valueVersion) {
+        QRhiCommandBuffer* commandBuffer = nullptr;
+        REQUIRE(rhi->beginOffscreenFrame(&commandBuffer) == QRhi::FrameOpSuccess);
+        const bool rendered = renderer.render(commandBuffer, target.get(),
+                                              {.camera = &camera,
+                                               .pixelSize = size,
+                                               .devicePixelRatio = 1.0,
+                                               .showGrid = true,
+                                               .showAxes = false,
+                                               .mesh = {},
+                                               .drawing = {},
+                                               .symbols = {},
+                                               .results = {},
+                                               .resultsShown = false,
+                                               .diagram = {},
+                                               .sections = {.scene = scene.get(),
+                                                            .version = 1,
+                                                            .values = values,
+                                                            .valueVersion = valueVersion,
+                                                            .display = display,
+                                                            .scale = scale}});
+        INFO(renderer.errorString().toStdString());
+        CHECK(rendered);
+        CHECK(rhi->endOffscreenFrame() == QRhi::FrameOpSuccess);
+    };
+    fem::render::ResultDisplay display;
+    display.min = 0.0;
+    display.max = 3.0;
+    // The model: plain, no deformation.
+    frame(display, 0.0, nullptr, 0);
+    CHECK(renderer.sectionUploads().geometry == 1);
+    CHECK(renderer.sectionUploads().values == 1);
+    // A result: deformed, colored, then other factors and bands.
+    frame(display, 50.0, first.get(), 1);
+    display.bands = 5;
+    frame(display, 10.0, first.get(), 1);
+    CHECK(renderer.sectionUploads().geometry == 1);
+    CHECK(renderer.sectionUploads().values == 2);
+    // Another quantity: the values only.
+    frame(display, 10.0, second.get(), 2);
+    CHECK(renderer.sectionUploads().geometry == 1);
+    CHECK(renderer.sectionUploads().values == 3);
     renderer.release();
 }

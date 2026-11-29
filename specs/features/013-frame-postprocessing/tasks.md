@@ -148,13 +148,19 @@ Regras:
   e do desenho, antes dos símbolos, com dois blocos de uniformes (o
   preenchimento e o contorno). O backend `Null` grava os quadros; as
   cores na tela ficam para o roteiro T16.
-- [ ] **T09** A camada da seção: `SectionLayer`, `section.vert/.frag`
+- [x] **T09** A camada da seção: `SectionLayer`, `section.vert/.frag`
   (centro + r + escala · (deslocamento + rotação × r); sombreado dos dois
   lados; cor pela textura da 012 ou a cor 1D), no `SceneRenderer`; teste de
   fumaça no backend `Null`; escala, grandeza e faixas sem reenviar a
   geometria (AC-6). Arquivos: `section_layer.hpp/.cpp`,
   `shaders/section.*`, `scene_renderer.*`, `test_scene_renderer.cpp`.
   Cobre: 08, 09, N03.
+  *Feito:* o `SectionFrame` no `FrameParams` (a cena, os valores, as opções
+  da 012 e a escala do quadro, 0 no modelo); a luz é a das faces da 004,
+  com a normal de cada vértice; a seção é desenhada antes do desenho e
+  dos símbolos, com teste de profundidade. O g++ 13 deu um falso
+  `-Warray-bounds` ao atribuir uma lista a um `std::vector<bool>` no
+  teste: trocado por `assign`.
 - [ ] **T10** O viewport e os rótulos:
   - `setDiagramScene`, `setDiagramDisplay`, `setSectionScene`,
     `setSectionValues`, `setSectionsShown`;
