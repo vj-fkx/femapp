@@ -4,10 +4,14 @@
 // extruded bars draw it, in the principal axes in which the core places a
 // bar. No widgets.
 
+#include <fem/core/result_sampling.hpp>
 #include <fem/core/section.hpp>
 #include <fem/render/section_outline.hpp>
 
 #include <Eigen/Core>
+#include <span>
+#include <string>
+#include <vector>
 
 namespace fem::app {
 
@@ -20,5 +24,12 @@ namespace fem::app {
 // angle; a section without a shape (or whose properties fail), the square
 // of its area, flagged generic (nothing without an area).
 [[nodiscard]] render::SectionOutline sectionOutline(const core::Section& section);
+
+// The outline of each bar of `shape` (in the order of shape.bars): that of
+// the section named for its element in `elementSections`, among `sections`;
+// empty for an element without one.
+[[nodiscard]] std::vector<render::SectionOutline>
+barOutlines(std::span<const core::Section> sections, std::span<const std::string> elementSections,
+            const core::ShapeSamples& shape);
 
 } // namespace fem::app

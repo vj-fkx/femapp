@@ -247,6 +247,7 @@ add_executable(test_app
     unit/app/test_line_mesh_job.cpp
     unit/app/test_line_mesh_text.cpp
     unit/app/test_model_controller.cpp
+    unit/app/test_model_section_view.cpp
     unit/app/test_model_tree.cpp
     unit/app/test_result_display.cpp
     unit/app/test_result_view.cpp
@@ -266,6 +267,8 @@ add_executable(test_app
     "${PROJECT_SOURCE_DIR}/src/app/line_mesh_text.cpp"
     "${PROJECT_SOURCE_DIR}/src/app/model_controller.cpp"
     "${PROJECT_SOURCE_DIR}/src/app/model_controller.hpp"
+    "${PROJECT_SOURCE_DIR}/src/app/model_section_view.cpp"
+    "${PROJECT_SOURCE_DIR}/src/app/model_section_view.hpp"
     "${PROJECT_SOURCE_DIR}/src/app/model_tree.cpp"
     "${PROJECT_SOURCE_DIR}/src/app/model_tree.hpp"
     "${PROJECT_SOURCE_DIR}/src/app/result_display_settings.cpp"

@@ -214,16 +214,23 @@ Regras:
   thread. O `ResultSink` ganhou os quatro métodos, já ligados ao
   `Viewport` na janela principal; o `bench_result_view` passou a compilar
   `section_outlines.cpp`.
-- [ ] **T13** [P] O `SectionView` (a seção do modelo): o `setup::build`
+- [x] **T13** [P] O `ModelSectionView` (a seção do modelo): o `setup::build`
   do caso ativo, `geometryOf`, a amostragem com `frames` e a
   `SectionScene` numa `QThread`, depois de cada mudança do modelo,
   enquanto ligado; o modelo que não monta deixa as seções indisponíveis;
-  testes com a interface falsa. Arquivos: `section_view.hpp/.cpp`,
-  `tests/unit/app/test_section_view.cpp`. Cobre: 07, 08, 10.
+  testes com a interface falsa. Arquivos: `model_section_view.hpp/.cpp`,
+  `tests/unit/app/test_model_section_view.cpp`. Cobre: 07, 08, 10.
+  *Feito:* renomeado de `SectionView` (o nome já era do desenho da seção
+  da 010; mudança aprovada). "Não monta" é `geometryOf` falhar, isto é,
+  sem malha: as atribuições inválidas só deixam suas barras de fora. Os
+  sinais de uma mudança (documento, pilha de desfazer) viram um trabalho
+  só, na volta seguinte do laço de eventos. `barOutlines` foi para
+  `section_outlines`, usada também pelo `ResultView`. A troca entre a
+  seção do modelo e a do resultado é `setResultShown`, ligada na T14.
 - [ ] **T14** A interface:
   - a barra de opções: Diagram (None, N, Vy, Vz, T, My, Mz), a escala do
     diagrama e Values, desabilitados na flambagem;
-  - View ▸ Show Sections, ligando o `SectionView` ou o `ResultView`;
+  - View ▸ Show Sections, ligando o `ModelSectionView` ou o `ResultView`;
   - o aviso da barra de status quando a seção vira linhas;
   - teste da barra no `test_app_widgets`.
   Arquivos: `result_display_bar.*`, `main_window.*`,
@@ -241,7 +248,7 @@ Regras:
   012.
 - [ ] **T17** [P] Documentação: `architecture.md` (§3: `geometryOf`,
   `frames`, `barExtremes`; §4: as duas camadas; §5: diagrama e seções no
-  `ResultView` e no `SectionView`) e o `README.md`.
+  `ResultView` e no `ModelSectionView`) e o `README.md`.
 
 ## Fase 5 — Fechamento
 
@@ -261,10 +268,10 @@ Regras:
 | REQ-013-04 | T05, T08, T12 | `test_diagram_scene.cpp`, `test_scene_renderer.cpp`, `test_result_view.cpp` |
 | REQ-013-05 | T03, T10, T11 | `test_bar_extremes.cpp`, `test_result_overlay.cpp`, `test_result_display.cpp` |
 | REQ-013-06 | T08 | `test_scene_renderer.cpp`, roteiro T16 |
-| REQ-013-07 | T04, T10, T13, T14 | `test_bar_geometry.cpp`, `test_section_view.cpp`, roteiro T16 |
+| REQ-013-07 | T04, T10, T13, T14 | `test_bar_geometry.cpp`, `test_model_section_view.cpp`, roteiro T16 |
 | REQ-013-08 | T04, T06, T07, T09, T13 | `test_bar_geometry.cpp`, `test_section_outlines.cpp`, `test_section_scene.cpp`, `test_scene_renderer.cpp` |
 | REQ-013-09 | T01, T09, T12 | `test_result_sampling.cpp`, `test_scene_renderer.cpp`, `test_result_view.cpp` |
-| REQ-013-10 | T07, T13, T14 | `test_section_scene.cpp`, `test_section_view.cpp` |
+| REQ-013-10 | T07, T13, T14 | `test_section_scene.cpp`, `test_model_section_view.cpp` |
 | NFR-013-01 | T15, T16 | `bench_diagrams.cpp`, roteiro T16 |
 | NFR-013-02 | T15, T16 | `bench_diagrams.cpp`, roteiro T16 |
 | NFR-013-03 | T08, T09, T91 | `test_scene_renderer.cpp` (Null), testes sem GPU |

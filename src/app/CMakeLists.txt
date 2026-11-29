@@ -31,6 +31,8 @@ qt_add_executable(femapp WIN32 MACOSX_BUNDLE
     model_controller.hpp
     model_dialogs.cpp
     model_dialogs.hpp
+    model_section_view.cpp
+    model_section_view.hpp
     model_tree.cpp
     model_tree.hpp
     property_panel.cpp

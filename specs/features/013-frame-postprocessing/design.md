@@ -26,7 +26,7 @@ e acrescenta duas camadas de GPU.
 - **Barra de opções.** Ganha o diagrama (o esforço, a escala, os rótulos).
 - **Menu View.** Ganha "Show Sections".
 - **`ResultView`.** Prepara o diagrama e a seção extrudada do resultado.
-- **`SectionView`.** Novo; prepara a seção extrudada do modelo.
+- **`ModelSectionView`.** Novo; prepara a seção extrudada do modelo. (O nome `SectionView` já é o desenho da seção do painel de propriedades, da 010.)
 - **Contornos.** Vêm do `outlineOf` da 010, levados aos eixos principais.
 
 ## 2. Verificação da constituição
@@ -53,7 +53,7 @@ e acrescenta duas camadas de GPU.
 | app | `section_outlines.hpp/.cpp` | novo | O contorno de cada barra nos eixos principais (`outlineOf` + centróide + ângulo) |
 | app | `result_display_settings.*`, `result_display_bar.*` | alterado | O esforço do diagrama, a escala, os rótulos; `diagramAnnotations` |
 | app | `result_view.*` | alterado | Diagrama e seção extrudada do resultado no trabalho da thread |
-| app | `section_view.hpp/.cpp` | novo | A seção extrudada do modelo, fora da thread da interface |
+| app | `model_section_view.hpp/.cpp` | novo | A seção extrudada do modelo, fora da thread da interface |
 | app | `main_window.*` | alterado | View ▸ Show Sections; ligações |
 | tests | `unit/core/test_bar_extremes.cpp`, `unit/core/test_bar_geometry.cpp`, `unit/render/test_diagram_scene.cpp`, `unit/render/test_section_scene.cpp`, `unit/app/test_section_outlines.cpp`, `perf/bench_diagrams.cpp` | novo | §8 |
 
@@ -163,11 +163,11 @@ struct ResultDisplaySettings
     bool diagramLabels = true;
 };
 
-// ---- app/section_view.hpp (novo) -----------------------------------------
+// ---- app/model_section_view.hpp (novo) -----------------------------------
 // REQ-013-07: the extruded sections of the model, prepared on a worker
 // thread after each change of the model while shown; the ResultView takes
 // over while a result is shown.
-class SectionView : public QObject { /* setShown, ready() */ };
+class ModelSectionView : public QObject { /* setShown, ready() */ };
 ```
 
 ## 5. Dados e algoritmos
@@ -261,7 +261,7 @@ Um rótulo de barra com menos de 40 px na tela é omitido, junto com os que se s
 - faz a `DiagramScene` e os `barExtremes`;
 - faz a `SectionScene`, com os contornos das barras pelo documento atual. Isso só vale se a malha do resultado é a do modelo; senão, as seções do resultado não aparecem.
 
-**Exibição de resultados desligada.** O `SectionView` prepara a seção extrudada do modelo a partir do `setup::build` do caso ativo (`geometryOf`), depois de cada mudança do modelo, no mesmo esquema de gerações da 012.
+**Exibição de resultados desligada.** O `ModelSectionView` prepara a seção extrudada do modelo a partir do `setup::build` do caso ativo (`geometryOf`), depois de cada mudança do modelo, no mesmo esquema de gerações da 012.
 
 ## 6. Fluxo
 
@@ -270,8 +270,8 @@ Barra (diagrama, escala) ──► ResultView ──► QThread: sampleShape(fra
                                                    buildDiagramScene, buildSectionScene
                                          └─► Viewport: setDiagramScene / setSectionScene
 Escala do diagrama ─► setDiagramDisplay (uniforme)
-View ▸ Show Sections ─► SectionView (modelo) ou ResultView (resultado)
-Mudança do modelo ─► SectionView: QThread: build → geometryOf → sampleShape → buildSectionScene
+View ▸ Show Sections ─► ModelSectionView (modelo) ou ResultView (resultado)
+Mudança do modelo ─► ModelSectionView: QThread: build → geometryOf → sampleShape → buildSectionScene
 ```
 
 ## 7. Tratamento de erros

@@ -11,8 +11,6 @@
 #include <QUndoStack>
 
 #include <algorithm>
-#include <map>
-#include <string>
 #include <utility>
 #include <variant>
 
@@ -63,28 +61,13 @@ void makeDiagram(PreparedResult& out, std::optional<core::ResultQuantity> force)
 std::vector<render::SectionOutline> outlinesOf(const SectionSource& source,
                                                const core::ShapeSamples& shape)
 {
-    std::vector<render::SectionOutline> out(shape.bars.size());
     const setup::BuildResult built =
         setup::buildModel(source.document, source.drawing, source.mesh, {});
     const auto geometry = core::geometryOf(built.model);
     if (!geometry) {
-        return out;
+        return std::vector<render::SectionOutline>(shape.bars.size());
     }
-    std::map<std::string, render::SectionOutline> byName;
-    for (const core::Section& section : built.model.sections) {
-        byName.emplace(section.name, sectionOutline(section));
-    }
-    for (std::size_t b = 0; b < shape.bars.size(); ++b) {
-        const auto e = static_cast<std::size_t>(shape.bars[b].element);
-        if (e >= geometry->sections.size()) {
-            continue;
-        }
-        const auto found = byName.find(geometry->sections[e]);
-        if (found != byName.end()) {
-            out[b] = found->second;
-        }
-    }
-    return out;
+    return barOutlines(built.model.sections, geometry->sections, shape);
 }
 
 // REQ-013-07, 09: the sections, colored by the quantity of the colors.

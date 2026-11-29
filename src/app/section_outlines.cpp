@@ -3,6 +3,8 @@
 #include "section_geometry.hpp"
 
 #include <cmath>
+#include <cstddef>
+#include <map>
 #include <utility>
 #include <vector>
 
@@ -43,6 +45,28 @@ render::SectionOutline sectionOutline(const core::Section& section)
     out.rings.push_back({{-h, -h}, {h, -h}, {h, h}, {-h, h}});
     out.holes.push_back(false);
     out.generic = true;
+    return out;
+}
+
+std::vector<render::SectionOutline> barOutlines(std::span<const core::Section> sections,
+                                                std::span<const std::string> elementSections,
+                                                const core::ShapeSamples& shape)
+{
+    std::map<std::string, render::SectionOutline, std::less<>> byName;
+    for (const core::Section& section : sections) {
+        byName.emplace(section.name, sectionOutline(section));
+    }
+    std::vector<render::SectionOutline> out(shape.bars.size());
+    for (std::size_t b = 0; b < shape.bars.size(); ++b) {
+        const auto e = static_cast<std::size_t>(shape.bars[b].element);
+        if (e >= elementSections.size()) {
+            continue;
+        }
+        const auto found = byName.find(elementSections[e]);
+        if (found != byName.end()) {
+            out[b] = found->second;
+        }
+    }
     return out;
 }
 
