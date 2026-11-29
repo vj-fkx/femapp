@@ -250,6 +250,7 @@ add_executable(test_app
     unit/app/test_result_view.cpp
     unit/app/test_results_model.cpp
     unit/app/test_section_geometry.cpp
+    unit/app/test_section_outlines.cpp
     unit/app/test_symbol_builder.cpp
     "${PROJECT_SOURCE_DIR}/src/app/analysis_job.cpp"
     "${PROJECT_SOURCE_DIR}/src/app/analysis_job.hpp"
@@ -271,6 +272,7 @@ add_executable(test_app
     "${PROJECT_SOURCE_DIR}/src/app/results_model.cpp"
     "${PROJECT_SOURCE_DIR}/src/app/results_model.hpp"
     "${PROJECT_SOURCE_DIR}/src/app/section_geometry.cpp"
+    "${PROJECT_SOURCE_DIR}/src/app/section_outlines.cpp"
     "${PROJECT_SOURCE_DIR}/src/app/symbol_builder.cpp")
 set_target_properties(test_app PROPERTIES AUTOMOC ON)
 target_include_directories(test_app PRIVATE "${PROJECT_SOURCE_DIR}/src/app"

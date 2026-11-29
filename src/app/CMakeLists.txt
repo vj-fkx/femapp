@@ -46,6 +46,8 @@ qt_add_executable(femapp WIN32 MACOSX_BUNDLE
     results_panel.cpp
     results_panel.hpp
     section_geometry.cpp
+    section_outlines.cpp
+    section_outlines.hpp
     section_geometry.hpp
     section_view.cpp
     section_view.hpp

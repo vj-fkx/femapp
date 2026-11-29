@@ -99,7 +99,7 @@ Regras:
   entre os dois lados de uma carga a faixa é plana e o contorno faz o
   degrau. Num arco horizontal o y local fica vertical (008b): My, ao
   longo de z, gira com o anel, e Vy não.
-- [ ] **T06** [P] O contorno nos eixos principais (design §5.4):
+- [x] **T06** [P] O contorno nos eixos principais (design §5.4):
   - testes primeiro (`test_section_outlines.cpp`): retângulo com ângulo
     principal 0, cantoneira (ângulo principal ≠ 0), perfil I, tubo
     (anel e furo), polígono com furo, seção genérica (quadrado de área A,
@@ -108,6 +108,12 @@ Regras:
   Arquivos: `app/section_outlines.hpp/.cpp`,
   `tests/unit/app/test_section_outlines.cpp`, `tests/CMakeLists.txt`.
   Cobre: 08.
+  *Feito:* o tipo `SectionOutline` ficou em
+  `render/include/fem/render/section_outline.hpp` (a T07 o usa), e o `app`
+  ganhou também `toPrincipal`, o inverso de `toDrawing`. O teste confere,
+  por integrais de polígono sobre o próprio contorno, que a área é a do
+  `core` e que o centróide e o produto de inércia se anulam nos eixos
+  principais, em todas as formas, a cantoneira inclinada incluída.
 - [ ] **T07** A cena da seção extrudada (design §5.5):
   - testes primeiro (`test_section_scene.cpp`):
     - um retângulo b × h numa barra girada 30°: os vértices em 1e−6
