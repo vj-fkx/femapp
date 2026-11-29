@@ -119,6 +119,7 @@ femapp_add_test(render SOURCES
     test_result_overlay.cpp
     test_result_scene.cpp
     test_scene_renderer.cpp
+    test_section_scene.cpp
     test_symbols.cpp)
 # The renderer tests reach into the module's private headers and create a QRhi
 # with the Null backend, which needs no GPU and no window.

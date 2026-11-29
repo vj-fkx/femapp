@@ -114,7 +114,7 @@ Regras:
   por integrais de polígono sobre o próprio contorno, que a área é a do
   `core` e que o centróide e o produto de inércia se anulam nos eixos
   principais, em todas as formas, a cantoneira inclinada incluída.
-- [ ] **T07** A cena da seção extrudada (design §5.5):
+- [x] **T07** A cena da seção extrudada (design §5.5):
   - testes primeiro (`test_section_scene.cpp`):
     - um retângulo b × h numa barra girada 30°: os vértices em 1e−6
       (float) nas posições esperadas (AC-5);
@@ -127,6 +127,12 @@ Regras:
     `sectionValues` e o ear clipping das tampas.
   Arquivos: `render/include/fem/render/section_scene.hpp`, `.cpp`,
   `tests/unit/render/test_section_scene.cpp`. Cobre: 08, 10.
+  *Feito:* cada ponto do anel vira dois vértices por estação, um por aresta
+  vizinha, com a normal da aresta (faces planas, quinas nítidas): cerca de
+  um vértice de 60 B por triângulo, mais o valor (4 B). Só as estações
+  flexíveis são extrudadas; uma treliça usa as pontas. As tampas são
+  feitas por ear clipping (`triangulate`, público), só em contornos sem
+  furo. Uma barra é reta quando os eixos não mudam ao longo dela.
 
 ## Fase 3 — `render` na GPU e no viewport
 

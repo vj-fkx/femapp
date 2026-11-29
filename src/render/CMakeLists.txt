@@ -28,6 +28,7 @@ femapp_add_module(render
         result_scene.cpp
         rhi_util.cpp
         rhi_util.hpp
+        section_scene.cpp
         selection.cpp
         selection_overlay.cpp
         selection_overlay.hpp
