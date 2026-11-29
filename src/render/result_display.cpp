@@ -34,7 +34,8 @@ std::vector<double> legendTicks(double min, double max, int bands)
 std::vector<PlacedLabel>
 placeLabels(std::span<const ResultLabel> labels, double scale,
             const std::function<std::optional<QPointF>(const Eigen::Vector3d&)>& project,
-            const std::function<QSizeF(const QString&)>& sizeOf, const QSizeF& view)
+            const std::function<QSizeF(const QString&)>& sizeOf, const QSizeF& view,
+            double diagramScale)
 {
     std::vector<std::size_t> order(labels.size());
     for (std::size_t i = 0; i < order.size(); ++i) {
@@ -45,7 +46,8 @@ placeLabels(std::span<const ResultLabel> labels, double scale,
     std::vector<PlacedLabel> placed;
     for (const std::size_t i : order) {
         const ResultLabel& label = labels[i];
-        const std::optional<QPointF> anchor = project(label.at + scale * label.displacement);
+        const double factor = label.kind == ResultLabel::Kind::Diagram ? diagramScale : scale;
+        const std::optional<QPointF> anchor = project(label.at + factor * label.displacement);
         if (!anchor || !screen.contains(*anchor)) {
             continue;
         }

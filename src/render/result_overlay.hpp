@@ -21,8 +21,9 @@ public:
     explicit ResultOverlay(QWidget* parent);
 
     void setAnnotations(ResultAnnotations annotations);
-    // After a frame: what it showed (nothing when `shown` is false).
-    void setFrame(const Camera& camera, double scale, bool shown);
+    // After a frame: what it showed (nothing when `shown` is false); the
+    // factor of the deformed shape and that of the diagram (REQ-013-05).
+    void setFrame(const Camera& camera, double scale, double diagramScale, bool shown);
 
 protected:
     void paintEvent(QPaintEvent* event) override;
@@ -35,6 +36,7 @@ private:
     ResultAnnotations m_annotations;
     Camera m_camera;
     double m_scale = 1.0;
+    double m_diagramScale = 1.0;
     bool m_shown = false;
 };
 

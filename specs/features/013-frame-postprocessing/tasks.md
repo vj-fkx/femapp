@@ -161,7 +161,7 @@ Regras:
   dos símbolos, com teste de profundidade. O g++ 13 deu um falso
   `-Warray-bounds` ao atribuir uma lista a um `std::vector<bool>` no
   teste: trocado por `assign`.
-- [ ] **T10** O viewport e os rótulos:
+- [x] **T10** O viewport e os rótulos:
   - `setDiagramScene`, `setDiagramDisplay`, `setSectionScene`,
     `setSectionValues`, `setSectionsShown`;
   - `ResultLabel::Kind::Diagram` com a escala do diagrama na sobreposição
@@ -169,6 +169,12 @@ Regras:
   - testes com o backend `Null` dos passes ligados e desligados.
   Arquivos: `viewport.hpp/.cpp`, `result_display.hpp/.cpp`,
   `result_overlay.*`, `test_result_overlay.cpp`. Cobre: 05, 07.
+  *Feito:* o diagrama vai com o resultado mostrado; as seções movem-se e
+  colorem-se com ele, e sem ele são o modelo, sem cor. `placeLabels` ganhou
+  o fator do diagrama (1 por padrão). Ocultar as seções guarda os buffers
+  (`SectionFrame::shown`): mostrar de novo não reenvia nada; trocar entre
+  resultado e modelo reenvia só os valores. Testes no `Null` pelo
+  `SceneRenderer` (o `Viewport` não tem teste próprio).
 
 ## Fase 4 — App
 

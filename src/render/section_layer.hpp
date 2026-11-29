@@ -32,6 +32,7 @@ struct SectionFrame
     std::uint64_t valueVersion = 0;
     ResultDisplay display; // colored, the range and the bands
     double scale = 0.0;    // of the deformed shape this frame (0: the model)
+    bool shown = true;     // hidden: nothing drawn, the buffers kept
 };
 
 class SectionLayer

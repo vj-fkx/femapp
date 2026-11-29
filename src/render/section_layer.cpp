@@ -43,7 +43,9 @@ struct SectionLayer::Impl
     const SectionScene* scene = nullptr;
     std::uint64_t version = 0;
     std::uint64_t valueVersion = 0;
+    const std::vector<float>* valuesSent = nullptr;
     bool textureUploaded = false;
+    bool hidden = false;
     Uploads uploads;
 
     [[nodiscard]] std::unique_ptr<QRhiBuffer> staticBuffer(QRhiBuffer::UsageFlags usage,
@@ -156,6 +158,10 @@ bool SectionLayer::prepare(QRhiResourceUpdateBatch* updates, const SectionFrame&
         d.scene = nullptr;
         return true;
     }
+    d.hidden = !frame.shown;
+    if (d.hidden) {
+        return true;
+    }
     const bool newScene = d.scene != scene || d.version != frame.version;
     if (newScene) {
         const auto vertices = scene->vertices();
@@ -175,7 +181,7 @@ bool SectionLayer::prepare(QRhiResourceUpdateBatch* updates, const SectionFrame&
         ++d.uploads.geometry;
     }
     // The values: with the quantity; NaN (plain) without them.
-    if (newScene || d.valueVersion != frame.valueVersion) {
+    if (newScene || d.valueVersion != frame.valueVersion || d.valuesSent != frame.values) {
         std::vector<float> values(scene->vertices().size(),
                                   std::numeric_limits<float>::quiet_NaN());
         if (frame.values != nullptr && frame.values->size() == values.size()) {
@@ -188,6 +194,7 @@ bool SectionLayer::prepare(QRhiResourceUpdateBatch* updates, const SectionFrame&
             return false;
         }
         d.valueVersion = frame.valueVersion;
+        d.valuesSent = frame.values;
         ++d.uploads.values;
     }
     const Mat4 view = camera.viewMatrixRelativeToTarget();
@@ -218,7 +225,8 @@ bool SectionLayer::prepare(QRhiResourceUpdateBatch* updates, const SectionFrame&
 void SectionLayer::draw(QRhiCommandBuffer* commandBuffer, const QRhiViewport& viewport) const
 {
     const Impl& d = *m_impl;
-    if (d.scene == nullptr || !d.vertices || !d.values || !d.indices || d.indexCount == 0) {
+    if (d.hidden || d.scene == nullptr || !d.vertices || !d.values || !d.indices ||
+        d.indexCount == 0) {
         return;
     }
     commandBuffer->setGraphicsPipeline(d.pipeline.get());

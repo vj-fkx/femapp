@@ -91,3 +91,24 @@ TEST_CASE("where the labels of a result go", "[render][result][overlay]")
     // Moved with the shape: (3, 1) + 2 x (1, 0).
     CHECK(placed.back().anchor == QPointF(500.0, 100.0));
 }
+
+// REQ-013-05: the labels of a diagram come after the reactions and sit at
+// the tip of their ordinate, scaled by the factor of the diagram.
+TEST_CASE("where the labels of a diagram go", "[render][result][overlay][diagram]")
+{
+    using Kind = ResultLabel::Kind;
+    const QSizeF view(800.0, 600.0);
+    const std::vector<ResultLabel> labels = {
+        label(Kind::Diagram, Vec(1.0, 1.0, 0.0), "covered", Vec(0.0, 0.5, 0.0)),
+        label(Kind::Reaction, Vec(1.0, 2.0, 0.0), "reaction"),
+        label(Kind::Diagram, Vec(4.0, 4.0, 0.0), "tip", Vec(0.0, -0.5, 0.0)),
+    };
+    // Deformed shape x 10, diagram x 2: the first diagram label at
+    // (1, 1) + 2 x (0, 0.5) = (1, 2), under the reaction placed before it.
+    const auto placed = fem::render::placeLabels(labels, 10.0, toPixel, fixedSize, view, 2.0);
+    CHECK(indices(placed) == std::vector<std::size_t>{1, 2});
+    CHECK(placed.back().anchor == QPointF(400.0, 300.0));
+    // By default the diagram is not scaled.
+    const auto unscaled = fem::render::placeLabels(labels, 10.0, toPixel, fixedSize, view);
+    CHECK(unscaled.back().anchor == QPointF(400.0, 350.0));
+}

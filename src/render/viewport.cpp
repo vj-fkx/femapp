@@ -144,6 +144,16 @@ public:
     QElapsedTimer animationClock; // REQ-012-15
     double frameScale = 1.0;      // the factor of the last frame
 
+    // Feature 013: the force diagram and the extruded sections.
+    std::shared_ptr<const DiagramScene> diagramScene;
+    std::uint64_t diagramVersion = 0;
+    DiagramDisplay diagramDisplay;
+    std::shared_ptr<const SectionScene> sectionScene;
+    std::shared_ptr<const std::vector<float>> sectionValues;
+    std::uint64_t sectionVersion = 0;
+    std::uint64_t sectionValueVersion = 0;
+    bool sectionsShown = false;
+
     // REQ-011-15: the selection shows on the result when it is on the mesh
     // shown.
     [[nodiscard]] bool resultOnMesh() const
@@ -151,6 +161,27 @@ public:
         return resultScene && scene && resultScene->mesh() == scene->sharedMesh();
     }
     [[nodiscard]] bool drawsResult() const { return resultsShown && resultScene != nullptr; }
+
+    // REQ-013-01, 04: the diagram goes with the result shown.
+    [[nodiscard]] DiagramFrame diagramFrame() const
+    {
+        return {.scene = drawsResult() ? diagramScene.get() : nullptr,
+                .version = diagramVersion,
+                .display = diagramDisplay};
+    }
+    // REQ-013-07, 09: the sections move with the result shown and take its
+    // colors; without it, the model, plain.
+    [[nodiscard]] SectionFrame sectionFrame() const
+    {
+        const bool result = drawsResult();
+        return {.scene = sectionScene.get(),
+                .version = sectionVersion,
+                .values = result ? sectionValues.get() : nullptr,
+                .valueVersion = sectionValueVersion,
+                .display = resultDisplay,
+                .scale = result && resultDisplay.deformed ? frameScale : 0.0,
+                .shown = sectionsShown};
+    }
 
     // Where the left button gestures go.
     [[nodiscard]] bool selectsDrawing() const
@@ -678,7 +709,9 @@ void Viewport::render(QRhiCommandBuffer* commandBuffer)
                                          .highlight = m_impl->resultOnMesh(),
                                          .display = m_impl->resultDisplay,
                                          .scale = m_impl->frameScale},
-                             .resultsShown = m_impl->resultsShown};
+                             .resultsShown = m_impl->resultsShown,
+                             .diagram = m_impl->diagramFrame(),
+                             .sections = m_impl->sectionFrame()};
     if (!m_impl->renderer.render(commandBuffer, renderTarget(), params)) {
         tryNextBackend(m_impl->renderer.errorString());
         return;
@@ -686,7 +719,8 @@ void Viewport::render(QRhiCommandBuffer* commandBuffer)
 
     ++m_impl->frameCount;
     // Feature 012: the texts of the result follow this frame.
-    m_impl->resultOverlay->setFrame(m_impl->camera, m_impl->frameScale, m_impl->drawsResult());
+    m_impl->resultOverlay->setFrame(m_impl->camera, m_impl->frameScale,
+                                    m_impl->diagramDisplay.scale, m_impl->drawsResult());
     emit frameRendered();
     if (animating) {
         update(); // the next frame of the animation
@@ -1109,6 +1143,65 @@ double Viewport::animatedScale() const
 void Viewport::setResultAnnotations(ResultAnnotations annotations)
 {
     m_impl->resultOverlay->setAnnotations(std::move(annotations));
+}
+
+void Viewport::setDiagramScene(std::shared_ptr<const DiagramScene> scene)
+{
+    m_impl->diagramScene = std::move(scene);
+    ++m_impl->diagramVersion;
+    update();
+}
+
+const std::shared_ptr<const DiagramScene>& Viewport::diagramScene() const
+{
+    return m_impl->diagramScene;
+}
+
+void Viewport::setDiagramDisplay(const DiagramDisplay& display)
+{
+    m_impl->diagramDisplay = display;
+    update();
+}
+
+const DiagramDisplay& Viewport::diagramDisplay() const
+{
+    return m_impl->diagramDisplay;
+}
+
+void Viewport::setSectionScene(std::shared_ptr<const SectionScene> scene,
+                               std::shared_ptr<const std::vector<float>> values)
+{
+    m_impl->sectionScene = std::move(scene);
+    m_impl->sectionValues = std::move(values);
+    ++m_impl->sectionVersion;
+    ++m_impl->sectionValueVersion;
+    update();
+}
+
+const std::shared_ptr<const SectionScene>& Viewport::sectionScene() const
+{
+    return m_impl->sectionScene;
+}
+
+void Viewport::setSectionValues(std::shared_ptr<const std::vector<float>> values)
+{
+    m_impl->sectionValues = std::move(values);
+    ++m_impl->sectionValueVersion;
+    update();
+}
+
+void Viewport::setSectionsShown(bool shown)
+{
+    if (m_impl->sectionsShown == shown) {
+        return;
+    }
+    m_impl->sectionsShown = shown;
+    update();
+}
+
+bool Viewport::sectionsShown() const
+{
+    return m_impl->sectionsShown;
 }
 
 } // namespace fem::render

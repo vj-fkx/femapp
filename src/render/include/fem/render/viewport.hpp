@@ -4,11 +4,13 @@
 #include <fem/geom/drawing.hpp>
 #include <fem/geom/point_resolver.hpp>
 #include <fem/render/camera.hpp>
+#include <fem/render/diagram_scene.hpp>
 #include <fem/render/display_options.hpp>
 #include <fem/render/mesh_scene.hpp>
 #include <fem/render/result_display.hpp>
 #include <fem/render/result_picker.hpp>
 #include <fem/render/result_scene.hpp>
+#include <fem/render/section_scene.hpp>
 #include <fem/render/selection.hpp>
 #include <fem/render/symbols.hpp>
 
@@ -132,6 +134,25 @@ public:
     [[nodiscard]] double animatedScale() const;
     // REQ-012-02, 11, 14, 16, 17, 18: the texts drawn over the result.
     void setResultAnnotations(fem::render::ResultAnnotations annotations);
+
+    // REQ-013-01, 04: the force diagram over the result shown (nullptr:
+    // none); drawn while the result is.
+    void setDiagramScene(std::shared_ptr<const DiagramScene> scene);
+    [[nodiscard]] const std::shared_ptr<const DiagramScene>& diagramScene() const;
+    // REQ-013-04, 05: a uniform and the labels; sends nothing to the GPU.
+    void setDiagramDisplay(const DiagramDisplay& display);
+    [[nodiscard]] const DiagramDisplay& diagramDisplay() const;
+    // REQ-013-07, 09: the extruded sections, of the model or of the result
+    // shown (nullptr: none), and their values per vertex (nullptr: plain).
+    // While the result is shown they move with it and take its colors.
+    void setSectionScene(std::shared_ptr<const SectionScene> scene,
+                         std::shared_ptr<const std::vector<float>> values);
+    [[nodiscard]] const std::shared_ptr<const SectionScene>& sectionScene() const;
+    // REQ-013-09: the values of another quantity; the geometry stays.
+    void setSectionValues(std::shared_ptr<const std::vector<float>> values);
+    // REQ-013-07: hidden, the buffers stay on the GPU.
+    void setSectionsShown(bool shown);
+    [[nodiscard]] bool sectionsShown() const;
 
 public slots:
     void setGridVisible(bool visible);

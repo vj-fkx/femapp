@@ -524,7 +524,8 @@ TEST_CASE("the section pass draws with the Null backend", "[render][renderer][se
     const auto second = fem::render::sectionValues(*scene, vy);
 
     const auto frame = [&](const fem::render::ResultDisplay& display, double scale,
-                           const std::vector<float>* values, std::uint64_t valueVersion) {
+                           const std::vector<float>* values, std::uint64_t valueVersion,
+                           bool shown = true) {
         QRhiCommandBuffer* commandBuffer = nullptr;
         REQUIRE(rhi->beginOffscreenFrame(&commandBuffer) == QRhi::FrameOpSuccess);
         const bool rendered = renderer.render(commandBuffer, target.get(),
@@ -544,7 +545,8 @@ TEST_CASE("the section pass draws with the Null backend", "[render][renderer][se
                                                             .values = values,
                                                             .valueVersion = valueVersion,
                                                             .display = display,
-                                                            .scale = scale}});
+                                                            .scale = scale,
+                                                            .shown = shown}});
         INFO(renderer.errorString().toStdString());
         CHECK(rendered);
         CHECK(rhi->endOffscreenFrame() == QRhi::FrameOpSuccess);
@@ -566,5 +568,14 @@ TEST_CASE("the section pass draws with the Null backend", "[render][renderer][se
     frame(display, 10.0, second.get(), 2);
     CHECK(renderer.sectionUploads().geometry == 1);
     CHECK(renderer.sectionUploads().values == 3);
+    // REQ-013-07: hidden and shown again, nothing is sent.
+    frame(display, 10.0, second.get(), 2, false);
+    frame(display, 10.0, second.get(), 2);
+    CHECK(renderer.sectionUploads().geometry == 1);
+    CHECK(renderer.sectionUploads().values == 3);
+    // The result hidden: the model, plain; the values go again.
+    frame(display, 0.0, nullptr, 2);
+    CHECK(renderer.sectionUploads().geometry == 1);
+    CHECK(renderer.sectionUploads().values == 4);
     renderer.release();
 }

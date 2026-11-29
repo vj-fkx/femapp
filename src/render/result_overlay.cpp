@@ -50,10 +50,11 @@ void ResultOverlay::setAnnotations(ResultAnnotations annotations)
     update();
 }
 
-void ResultOverlay::setFrame(const Camera& camera, double scale, bool shown)
+void ResultOverlay::setFrame(const Camera& camera, double scale, double diagramScale, bool shown)
 {
     m_camera = camera;
     m_scale = scale;
+    m_diagramScale = diagramScale;
     m_shown = shown;
     if (!shown) {
         hide();
@@ -157,7 +158,7 @@ void ResultOverlay::paintLabels(QPainter& painter) const
         return QPointF(s.pixel.x(), s.pixel.y());
     };
     for (const PlacedLabel& placed :
-         placeLabels(labels, m_scale, project, sizeOf, QSizeF(size()))) {
+         placeLabels(labels, m_scale, project, sizeOf, QSizeF(size()), m_diagramScale)) {
         painter.setPen(Qt::NoPen);
         painter.setBrush(kTextColor);
         painter.drawEllipse(placed.anchor, kAnchorRadiusPx, kAnchorRadiusPx);

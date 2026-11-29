@@ -57,7 +57,10 @@ struct DiagramDisplay
 struct ResultLabel
 {
     // In the order of priority: a label never covers one placed before it.
-    enum class Kind : std::uint8_t { Query, Extreme, Reaction };
+    // Feature 013 (design §5.6): a Diagram label is at the tip of an
+    // ordinate: its displacement is the ordinate, scaled by the factor of
+    // the diagram instead of that of the deformed shape.
+    enum class Kind : std::uint8_t { Query, Extreme, Reaction, Diagram };
     Kind kind = Kind::Reaction;
     Eigen::Vector3d at = Eigen::Vector3d::Zero();           // original, global
     Eigen::Vector3d displacement = Eigen::Vector3d::Zero(); // moved with the shape
@@ -87,9 +90,10 @@ struct ResultAnnotations
 
 // REQ-012-16, 17, 18: where the labels go: each at its point moved by scale
 // x displacement (`project` gives its pixel, nothing behind the camera), its
-// box above and to the right of it. By kind (Query, Extreme, Reaction),
-// then in order; a label whose point is off the view, or whose box would
-// cover one placed before, is left out.
+// box above and to the right of it. By kind (Query, Extreme, Reaction,
+// Diagram), then in order; a label whose point is off the view, or whose
+// box would cover one placed before, is left out. REQ-013-05: a Diagram
+// label is moved by diagramScale x displacement.
 struct PlacedLabel
 {
     std::size_t index = 0; // in the labels given
@@ -100,6 +104,7 @@ inline constexpr double kLabelOffsetPx = 6.0;
 [[nodiscard]] std::vector<PlacedLabel>
 placeLabels(std::span<const ResultLabel> labels, double scale,
             const std::function<std::optional<QPointF>(const Eigen::Vector3d&)>& project,
-            const std::function<QSizeF(const QString&)>& sizeOf, const QSizeF& view);
+            const std::function<QSizeF(const QString&)>& sizeOf, const QSizeF& view,
+            double diagramScale = 1.0);
 
 } // namespace fem::render
