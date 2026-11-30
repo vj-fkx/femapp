@@ -282,8 +282,12 @@ Regras:
   *CI verde em `26ae42f` (run 46338081910): Windows, macOS, Linux gcc e
   clang (com o clang-tidy), cobertura e formatação. Uma correção antes: o
   `std::move` do resultado preparado, pedido pelo clang-tidy 19.*
-- [ ] **T91** `clang-format` e `clang-tidy` sem pendências; `core` sem
+- [x] **T91** `clang-format` e `clang-tidy` sem pendências; `core` sem
   headers do Qt (`check_no_qt_includes`)
+  *Conferido em 2026-11-30: `clang-format --dry-run -Werror` limpo nos 47
+  arquivos C++ alterados pela 013; `clang-tidy` local sem avisos nos 30
+  `.cpp`, e o clang-tidy 19 do CI (linux-clang) verde; `check_no_qt_includes`
+  passa, e `core`, `geom`, `mesher` e `setup` não incluem Qt.*
 - [ ] **T92** Conferir todos os critérios de aceite de `requirements.md`
 - [ ] **T93** Atualizar `specs/roadmap.md` (status) e documentação afetada
 
