@@ -325,6 +325,10 @@ Regras:
     as seções de 19 188 barras em 0,256 s, 11,6 ms); os testes sem GPU; o
     teste de fumaça com o backend `Null`; o CI verde (T90).*
 - [ ] **T93** Atualizar `specs/roadmap.md` (status) e documentação afetada
+  *Aguarda a T16. Feito por ora: a 013 fica em `implementando`, e o
+  roadmap lista a 013 T16 (com o AC-8 e os NFR-013-01 e 02) e as traduções
+  pt_BR da 013 nas pendências; a documentação (arquitetura e README) é a
+  da T17.*
 
 ## Matriz de rastreabilidade
 
