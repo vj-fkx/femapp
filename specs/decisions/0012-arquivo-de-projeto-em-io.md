@@ -1,6 +1,6 @@
 # ADR 0012 — O arquivo de projeto no `io`, sobre `setup` e `mesher`, com nlohmann/json
 
-Status: aceita · Data: 2026-11-30
+Status: aceita; o formato (JSON com base64) foi revisto pela ADR 0013 · Data: 2026-11-30
 
 ## Contexto
 
