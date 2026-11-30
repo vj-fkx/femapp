@@ -288,7 +288,42 @@ Regras:
   arquivos C++ alterados pela 013; `clang-tidy` local sem avisos nos 30
   `.cpp`, e o clang-tidy 19 do CI (linux-clang) verde; `check_no_qt_includes`
   passa, e `core`, `geom`, `mesher` e `setup` não incluem Qt.*
-- [ ] **T92** Conferir todos os critérios de aceite de `requirements.md`
+- [x] **T92** Conferir todos os critérios de aceite de `requirements.md`
+  *Conferido em 2026-11-30:*
+  - *AC-1: `test_diagram_scene.cpp` ("the diagram of a simply supported
+    beam": as ordenadas são os valores do `core` na direção −y local, em
+    1e−6 por serem float; o fator automático de 8% em 1e−9),
+    `test_bar_extremes.cpp` (qL²/8 em 1e−9, em L/2 em 1e−6·L, também com
+    as amostras fora do meio) e `test_result_sampling.cpp` (as pontas em
+    0, em 1e−9).*
+  - *AC-2: `test_diagram_scene.cpp` (as duas ordenadas de Vy na mesma
+    base, com o degrau no contorno) e `test_bar_extremes.cpp` (o extremo
+    de Mz na carga, Pab/L em 1e−9).*
+  - *AC-3: `test_bar_extremes.cpp` ("the extremes of a propped
+    cantilever": 9qL²/128 em 1e−9, em 5L/8 em 1e−6·L, entre as amostras
+    de L/6).*
+  - *AC-4: `test_diagram_scene.cpp` ("the plane of a diagram turns with
+    the bar": My, Mz e Vz nos eixos locais com o ângulo de 30°; num quarto
+    de anel, My gira um quarto de volta e Vy fica vertical).*
+  - *AC-5: `test_section_outlines.cpp` (os contornos nos eixos principais
+    em 1e−12; retângulo, cantoneira, tubo e polígono com furo; a genérica
+    vira o quadrado da área), `test_result_sampling.cpp` (os eixos das
+    amostras, com o ângulo de rotação e no arco, em 1e−12) e
+    `test_section_scene.cpp` (o retângulo girado 30° e a barra curva, em
+    1e−6 por serem float).*
+  - *AC-6: `test_scene_renderer.cpp` (com o backend `Null`: a escala, as
+    faixas e a grandeza não reenviam a geometria; os contadores de envio),
+    `test_result_view.cpp` e `test_section_scene.cpp` (cada vértice leva o
+    deslocamento e a rotação da sua amostra do `core`, em 1e−7). A conta do
+    shader (`section.vert`) só se vê na tela: roteiro T16.*
+  - *AC-7: `test_section_scene.cpp` (orçamento → simplificado → linhas) e
+    `test_model_section_view.cpp` (o detalhe `Lines` com orçamento 1). O
+    aviso na barra de status só se vê na janela: roteiro T16.*
+  - *AC-8: pendente, o roteiro manual T16 (com o NFR-013-01 e 02, 30 FPS).*
+  - *AC-9: `bench_diagrams` (T15: o resultado com Mz em 0,756 s e a
+    interface parada no máximo 36,5 ms; outra força em 0,625 s, 49,1 ms;
+    as seções de 19 188 barras em 0,256 s, 11,6 ms); os testes sem GPU; o
+    teste de fumaça com o backend `Null`; o CI verde (T90).*
 - [ ] **T93** Atualizar `specs/roadmap.md` (status) e documentação afetada
 
 ## Matriz de rastreabilidade

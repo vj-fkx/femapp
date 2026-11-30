@@ -66,36 +66,36 @@ As tensões na seção ficam para uma feature própria.
 
 ## 5. Critérios de aceite
 
-- [ ] **AC-1** (REQ-013-02, 03, 05) Viga biapoiada com carga uniforme q,
+- [x] **AC-1** (REQ-013-02, 03, 05) Viga biapoiada com carga uniforme q,
   diagrama de Mz:
   - as ordenadas nas estações são os valores do `core` vezes a escala, do
     lado −y local (tracionado);
   - o rótulo do extremo é qL²/8 em 1e−9, em x = L/2 em 1e−6·L;
   - as pontas valem 0.
-- [ ] **AC-2** (REQ-013-03, 05) Viga com carga concentrada a 0,3 L:
+- [x] **AC-2** (REQ-013-03, 05) Viga com carga concentrada a 0,3 L:
   - o diagrama de Vy salta na carga, com as duas ordenadas no mesmo ponto;
   - o extremo de Mz fica na carga.
-- [ ] **AC-3** (REQ-013-05) Viga engastada e apoiada com carga uniforme: o
+- [x] **AC-3** (REQ-013-05) Viga engastada e apoiada com carga uniforme: o
   momento positivo máximo é 9qL²/128 em x = 5L/8 do engaste (1e−9 no
   valor, 1e−6·L na posição), achado entre as amostras.
-- [ ] **AC-4** (REQ-013-02) Num pórtico 3D com barras de ângulo de rotação
+- [x] **AC-4** (REQ-013-02) Num pórtico 3D com barras de ângulo de rotação
   30°, o diagrama de My fica no plano x-z local e o de Mz no x-y, girados
   com a barra; numa barra curva, o plano acompanha os eixos ao longo dela.
-- [ ] **AC-5** (REQ-013-08) Os contornos extrudados:
+- [x] **AC-5** (REQ-013-08) Os contornos extrudados:
   - um retângulo b × h girado 30° tem os vértices nas posições esperadas
     em 1e−12;
   - os perfis I, tubo e polígono com furo têm os contornos da seção;
   - uma barra curva segue o arco;
   - uma seção genérica vira o quadrado de mesma área.
-- [ ] **AC-6** (REQ-013-04, 09) Trocar a escala do diagrama, a escala da
+- [x] **AC-6** (REQ-013-04, 09) Trocar a escala do diagrama, a escala da
   deformada, a grandeza ou as faixas não refaz a geometria; a seção
   deformada desloca e gira as estações como o `core`.
-- [ ] **AC-7** (REQ-013-10) Com um orçamento pequeno, os contornos são
+- [x] **AC-7** (REQ-013-10) Com um orçamento pequeno, os contornos são
   simplificados e, abaixo dele, as barras viram linhas, com o aviso.
 - [ ] **AC-8** (REQ-013-01, 06, 07, NFR-013-01, 02, roteiro manual): os
   seis diagramas no pórtico 2×2 e num pórtico 3D; os rótulos; a seção
   extrudada no modelo e no resultado; 30 FPS nos modelos grandes.
-- [ ] **AC-9** (NFR-013-01, 03) O benchmark dos diagramas, os testes sem
+- [x] **AC-9** (NFR-013-01, 03) O benchmark dos diagramas, os testes sem
   GPU, o teste de fumaça com o backend `Null` e o CI verde nas quatro
   plataformas.
 
