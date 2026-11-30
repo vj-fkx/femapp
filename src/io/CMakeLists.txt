@@ -11,6 +11,8 @@ femapp_add_module(io
         json_codec.hpp
         project_model.cpp
         project_model.hpp
+        project_results.cpp
+        project_results.hpp
     PUBLIC_DEPS
         fem::core
         fem::geom

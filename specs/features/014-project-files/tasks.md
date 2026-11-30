@@ -106,7 +106,7 @@ Regras:
   `FEM_IO_ASSIGN` ficam no `json_codec.hpp`, para as próximas tarefas.
   Suíte local: 603 testes verdes; clang-tidy e g++ 13 `-O2 -Werror` limpos
   nos arquivos alterados.
-- [ ] **T06** A malha e o mapa da 009 (design §5.2):
+- [x] **T06** A malha e o mapa da 009 (design §5.2):
   - nós, blocos e grupos pelos índices internos, refeitos pelo
     `MeshBuilder`;
   - o mapa por elemento e por nó;
@@ -121,6 +121,14 @@ Regras:
 
   Arquivos: `project_results.cpp`, `test_project_mesh.cpp`. Cobre: 02, 03,
   07.
+  *Feito:* `writeMesh`/`readMesh` e a `MeshTable` ficam declarados no
+  cabeçalho interno `project_results.hpp`, como o `project_model.hpp` da
+  T05. Os blocos vão na ordem dos tipos (a leitura recusa outra ordem), o
+  tipo pelo nome do `core` (`"Tet10"`), e o mapa por nó com deslocamentos
+  num blob `u64` e o vértice (entidade 0 = sem vértice). As malhas de teste
+  cobrem os 15 tipos pedidos (o Pyr5 é o `Pyramid5`). Suíte local: 608
+  testes verdes; clang-tidy e g++ 13 `-O2 -Werror` limpos nos arquivos
+  novos.
 - [ ] **T07** Os resultados (design §5.3):
   - `AnalysisResult` com as opções, os avisos e os nós apoiados;
   - `StaticResult`, `SecondOrderResult` e `BucklingResult`;
