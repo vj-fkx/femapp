@@ -1,10 +1,12 @@
 #pragma once
 
-// Feature 014, design §5.1: the building blocks of the project file. Large
-// numeric arrays go as base64 blobs in little-endian, non-finite numbers as
-// strings, enumerations by name and variants as single-key objects. Reading
-// keeps the JSON pointer of the value read, so that every error says where
-// it is (REQ-014-07).
+// Feature 014, design §5.1.1: the building blocks of the project tree.
+// Large numeric arrays go as binary nodes in little-endian with the element
+// type in the subtype (ADR 0013), non-finite numbers as strings,
+// enumerations by name and variants as single-key objects. The text format
+// writes the binary nodes as arrays of numbers, and the reader takes both.
+// Reading keeps the JSON pointer of the value read, so that every error says
+// where it is (REQ-014-07). Base64 stays here for the VTU export.
 
 #include <nlohmann/json.hpp>
 #include <tl/expected.hpp>
@@ -14,6 +16,7 @@
 #include <concepts>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <limits>
 #include <optional>
 #include <span>
@@ -61,6 +64,23 @@ concept BlobElement =
     std::same_as<T, double> || std::same_as<T, std::int32_t> || std::same_as<T, std::int64_t> ||
     std::same_as<T, std::uint64_t> || std::same_as<T, std::uint8_t>;
 
+// The subtype of a blob node: 1 = f64, 2 = i32, 3 = i64, 4 = u64, 5 = u8.
+template <BlobElement T>
+[[nodiscard]] constexpr std::uint8_t blobSubtype()
+{
+    if constexpr (std::same_as<T, double>) {
+        return 1;
+    } else if constexpr (std::same_as<T, std::int32_t>) {
+        return 2;
+    } else if constexpr (std::same_as<T, std::int64_t>) {
+        return 3;
+    } else if constexpr (std::same_as<T, std::uint64_t>) {
+        return 4;
+    } else {
+        return 5;
+    }
+}
+
 template <BlobElement T>
 [[nodiscard]] constexpr std::string_view blobTypeName()
 {
@@ -104,18 +124,27 @@ template <BlobElement T>
 
 } // namespace blob
 
-// {"type": "f64", "count": n, "base64": "..."}.
+// "f64", "i32", "i64", "u64", "u8", or "" for an unknown subtype.
+[[nodiscard]] std::string_view blobTypeName(std::uint64_t subtype);
+
+// A binary node with the values in little-endian and the type in the
+// subtype.
 template <BlobElement T>
 [[nodiscard]] Json writeBlob(std::span<const T> values)
 {
     std::vector<std::uint8_t> bytes;
-    bytes.reserve(values.size() * sizeof(T));
-    for (const T value : values) {
-        blob::appendLittleEndian(bytes, value);
+    if constexpr (std::endian::native == std::endian::little) {
+        bytes.resize(values.size() * sizeof(T));
+        if (!values.empty()) {
+            std::memcpy(bytes.data(), values.data(), bytes.size());
+        }
+    } else {
+        bytes.reserve(values.size() * sizeof(T));
+        for (const T value : values) {
+            blob::appendLittleEndian(bytes, value);
+        }
     }
-    return Json{{"type", std::string(blobTypeName<T>())},
-                {"count", values.size()},
-                {"base64", encodeBase64(bytes)}};
+    return Json::binary(std::move(bytes), blobSubtype<T>());
 }
 
 // --- Enumerations -------------------------------------------------------------
@@ -187,16 +216,20 @@ public:
     // A single-key object: the key and its value.
     [[nodiscard]] Decoded<std::pair<std::string, JsonReader>> variant() const;
 
-    // A blob of T; with `expectedCount`, its count must be that.
+    // A blob of T: a binary node of its subtype, or an array of numbers (the
+    // text format) with integers within T, or, for doubles, numbers and
+    // "inf", "-inf" and "nan". With `expectedCount`, its count must be that.
     template <BlobElement T>
     [[nodiscard]] Decoded<std::vector<T>>
     blob(std::optional<std::size_t> expectedCount = std::nullopt) const;
 
 private:
-    [[nodiscard]] Decoded<std::vector<std::uint8_t>> blobBytes(std::string_view type,
-                                                               std::size_t elementSize,
-                                                               std::optional<std::size_t> expected,
-                                                               std::size_t& count) const;
+    // The bytes of a binary node of `subtype`, its size checked.
+    [[nodiscard]] Decoded<std::span<const std::uint8_t>>
+    blobBytes(std::uint8_t subtype, std::size_t elementSize,
+              std::optional<std::size_t> expected) const;
+    // The count of an array blob, checked against `expected`.
+    [[nodiscard]] Decoded<std::size_t> blobArraySize(std::optional<std::size_t> expected) const;
     [[nodiscard]] Decoded<std::int64_t> signedInteger() const;
     [[nodiscard]] Decoded<std::uint64_t> unsignedInteger() const;
 
@@ -246,14 +279,45 @@ Decoded<E> JsonReader::enumeration() const
 template <BlobElement T>
 Decoded<std::vector<T>> JsonReader::blob(std::optional<std::size_t> expectedCount) const
 {
-    std::size_t count = 0;
-    const auto bytes = blobBytes(blobTypeName<T>(), sizeof(T), expectedCount, count);
+    if (m_value->is_array()) {
+        const auto count = blobArraySize(expectedCount);
+        if (!count) {
+            return tl::unexpected(count.error());
+        }
+        std::vector<T> values;
+        values.reserve(*count);
+        for (std::size_t i = 0; i < *count; ++i) {
+            const JsonReader element((*m_value)[i], m_pointer + "/" + std::to_string(i));
+            Decoded<T> value = [&element] {
+                if constexpr (std::same_as<T, double>) {
+                    return element.number();
+                } else {
+                    return element.integer<T>();
+                }
+            }();
+            if (!value) {
+                CodecError failure = std::move(value).error();
+                failure.kind = CodecError::Kind::InvalidBlob;
+                return tl::unexpected(std::move(failure));
+            }
+            values.push_back(*value);
+        }
+        return values;
+    }
+    const auto bytes = blobBytes(blobSubtype<T>(), sizeof(T), expectedCount);
     if (!bytes) {
         return tl::unexpected(bytes.error());
     }
+    const std::size_t count = bytes->size() / sizeof(T);
     std::vector<T> values(count);
-    for (std::size_t i = 0; i < count; ++i) {
-        values[i] = blob::readLittleEndian<T>(bytes->data() + i * sizeof(T));
+    if constexpr (std::endian::native == std::endian::little) {
+        if (count > 0) {
+            std::memcpy(values.data(), bytes->data(), bytes->size());
+        }
+    } else {
+        for (std::size_t i = 0; i < count; ++i) {
+            values[i] = blob::readLittleEndian<T>(bytes->data() + i * sizeof(T));
+        }
     }
     return values;
 }

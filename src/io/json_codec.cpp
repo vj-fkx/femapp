@@ -299,49 +299,65 @@ Decoded<std::pair<std::string, JsonReader>> JsonReader::variant() const
                      JsonReader(entry.value(), m_pointer + "/" + escapePointerToken(entry.key()))};
 }
 
-Decoded<std::vector<std::uint8_t>> JsonReader::blobBytes(std::string_view type,
-                                                         std::size_t elementSize,
-                                                         std::optional<std::size_t> expected,
-                                                         std::size_t& count) const
+std::string_view blobTypeName(std::uint64_t subtype)
 {
-    const auto typeField = at("type").and_then([](const JsonReader& r) { return r.string(); });
-    if (!typeField) {
-        return tl::unexpected(typeField.error());
+    switch (subtype) {
+    case blobSubtype<double>():
+        return blobTypeName<double>();
+    case blobSubtype<std::int32_t>():
+        return blobTypeName<std::int32_t>();
+    case blobSubtype<std::int64_t>():
+        return blobTypeName<std::int64_t>();
+    case blobSubtype<std::uint64_t>():
+        return blobTypeName<std::uint64_t>();
+    case blobSubtype<std::uint8_t>():
+        return blobTypeName<std::uint8_t>();
+    default:
+        return {};
     }
-    if (*typeField != type) {
+}
+
+Decoded<std::span<const std::uint8_t>>
+JsonReader::blobBytes(std::uint8_t subtype, std::size_t elementSize,
+                      std::optional<std::size_t> expected) const
+{
+    const std::string expectedType(blobTypeName(subtype));
+    if (!m_value->is_binary()) {
         return tl::unexpected(
-            errorAt("type", CodecError::Kind::InvalidBlob,
-                    "expected a blob of " + std::string(type) + ", found " + *typeField));
+            error(CodecError::Kind::WrongType,
+                  "expected a blob of " + expectedType + ", found " + typeName(*m_value)));
     }
-    const auto countField =
-        at("count").and_then([](const JsonReader& r) { return r.integer<std::uint64_t>(); });
-    if (!countField) {
-        return tl::unexpected(countField.error());
-    }
-    if (expected && *countField != *expected) {
-        return tl::unexpected(errorAt("count", CodecError::Kind::InvalidBlob,
-                                      "expected " + std::to_string(*expected) + " values, found " +
-                                          std::to_string(*countField)));
-    }
-    const auto text = at("base64").and_then([](const JsonReader& r) { return r.string(); });
-    if (!text) {
-        return tl::unexpected(text.error());
-    }
-    // Checked before decoding, so that a huge count cannot overflow.
-    if (*countField > text->size() / elementSize) {
+    const Json::binary_t& binary = m_value->get_binary();
+    if (!binary.has_subtype() || binary.subtype() != subtype) {
+        const std::string_view found =
+            binary.has_subtype() ? blobTypeName(binary.subtype()) : std::string_view();
         return tl::unexpected(
-            errorAt("base64", CodecError::Kind::InvalidBlob, "fewer bytes than the count"));
+            error(CodecError::Kind::InvalidBlob,
+                  "expected a blob of " + expectedType + ", found " +
+                      (found.empty() ? std::string("an unknown type") : std::string(found))));
     }
-    auto bytes = decodeBase64(*text);
-    if (!bytes) {
-        return tl::unexpected(errorAt("base64", CodecError::Kind::InvalidBlob, "invalid base64"));
-    }
-    if (bytes->size() != *countField * elementSize) {
+    if (binary.size() % elementSize != 0) {
         return tl::unexpected(
-            errorAt("base64", CodecError::Kind::InvalidBlob, "the data does not match the count"));
+            error(CodecError::Kind::InvalidBlob, "the size is not a whole number of values"));
     }
-    count = static_cast<std::size_t>(*countField);
-    return std::move(*bytes);
+    const std::size_t count = binary.size() / elementSize;
+    if (expected && count != *expected) {
+        return tl::unexpected(
+            error(CodecError::Kind::InvalidBlob, "expected " + std::to_string(*expected) +
+                                                     " values, found " + std::to_string(count)));
+    }
+    return std::span<const std::uint8_t>(binary.data(), binary.size());
+}
+
+Decoded<std::size_t> JsonReader::blobArraySize(std::optional<std::size_t> expected) const
+{
+    const std::size_t count = m_value->size();
+    if (expected && count != *expected) {
+        return tl::unexpected(
+            error(CodecError::Kind::InvalidBlob, "expected " + std::to_string(*expected) +
+                                                     " values, found " + std::to_string(count)));
+    }
+    return count;
 }
 
 } // namespace fem::io::detail

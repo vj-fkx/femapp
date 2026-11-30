@@ -1,6 +1,6 @@
-// Feature 014 (T04): the codec of the project file (design §5.1):
-// REQ-014-04 (blobs, non-finite numbers, names) and REQ-014-07 (every
-// error with its JSON pointer).
+// Feature 014 (T04, T08): the codec of the project tree (design §5.1.1):
+// REQ-014-04 and 19 (blobs as binary nodes or arrays of numbers, non-finite
+// numbers, names) and REQ-014-07 (every error with its JSON pointer).
 
 #include "json_codec.hpp"
 
@@ -10,6 +10,7 @@
 #include <array>
 #include <bit>
 #include <cmath>
+#include <concepts>
 #include <cstdint>
 #include <limits>
 #include <span>
@@ -49,13 +50,38 @@ Json throughText(const Json& value)
     return Json::parse(value.dump());
 }
 
+// The blob as the text format writes it: an array of numbers, with the
+// non-finite doubles as strings, parsed back.
 template <typename T>
-std::vector<T> roundTrip(const std::vector<T>& values)
+Json asText(const std::vector<T>& values)
 {
-    const Json text = throughText(writeBlob<T>(values));
-    const auto read = JsonReader(text).blob<T>(values.size());
-    REQUIRE(read.has_value());
-    return *read;
+    Json array = Json::array();
+    for (const T value : values) {
+        if constexpr (std::same_as<T, double>) {
+            array.push_back(writeNumber(value));
+        } else {
+            array.push_back(value);
+        }
+    }
+    return throughText(array);
+}
+
+// Read back from the binary node and from the array of numbers.
+template <typename T>
+std::pair<std::vector<T>, std::vector<T>> roundTrip(const std::vector<T>& values)
+{
+    const Json binary = writeBlob<T>(values);
+    const auto fromBinary = JsonReader(binary).blob<T>(values.size());
+    REQUIRE(fromBinary.has_value());
+    const Json text = asText(values);
+    const auto fromText = JsonReader(text).blob<T>(values.size());
+    REQUIRE(fromText.has_value());
+    return {*fromBinary, *fromText};
+}
+
+std::uint64_t bitsOf(double value)
+{
+    return std::bit_cast<std::uint64_t>(value);
 }
 
 } // namespace
@@ -115,36 +141,47 @@ TEST_CASE("blobs of every type go back bit for bit", "[io][json][project]")
             u64.push_back(std::numeric_limits<std::uint64_t>::max() - i);
             u8.push_back(static_cast<std::uint8_t>(250 + i));
         }
-        CHECK(roundTrip(i32) == i32);
-        CHECK(roundTrip(i64) == i64);
-        CHECK(roundTrip(u64) == u64);
-        CHECK(roundTrip(u8) == u8);
-        const auto readDoubles = roundTrip(doubles);
-        REQUIRE(readDoubles.size() == doubles.size());
+        CHECK(roundTrip(i32) == std::pair{i32, i32});
+        CHECK(roundTrip(i64) == std::pair{i64, i64});
+        CHECK(roundTrip(u64) == std::pair{u64, u64});
+        CHECK(roundTrip(u8) == std::pair{u8, u8});
+        const auto [fromBinary, fromText] = roundTrip(doubles);
+        REQUIRE(fromBinary.size() == doubles.size());
+        REQUIRE(fromText.size() == doubles.size());
         for (std::size_t i = 0; i < count; ++i) {
-            CHECK(std::bit_cast<std::uint64_t>(readDoubles[i]) ==
-                  std::bit_cast<std::uint64_t>(doubles[i]));
+            CHECK(bitsOf(fromBinary[i]) == bitsOf(doubles[i]));
+            CHECK(bitsOf(fromText[i]) == bitsOf(doubles[i]));
         }
     }
 
-    // Non-finite values, -0 and a denormal keep their bits inside blobs too.
-    const std::vector<double> special{
-        std::numeric_limits<double>::infinity(), -std::numeric_limits<double>::infinity(),
-        std::numeric_limits<double>::quiet_NaN(), -0.0, std::numeric_limits<double>::denorm_min()};
-    const auto read = roundTrip(special);
-    REQUIRE(read.size() == special.size());
+    // Non-finite values, -0 and a denormal keep their bits; in text, NaN goes
+    // as "nan" and comes back as the quiet NaN.
+    const double nan = std::numeric_limits<double>::quiet_NaN();
+    const std::vector<double> special{std::numeric_limits<double>::infinity(),
+                                      -std::numeric_limits<double>::infinity(), nan, -0.0,
+                                      std::numeric_limits<double>::denorm_min()};
+    const auto [fromBinary, fromText] = roundTrip(special);
+    REQUIRE(fromBinary.size() == special.size());
+    REQUIRE(fromText.size() == special.size());
     for (std::size_t i = 0; i < special.size(); ++i) {
-        CHECK(std::bit_cast<std::uint64_t>(read[i]) == std::bit_cast<std::uint64_t>(special[i]));
+        CHECK(bitsOf(fromBinary[i]) == bitsOf(special[i]));
+        CHECK(bitsOf(fromText[i]) == bitsOf(special[i]));
     }
 }
 
-TEST_CASE("blobs are little-endian whatever the machine", "[io][json][project]")
+TEST_CASE("blobs are binary nodes in little-endian with the type in the subtype",
+          "[io][json][project]")
 {
     const std::vector<std::int32_t> values{0x01020304};
     const Json blob = writeBlob<std::int32_t>(values);
-    CHECK(blob.at("type") == "i32");
-    CHECK(blob.at("count") == 1);
-    CHECK(blob.at("base64") == encodeBase64(std::vector<std::uint8_t>{4, 3, 2, 1}));
+    REQUIRE(blob.is_binary());
+    CHECK(std::vector<std::uint8_t>(blob.get_binary()) == std::vector<std::uint8_t>{4, 3, 2, 1});
+    REQUIRE(blob.get_binary().has_subtype());
+    CHECK(blob.get_binary().subtype() == 2);
+    CHECK(writeBlob<double>(std::vector<double>{}).get_binary().subtype() == 1);
+    CHECK(writeBlob<std::int64_t>(std::vector<std::int64_t>{}).get_binary().subtype() == 3);
+    CHECK(writeBlob<std::uint64_t>(std::vector<std::uint64_t>{}).get_binary().subtype() == 4);
+    CHECK(writeBlob<std::uint8_t>(std::vector<std::uint8_t>{}).get_binary().subtype() == 5);
 }
 
 TEST_CASE("a blob with the wrong type, count or data is rejected", "[io][json][project]")
@@ -154,65 +191,83 @@ TEST_CASE("a blob with the wrong type, count or data is rejected", "[io][json][p
     const auto data = JsonReader(document).at("data");
     REQUIRE(data.has_value());
 
+    const auto failure = [](const Json& changed, auto read) {
+        const auto value = JsonReader(changed).at("data");
+        REQUIRE(value.has_value());
+        const auto result = read(*value);
+        REQUIRE_FALSE(result.has_value());
+        return result.error();
+    };
+
     SECTION("another element type")
     {
         const auto read = data->blob<std::int64_t>();
         REQUIRE_FALSE(read.has_value());
         CHECK(read.error().kind == CodecError::Kind::InvalidBlob);
-        CHECK(read.error().where == "/data/type");
+        CHECK(read.error().where == "/data");
     }
     SECTION("a count other than the expected one")
     {
         const auto read = data->blob<double>(4);
         REQUIRE_FALSE(read.has_value());
         CHECK(read.error().kind == CodecError::Kind::InvalidBlob);
-        CHECK(read.error().where == "/data/count");
+        CHECK(read.error().where == "/data");
     }
-    SECTION("a count that does not match the data")
+    SECTION("a size that is not a whole number of values")
     {
         Json changed = document;
-        changed["data"]["count"] = 2;
-        const auto read = JsonReader(changed).at("data")->blob<double>();
-        REQUIRE_FALSE(read.has_value());
-        CHECK(read.error().kind == CodecError::Kind::InvalidBlob);
-        CHECK(read.error().where == "/data/base64");
+        changed["data"].get_binary().pop_back();
+        const CodecError error =
+            failure(changed, [](const JsonReader& r) { return r.blob<double>(); });
+        CHECK(error.kind == CodecError::Kind::InvalidBlob);
+        CHECK(error.where == "/data");
     }
-    SECTION("a huge count")
+    SECTION("an unknown or missing subtype")
     {
         Json changed = document;
-        changed["data"]["count"] = std::numeric_limits<std::uint64_t>::max();
-        const auto read = JsonReader(changed).at("data")->blob<double>();
-        REQUIRE_FALSE(read.has_value());
-        CHECK(read.error().kind == CodecError::Kind::InvalidBlob);
+        changed["data"].get_binary().set_subtype(9);
+        CHECK(failure(changed, [](const JsonReader& r) { return r.blob<double>(); }).kind ==
+              CodecError::Kind::InvalidBlob);
+        changed["data"].get_binary().clear_subtype();
+        CHECK(failure(changed, [](const JsonReader& r) { return r.blob<double>(); }).kind ==
+              CodecError::Kind::InvalidBlob);
     }
-    SECTION("invalid characters")
+    SECTION("not a blob")
     {
-        Json changed = document;
-        auto text = changed["data"]["base64"].get<std::string>();
-        text[5] = '#';
-        changed["data"]["base64"] = text;
-        const auto read = JsonReader(changed).at("data")->blob<double>();
-        REQUIRE_FALSE(read.has_value());
-        CHECK(read.error().kind == CodecError::Kind::InvalidBlob);
-        CHECK(read.error().where == "/data/base64");
+        const Json changed{{"data", "1, 2, 3"}};
+        const CodecError error =
+            failure(changed, [](const JsonReader& r) { return r.blob<double>(); });
+        CHECK(error.kind == CodecError::Kind::WrongType);
+        CHECK(error.where == "/data");
     }
-    SECTION("a missing field")
+    SECTION("an array of another count")
     {
-        Json changed = document;
-        changed["data"].erase("base64");
-        const auto read = JsonReader(changed).at("data")->blob<double>();
-        REQUIRE_FALSE(read.has_value());
-        CHECK(read.error().kind == CodecError::Kind::MissingField);
-        CHECK(read.error().where == "/data/base64");
+        const Json changed{{"data", asText(std::vector<double>{1.0, 2.0})}};
+        const CodecError error =
+            failure(changed, [](const JsonReader& r) { return r.blob<double>(3); });
+        CHECK(error.kind == CodecError::Kind::InvalidBlob);
+        CHECK(error.where == "/data");
     }
-    SECTION("a negative count")
+    SECTION("an array element that is not a number of the type")
     {
-        Json changed = document;
-        changed["data"]["count"] = -3;
-        const auto read = JsonReader(changed).at("data")->blob<double>();
-        REQUIRE_FALSE(read.has_value());
-        CHECK(read.error().kind == CodecError::Kind::WrongType);
-        CHECK(read.error().where == "/data/count");
+        const Json text = throughText(Json{{"data", Json::array({1, 2.5, 3})}});
+        const CodecError error =
+            failure(text, [](const JsonReader& r) { return r.blob<std::int32_t>(); });
+        CHECK(error.kind == CodecError::Kind::InvalidBlob);
+        CHECK(error.where == "/data/1");
+
+        const Json negative = throughText(Json{{"data", Json::array({1, -2})}});
+        CHECK(failure(negative, [](const JsonReader& r) {
+                  return r.blob<std::uint64_t>();
+              }).where == "/data/1");
+
+        const Json word = throughText(Json{{"data", Json::array({1.0, "infinity"})}});
+        CHECK(failure(word, [](const JsonReader& r) { return r.blob<double>(); }).where ==
+              "/data/1");
+
+        const Json big = throughText(Json{{"data", Json::array({300})}});
+        CHECK(failure(big, [](const JsonReader& r) { return r.blob<std::uint8_t>(); }).kind ==
+              CodecError::Kind::InvalidBlob);
     }
 }
 

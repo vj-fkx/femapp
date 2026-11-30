@@ -4,6 +4,7 @@
 #include "frame_document.hpp"
 #include "json_codec.hpp"
 #include "project_results.hpp"
+#include "tree_text.hpp"
 
 #include <fem/core/beam_iso.hpp>
 #include <fem/core/beam_result.hpp>
@@ -90,10 +91,7 @@ bool sameBits(const std::vector<double>& a, const std::vector<double>& b)
     return true;
 }
 
-Json throughText(const Json& value)
-{
-    return Json::parse(value.dump());
-}
+using fem::io::test::throughText;
 
 // Every beam at 9 points, on both sides of the concentrated loads and the
 // junctions, and where it is.
@@ -162,7 +160,13 @@ setup::AnalysisResult roundTrip(const setup::AnalysisResult& result, Json* text 
     CHECK(read->settings == result.settings);
     CHECK(read->supported == result.supported);
     REQUIRE(read->warnings.size() == result.warnings.size());
-    CHECK(writeResult(*read, 0).dump() == written.dump());
+    CHECK(throughText(writeResult(*read, 0)).dump() == written.dump());
+
+    // The tree with its binary blobs, as the binary format keeps it.
+    const Json tree = writeResult(result, 0);
+    const auto fromTree = readResult(JsonReader(tree), meshes);
+    REQUIRE(fromTree.has_value());
+    CHECK(writeResult(*fromTree, 0) == tree);
     if (text != nullptr) {
         *text = written;
     }
@@ -328,7 +332,7 @@ TEST_CASE("a second-order combination goes back in bits", "[io][project]")
         }
     }
     REQUIRE_FALSE(profiles.empty());
-    CHECK(text.at("references").at("count").at("count") == profiles.size());
+    CHECK(text.at("references").at("count").size() == profiles.size());
 }
 
 TEST_CASE("a buckling result keeps its modes and shared states", "[io][project]")
@@ -371,7 +375,7 @@ TEST_CASE("a buckling result keeps its modes and shared states", "[io][project]"
             }
         }
     }
-    CHECK(text.at("references").at("count").at("count") == profiles.size());
+    CHECK(text.at("references").at("count").size() == profiles.size());
 }
 
 TEST_CASE("curved beams go back in bits, exact and isoparametric", "[io][project]")

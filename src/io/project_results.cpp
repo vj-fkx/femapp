@@ -1172,8 +1172,8 @@ Decoded<core::StaticResult> readStatic(const JsonReader& value, const SavedMesh&
     FEM_IO_ASSIGN(applied, readVector3(appliedValue));
     FEM_IO_ASSIGN(beamsValue, value.at("beams"));
     FEM_IO_ASSIGN(hasValue, beamsValue.at("has"));
-    FEM_IO_ASSIGN(hasCount, hasValue.at("count").and_then(
-                                [](const JsonReader& r) { return r.integer<std::uint64_t>(); }));
+    FEM_IO_ASSIGN(hasFlags, hasValue.blob<std::uint8_t>());
+    const std::size_t hasCount = hasFlags.size();
     // Without bars the vector is empty; otherwise one entry per element.
     FEM_IO_ASSIGN(beams, readBeams(beamsValue, hasCount == 0 ? 0 : elements, tables));
     result.displacements = std::move(displacements);
@@ -1346,9 +1346,8 @@ Decoded<setup::AnalysisResult> readResult(const JsonReader& value,
             FEM_IO_ASSIGN(warping, sizedAt(modeValue, "warping", nodes, 1, true));
             FEM_IO_ASSIGN(beamsValue, modeValue.at("beams"));
             FEM_IO_ASSIGN(hasValue, beamsValue.at("has"));
-            FEM_IO_ASSIGN(hasCount, hasValue.at("count").and_then([](const JsonReader& r) {
-                return r.integer<std::uint64_t>();
-            }));
+            FEM_IO_ASSIGN(hasFlags, hasValue.blob<std::uint8_t>());
+            const std::size_t hasCount = hasFlags.size();
             FEM_IO_ASSIGN(beams, readBeams(beamsValue, hasCount == 0 ? 0 : elements, tables));
             mode.factor = factor;
             mode.displacements = std::move(displacements);

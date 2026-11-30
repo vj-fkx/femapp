@@ -3,6 +3,7 @@
 
 #include "json_codec.hpp"
 #include "project_results.hpp"
+#include "tree_text.hpp"
 
 #include <fem/core/element_type.hpp>
 #include <fem/core/mesh.hpp>
@@ -42,10 +43,7 @@ bool sameBits(double a, double b)
     return std::bit_cast<std::uint64_t>(a) == std::bit_cast<std::uint64_t>(b);
 }
 
-Json throughText(const Json& value)
-{
-    return Json::parse(value.dump());
-}
+using fem::io::test::throughText;
 
 core::Mesh loadMesh(const std::string& name)
 {
@@ -118,7 +116,13 @@ TEST_CASE("a mesh of every type goes to JSON and back", "[io][project]")
     REQUIRE(read.has_value());
     CHECK(read->map == nullptr);
     checkSameMesh(*read->mesh, mesh);
-    CHECK(writeMesh(*read->mesh, nullptr).dump() == written.dump());
+    CHECK(throughText(writeMesh(*read->mesh, nullptr)).dump() == written.dump());
+
+    // The tree with its binary blobs, as the binary format keeps it.
+    const Json tree = writeMesh(mesh, nullptr);
+    const auto fromTree = readMesh(JsonReader(tree));
+    REQUIRE(fromTree.has_value());
+    CHECK(writeMesh(*fromTree->mesh, nullptr) == tree);
 }
 
 TEST_CASE("the test meshes cover the element types of the task", "[io][project]")
@@ -169,7 +173,7 @@ TEST_CASE("a line mesh keeps its map", "[io][project]")
     checkSameMesh(*read->mesh, result->mesh);
     REQUIRE(read->map != nullptr);
     checkSameMap(*read->map, result->map);
-    CHECK(writeMesh(*read->mesh, read->map.get()).dump() == written.dump());
+    CHECK(throughText(writeMesh(*read->mesh, read->map.get())).dump() == written.dump());
 }
 
 TEST_CASE("meshes are kept once by pointer", "[io][project]")
@@ -190,7 +194,7 @@ TEST_CASE("meshes are kept once by pointer", "[io][project]")
 TEST_CASE("a bad mesh names the place of the fault", "[io][project]")
 {
     const Json good = writeMesh(loadMesh("square_tri6.msh"), nullptr);
-    const std::size_t nodeCount = good.at("nodes").at("ids").at("count").get<std::size_t>();
+    const std::size_t nodeCount = good.at("nodes").at("ids").get_binary().size() / 8;
 
     SECTION("a node index outside the mesh")
     {
@@ -231,10 +235,10 @@ TEST_CASE("a bad mesh names the place of the fault", "[io][project]")
     {
         Json bad = good;
         bad["blocks"][0]["type"] = "Line2";
-        bad["blocks"][0]["nodes"]["count"] = 1;
+        bad["blocks"][0]["nodes"] = writeBlob<std::int32_t>(std::vector<std::int32_t>{0});
         const CodecError error = readError(bad);
         CHECK(error.kind == CodecError::Kind::InvalidBlob);
-        CHECK(error.where == "/blocks/0/nodes/count");
+        CHECK(error.where == "/blocks/0/nodes");
     }
     SECTION("an unknown element type")
     {
@@ -262,6 +266,6 @@ TEST_CASE("a bad mesh names the place of the fault", "[io][project]")
                       {"nodes", Json::object()}};
         const CodecError error = readError(bad);
         CHECK(error.kind == CodecError::Kind::InvalidBlob);
-        CHECK(error.where == "/map/elements/entity/count");
+        CHECK(error.where == "/map/elements/entity");
     }
 }

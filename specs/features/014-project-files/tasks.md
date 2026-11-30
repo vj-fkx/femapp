@@ -1,6 +1,6 @@
 # Tarefas — 014 project-files
 
-Status: em andamento
+Status: em andamento (revisto para o formato binário, ADR 0013)
 Design: [design.md](design.md) · Requisitos: [requirements.md](requirements.md)
 
 Regras:
@@ -72,6 +72,9 @@ Regras:
   - as enumerações por nome, por tabela;
   - as variantes como um objeto de uma chave;
   - o leitor que acumula o ponteiro JSON para os erros.
+
+  (Os blobs em base64 foram revistos na T08, ADR 0013; o base64 fica para
+  o VTU.)
 
   Testes primeiro: a ida e volta em bits, os caracteres inválidos, o
   tamanho errado e o nome desconhecido. Arquivos: `json_codec.hpp/.cpp`,
@@ -156,41 +159,115 @@ Regras:
   como 0 ou 1. As opções da análise do documento e do resultado usam as
   mesmas funções (`writeAnalysisSettings`). Suíte local: 613 testes verdes;
   clang-tidy e g++ 13 `-O2 -Werror` limpos nos arquivos alterados.
-- [ ] **T08** `writeProject` e `readProject` inteiros, e uma primeira
-  medição:
-  - o envelope (`format`, `formatVersion`, `writtenBy`), as malhas, a
-    atual com geração e `current`, os resultados com `current` e a `view`
-    opaca;
-  - os testes: salvar, ler e salvar de novo dá o mesmo texto (AC-1), e um
-    item de resultado que não existe no documento vira `Inconsistent`;
-  - o `bench_project_file` em versão inicial (só o `io`): o pórtico do
-    `bench_line_mesh` com o resultado (N02) e o desenho de 10⁵ trechos com
-    10⁶ Tet4 (N01).
+- [x] **T08** Os blobs como nós binários (design §5.1.1, ADR 0013):
+  - `writeBlob<T>` devolve um `binary_t` com os bytes em little-endian e o
+    tipo no `subtype` (1 = `f64` … 5 = `u8`);
+  - `JsonReader::blob<T>` lê esse nó, conferindo o tipo e o tamanho, ou um
+    array de números (o formato de texto): inteiros dentro do tipo, ou, no
+    `f64`, números e `"inf"`, `"-inf"` e `"nan"`;
+  - o base64 continua no `json_codec`, para o VTU;
+  - os testes da T04 a T07 que olhavam a forma `{type, count, base64}`
+    passam a olhar o nó binário.
 
-  **Se passar dos limites, parar e propor a mitigação do design §10 antes
-  de seguir.** Arquivos: `project.hpp/.cpp`, `test_project_file.cpp`,
-  `tests/perf/bench_project_file.cpp`, `tests/CMakeLists.txt`. Cobre: 02,
-  03, 04, N01, N02.
-- [ ] **T09** Os arquivos e as versões:
-  - `loadProject`;
-  - `saveProject`, que grava em `<path>.tmp`, faz flush e renomeia, e
-    apaga o `.tmp` na falha;
-  - `NewerFormat`;
-  - `migrate`, com a cadeia vazia na versão 1;
-  - `tests/data/project/frame_v1.femapp`, gerado uma vez e versionado;
-  - os arquivos com defeito: JSON inválido, campo faltando, tipo errado,
-    base64 inválido, tamanho incoerente, índice fora da malha e versão 99.
+  Testes primeiro: o nó de cada tipo em bits; a leitura do nó e do array;
+  o tipo errado, o tamanho errado e um elemento fora do tipo
+  (`InvalidBlob`); os não finitos no array. Arquivos: `json_codec.hpp/.cpp`,
+  `test_json_codec.cpp` e os testes da T05 a T07. Cobre: 04, 07, 19.
+  *Feito:* numa máquina little-endian, os bytes vão e voltam por `memcpy`.
+  Os erros de um blob binário apontam para o próprio blob, e os de um
+  array, para o elemento (`/data/1`). Um auxiliar de teste,
+  `tests/unit/io/tree_text.hpp`, troca os blobs por arrays de números e
+  passa a árvore por texto, como o formato de texto fará; os testes da T05
+  a T07 conferem as duas formas (o texto e a árvore com os nós binários). A
+  contagem das vigas (`has`) passou a ser lida pelo próprio blob. Suíte
+  local: 613 testes verdes; clang-tidy e g++ 13 `-O2 -Werror` limpos nos
+  arquivos alterados.
+- [ ] **T09** [P] O CRC32 (design §5.1.2): o polinômio do zlib, por fatias
+  de 8 bytes, com as tabelas geradas em tempo de compilação, e uma função
+  que continua um CRC já começado.
 
-  Testes: o erro e o ponteiro de cada arquivo com defeito; o exemplo da
-  versão 1 abre igual ao projeto montado no teste; uma gravação que falha
-  no meio (pasta só de leitura e um `.tmp` impossível) deixa o arquivo
-  anterior igual byte a byte. Arquivos: `project.cpp`,
-  `project_migration.cpp`, `tests/data/project/*`,
-  `test_project_file.cpp`. Cobre: 03, 07, 08, 09.
-- [ ] **T10** [P] A exportação VTU (design §5.6):
+  Testes primeiro: `"123456789"` → `CBF43926`; tamanhos 0 a 17 e
+  alinhamentos diferentes iguais ao cálculo byte a byte; um buffer de
+  1 MB em pedaços igual a ele inteiro. Arquivos: `crc32.hpp/.cpp`,
+  `test_crc32.cpp`. Cobre: 04.
+- [ ] **T10** O formato binário (design §5.1.2):
+  - `encodeBinary(tree, writtenBy)`: o cabeçalho, a árvore em pré-ordem
+    com as etiquetas 0 a 9, os blocos alinhados a 8 e os três CRC;
+  - `decodeBinary(bytes)`: as conferências na ordem do design (assinatura,
+    `headerCrc`, versão, tamanho, CRC das partes, árvore), com erros
+    `Corrupted` que dizem a parte e o byte, e `NewerFormat` com a versão;
+  - a profundidade até 64.
+
+  Testes primeiro:
+  - a ida e volta de uma árvore com todas as etiquetas, inclusive blobs
+    vazios e de cada tipo, igual (`==` da árvore) e com os mesmos bytes ao
+    gravar de novo;
+  - a assinatura errada; o arquivo truncado em 40 pontos espalhados; um
+    byte trocado no cabeçalho, na árvore e nos blocos; uma etiqueta
+    desconhecida e uma profundidade 65 (com os CRC refeitos no teste); um
+    blob fora dos blocos ou desalinhado; uma versão 2 com o CRC certo.
+
+  Arquivos: `binary_format.hpp/.cpp`, `test_binary_format.cpp`. Cobre: 04,
+  07.
+- [ ] **T11** [P] O formato de texto (design §5.1.3):
+  - `writeText(tree)`, em fluxo: 2 espaços por nível, chaves ordenadas,
+    blobs como arrays de 8 números por linha, todo número pelo `dump` do
+    nlohmann e os não finitos dos blobs como strings;
+  - `readText(text)`: o `parse` do nlohmann, com `InvalidJson` com a linha
+    e a coluna.
+
+  Testes primeiro: a ida e volta de uma árvore com blobs de cada tipo (os
+  blobs voltam como arrays e são lidos pelo `JsonReader::blob` iguais, em
+  bits); o texto esperado de uma árvore pequena, caractere a caractere;
+  os não finitos; um JSON inválido com a linha e a coluna. Arquivos:
+  `text_format.hpp/.cpp`, `test_text_format.cpp`. Cobre: 07, 19.
+- [ ] **T12** `writeProject` e `readProject` inteiros, e a medição:
+  - a árvore: `units`, `drawing`, `document`, as malhas, a atual com
+    geração e `current`, os resultados com `current` e a `view` opaca; no
+    texto, também `format`, `formatVersion` e `writtenBy`;
+  - `ProjectFormat`, `projectFormatOf` e os tipos de erro novos
+    (`UnknownFormat`, `Corrupted`);
+  - `readProject` reconhece o formato pelo conteúdo;
+  - o `bench_project_file` (só o `io`), no binário e, só informativo, no
+    texto: o pórtico do `bench_line_mesh` com o resultado (N02) e o desenho
+    de 10⁵ trechos com a malha de pelo menos 10⁶ Tet4 (`tetCube(56)`, N01).
+
+  Testes:
+  - salvar, ler e salvar de novo dá o mesmo arquivo, em cada formato
+    (AC-1);
+  - binário → texto → binário dá o primeiro arquivo (AC-12);
+  - a detecção com qualquer extensão, com BOM e espaços antes do `{`, e
+    nem um nem outro (`UnknownFormat`);
+  - um item de resultado que não existe no documento, dois resultados do
+    mesmo item e um índice de malha inválido são `Inconsistent`, com o
+    mesmo ponteiro nos dois formatos.
+
+  **Se o binário passar dos limites, parar e propor a tabela de valores
+  únicos do design §10 antes de seguir.** Arquivos: `project.hpp/.cpp`,
+  `test_project_file.cpp`, `tests/perf/bench_project_file.cpp`,
+  `tests/CMakeLists.txt`. Cobre: 02, 03, 04, 19, 20, N01, N02.
+- [ ] **T13** Os arquivos e as versões:
+  - `loadProject`, que devolve o `LoadedProject` com o formato e libera o
+    buffer do arquivo depois de montar a árvore;
+  - `saveProject(project, path, appVersion, format)`, que grava em
+    `<path>.tmp`, faz flush e renomeia, e apaga o `.tmp` na falha;
+  - `migrate`, com a cadeia vazia na versão 1, igual nos dois formatos;
+  - `tests/data/project/frame_v1.femapp` e `frame_v1.femapp.json`, gerados
+    uma vez e versionados;
+  - os arquivos com defeito: binário truncado e com CRC errado, JSON
+    inválido, e, nos dois formatos, campo faltando, tipo errado, blob
+    incoerente, índice fora da malha e versão 99.
+
+  Testes: o erro e o ponteiro (ou o byte, ou a linha) de cada arquivo com
+  defeito; os dois exemplos da versão 1 abrem iguais ao projeto montado no
+  teste; uma gravação que falha no meio (pasta só de leitura e um `.tmp`
+  impossível) deixa o arquivo anterior igual byte a byte. Arquivos:
+  `project.cpp`, `project_migration.cpp`, `tests/data/project/*`,
+  `test_project_file.cpp`. Cobre: 03, 07, 08, 09, 20.
+- [ ] **T14** [P] A exportação VTU (design §5.6):
   - a tabela Gmsh → VTK com as permutações (Tet10, Hex20, Wedge15, Hex27);
   - as ordens acima de 2 como a célula linear, com aviso;
-  - `DataArray` binário com cabeçalho UInt64;
+  - `DataArray` binário com cabeçalho UInt64 (o base64 do `json_codec`);
   - os campos de ponto, de célula e do campo, com as unidades;
   - o `.pvd`;
   - os `.tmp` renomeados só no fim.
@@ -207,7 +284,7 @@ Regras:
 
 ## Fase 3 — Integração (`app`)
 
-- [ ] **T11** A vista (design §5.5):
+- [ ] **T15** A vista (design §5.5):
   - `ViewState` com a câmera, a exibição, os resultados e
     `ResultDisplaySettings`;
   - `toJson` e `viewStateFrom`, em que uma chave faltando assume o padrão;
@@ -216,18 +293,21 @@ Regras:
   Testes: a ida e volta, o JSON parcial e a câmera aplicada ao viewport
   (offscreen). Arquivos: `view_state.hpp/.cpp`, `main_window.*`,
   `test_view_state.cpp`. Cobre: 12.
-- [ ] **T12** [P] `ProjectSession` (design §5.7):
-  - o caminho, `isModified` (o ponto limpo do `QUndoStack` ou o marcador),
-    `markChanged`, `saved`, `reset` e o título com `[*]`.
+- [ ] **T16** [P] `ProjectSession` (design §5.7):
+  - o caminho e o formato, `isModified` (o ponto limpo do `QUndoStack` ou
+    o marcador), `markChanged`, `saved(path, format)`,
+    `reset(path, format, modified)` e o título com `[*]`.
 
   Testes:
   - uma edição marca, salvar limpa e desfazer até o ponto limpo limpa;
   - uma malha e um resultado novos marcam;
-  - mover a câmera não marca.
+  - mover a câmera não marca;
+  - o formato começa binário, se mantém num `saved` com o mesmo formato e
+    muda num `saved` com o outro.
 
   Arquivos: `project_session.hpp/.cpp`, `test_project_session.cpp`. Cobre:
-  05, 06.
-- [ ] **T13** [P] `RecentFiles` em `QSettings`.
+  05, 06, 20.
+- [ ] **T17** [P] `RecentFiles` em `QSettings`.
 
   Testes, num `QSettings` de arquivo temporário:
   - no máximo 10, o último primeiro;
@@ -235,7 +315,7 @@ Regras:
   - `remove`.
 
   Arquivos: `recent_files.hpp/.cpp`, `test_recent_files.cpp`. Cobre: 10.
-- [ ] **T14** A restauração e o retrato:
+- [ ] **T18** A restauração e o retrato:
   - `DraftingController::restore`;
   - `ModelController::restore(project, scene)` (design §5.4): a geração da
     malha, `drawingRevision` com `kNeverRevision` e o estado analisado de
@@ -251,20 +331,26 @@ Regras:
 
   Arquivos: `drafting_controller.*`, `model_controller.*`,
   `test_project_restore.cpp`. Cobre: 02, 03.
-- [ ] **T15** `ProjectJob` (design §6):
-  - abrir faz a leitura e a cena da malha no worker;
-  - salvar, autosalvar e exportar rodam sobre o retrato;
+- [ ] **T19** `ProjectJob` (design §6):
+  - abrir faz a leitura e a cena da malha no worker, e devolve o formato;
+  - salvar (no formato pedido), autosalvar (binário) e exportar rodam
+    sobre o retrato;
   - um job por vez.
 
   Testes:
   - abrir e salvar rodam fora da thread da interface (o id da thread);
-  - a falha volta com a mensagem do `ProjectError`, escrita pelo `app`;
+  - abrir um texto devolve `Text`, e salvar em texto grava texto;
+  - a falha volta com a mensagem do `ProjectError`, escrita pelo `app`
+    (inclusive `UnknownFormat` e `Corrupted`);
   - um segundo pedido é recusado enquanto o primeiro roda.
 
-  Arquivos: `project_job.hpp/.cpp`, `project_text.cpp` (as mensagens),
-  `test_project_job.cpp`. Cobre: 07, 18.
-- [ ] **T16** O menu File e a janela:
+  Arquivos: `project_job.hpp/.cpp`, `project_messages.cpp` (as mensagens),
+  `test_project_job.cpp`. Cobre: 07, 18, 20.
+- [ ] **T20** O menu File e a janela:
   - New, Open, Save e Save As, com os atalhos padrão;
+  - Save no formato da sessão; Save As com os filtros "femapp project
+    (*.femapp)" e "femapp text project (*.femapp.json)", que dão o formato
+    e completam a extensão; Open com os dois filtros;
   - o título pelo `ProjectSession`;
   - a pergunta Save/Discard/Cancel em New, Open e `closeEvent`;
   - o bloqueio das edições durante abrir e salvar (design §5.9);
@@ -272,42 +358,44 @@ Regras:
   - o marcador ligado pela malha, pelos resultados e pelas opções de
     exibição.
 
-  Testes (offscreen, com o diálogo trocado por um stub):
+  Testes (offscreen, com os diálogos trocados por stubs):
   - Cancelar mantém tudo;
   - Descartar abre e Salvar salva antes;
-  - Save As grava e muda o título;
+  - Save As grava, muda o título e, com o filtro de texto, grava texto;
+    Save depois disso continua em texto (AC-12);
   - abrir restaura o projeto e a vista.
 
   Arquivos: `main_window.hpp/.cpp`, `test_main_window_project.cpp`. Cobre:
-  01, 05, 06, 12, 18.
-- [ ] **T17** File ▸ Recent Files, a linha de comando e o arrastar:
+  01, 05, 06, 12, 18, 20.
+- [ ] **T21** File ▸ Recent Files, a linha de comando e o arrastar:
   - o submenu, que avisa e tira da lista um arquivo que sumiu;
-  - `CliOptions::projectFile`, a partir de `QCoreApplication::arguments()`;
+  - `CliOptions::projectFile`, a partir de `QCoreApplication::arguments()`,
+    para `.femapp` e `.femapp.json`;
   - `setOrganizationName` em `main.cpp`;
-  - `dropEvent` aceita `.femapp`.
+  - `dropEvent` aceita `.femapp` e `.femapp.json`.
 
-  Testes: `parseCliOptions` com `.femapp`, com `.msh` e com os dois; o
-  submenu com um arquivo que sumiu. Arquivos: `main_window.*`,
-  `cli_options.*`, `main.cpp`, `test_cli_options.cpp`,
-  `test_main_window_project.cpp`. Cobre: 10, 11.
-- [ ] **T18** A recuperação (design §5.8):
-  - `Recovery`, com a cópia, o arquivo do caminho original e a
+  Testes: `parseCliOptions` com `.femapp`, com `.femapp.json`, com `.msh` e
+  com um projeto e um `.msh`; o submenu com um arquivo que sumiu. Arquivos:
+  `main_window.*`, `cli_options.*`, `main.cpp`, `test_cli_options.cpp`,
+  `test_main_window_project.cpp`. Cobre: 10, 11, 20.
+- [ ] **T22** A recuperação (design §5.8):
+  - `Recovery`, com a cópia binária, o arquivo do caminho original e a
     `QLockFile` por sessão;
   - o temporizador, que só dispara com alterações e sem job rodando;
   - File ▸ Autosave (Off, 2, 5, 10, 30 min) em `QSettings`;
   - a oferta no início, cujo projeto recuperado abre com alterações e
-    ligado ao original;
+    ligado ao original (com o formato do original);
   - a cópia apagada ao salvar, ao descartar e ao fechar.
 
   Testes, com intervalo de 50 ms numa pasta temporária:
-  - grava só com alterações;
+  - grava só com alterações, sempre em binário;
   - apaga ao salvar e ao fechar;
   - uma cópia órfã com a trava livre é oferecida, e a de outra sessão
     viva não.
 
   Arquivos: `recovery.hpp/.cpp`, `main_window.*`, `main.cpp`,
-  `test_recovery.cpp`. Cobre: 13, 14.
-- [ ] **T19** [P] File ▸ Export VTU:
+  `test_recovery.cpp`. Cobre: 13, 14, 20.
+- [ ] **T23** [P] File ▸ Export VTU:
   - o `VtuExport`, a partir do `ResultSet`, com os nomes dos casos e
     combinações e as unidades;
   - o diálogo de nome;
@@ -317,30 +405,33 @@ Regras:
   Teste (offscreen): exportar o pórtico com resultados gera os arquivos.
   Arquivos: `main_window.*`, `test_main_window_project.cpp`. Cobre: 01,
   15, 17.
-- [ ] **T20** O benchmark completo:
+- [ ] **T24** O benchmark completo:
   - o `bench_project_file` com o `ProjectJob` e o timer de 10 ms na thread
-    da interface: salvar e abrir os dois projetos, o tempo, o maior
-    intervalo e o pico de memória;
+    da interface: salvar e abrir os dois projetos no binário (e, só
+    informativo, no texto), o tempo, o maior intervalo e o pico de memória;
   - ele grava `nfr_005_02.femapp`, o desenho de 10⁵ trechos com 10⁶ Tet4,
     para o roteiro.
 
   Arquivos: `tests/perf/bench_project_file.cpp`. Cobre: N01, N02, 18.
-- [ ] **T21** [M] Roteiro manual (AC-10):
+- [ ] **T25** [M] Roteiro manual (AC-10):
   - os menus e os atalhos;
   - o título e o marcador;
-  - arrastar um `.femapp` e um `.msh`;
+  - Save As em texto, abrir o `.femapp.json` num editor e de volta no
+    femapp;
+  - arrastar um `.femapp`, um `.femapp.json` e um `.msh`;
   - o progresso sem travar;
   - matar o processo e recuperar;
   - abrir a exportação no ParaView (o `.pvd` e os campos);
   - os 30 FPS do NFR-005-02 com o `nfr_005_02.femapp`.
 
   Adiado para a sessão de testes manuais, como os da 009 à 013. Cobre:
-  01, 11, 14, 18, NFR-005-02.
-- [ ] **T22** [P] Documentação:
-  - `architecture.md` §6 (o `ProjectFile` e o `VtuWriter` como ficaram) e
-    §5 (`ProjectJob`, `ProjectSession`, `Recovery`);
-  - o README, com o arquivo de projeto e a exportação;
-  - o NFR-005-02 da 005 aponta para o roteiro da T21.
+  01, 11, 14, 18, 20, NFR-005-02.
+- [ ] **T26** [P] Documentação:
+  - `architecture.md` §6 (o `ProjectFile` com os dois formatos e o
+    `VtuWriter` como ficaram) e §5 (`ProjectJob`, `ProjectSession`,
+    `Recovery`);
+  - o README, com os dois formatos do arquivo de projeto e a exportação;
+  - o NFR-005-02 da 005 aponta para o roteiro da T25.
 
   Arquivos: `specs/architecture.md`, `README.md`,
   `specs/features/005-drafting-basics/*`. Cobre: —.
@@ -357,25 +448,27 @@ Regras:
 
 | Requisito | Tarefas | Testes |
 |-----------|---------|--------|
-| REQ-014-01 | T16, T19, T21 | `test_main_window_project.cpp`, roteiro T21 |
-| REQ-014-02 | T05, T06, T07, T08, T14 | `test_project_model.cpp`, `test_project_mesh.cpp`, `test_project_results.cpp`, `test_project_file.cpp`, `test_project_restore.cpp` |
-| REQ-014-03 | T02, T05, T06, T07, T08, T09, T14 | `test_drawing.cpp`, `test_document.cpp`, `test_project_*.cpp`, `test_project_restore.cpp` |
-| REQ-014-04 | T04, T05, T08 | `test_json_codec.cpp`, `test_project_model.cpp`, `test_project_file.cpp` |
-| REQ-014-05 | T12, T16 | `test_project_session.cpp`, `test_main_window_project.cpp` |
-| REQ-014-06 | T12, T16 | `test_project_session.cpp`, `test_main_window_project.cpp` |
-| REQ-014-07 | T04, T06, T07, T09, T15 | `test_json_codec.cpp`, `test_project_mesh.cpp`, `test_project_results.cpp`, `test_project_file.cpp`, `test_project_job.cpp` |
-| REQ-014-08 | T09 | `test_project_file.cpp` |
-| REQ-014-09 | T09 | `test_project_file.cpp` (`frame_v1.femapp`) |
-| REQ-014-10 | T13, T17 | `test_recent_files.cpp`, `test_main_window_project.cpp` |
-| REQ-014-11 | T17, T21 | `test_cli_options.cpp`, roteiro T21 |
-| REQ-014-12 | T03, T11, T16 | `test_camera.cpp`, `test_view_state.cpp`, `test_main_window_project.cpp` |
-| REQ-014-13 | T18 | `test_recovery.cpp` |
-| REQ-014-14 | T18, T21 | `test_recovery.cpp`, roteiro T21 |
-| REQ-014-15 | T10, T19 | `test_vtu_export.cpp`, `test_main_window_project.cpp` |
-| REQ-014-16 | T10 | `test_vtu_export.cpp` |
-| REQ-014-17 | T10, T19 | `test_vtu_export.cpp` |
-| REQ-014-18 | T15, T16, T20, T21 | `test_project_job.cpp`, `bench_project_file.cpp`, roteiro T21 |
-| NFR-014-01 | T08, T20 | `bench_project_file.cpp` |
-| NFR-014-02 | T08, T20 | `bench_project_file.cpp` |
-| NFR-014-03 | T01, T04 a T10 | testes do `io` sem Qt e sem GPU, `check_no_qt_includes` |
-| NFR-005-02 | T20, T21 | roteiro T21 (com o arquivo da T20) |
+| REQ-014-01 | T20, T23, T25 | `test_main_window_project.cpp`, roteiro T25 |
+| REQ-014-02 | T05, T06, T07, T12, T18 | `test_project_model.cpp`, `test_project_mesh.cpp`, `test_project_results.cpp`, `test_project_file.cpp`, `test_project_restore.cpp` |
+| REQ-014-03 | T02, T05, T06, T07, T12, T13, T18 | `test_drawing.cpp`, `test_document.cpp`, `test_project_*.cpp`, `test_project_restore.cpp` |
+| REQ-014-04 | T04, T05, T08, T09, T10, T12 | `test_json_codec.cpp`, `test_crc32.cpp`, `test_binary_format.cpp`, `test_project_file.cpp` |
+| REQ-014-05 | T16, T20 | `test_project_session.cpp`, `test_main_window_project.cpp` |
+| REQ-014-06 | T16, T20 | `test_project_session.cpp`, `test_main_window_project.cpp` |
+| REQ-014-07 | T04, T06, T07, T08, T10, T11, T13, T19 | `test_json_codec.cpp`, `test_project_mesh.cpp`, `test_project_results.cpp`, `test_binary_format.cpp`, `test_text_format.cpp`, `test_project_file.cpp`, `test_project_job.cpp` |
+| REQ-014-08 | T13 | `test_project_file.cpp` |
+| REQ-014-09 | T13 | `test_project_file.cpp` (`frame_v1.femapp`, `frame_v1.femapp.json`) |
+| REQ-014-10 | T17, T21 | `test_recent_files.cpp`, `test_main_window_project.cpp` |
+| REQ-014-11 | T21, T25 | `test_cli_options.cpp`, roteiro T25 |
+| REQ-014-12 | T03, T15, T20 | `test_camera.cpp`, `test_view_state.cpp`, `test_main_window_project.cpp` |
+| REQ-014-13 | T22 | `test_recovery.cpp` |
+| REQ-014-14 | T22, T25 | `test_recovery.cpp`, roteiro T25 |
+| REQ-014-15 | T14, T23 | `test_vtu_export.cpp`, `test_main_window_project.cpp` |
+| REQ-014-16 | T14 | `test_vtu_export.cpp` |
+| REQ-014-17 | T14, T23 | `test_vtu_export.cpp` |
+| REQ-014-18 | T19, T20, T24, T25 | `test_project_job.cpp`, `bench_project_file.cpp`, roteiro T25 |
+| REQ-014-19 | T08, T11, T12 | `test_json_codec.cpp`, `test_text_format.cpp`, `test_project_file.cpp` |
+| REQ-014-20 | T12, T13, T16, T19, T20, T21, T22, T25 | `test_project_file.cpp`, `test_project_session.cpp`, `test_project_job.cpp`, `test_main_window_project.cpp`, `test_cli_options.cpp`, `test_recovery.cpp`, roteiro T25 |
+| NFR-014-01 | T12, T24 | `bench_project_file.cpp` |
+| NFR-014-02 | T12, T24 | `bench_project_file.cpp` |
+| NFR-014-03 | T01, T04 a T14 | testes do `io` sem Qt e sem GPU, `check_no_qt_includes` |
+| NFR-005-02 | T24, T25 | roteiro T25 (com o arquivo da T24) |

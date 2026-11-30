@@ -5,6 +5,7 @@
 
 #include "json_codec.hpp"
 #include "project_model.hpp"
+#include "tree_text.hpp"
 
 #include <fem/core/beam_element.hpp>
 #include <fem/core/model.hpp>
@@ -52,11 +53,7 @@ bool sameBits(const Vector3d& a, const Vector3d& b)
     return sameBits(a.x(), b.x()) && sameBits(a.y(), b.y()) && sameBits(a.z(), b.z());
 }
 
-// Through text, as a file would be.
-Json throughText(const Json& value)
-{
-    return Json::parse(value.dump());
-}
+using fem::io::test::throughText;
 
 setup::Targets fullTargets()
 {
@@ -291,7 +288,13 @@ TEST_CASE("a drawing goes to JSON and back", "[io][project]")
     }
     CHECK(std::get<geom::PolylineEntity>(read->find(geom::EntityId{8})->shape).closed);
     CHECK_FALSE(std::get<geom::PolylineEntity>(read->find(geom::EntityId{7})->shape).closed);
-    CHECK(writeDrawing(*read).dump() == written.dump());
+    CHECK(throughText(writeDrawing(*read)).dump() == written.dump());
+
+    // The tree with its binary blobs, as the binary format keeps it.
+    const Json tree = writeDrawing(drawing);
+    const auto fromTree = readDrawing(JsonReader(tree));
+    REQUIRE(fromTree.has_value());
+    CHECK(writeDrawing(*fromTree) == tree);
 }
 
 TEST_CASE("a bad drawing names the place of the fault", "[io][project]")
@@ -342,7 +345,12 @@ TEST_CASE("a document goes to JSON and back", "[io][project]")
     REQUIRE(read.has_value());
 
     // The same text when written again: nothing lost, nothing added.
-    CHECK(writeDocument(*read).dump() == written.dump());
+    CHECK(throughText(writeDocument(*read)).dump() == written.dump());
+    // And the same tree, with its binary blobs, as the binary format keeps it.
+    const Json tree = writeDocument(document);
+    const auto fromTree = readDocument(JsonReader(tree), setup::UnitSystem::NewtonMillimetre);
+    REQUIRE(fromTree.has_value());
+    CHECK(writeDocument(*fromTree) == tree);
 
     CHECK(read->lastId() == 40);
     CHECK(read->units() == setup::UnitSystem::NewtonMillimetre);
@@ -505,10 +513,10 @@ TEST_CASE("a bad document names the place of the fault", "[io][project]")
     CHECK(error.where == "/items/19/load/action/nodalForce/bimoment");
 
     Json badBlob = good;
-    badBlob["items"][17]["support"]["targets"]["nodes"]["base64"] = "!!!!";
+    badBlob["items"][17]["support"]["targets"]["nodes"].get_binary().pop_back();
     error = readError(badBlob);
     CHECK(error.kind == CodecError::Kind::InvalidBlob);
-    CHECK(error.where == "/items/17/support/targets/nodes/base64");
+    CHECK(error.where == "/items/17/support/targets/nodes");
 
     Json badActive = good;
     badActive["activeCase"] = 99;
