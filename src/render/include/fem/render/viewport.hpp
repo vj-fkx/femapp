@@ -77,6 +77,9 @@ public:
     [[nodiscard]] bool isAxesVisible() const;
     [[nodiscard]] Projection projection() const;
     [[nodiscard]] const Camera& camera() const;
+    // REQ-014-12: takes the pose and the projection of `pose`; the viewport
+    // size stays that of the widget.
+    void setCamera(const Camera& pose);
 
     // REQ-004-05: the mesh shown; nullptr for none. Clears the selection.
     void setScene(std::shared_ptr<const MeshScene> scene);

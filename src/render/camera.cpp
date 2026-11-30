@@ -179,6 +179,18 @@ void Camera::fit(const Aabb& bounds)
     m_distance = std::clamp(required, kMinDistance, kMaxDistance);
 }
 
+void Camera::setPose(const Vec3& target, double yaw, double pitch, double distance)
+{
+    if (!target.allFinite() || !std::isfinite(yaw) || !std::isfinite(pitch) ||
+        !std::isfinite(distance)) {
+        return;
+    }
+    m_target = target;
+    m_yaw = wrapAngle(yaw);
+    m_pitch = std::clamp(pitch, -kHalfPi, kHalfPi);
+    m_distance = std::clamp(distance, kMinDistance, kMaxDistance);
+}
+
 Vec3 Camera::forward() const
 {
     const double cosPitch = std::cos(m_pitch);

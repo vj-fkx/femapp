@@ -275,6 +275,13 @@ const Camera& Viewport::camera() const
     return m_impl->camera;
 }
 
+void Viewport::setCamera(const Camera& pose)
+{
+    m_impl->camera = pose;
+    m_impl->camera.setViewportSize(width(), height());
+    update();
+}
+
 void Viewport::setGridVisible(bool visible)
 {
     if (m_impl->showGrid != visible) {

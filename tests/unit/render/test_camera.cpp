@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <limits>
 #include <numbers>
 #include <random>
 
@@ -528,4 +529,54 @@ TEST_CASE("orbiting about a pivot keeps it in place", "[render][camera]")
     about.orbitAbout(about.target(), -40.0, 15.0);
     checkVec(about.target(), plain.target(), 1e-12);
     checkVec(about.position(), plain.position(), 1e-12);
+}
+
+// REQ-014-12: a pose read back from the camera puts another camera exactly
+// where the first one was.
+TEST_CASE("a saved pose comes back bit for bit", "[render][camera][project]")
+{
+    const Projection projection = GENERATE(Projection::Perspective, Projection::Orthographic);
+    Camera saved = makeCamera(projection);
+    saved.orbit(123.4, -56.7);
+    saved.pan(Vec2(200, 200), Vec2(451.3, 262.9));
+    saved.zoomAt(Vec2(300, 400), 3.7);
+
+    Camera restored = makeCamera(projection);
+    restored.setPose(saved.target(), saved.yaw(), saved.pitch(), saved.distance());
+    CHECK(restored.target() == saved.target());
+    CHECK(restored.yaw() == saved.yaw());
+    CHECK(restored.pitch() == saved.pitch());
+    CHECK(restored.distance() == saved.distance());
+    CHECK(restored.viewMatrix() == saved.viewMatrix());
+    CHECK(restored.projectionMatrix() == saved.projectionMatrix());
+}
+
+// REQ-014-12: a pose out of range is brought back like the moves do, and a
+// non-finite one leaves the camera as it was.
+TEST_CASE("a pose is clamped to the camera limits", "[render][camera][project]")
+{
+    constexpr double kPi = std::numbers::pi;
+    Camera camera = makeCamera();
+    camera.setPose(Vec3(1.0, 2.0, 3.0), 3.0 * kPi + 0.25, 2.0, 1e20);
+    checkVec(camera.target(), Vec3(1.0, 2.0, 3.0));
+    CHECK_THAT(camera.yaw(), WithinAbs(-kPi + 0.25, 1e-12));
+    CHECK(camera.pitch() == kPi / 2.0);
+    CHECK(camera.distance() == Camera::kMaxDistance);
+    CHECK_THAT(camera.right().z(), WithinAbs(0.0, kTight));
+
+    camera.setPose(Vec3::Zero(), 0.5, -2.0, 0.0);
+    CHECK(camera.pitch() == -kPi / 2.0);
+    CHECK(camera.distance() == Camera::kMinDistance);
+
+    const Vec3 target = camera.target();
+    const double distance = camera.distance();
+    const double inf = std::numeric_limits<double>::infinity();
+    camera.setPose(Vec3(std::nan(""), 0.0, 0.0), 0.0, 0.0, 1.0);
+    camera.setPose(Vec3::Zero(), inf, 0.0, 1.0);
+    camera.setPose(Vec3::Zero(), 0.0, std::nan(""), 1.0);
+    camera.setPose(Vec3::Zero(), 0.0, 0.0, inf);
+    checkVec(camera.target(), target);
+    CHECK(camera.yaw() == 0.5);
+    CHECK(camera.pitch() == -kPi / 2.0);
+    CHECK(camera.distance() == distance);
 }

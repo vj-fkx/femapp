@@ -50,7 +50,7 @@ Regras:
   itens do documento por id; depois dele, um `revert` sem edição a desfazer
   dá uma revisão nova. Suíte local: 585 testes verdes; clang-tidy e g++ 13
   `-O2 -Werror` limpos nos arquivos alterados.
-- [ ] **T03** [P] A câmera:
+- [x] **T03** [P] A câmera:
   - `Camera::setPose(target, yaw, pitch, distance)`, que limita o pitch e a
     distância como os outros movimentos;
   - `Viewport::setCamera`, que mantém o tamanho do widget;
@@ -58,6 +58,10 @@ Regras:
 
   Arquivos: `camera.hpp/.cpp`, `viewport.hpp/.cpp`, `test_camera.cpp`.
   Cobre: 12.
+  *Feito:* `setPose` também reduz o yaw a [−π, π], como a órbita, e ignora
+  uma pose com valor não finito; `setCamera` copia a câmera inteira, com a
+  projeção. Suíte local: 587 testes verdes; clang-tidy e g++ 13 `-O2 -Werror`
+  limpos nos arquivos alterados.
 
 ## Fase 2 — O arquivo de projeto (`io`)
 

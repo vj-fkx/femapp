@@ -63,6 +63,10 @@ public:
     void setProjection(Projection projection) noexcept { m_projection = projection; }
     // Frames `bounds`; an empty or invalid box frames defaultSceneBounds().
     void fit(const Aabb& bounds);
+    // REQ-014-12: puts the camera back in a saved pose. The yaw is wrapped,
+    // the pitch and the distance are clamped like the other moves do; a
+    // saved pose comes back exactly. Ignored when any value is not finite.
+    void setPose(const Vec3& target, double yaw, double pitch, double distance);
 
     [[nodiscard]] Projection projection() const noexcept { return m_projection; }
     [[nodiscard]] const Vec3& target() const noexcept { return m_target; }
