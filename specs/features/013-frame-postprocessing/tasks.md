@@ -278,7 +278,10 @@ Regras:
 
 ## Fase 5 — Fechamento
 
-- [ ] **T90** Build e testes verdes nos presets das três plataformas (CI)
+- [x] **T90** Build e testes verdes nos presets das três plataformas (CI)
+  *CI verde em `26ae42f` (run 46338081910): Windows, macOS, Linux gcc e
+  clang (com o clang-tidy), cobertura e formatação. Uma correção antes: o
+  `std::move` do resultado preparado, pedido pelo clang-tidy 19.*
 - [ ] **T91** `clang-format` e `clang-tidy` sem pendências; `core` sem
   headers do Qt (`check_no_qt_includes`)
 - [ ] **T92** Conferir todos os critérios de aceite de `requirements.md`
