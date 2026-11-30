@@ -598,3 +598,17 @@ Export VTU (UI)                   worker
 2. **REQ-014-16:** os elementos de ordem acima de 2 saem como a célula
    linear dos vértices, com um aviso. O VTK tem células de Lagrange para
    eles, mas a ordem de nós delas é outra tabela, sem uso hoje.
+
+### Ajustes no design durante a implementação (aprovados em 2026-11-30)
+
+3. **T05, os contadores de id:** `Drawing::lastId()` e `Document::lastId()`
+   devolvem o último id reservado, que o arquivo grava em `"lastId"`. Sem
+   eles, a gravação não teria como saber o contador que o `restore` recebe.
+4. **T05, um cabeçalho interno `project_model.hpp`** no `io`, com as
+   funções que gravam e leem o desenho e o documento, usadas pelos testes e
+   pelo `project.cpp` (T08).
+5. **T05, a conferência da ida e volta:** os tipos do `core` não ganham
+   `operator==`. Os testes gravam, leem e gravam de novo, exigindo o mesmo
+   texto, e conferem campo a campo, com os números em bits, uma amostra de
+   cada tipo. O `==` fica para os tipos que já o têm (`Targets`,
+   `AnalysisSettings`…).

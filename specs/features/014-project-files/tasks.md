@@ -81,8 +81,8 @@ Regras:
   converte em `ProjectError` na T08; o base64 só aceita a forma canônica, e
   os inteiros são conferidos contra o tipo pedido. Suíte local: 598 testes
   verdes; clang-tidy e g++ 13 `-O2 -Werror` limpos nos arquivos novos.
-- [ ] **T05** O desenho e o documento, com os testes primeiro (a ida e
-  volta igual, com `==` nos tipos e bits nos doubles), cobrindo:
+- [x] **T05** O desenho e o documento, com os testes primeiro (a ida e
+  volta igual, com bits nos doubles), cobrindo:
   - as entidades: ponto, linha e polilinha aberta e fechada;
   - os 11 tipos de item e as 8 ações;
   - as seções: as 8 formas, as paredes finas, o polígono com furos e a
@@ -91,8 +91,21 @@ Regras:
   - as enumerações do `core` e do `setup`;
   - as molas rígidas (∞).
 
-  Arquivos: `project_model.cpp`, `test_project_model.cpp`. Cobre: 02, 03,
-  04.
+  Com os ajustes 3 a 5 do design §12: `Drawing::lastId()` e
+  `Document::lastId()`, o cabeçalho interno `project_model.hpp`, e a ida e
+  volta conferida por gravar duas vezes o mesmo texto e por campos.
+
+  Arquivos: `drawing.hpp`, `document.hpp`, `project_model.hpp/.cpp`,
+  `test_project_model.cpp`. Cobre: 02, 03, 04.
+  *Feito:* o desenho e o documento vão e voltam com o mesmo texto e os
+  números em bits; os alvos (entidades, elementos e nós) vão em blobs, e a
+  unidade fica na raiz do arquivo (T08). Os alvos do `core` dentro dos dados
+  de cada item não são gravados, porque o documento usa `Targets`. A leitura
+  recusa id 0 ou repetido, tipo desconhecido, polilinha de um vértice e caso
+  ativo inexistente, com o ponteiro. As macros `FEM_IO_TRY` e
+  `FEM_IO_ASSIGN` ficam no `json_codec.hpp`, para as próximas tarefas.
+  Suíte local: 603 testes verdes; clang-tidy e g++ 13 `-O2 -Werror` limpos
+  nos arquivos alterados.
 - [ ] **T06** A malha e o mapa da 009 (design §5.2):
   - nós, blocos e grupos pelos índices internos, refeitos pelo
     `MeshBuilder`;

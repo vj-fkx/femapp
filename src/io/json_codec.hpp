@@ -259,3 +259,22 @@ Decoded<std::vector<T>> JsonReader::blob(std::optional<std::size_t> expectedCoun
 }
 
 } // namespace fem::io::detail
+
+// Propagates the error of a Decoded expression.
+#define FEM_IO_TRY(expression)                                                                     \
+    do {                                                                                           \
+        if (auto result_ = (expression); !result_) {                                               \
+            return tl::unexpected(std::move(result_).error());                                     \
+        }                                                                                          \
+    } while (false)
+
+// Declares `variable` with the value of a Decoded expression, or propagates
+// its error.
+// NOLINTBEGIN(bugprone-macro-parentheses): `variable` is a declared name.
+#define FEM_IO_ASSIGN(variable, expression)                                                        \
+    auto variable##Result_ = (expression);                                                         \
+    if (!variable##Result_) {                                                                      \
+        return tl::unexpected(std::move(variable##Result_).error());                               \
+    }                                                                                              \
+    auto variable = std::move(*variable##Result_)
+// NOLINTEND(bugprone-macro-parentheses)

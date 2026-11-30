@@ -1,0 +1,110 @@
+#pragma once
+
+// Feature 014 (T05, design §5.1 and §12 item 4): the drawing and the model
+// document in the project file, with the core types the document uses.
+
+#include "json_codec.hpp"
+
+#include <fem/core/dof_map.hpp>
+#include <fem/core/model.hpp>
+#include <fem/geom/drawing.hpp>
+#include <fem/setup/analysis_settings.hpp>
+#include <fem/setup/document.hpp>
+#include <fem/setup/units.hpp>
+
+#include <array>
+#include <utility>
+
+namespace fem::io::detail {
+
+template <>
+struct EnumNames<setup::UnitSystem>
+{
+    static constexpr std::array kNames{
+        std::pair{setup::UnitSystem::NewtonMetre, "NewtonMetre"},
+        std::pair{setup::UnitSystem::KilonewtonMetre, "KilonewtonMetre"},
+        std::pair{setup::UnitSystem::NewtonMillimetre, "NewtonMillimetre"},
+        std::pair{setup::UnitSystem::KilogramForceCentimetre, "KilogramForceCentimetre"},
+        std::pair{setup::UnitSystem::PoundInch, "PoundInch"}};
+};
+
+template <>
+struct EnumNames<setup::AnalysisType>
+{
+    static constexpr std::array kNames{std::pair{setup::AnalysisType::Linear, "Linear"},
+                                       std::pair{setup::AnalysisType::SecondOrder, "SecondOrder"},
+                                       std::pair{setup::AnalysisType::Buckling, "Buckling"}};
+};
+
+template <>
+struct EnumNames<core::DofType>
+{
+    static constexpr std::array kNames{
+        std::pair{core::DofType::U, "U"},   std::pair{core::DofType::V, "V"},
+        std::pair{core::DofType::W, "W"},   std::pair{core::DofType::RX, "RX"},
+        std::pair{core::DofType::RY, "RY"}, std::pair{core::DofType::RZ, "RZ"},
+        std::pair{core::DofType::T, "T"},   std::pair{core::DofType::Warp, "Warp"}};
+};
+
+template <>
+struct EnumNames<core::ElementKind>
+{
+    static constexpr std::array kNames{std::pair{core::ElementKind::Truss2D, "Truss2D"},
+                                       std::pair{core::ElementKind::Truss3D, "Truss3D"},
+                                       std::pair{core::ElementKind::Beam2D, "Beam2D"},
+                                       std::pair{core::ElementKind::Beam3D, "Beam3D"}};
+};
+
+template <>
+struct EnumNames<core::BeamTheory>
+{
+    static constexpr std::array kNames{
+        std::pair{core::BeamTheory::EulerBernoulli, "EulerBernoulli"},
+        std::pair{core::BeamTheory::Timoshenko, "Timoshenko"}};
+};
+
+template <>
+struct EnumNames<core::Axes>
+{
+    static constexpr std::array kNames{std::pair{core::Axes::Global, "Global"},
+                                       std::pair{core::Axes::Local, "Local"}};
+};
+
+template <>
+struct EnumNames<core::CurvedFormulation>
+{
+    static constexpr std::array kNames{
+        std::pair{core::CurvedFormulation::Arc, "Arc"},
+        std::pair{core::CurvedFormulation::Isoparametric, "Isoparametric"}};
+};
+
+template <>
+struct EnumNames<core::WarpingCondition>
+{
+    static constexpr std::array kNames{std::pair{core::WarpingCondition::Free, "Free"},
+                                       std::pair{core::WarpingCondition::Restrained, "Restrained"},
+                                       std::pair{core::WarpingCondition::Elastic, "Elastic"},
+                                       std::pair{core::WarpingCondition::Continuous, "Continuous"}};
+};
+
+template <>
+struct EnumNames<core::BarEnd>
+{
+    static constexpr std::array kNames{std::pair{core::BarEnd::Start, "Start"},
+                                       std::pair{core::BarEnd::End, "End"},
+                                       std::pair{core::BarEnd::Both, "Both"}};
+};
+
+// {"lastId": n, "entities": [{"id": n, "line": {...}}, ...]}, in the order of
+// the drawing.
+[[nodiscard]] Json writeDrawing(const geom::Drawing& drawing);
+// A drawing restored from `value`; the ids must be non-zero and distinct.
+[[nodiscard]] Decoded<geom::Drawing> readDrawing(const JsonReader& value);
+
+// {"lastId", "activeCase", "analysis", "items"}. The unit system goes at the
+// root of the file (design §5.1), apart.
+[[nodiscard]] Json writeDocument(const setup::Document& document);
+[[nodiscard]] Decoded<setup::Document> readDocument(const JsonReader& value,
+                                                    setup::UnitSystem units);
+
+} // namespace fem::io::detail

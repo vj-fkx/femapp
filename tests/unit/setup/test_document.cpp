@@ -218,7 +218,9 @@ TEST_CASE("a document is restored as it was saved", "[setup][document][project]"
     CHECK(document.activeCase() == active);
     CHECK(document.analysis() == analysis);
     CHECK(document.revision() != before);
+    CHECK(document.lastId() == lastId);
     CHECK(value(document.nextId()) == lastId + 1);
+    CHECK(document.lastId() == lastId + 1);
 
     // Nothing to undo.
     const std::uint64_t restored = document.revision();

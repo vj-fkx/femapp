@@ -73,11 +73,14 @@ struct DrawingEdit
 
 // The drawing document (REQ-005-01, 02). Entities keep their id for ever;
 // ids are never reused, also after undoing.
+// NOLINTNEXTLINE(bugprone-exception-escape): moving the index can only fail to allocate.
 class Drawing
 {
 public:
     // Reserves a fresh id.
     [[nodiscard]] EntityId nextId() noexcept;
+    // REQ-014-03: the last id reserved, which the project file keeps.
+    [[nodiscard]] std::uint64_t lastId() const noexcept { return m_lastId; }
 
     [[nodiscard]] const Entity* find(EntityId id) const;
     [[nodiscard]] std::span<const Entity> entities() const noexcept { return m_entities; }

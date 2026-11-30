@@ -9,6 +9,8 @@ femapp_add_module(io
         gmsh_reader.cpp
         json_codec.cpp
         json_codec.hpp
+        project_model.cpp
+        project_model.hpp
     PUBLIC_DEPS
         fem::core
         fem::geom

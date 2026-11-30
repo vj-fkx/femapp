@@ -241,6 +241,7 @@ TEST_CASE("a drawing is restored as it was saved", "[geom][drawing][project]")
          .shape = PolylineEntity{.vertices = {Vec3(0, 0, 0), Vec3(0, 0, 4), Vec3(3, 0, 4)},
                                  .closed = true}}};
     drawing.restore(saved, 12);
+    CHECK(drawing.lastId() == 12);
     REQUIRE(drawing.size() == 3);
     for (std::size_t i = 0; i < saved.size(); ++i) {
         CHECK(drawing.entities()[i].id == saved[i].id);
@@ -263,7 +264,9 @@ TEST_CASE("a drawing is restored as it was saved", "[geom][drawing][project]")
 
     // A counter below the ids: after the largest id.
     drawing.restore(saved, 2);
+    CHECK(drawing.lastId() == 9);
     CHECK(value(drawing.nextId()) == 10);
+    CHECK(drawing.lastId() == 10);
     // Empty: the next id continues from the counter.
     drawing.restore({}, 40);
     CHECK(drawing.empty());

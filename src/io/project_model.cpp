@@ -1,0 +1,1073 @@
+#include "project_model.hpp"
+
+#include "json_codec.hpp"
+
+#include <fem/core/dof_map.hpp>
+#include <fem/core/mesh.hpp>
+#include <fem/core/model.hpp>
+#include <fem/core/section.hpp>
+#include <fem/geom/drawing.hpp>
+#include <fem/setup/analysis_settings.hpp>
+#include <fem/setup/document.hpp>
+#include <fem/setup/units.hpp>
+
+#include <Eigen/Core>
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <optional>
+#include <set>
+#include <string>
+#include <string_view>
+#include <type_traits>
+#include <utility>
+#include <variant>
+#include <vector>
+
+namespace fem::io::detail {
+
+namespace {
+
+using Kind = CodecError::Kind;
+
+template <class... Ts>
+struct Overloaded : Ts...
+{
+    using Ts::operator()...;
+};
+
+// --- Small values --------------------------------------------------------------
+
+template <int N>
+Json writeVector(const Eigen::Matrix<double, N, 1>& vector)
+{
+    Json array = Json::array();
+    for (int i = 0; i < N; ++i) {
+        array.push_back(writeNumber(vector(i)));
+    }
+    return array;
+}
+
+template <int N>
+Decoded<Eigen::Matrix<double, N, 1>> readVector(const JsonReader& value)
+{
+    FEM_IO_ASSIGN(count, value.size());
+    if (count != static_cast<std::size_t>(N)) {
+        return tl::unexpected(value.error(Kind::WrongType, "expected " + std::to_string(N) +
+                                                               " numbers, found " +
+                                                               std::to_string(count)));
+    }
+    Eigen::Matrix<double, N, 1> vector;
+    for (int i = 0; i < N; ++i) {
+        FEM_IO_ASSIGN(element, value.at(static_cast<std::size_t>(i)));
+        FEM_IO_ASSIGN(number, element.number());
+        vector(i) = number;
+    }
+    return vector;
+}
+
+template <int N>
+Json writeVectors(const std::vector<Eigen::Matrix<double, N, 1>>& vectors)
+{
+    Json array = Json::array();
+    for (const auto& vector : vectors) {
+        array.push_back(writeVector<N>(vector));
+    }
+    return array;
+}
+
+template <int N>
+Decoded<std::vector<Eigen::Matrix<double, N, 1>>> readVectors(const JsonReader& value)
+{
+    FEM_IO_ASSIGN(elements, value.elements());
+    std::vector<Eigen::Matrix<double, N, 1>> vectors;
+    vectors.reserve(elements.size());
+    for (const JsonReader& element : elements) {
+        FEM_IO_ASSIGN(vector, readVector<N>(element));
+        vectors.push_back(vector);
+    }
+    return vectors;
+}
+
+// Fields of an object.
+Decoded<double> numberAt(const JsonReader& object, std::string_view key)
+{
+    return object.at(key).and_then([](const JsonReader& r) { return r.number(); });
+}
+
+Decoded<std::string> stringAt(const JsonReader& object, std::string_view key)
+{
+    return object.at(key).and_then([](const JsonReader& r) { return r.string(); });
+}
+
+Decoded<bool> booleanAt(const JsonReader& object, std::string_view key)
+{
+    return object.at(key).and_then([](const JsonReader& r) { return r.boolean(); });
+}
+
+template <std::integral T>
+Decoded<T> integerAt(const JsonReader& object, std::string_view key)
+{
+    return object.at(key).and_then([](const JsonReader& r) { return r.integer<T>(); });
+}
+
+template <NamedEnum E>
+Decoded<E> enumAt(const JsonReader& object, std::string_view key)
+{
+    return object.at(key).and_then([](const JsonReader& r) { return r.enumeration<E>(); });
+}
+
+template <int N>
+Decoded<Eigen::Matrix<double, N, 1>> vectorAt(const JsonReader& object, std::string_view key)
+{
+    return object.at(key).and_then([](const JsonReader& r) { return readVector<N>(r); });
+}
+
+// An optional field: absent when empty.
+void putOptional(Json& object, std::string_view key, const std::optional<double>& value)
+{
+    if (value) {
+        object[std::string(key)] = writeNumber(*value);
+    }
+}
+
+template <int N>
+void putOptional(Json& object, std::string_view key,
+                 const std::optional<Eigen::Matrix<double, N, 1>>& value)
+{
+    if (value) {
+        object[std::string(key)] = writeVector<N>(*value);
+    }
+}
+
+Decoded<std::optional<double>> optionalNumberAt(const JsonReader& object, std::string_view key)
+{
+    if (!object.has(key)) {
+        return std::optional<double>{};
+    }
+    FEM_IO_ASSIGN(number, numberAt(object, key));
+    return std::optional<double>{number};
+}
+
+template <int N>
+Decoded<std::optional<Eigen::Matrix<double, N, 1>>> optionalVectorAt(const JsonReader& object,
+                                                                     std::string_view key)
+{
+    using Vector = Eigen::Matrix<double, N, 1>;
+    if (!object.has(key)) {
+        return std::optional<Vector>{};
+    }
+    FEM_IO_ASSIGN(vector, vectorAt<N>(object, key));
+    return std::optional<Vector>{vector};
+}
+
+// An object of the form {"id": n, "<kind>": {...}}: the id and the kind.
+struct Tagged
+{
+    std::uint64_t id = 0;
+    std::string kind;
+    JsonReader body;
+};
+
+Decoded<Tagged> readTagged(const JsonReader& value)
+{
+    FEM_IO_ASSIGN(id, integerAt<std::uint64_t>(value, "id"));
+    if (id == 0) {
+        return tl::unexpected(value.errorAt("id", Kind::Inconsistent, "id 0 is not used"));
+    }
+    if (value.value().size() != 2) {
+        return tl::unexpected(
+            value.error(Kind::WrongType, "expected an id and a single kind of object"));
+    }
+    for (auto entry = value.value().begin(); entry != value.value().end(); ++entry) {
+        if (entry.key() != "id") {
+            FEM_IO_ASSIGN(body, value.at(entry.key()));
+            return Tagged{.id = id, .kind = entry.key(), .body = body};
+        }
+    }
+    return tl::unexpected(value.error(Kind::WrongType, "expected a kind of object"));
+}
+
+CodecError unknownKind(const JsonReader& value, const std::string& kind)
+{
+    return value.errorAt(kind, Kind::WrongType, "unknown kind \"" + kind + "\"");
+}
+
+// --- The drawing -----------------------------------------------------------------
+
+Json writeShape(const geom::EntityShape& shape)
+{
+    return std::visit(
+        Overloaded{[](const geom::PointEntity& point) {
+                       return writeVariant("point", {{"position", writeVector<3>(point.position)}});
+                   },
+                   [](const geom::LineEntity& line) {
+                       return writeVariant("line", {{"start", writeVector<3>(line.start)},
+                                                    {"end", writeVector<3>(line.end)}});
+                   },
+                   [](const geom::PolylineEntity& polyline) {
+                       return writeVariant("polyline",
+                                           {{"vertices", writeVectors<3>(polyline.vertices)},
+                                            {"closed", polyline.closed}});
+                   }},
+        shape);
+}
+
+Decoded<geom::EntityShape> readShape(const std::string& kind, const JsonReader& body,
+                                     const JsonReader& entity)
+{
+    if (kind == "point") {
+        FEM_IO_ASSIGN(position, vectorAt<3>(body, "position"));
+        return geom::PointEntity{.position = position};
+    }
+    if (kind == "line") {
+        FEM_IO_ASSIGN(start, vectorAt<3>(body, "start"));
+        FEM_IO_ASSIGN(end, vectorAt<3>(body, "end"));
+        return geom::LineEntity{.start = start, .end = end};
+    }
+    if (kind == "polyline") {
+        FEM_IO_ASSIGN(verticesValue, body.at("vertices"));
+        FEM_IO_ASSIGN(vertices, readVectors<3>(verticesValue));
+        if (vertices.size() < 2) {
+            return tl::unexpected(
+                verticesValue.error(Kind::Inconsistent, "a polyline needs two vertices"));
+        }
+        FEM_IO_ASSIGN(closed, booleanAt(body, "closed"));
+        return geom::PolylineEntity{.vertices = std::move(vertices), .closed = closed};
+    }
+    return tl::unexpected(unknownKind(entity, kind));
+}
+
+// --- Core types of the document ------------------------------------------------------
+
+Json writeMaterial(const core::Material& material)
+{
+    Json object{{"name", material.name}};
+    putOptional(object, "youngsModulus", material.youngsModulus);
+    putOptional(object, "poissonsRatio", material.poissonsRatio);
+    putOptional(object, "density", material.density);
+    putOptional(object, "thermalExpansion", material.thermalExpansion);
+    putOptional(object, "conductivity", material.conductivity);
+    putOptional(object, "specificHeat", material.specificHeat);
+    return object;
+}
+
+Decoded<core::Material> readMaterial(const JsonReader& value)
+{
+    core::Material material;
+    FEM_IO_ASSIGN(name, stringAt(value, "name"));
+    material.name = std::move(name);
+    FEM_IO_ASSIGN(youngsModulus, optionalNumberAt(value, "youngsModulus"));
+    FEM_IO_ASSIGN(poissonsRatio, optionalNumberAt(value, "poissonsRatio"));
+    FEM_IO_ASSIGN(density, optionalNumberAt(value, "density"));
+    FEM_IO_ASSIGN(thermalExpansion, optionalNumberAt(value, "thermalExpansion"));
+    FEM_IO_ASSIGN(conductivity, optionalNumberAt(value, "conductivity"));
+    FEM_IO_ASSIGN(specificHeat, optionalNumberAt(value, "specificHeat"));
+    material.youngsModulus = youngsModulus;
+    material.poissonsRatio = poissonsRatio;
+    material.density = density;
+    material.thermalExpansion = thermalExpansion;
+    material.conductivity = conductivity;
+    material.specificHeat = specificHeat;
+    return material;
+}
+
+Json writeSectionShape(const core::SectionShape& shape)
+{
+    return std::visit(
+        Overloaded{
+            [](const core::Rectangle& s) {
+                return writeVariant("rectangle",
+                                    {{"b", writeNumber(s.b)}, {"h", writeNumber(s.h)}});
+            },
+            [](const core::Circle& s) { return writeVariant("circle", {{"d", writeNumber(s.d)}}); },
+            [](const core::CircularTube& s) {
+                return writeVariant("circularTube",
+                                    {{"d", writeNumber(s.d)}, {"t", writeNumber(s.t)}});
+            },
+            [](const core::RectangularTube& s) {
+                return writeVariant(
+                    "rectangularTube",
+                    {{"b", writeNumber(s.b)}, {"h", writeNumber(s.h)}, {"t", writeNumber(s.t)}});
+            },
+            [](const core::ISection& s) {
+                return writeVariant("iSection", {{"h", writeNumber(s.h)},
+                                                 {"bf", writeNumber(s.bf)},
+                                                 {"tf", writeNumber(s.tf)},
+                                                 {"tw", writeNumber(s.tw)}});
+            },
+            [](const core::Angle& s) {
+                return writeVariant(
+                    "angle",
+                    {{"b", writeNumber(s.b)}, {"h", writeNumber(s.h)}, {"t", writeNumber(s.t)}});
+            },
+            [](const core::Channel& s) {
+                return writeVariant("channel", {{"h", writeNumber(s.h)},
+                                                {"bf", writeNumber(s.bf)},
+                                                {"tf", writeNumber(s.tf)},
+                                                {"tw", writeNumber(s.tw)}});
+            },
+            [](const core::Tee& s) {
+                return writeVariant("tee", {{"h", writeNumber(s.h)},
+                                            {"bf", writeNumber(s.bf)},
+                                            {"tf", writeNumber(s.tf)},
+                                            {"tw", writeNumber(s.tw)}});
+            },
+            [](const core::ThinWalled& s) {
+                Json walls = Json::array();
+                for (const auto& wall : s.walls) {
+                    walls.push_back(
+                        {{"from", wall.from}, {"to", wall.to}, {"t", writeNumber(wall.t)}});
+                }
+                return writeVariant("thinWalled",
+                                    {{"points", writeVectors<2>(s.points)}, {"walls", walls}});
+            },
+            [](const core::SolidPolygon& s) {
+                Json regions = Json::array();
+                for (const auto& region : s.regions) {
+                    Json holes = Json::array();
+                    for (const auto& hole : region.holes) {
+                        holes.push_back(writeVectors<2>(hole));
+                    }
+                    regions.push_back(
+                        {{"outline", writeVectors<2>(region.outline)}, {"holes", holes}});
+                }
+                return writeVariant("solidPolygon",
+                                    {{"regions", regions}, {"meshSize", writeNumber(s.meshSize)}});
+            }},
+        shape);
+}
+
+// Reads the listed fields of a shape with only numbers.
+template <typename Shape, std::size_t N>
+Decoded<core::SectionShape>
+readNumbers(const JsonReader& body,
+            const std::array<std::pair<const char*, double Shape::*>, N>& fields)
+{
+    Shape shape;
+    for (const auto& [key, member] : fields) {
+        FEM_IO_ASSIGN(number, numberAt(body, key));
+        shape.*member = number;
+    }
+    return shape;
+}
+
+Decoded<core::SectionShape> readSectionShape(const JsonReader& value)
+{
+    FEM_IO_ASSIGN(variant, value.variant());
+    const auto& [kind, body] = variant;
+    if (kind == "rectangle") {
+        return readNumbers<core::Rectangle, 2>(
+            body, {{{"b", &core::Rectangle::b}, {"h", &core::Rectangle::h}}});
+    }
+    if (kind == "circle") {
+        return readNumbers<core::Circle, 1>(body, {{{"d", &core::Circle::d}}});
+    }
+    if (kind == "circularTube") {
+        return readNumbers<core::CircularTube, 2>(
+            body, {{{"d", &core::CircularTube::d}, {"t", &core::CircularTube::t}}});
+    }
+    if (kind == "rectangularTube") {
+        return readNumbers<core::RectangularTube, 3>(body, {{{"b", &core::RectangularTube::b},
+                                                             {"h", &core::RectangularTube::h},
+                                                             {"t", &core::RectangularTube::t}}});
+    }
+    if (kind == "iSection") {
+        return readNumbers<core::ISection, 4>(body, {{{"h", &core::ISection::h},
+                                                      {"bf", &core::ISection::bf},
+                                                      {"tf", &core::ISection::tf},
+                                                      {"tw", &core::ISection::tw}}});
+    }
+    if (kind == "angle") {
+        return readNumbers<core::Angle, 3>(
+            body, {{{"b", &core::Angle::b}, {"h", &core::Angle::h}, {"t", &core::Angle::t}}});
+    }
+    if (kind == "channel") {
+        return readNumbers<core::Channel, 4>(body, {{{"h", &core::Channel::h},
+                                                     {"bf", &core::Channel::bf},
+                                                     {"tf", &core::Channel::tf},
+                                                     {"tw", &core::Channel::tw}}});
+    }
+    if (kind == "tee") {
+        return readNumbers<core::Tee, 4>(body, {{{"h", &core::Tee::h},
+                                                 {"bf", &core::Tee::bf},
+                                                 {"tf", &core::Tee::tf},
+                                                 {"tw", &core::Tee::tw}}});
+    }
+    if (kind == "thinWalled") {
+        core::ThinWalled shape;
+        FEM_IO_ASSIGN(pointsValue, body.at("points"));
+        FEM_IO_ASSIGN(points, readVectors<2>(pointsValue));
+        shape.points = std::move(points);
+        FEM_IO_ASSIGN(wallsValue, body.at("walls"));
+        FEM_IO_ASSIGN(walls, wallsValue.elements());
+        for (const JsonReader& wall : walls) {
+            FEM_IO_ASSIGN(from, integerAt<int>(wall, "from"));
+            FEM_IO_ASSIGN(to, integerAt<int>(wall, "to"));
+            FEM_IO_ASSIGN(t, numberAt(wall, "t"));
+            shape.walls.push_back({.from = from, .to = to, .t = t});
+        }
+        return shape;
+    }
+    if (kind == "solidPolygon") {
+        core::SolidPolygon shape;
+        FEM_IO_ASSIGN(regionsValue, body.at("regions"));
+        FEM_IO_ASSIGN(regions, regionsValue.elements());
+        for (const JsonReader& regionValue : regions) {
+            core::SolidPolygon::Region region;
+            FEM_IO_ASSIGN(outlineValue, regionValue.at("outline"));
+            FEM_IO_ASSIGN(outline, readVectors<2>(outlineValue));
+            region.outline = std::move(outline);
+            FEM_IO_ASSIGN(holesValue, regionValue.at("holes"));
+            FEM_IO_ASSIGN(holes, holesValue.elements());
+            for (const JsonReader& holeValue : holes) {
+                FEM_IO_ASSIGN(hole, readVectors<2>(holeValue));
+                region.holes.push_back(std::move(hole));
+            }
+            shape.regions.push_back(std::move(region));
+        }
+        FEM_IO_ASSIGN(meshSize, numberAt(body, "meshSize"));
+        shape.meshSize = meshSize;
+        return shape;
+    }
+    return tl::unexpected(unknownKind(value, kind));
+}
+
+Json writeSection(const core::Section& section)
+{
+    Json object{{"name", section.name}};
+    putOptional(object, "area", section.area);
+    putOptional(object, "inertiaY", section.inertiaY);
+    putOptional(object, "inertiaZ", section.inertiaZ);
+    putOptional(object, "productOfInertia", section.productOfInertia);
+    putOptional(object, "torsionConstant", section.torsionConstant);
+    putOptional<2>(object, "shearCentre", section.shearCentre);
+    putOptional(object, "shearAreaY", section.shearAreaY);
+    putOptional(object, "shearAreaZ", section.shearAreaZ);
+    if (section.shape) {
+        object["shape"] = writeSectionShape(*section.shape);
+    }
+    putOptional(object, "warpingConstant", section.warpingConstant);
+    putOptional(object, "monosymmetryY", section.monosymmetryY);
+    putOptional(object, "monosymmetryZ", section.monosymmetryZ);
+    return object;
+}
+
+Decoded<core::Section> readSection(const JsonReader& value)
+{
+    core::Section section;
+    FEM_IO_ASSIGN(name, stringAt(value, "name"));
+    section.name = std::move(name);
+    using OptionalNumber = std::optional<double> core::Section::*;
+    const std::array<std::pair<const char*, OptionalNumber>, 10> numbers{
+        {{"area", &core::Section::area},
+         {"inertiaY", &core::Section::inertiaY},
+         {"inertiaZ", &core::Section::inertiaZ},
+         {"productOfInertia", &core::Section::productOfInertia},
+         {"torsionConstant", &core::Section::torsionConstant},
+         {"shearAreaY", &core::Section::shearAreaY},
+         {"shearAreaZ", &core::Section::shearAreaZ},
+         {"warpingConstant", &core::Section::warpingConstant},
+         {"monosymmetryY", &core::Section::monosymmetryY},
+         {"monosymmetryZ", &core::Section::monosymmetryZ}}};
+    for (const auto& [key, member] : numbers) {
+        FEM_IO_ASSIGN(number, optionalNumberAt(value, key));
+        section.*member = number;
+    }
+    FEM_IO_ASSIGN(shearCentre, optionalVectorAt<2>(value, "shearCentre"));
+    section.shearCentre = shearCentre;
+    if (value.has("shape")) {
+        FEM_IO_ASSIGN(shapeValue, value.at("shape"));
+        FEM_IO_ASSIGN(shape, readSectionShape(shapeValue));
+        section.shape = std::move(shape);
+    }
+    return section;
+}
+
+Json writePosition(const core::BarPosition& position)
+{
+    return {{"value", writeNumber(position.value)}, {"fraction", position.fraction}};
+}
+
+Decoded<core::BarPosition> readPosition(const JsonReader& object, std::string_view key)
+{
+    FEM_IO_ASSIGN(value, object.at(key));
+    FEM_IO_ASSIGN(number, numberAt(value, "value"));
+    FEM_IO_ASSIGN(fraction, booleanAt(value, "fraction"));
+    return core::BarPosition{.value = number, .fraction = fraction};
+}
+
+// --- The items ---------------------------------------------------------------------
+
+Json writeTargets(const setup::Targets& targets)
+{
+    std::vector<std::uint64_t> entities;
+    entities.reserve(targets.entities.size());
+    for (const geom::EntityId id : targets.entities) {
+        entities.push_back(static_cast<std::uint64_t>(id));
+    }
+    Json groups = Json::array();
+    for (const auto& group : targets.groups) {
+        groups.push_back({{"name", group.name}, {"dimension", group.dimension}});
+    }
+    return {{"entities", writeBlob<std::uint64_t>(entities)},
+            {"groups", groups},
+            {"elements", writeBlob<std::int64_t>(targets.elements)},
+            {"nodes", writeBlob<std::int64_t>(targets.nodes)},
+            {"meshGeneration", targets.meshGeneration}};
+}
+
+Decoded<setup::Targets> readTargets(const JsonReader& object)
+{
+    FEM_IO_ASSIGN(value, object.at("targets"));
+    setup::Targets targets;
+    FEM_IO_ASSIGN(entitiesValue, value.at("entities"));
+    FEM_IO_ASSIGN(entities, entitiesValue.blob<std::uint64_t>());
+    for (const std::uint64_t id : entities) {
+        targets.entities.push_back(geom::EntityId{id});
+    }
+    FEM_IO_ASSIGN(groupsValue, value.at("groups"));
+    FEM_IO_ASSIGN(groups, groupsValue.elements());
+    for (const JsonReader& group : groups) {
+        FEM_IO_ASSIGN(name, stringAt(group, "name"));
+        FEM_IO_ASSIGN(dimension, integerAt<int>(group, "dimension"));
+        if (dimension < 0 || dimension > 3) {
+            return tl::unexpected(
+                group.errorAt("dimension", Kind::Inconsistent, "a dimension from 0 to 3"));
+        }
+        targets.groups.push_back({.name = std::move(name), .dimension = dimension});
+    }
+    FEM_IO_ASSIGN(elementsValue, value.at("elements"));
+    FEM_IO_ASSIGN(elements, elementsValue.blob<std::int64_t>());
+    targets.elements = std::move(elements);
+    FEM_IO_ASSIGN(nodesValue, value.at("nodes"));
+    FEM_IO_ASSIGN(nodes, nodesValue.blob<std::int64_t>());
+    targets.nodes = std::move(nodes);
+    FEM_IO_ASSIGN(generation, integerAt<std::uint64_t>(value, "meshGeneration"));
+    targets.meshGeneration = generation;
+    return targets;
+}
+
+Json writeAction(const setup::Action& action)
+{
+    return std::visit(
+        Overloaded{
+            [](const core::NodalForce& a) {
+                return writeVariant("nodalForce", {{"force", writeVector<3>(a.force)},
+                                                   {"moment", writeVector<3>(a.moment)},
+                                                   {"bimoment", writeNumber(a.bimoment)}});
+            },
+            [](const core::DistributedLoad& a) {
+                Json body{{"axes", writeEnum(a.axes)},
+                          {"startValue", writeVector<3>(a.startValue)},
+                          {"endValue", writeVector<3>(a.endValue)},
+                          {"from", writePosition(a.from)},
+                          {"to", writePosition(a.to)},
+                          {"startTorque", writeNumber(a.startTorque)},
+                          {"endTorque", writeNumber(a.endTorque)}};
+                putOptional<2>(body, "point", a.point);
+                return writeVariant("distributedLoad", std::move(body));
+            },
+            [](const core::ConcentratedLoad& a) {
+                Json body{{"axes", writeEnum(a.axes)},
+                          {"force", writeVector<3>(a.force)},
+                          {"moment", writeVector<3>(a.moment)},
+                          {"at", writePosition(a.at)}};
+                putOptional<2>(body, "point", a.point);
+                return writeVariant("concentratedLoad", std::move(body));
+            },
+            [](const setup::SelfWeight& a) {
+                return writeVariant("selfWeight",
+                                    {{"acceleration", writeVector<3>(a.acceleration)}});
+            },
+            [](const core::TemperatureChange& a) {
+                return writeVariant("temperatureChange", {{"deltaT", writeNumber(a.deltaT)}});
+            },
+            [](const core::TemperatureGradient& a) {
+                return writeVariant("temperatureGradient", {{"alongY", writeNumber(a.alongY)},
+                                                            {"alongZ", writeNumber(a.alongZ)}});
+            },
+            [](const core::InitialStrain& a) {
+                return writeVariant("initialStrain", {{"strain", writeNumber(a.strain)}});
+            },
+            [](const setup::Settlement& a) {
+                return writeVariant("settlement",
+                                    {{"dof", writeEnum(a.dof)}, {"value", writeNumber(a.value)}});
+            }},
+        action);
+}
+
+Decoded<setup::Action> readAction(const JsonReader& value)
+{
+    FEM_IO_ASSIGN(variant, value.variant());
+    const auto& [kind, body] = variant;
+    if (kind == "nodalForce") {
+        core::NodalForce action;
+        FEM_IO_ASSIGN(force, vectorAt<3>(body, "force"));
+        FEM_IO_ASSIGN(moment, vectorAt<3>(body, "moment"));
+        FEM_IO_ASSIGN(bimoment, numberAt(body, "bimoment"));
+        action.force = force;
+        action.moment = moment;
+        action.bimoment = bimoment;
+        return action;
+    }
+    if (kind == "distributedLoad") {
+        core::DistributedLoad action;
+        FEM_IO_ASSIGN(axes, enumAt<core::Axes>(body, "axes"));
+        FEM_IO_ASSIGN(startValue, vectorAt<3>(body, "startValue"));
+        FEM_IO_ASSIGN(endValue, vectorAt<3>(body, "endValue"));
+        FEM_IO_ASSIGN(from, readPosition(body, "from"));
+        FEM_IO_ASSIGN(to, readPosition(body, "to"));
+        FEM_IO_ASSIGN(startTorque, numberAt(body, "startTorque"));
+        FEM_IO_ASSIGN(endTorque, numberAt(body, "endTorque"));
+        FEM_IO_ASSIGN(point, optionalVectorAt<2>(body, "point"));
+        action.axes = axes;
+        action.startValue = startValue;
+        action.endValue = endValue;
+        action.from = from;
+        action.to = to;
+        action.startTorque = startTorque;
+        action.endTorque = endTorque;
+        action.point = point;
+        return action;
+    }
+    if (kind == "concentratedLoad") {
+        core::ConcentratedLoad action;
+        FEM_IO_ASSIGN(axes, enumAt<core::Axes>(body, "axes"));
+        FEM_IO_ASSIGN(force, vectorAt<3>(body, "force"));
+        FEM_IO_ASSIGN(moment, vectorAt<3>(body, "moment"));
+        FEM_IO_ASSIGN(at, readPosition(body, "at"));
+        FEM_IO_ASSIGN(point, optionalVectorAt<2>(body, "point"));
+        action.axes = axes;
+        action.force = force;
+        action.moment = moment;
+        action.at = at;
+        action.point = point;
+        return action;
+    }
+    if (kind == "selfWeight") {
+        FEM_IO_ASSIGN(acceleration, vectorAt<3>(body, "acceleration"));
+        return setup::SelfWeight{.acceleration = acceleration};
+    }
+    if (kind == "temperatureChange") {
+        core::TemperatureChange action;
+        FEM_IO_ASSIGN(deltaT, numberAt(body, "deltaT"));
+        action.deltaT = deltaT;
+        return action;
+    }
+    if (kind == "temperatureGradient") {
+        core::TemperatureGradient action;
+        FEM_IO_ASSIGN(alongY, numberAt(body, "alongY"));
+        FEM_IO_ASSIGN(alongZ, numberAt(body, "alongZ"));
+        action.alongY = alongY;
+        action.alongZ = alongZ;
+        return action;
+    }
+    if (kind == "initialStrain") {
+        core::InitialStrain action;
+        FEM_IO_ASSIGN(strain, numberAt(body, "strain"));
+        action.strain = strain;
+        return action;
+    }
+    if (kind == "settlement") {
+        FEM_IO_ASSIGN(dof, enumAt<core::DofType>(body, "dof"));
+        FEM_IO_ASSIGN(number, numberAt(body, "value"));
+        return setup::Settlement{.dof = dof, .value = number};
+    }
+    return tl::unexpected(unknownKind(value, kind));
+}
+
+// The body of each item, without its id; the core targets inside the data
+// are not used by the document (Targets is) and are not saved.
+Json writeItemBody(const setup::Item& item)
+{
+    return std::visit(
+        Overloaded{
+            [](const setup::MaterialItem& i) {
+                Json properties = Json::array();
+                for (const auto& property : i.properties) {
+                    properties.push_back({{"key", property.key},
+                                          {"quantity",
+                                           {property.quantity.force, property.quantity.length,
+                                            property.quantity.time, property.quantity.temperature}},
+                                          {"value", writeNumber(property.value)}});
+                }
+                return writeVariant("material", {{"data", writeMaterial(i.data)},
+                                                 {"standard", i.standard},
+                                                 {"grade", i.grade},
+                                                 {"properties", properties}});
+            },
+            [](const setup::SectionItem& i) {
+                return writeVariant("section", {{"data", writeSection(i.data)}});
+            },
+            [](const setup::BarAssignment& i) {
+                Json data{{"kind", writeEnum(i.data.kind)},
+                          {"material", i.data.material},
+                          {"section", i.data.section},
+                          {"theory", writeEnum(i.data.theory)},
+                          {"rollAngle", writeNumber(i.data.rollAngle)},
+                          {"warping", i.data.warping},
+                          {"curved", writeEnum(i.data.curved)}};
+                putOptional<3>(data, "reference", i.data.reference);
+                return writeVariant("barAssignment",
+                                    {{"targets", writeTargets(i.targets)}, {"data", data}});
+            },
+            [](const setup::ConnectionItem& i) {
+                Json stiffness = Json::array();
+                for (const auto& value : i.data.stiffness) {
+                    stiffness.push_back(value ? writeNumber(*value) : Json(nullptr));
+                }
+                return writeVariant(
+                    "connection",
+                    {{"targets", writeTargets(i.targets)},
+                     {"data", {{"end", writeEnum(i.data.end)}, {"stiffness", stiffness}}}});
+            },
+            [](const setup::OffsetItem& i) {
+                return writeVariant("offset", {{"targets", writeTargets(i.targets)},
+                                               {"data",
+                                                {{"start", writeVector<3>(i.data.start)},
+                                                 {"end", writeVector<3>(i.data.end)}}}});
+            },
+            [](const setup::FoundationItem& i) {
+                return writeVariant("foundation",
+                                    {{"targets", writeTargets(i.targets)},
+                                     {"data",
+                                      {{"translational", writeVector<3>(i.data.translational)},
+                                       {"torsional", writeNumber(i.data.torsional)}}}});
+            },
+            [](const setup::WarpingEndItem& i) {
+                return writeVariant("warpingEnd",
+                                    {{"targets", writeTargets(i.targets)},
+                                     {"data",
+                                      {{"end", writeEnum(i.data.end)},
+                                       {"condition", writeEnum(i.data.condition)},
+                                       {"stiffness", writeNumber(i.data.stiffness)}}}});
+            },
+            [](const setup::SupportItem& i) {
+                Json held = Json::array();
+                for (const bool value : i.held) {
+                    held.push_back(value);
+                }
+                return writeVariant("support",
+                                    {{"targets", writeTargets(i.targets)}, {"held", held}});
+            },
+            [](const setup::LoadCase& i) {
+                return writeVariant(
+                    "loadCase",
+                    {{"name", i.name}, {"standard", i.standard}, {"category", i.category}});
+            },
+            [](const setup::LoadItem& i) {
+                return writeVariant("load", {{"loadCase", static_cast<std::uint64_t>(i.loadCase)},
+                                             {"targets", writeTargets(i.targets)},
+                                             {"action", writeAction(i.action)}});
+            },
+            [](const setup::Combination& i) {
+                Json terms = Json::array();
+                for (const auto& [loadCase, factor] : i.terms) {
+                    terms.push_back({{"case", static_cast<std::uint64_t>(loadCase)},
+                                     {"factor", writeNumber(factor)}});
+                }
+                return writeVariant("combination", {{"name", i.name}, {"terms", terms}});
+            }},
+        item);
+}
+
+Decoded<setup::ItemId> itemIdAt(const JsonReader& object, std::string_view key)
+{
+    FEM_IO_ASSIGN(id, integerAt<std::uint64_t>(object, key));
+    if (id == 0) {
+        return tl::unexpected(object.errorAt(key, Kind::Inconsistent, "id 0 is not used"));
+    }
+    return setup::ItemId{id};
+}
+
+Decoded<setup::Item> readItem(const JsonReader& value)
+{
+    FEM_IO_ASSIGN(tagged, readTagged(value));
+    const setup::ItemId id{tagged.id};
+    const JsonReader& body = tagged.body;
+    const std::string& kind = tagged.kind;
+
+    if (kind == "material") {
+        setup::MaterialItem item;
+        item.id = id;
+        FEM_IO_ASSIGN(dataValue, body.at("data"));
+        FEM_IO_ASSIGN(data, readMaterial(dataValue));
+        FEM_IO_ASSIGN(standard, stringAt(body, "standard"));
+        FEM_IO_ASSIGN(grade, stringAt(body, "grade"));
+        item.data = std::move(data);
+        item.standard = std::move(standard);
+        item.grade = std::move(grade);
+        FEM_IO_ASSIGN(propertiesValue, body.at("properties"));
+        FEM_IO_ASSIGN(properties, propertiesValue.elements());
+        for (const JsonReader& property : properties) {
+            FEM_IO_ASSIGN(key, stringAt(property, "key"));
+            FEM_IO_ASSIGN(quantityValue, property.at("quantity"));
+            FEM_IO_ASSIGN(count, quantityValue.size());
+            if (count != 4) {
+                return tl::unexpected(quantityValue.error(Kind::WrongType, "expected 4 exponents"));
+            }
+            std::array<int, 4> exponents{};
+            for (std::size_t k = 0; k < 4; ++k) {
+                FEM_IO_ASSIGN(exponentValue, quantityValue.at(k));
+                FEM_IO_ASSIGN(exponent, exponentValue.integer<int>());
+                exponents[k] = exponent;
+            }
+            FEM_IO_ASSIGN(number, numberAt(property, "value"));
+            item.properties.push_back({.key = std::move(key),
+                                       .quantity = {.force = exponents[0],
+                                                    .length = exponents[1],
+                                                    .time = exponents[2],
+                                                    .temperature = exponents[3]},
+                                       .value = number});
+        }
+        return item;
+    }
+    if (kind == "section") {
+        FEM_IO_ASSIGN(dataValue, body.at("data"));
+        FEM_IO_ASSIGN(data, readSection(dataValue));
+        return setup::SectionItem{.id = id, .data = std::move(data)};
+    }
+    if (kind == "loadCase") {
+        FEM_IO_ASSIGN(name, stringAt(body, "name"));
+        FEM_IO_ASSIGN(standard, stringAt(body, "standard"));
+        FEM_IO_ASSIGN(category, stringAt(body, "category"));
+        return setup::LoadCase{.id = id,
+                               .name = std::move(name),
+                               .standard = std::move(standard),
+                               .category = std::move(category)};
+    }
+    if (kind == "combination") {
+        setup::Combination item;
+        item.id = id;
+        FEM_IO_ASSIGN(name, stringAt(body, "name"));
+        item.name = std::move(name);
+        FEM_IO_ASSIGN(termsValue, body.at("terms"));
+        FEM_IO_ASSIGN(terms, termsValue.elements());
+        for (const JsonReader& term : terms) {
+            FEM_IO_ASSIGN(loadCase, itemIdAt(term, "case"));
+            FEM_IO_ASSIGN(factor, numberAt(term, "factor"));
+            item.terms.emplace_back(loadCase, factor);
+        }
+        return item;
+    }
+
+    // The items with targets.
+    const bool hasTargets = kind == "barAssignment" || kind == "connection" || kind == "offset" ||
+                            kind == "foundation" || kind == "warpingEnd" || kind == "support" ||
+                            kind == "load";
+    if (!hasTargets) {
+        return tl::unexpected(unknownKind(value, kind));
+    }
+    FEM_IO_ASSIGN(targets, readTargets(body));
+    if (kind == "barAssignment") {
+        setup::BarAssignment item;
+        item.id = id;
+        item.targets = std::move(targets);
+        FEM_IO_ASSIGN(data, body.at("data"));
+        FEM_IO_ASSIGN(elementKind, enumAt<core::ElementKind>(data, "kind"));
+        FEM_IO_ASSIGN(material, stringAt(data, "material"));
+        FEM_IO_ASSIGN(section, stringAt(data, "section"));
+        FEM_IO_ASSIGN(theory, enumAt<core::BeamTheory>(data, "theory"));
+        FEM_IO_ASSIGN(reference, optionalVectorAt<3>(data, "reference"));
+        FEM_IO_ASSIGN(rollAngle, numberAt(data, "rollAngle"));
+        FEM_IO_ASSIGN(warping, booleanAt(data, "warping"));
+        FEM_IO_ASSIGN(curved, enumAt<core::CurvedFormulation>(data, "curved"));
+        item.data.kind = elementKind;
+        item.data.material = std::move(material);
+        item.data.section = std::move(section);
+        item.data.theory = theory;
+        item.data.reference = reference;
+        item.data.rollAngle = rollAngle;
+        item.data.warping = warping;
+        item.data.curved = curved;
+        return item;
+    }
+    if (kind == "connection") {
+        setup::ConnectionItem item;
+        item.id = id;
+        item.targets = std::move(targets);
+        FEM_IO_ASSIGN(data, body.at("data"));
+        FEM_IO_ASSIGN(end, enumAt<core::BarEnd>(data, "end"));
+        item.data.end = end;
+        FEM_IO_ASSIGN(stiffnessValue, data.at("stiffness"));
+        FEM_IO_ASSIGN(count, stiffnessValue.size());
+        if (count != item.data.stiffness.size()) {
+            return tl::unexpected(stiffnessValue.error(Kind::WrongType, "expected 6 values"));
+        }
+        for (std::size_t k = 0; k < count; ++k) {
+            FEM_IO_ASSIGN(element, stiffnessValue.at(k));
+            if (element.value().is_null()) {
+                continue; // rigid
+            }
+            FEM_IO_ASSIGN(number, element.number());
+            item.data.stiffness[k] = number;
+        }
+        return item;
+    }
+    if (kind == "offset") {
+        setup::OffsetItem item;
+        item.id = id;
+        item.targets = std::move(targets);
+        FEM_IO_ASSIGN(data, body.at("data"));
+        FEM_IO_ASSIGN(start, vectorAt<3>(data, "start"));
+        FEM_IO_ASSIGN(end, vectorAt<3>(data, "end"));
+        item.data.start = start;
+        item.data.end = end;
+        return item;
+    }
+    if (kind == "foundation") {
+        setup::FoundationItem item;
+        item.id = id;
+        item.targets = std::move(targets);
+        FEM_IO_ASSIGN(data, body.at("data"));
+        FEM_IO_ASSIGN(translational, vectorAt<3>(data, "translational"));
+        FEM_IO_ASSIGN(torsional, numberAt(data, "torsional"));
+        item.data.translational = translational;
+        item.data.torsional = torsional;
+        return item;
+    }
+    if (kind == "warpingEnd") {
+        setup::WarpingEndItem item;
+        item.id = id;
+        item.targets = std::move(targets);
+        FEM_IO_ASSIGN(data, body.at("data"));
+        FEM_IO_ASSIGN(end, enumAt<core::BarEnd>(data, "end"));
+        FEM_IO_ASSIGN(condition, enumAt<core::WarpingCondition>(data, "condition"));
+        FEM_IO_ASSIGN(stiffness, numberAt(data, "stiffness"));
+        item.data.end = end;
+        item.data.condition = condition;
+        item.data.stiffness = stiffness;
+        return item;
+    }
+    if (kind == "support") {
+        setup::SupportItem item;
+        item.id = id;
+        item.targets = std::move(targets);
+        FEM_IO_ASSIGN(heldValue, body.at("held"));
+        FEM_IO_ASSIGN(count, heldValue.size());
+        if (count != item.held.size()) {
+            return tl::unexpected(heldValue.error(
+                Kind::WrongType, "expected " + std::to_string(item.held.size()) + " values"));
+        }
+        for (std::size_t k = 0; k < count; ++k) {
+            FEM_IO_ASSIGN(element, heldValue.at(k));
+            FEM_IO_ASSIGN(held, element.boolean());
+            item.held[k] = held;
+        }
+        return item;
+    }
+    if (kind == "load") {
+        setup::LoadItem item;
+        item.id = id;
+        item.targets = std::move(targets);
+        FEM_IO_ASSIGN(loadCase, itemIdAt(body, "loadCase"));
+        FEM_IO_ASSIGN(actionValue, body.at("action"));
+        FEM_IO_ASSIGN(action, readAction(actionValue));
+        item.loadCase = loadCase;
+        item.action = std::move(action);
+        return item;
+    }
+    return tl::unexpected(unknownKind(value, kind));
+}
+
+} // namespace
+
+Json writeDrawing(const geom::Drawing& drawing)
+{
+    Json entities = Json::array();
+    for (const geom::Entity& entity : drawing.entities()) {
+        Json object = writeShape(entity.shape);
+        object["id"] = static_cast<std::uint64_t>(entity.id);
+        entities.push_back(std::move(object));
+    }
+    return {{"lastId", drawing.lastId()}, {"entities", std::move(entities)}};
+}
+
+Decoded<geom::Drawing> readDrawing(const JsonReader& value)
+{
+    FEM_IO_ASSIGN(lastId, integerAt<std::uint64_t>(value, "lastId"));
+    FEM_IO_ASSIGN(entitiesValue, value.at("entities"));
+    FEM_IO_ASSIGN(elements, entitiesValue.elements());
+    std::vector<geom::Entity> entities;
+    entities.reserve(elements.size());
+    std::set<std::uint64_t> ids;
+    for (const JsonReader& element : elements) {
+        FEM_IO_ASSIGN(tagged, readTagged(element));
+        if (!ids.insert(tagged.id).second) {
+            return tl::unexpected(element.errorAt("id", Kind::Inconsistent, "repeated id"));
+        }
+        FEM_IO_ASSIGN(shape, readShape(tagged.kind, tagged.body, element));
+        entities.push_back({.id = geom::EntityId{tagged.id}, .shape = std::move(shape)});
+    }
+    geom::Drawing drawing;
+    drawing.restore(std::move(entities), lastId);
+    return drawing;
+}
+
+Json writeDocument(const setup::Document& document)
+{
+    Json items = Json::array();
+    for (const setup::Item& item : document.items()) {
+        Json object = writeItemBody(item);
+        object["id"] = static_cast<std::uint64_t>(setup::idOf(item));
+        items.push_back(std::move(object));
+    }
+    const setup::AnalysisSettings& analysis = document.analysis();
+    Json object{{"lastId", document.lastId()},
+                {"analysis",
+                 {{"type", writeEnum(analysis.type)},
+                  {"tolerance", writeNumber(analysis.tolerance)},
+                  {"maxIterations", analysis.maxIterations},
+                  {"modes", analysis.modes}}},
+                {"items", std::move(items)}};
+    if (const auto active = document.activeCase()) {
+        object["activeCase"] = static_cast<std::uint64_t>(*active);
+    }
+    return object;
+}
+
+Decoded<setup::Document> readDocument(const JsonReader& value, setup::UnitSystem units)
+{
+    FEM_IO_ASSIGN(lastId, integerAt<std::uint64_t>(value, "lastId"));
+
+    FEM_IO_ASSIGN(analysisValue, value.at("analysis"));
+    setup::AnalysisSettings analysis;
+    FEM_IO_ASSIGN(type, enumAt<setup::AnalysisType>(analysisValue, "type"));
+    FEM_IO_ASSIGN(tolerance, numberAt(analysisValue, "tolerance"));
+    FEM_IO_ASSIGN(maxIterations, integerAt<int>(analysisValue, "maxIterations"));
+    FEM_IO_ASSIGN(modes, integerAt<int>(analysisValue, "modes"));
+    analysis.type = type;
+    analysis.tolerance = tolerance;
+    analysis.maxIterations = maxIterations;
+    analysis.modes = modes;
+
+    FEM_IO_ASSIGN(itemsValue, value.at("items"));
+    FEM_IO_ASSIGN(elements, itemsValue.elements());
+    std::vector<setup::Item> items;
+    items.reserve(elements.size());
+    std::set<std::uint64_t> ids;
+    for (const JsonReader& element : elements) {
+        FEM_IO_ASSIGN(item, readItem(element));
+        if (!ids.insert(static_cast<std::uint64_t>(setup::idOf(item))).second) {
+            return tl::unexpected(element.errorAt("id", Kind::Inconsistent, "repeated id"));
+        }
+        items.push_back(std::move(item));
+    }
+
+    std::optional<setup::ItemId> activeCase;
+    if (value.has("activeCase")) {
+        FEM_IO_ASSIGN(active, itemIdAt(value, "activeCase"));
+        if (!ids.contains(static_cast<std::uint64_t>(active))) {
+            return tl::unexpected(
+                value.errorAt("activeCase", Kind::Inconsistent, "no item with this id"));
+        }
+        activeCase = active;
+    }
+
+    setup::Document document;
+    document.restore(std::move(items), lastId, units, activeCase, analysis);
+    return document;
+}
+
+} // namespace fem::io::detail

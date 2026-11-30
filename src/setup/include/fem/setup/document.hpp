@@ -210,6 +210,8 @@ public:
 
     // Reserves a fresh id.
     [[nodiscard]] ItemId nextId() noexcept;
+    // REQ-014-03: the last id reserved, which the project file keeps.
+    [[nodiscard]] std::uint64_t lastId() const noexcept { return m_lastId; }
 
     [[nodiscard]] const Item* find(ItemId id) const;
     [[nodiscard]] std::span<const Item> items() const noexcept { return m_items; }
