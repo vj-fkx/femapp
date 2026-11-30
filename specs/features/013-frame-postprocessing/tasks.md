@@ -268,9 +268,13 @@ Regras:
   deformado e colorido; 30 FPS com o pórtico grande (diagrama) e com 10⁴
   barras (seção). Adiado para a sessão de testes manuais, como os da 009 a
   012.
-- [ ] **T17** [P] Documentação: `architecture.md` (§3: `geometryOf`,
+  *Pendente: a sessão de testes manuais.*
+- [x] **T17** [P] Documentação: `architecture.md` (§3: `geometryOf`,
   `frames`, `barExtremes`; §4: as duas camadas; §5: diagrama e seções no
   `ResultView` e no `ModelSectionView`) e o `README.md`.
+  *Feito:* `architecture.md` §3 (pós-processamento de barras), §4
+  (diagramas e seções extrudadas) e §5 (diagramas e seções no app); o
+  `README.md` ganhou "Diagramas e seções extrudadas" e o `bench_diagrams`.
 
 ## Fase 5 — Fechamento
 

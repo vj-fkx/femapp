@@ -246,6 +246,21 @@ Conceitos principais:
   Os laços são paralelos (oneTBB), e o resultado não depende do número de
   threads. Num modo de flambagem, as treliças são os elementos de linha
   sem `BeamResult`.
+- **Pós-processamento de barras** (feito na 013):
+  - **Eixos por amostra.** Com `SampleOptions::frames`, `sampleShape` dá
+    também os eixos principais e a rotação global em cada amostra. As
+    treliças têm os eixos da corda (`chordAxes`). Só o diagrama e as
+    seções pedem os eixos.
+  - **Lado do diagrama.** `diagramAxis` dá o eixo local e o sinal de cada
+    esforço: Vy, N e T em +y; Vz em +z; Mz em −y e My em +z, o lado
+    tracionado.
+  - **Extremos.** `barExtremes` acha o extremo de um esforço dentro de cada
+    barra, na posição exata, pelo método de Brent a partir da melhor
+    amostra. O extremo numa carga concentrada fica na estação dela.
+  - **Modelo sem análise.** `geometryOf` (`bar_geometry.hpp`) põe as barras
+    de um `Model` onde a análise as poria: um `BeamResult` por viga, sem
+    deslocamentos, e a seção de cada elemento. A amostragem dos resultados
+    dá então as estações e os eixos do modelo.
 
 ## 3a. Geometria (`geom`)
 
@@ -439,6 +454,28 @@ Qt) guarda o que o usuário prepara sobre o desenho e a malha, e monta dele o
   012, a escala de cada quadro é `animatedScale` (de 0 a f num caso
   estático, de −f a +f num modo), e o viewport pede um quadro novo a cada
   vsync enquanto toca.
+- **Diagramas de esforços** (feito na 013):
+  - **Cena.** A `DiagramScene` guarda dois vértices por amostra, um no
+    eixo e outro na ponta da ordenada (a direção de `diagramAxis`). As
+    faixas entre amostras viram triângulos, e as pontas, o contorno.
+  - **Desenho.** A `DiagramLayer` desenha o diagrama sobre a forma
+    original: preenchimento translúcido, uma cor para os valores positivos
+    e outra para os negativos, e o contorno contínuo. A escala das
+    ordenadas é uniforme; a automática leva o maior valor a 8% do tamanho
+    da estrutura (`diagramAutoScale`).
+  - **Rótulos.** São `ResultLabel` de tipo `Diagram`, depois das reações na
+    prioridade, com a ordenada escalada pelo fator do diagrama. Cada um
+    leva as pontas da sua barra, e `placeLabels` o tira quando a barra tem
+    menos de 40 px na tela.
+- **Seções extrudadas** (feito na 013):
+  - **Cena.** A `SectionScene` extruda o contorno de cada barra, nos eixos
+    principais, ao longo das amostras, com tampas nas pontas. Acima de
+    4·10⁶ triângulos, os contornos são simplificados; se ainda não couber,
+    a cena fica vazia e as barras viram linhas (`SectionDetail`).
+  - **Desenho.** A `SectionLayer` ilumina as faces dos dois lados, como as
+    da malha, e move cada vértice pela deformada (deslocamento e rotação)
+    no vertex shader. A cor sai do valor por vértice, pela escala da 012,
+    ou é neutra no modelo. Ocultar as seções guarda os buffers na GPU.
 - Backends: Windows → D3D11 (D3D12 opcional); macOS → Metal; Linux → Vulkan,
   com fallback OpenGL. Sobreposição por variável de ambiente `FEM_RHI_BACKEND`.
 
@@ -514,6 +551,27 @@ Qt) guarda o que o usuário prepara sobre o desenho e a malha, e monta dele o
     viewport, a grandeza, a escala, deformada e original, faixas, faixa
     fixada, reações, extremos e animação. O menu View tem Show Results in
     Viewport.
+- **Diagramas e seções (feature 013)**:
+  - **No `ResultView`.** O trabalho da thread é feito de partes somadas
+    enquanto uma roda: os valores, o diagrama, as seções ou tudo. As
+    amostras só têm os eixos quando há diagrama ou seções. O diagrama vem
+    com seus extremos e rótulos, feitos na thread (são centenas de
+    milhares num pórtico grande). As seções do resultado usam os contornos
+    do modelo atual, montado numa cópia, e só aparecem quando a malha do
+    resultado é a do modelo.
+  - **O que cada troca refaz.** O fator e os rótulos do diagrama não
+    refazem nada; outro esforço refaz só o diagrama; outra grandeza, só os
+    valores das linhas e das seções.
+  - **`ModelSectionView`.** Sem resultado na tela, monta a seção extrudada
+    do modelo (o `setup::buildModel` do caso ativo, `geometryOf`, a
+    amostragem com eixos) numa `QThread`, depois de cada mudança do modelo.
+    Com um resultado na tela, não envia nada, e devolve as seções do
+    modelo quando ele sai. Os contornos de cada barra saem de
+    `barOutlines`, comum aos dois.
+  - **Interface.** A barra de opções do dock Results tem o diagrama (None,
+    N, Vy, Vz, T, My, Mz), a escala dele (Auto ou User) e Values,
+    desabilitados na flambagem. O menu View tem Show Sections, e a barra
+    de status avisa quando as seções viram linhas.
 - **`MeshRunner`**: mesma mecânica do `AnalysisJob`, para os geradores de malha.
 - Internacionalização com `tr()` + arquivos `.ts`.
 

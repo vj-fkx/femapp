@@ -230,6 +230,31 @@ viewport** no alto do dock ou use View ▸ **Show Results in Viewport**.
 O `bench_result_view` mede a preparação de um resultado com o pórtico de
 cerca de 10⁵ barras: `build/release/bin/bench_result_view`.
 
+### Diagramas e seções extrudadas
+
+Num resultado estático ou de segunda ordem, a barra de opções do dock
+Results também desenha o diagrama de um esforço (feature 013):
+
+- **Diagram:** N, Vy, Vz, T, My ou Mz, ou **None**. O diagrama fica no
+  plano local de cada barra, sobre a forma original, com os momentos do
+  lado tracionado. Os valores positivos e os negativos têm cores
+  diferentes. Ele pode aparecer junto com as cores da 012. Num modo de
+  flambagem, não há diagrama.
+- **Scale:** automática (o maior valor vale 8% do tamanho da estrutura)
+  ou a do usuário (**User**).
+- **Values:** os valores nas pontas de cada barra e o extremo dentro dela,
+  com a posição x. Os rótulos de barras muito pequenas na tela, ou que
+  cobririam outros, não aparecem.
+
+View ▸ **Show Sections** desenha as barras com a seção extrudada: no
+modelo, com a cor neutra, ou no resultado, deformadas e coloridas. Uma
+barra sem forma de seção aparece com um quadrado de mesma área. Com barras
+demais, os contornos são simplificados ou as barras viram linhas, com um
+aviso na barra de status.
+
+O `bench_diagrams` mede o diagrama de Mz no mesmo pórtico e a seção
+extrudada de cerca de 10⁴ barras: `build/release/bin/bench_diagrams`.
+
 Para malhas grandes (centenas de milhares de elementos ou mais), use o build
 de Release (`cmake --preset release` e `cmake --build --preset release`): o
 build `dev` é de depuração e chega a ser dez vezes mais lento. O
