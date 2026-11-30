@@ -65,7 +65,7 @@ Regras:
 
 ## Fase 2 — O arquivo de projeto (`io`)
 
-- [ ] **T04** O codec (design §5.1):
+- [x] **T04** O codec (design §5.1):
   - os blobs `f64`, `i32`, `i64`, `u64` e `u8` em base64 little-endian,
     com tamanhos 0 a 3 mod 3;
   - os números não finitos como `"inf"`, `"-inf"` e `"nan"`;
@@ -76,6 +76,11 @@ Regras:
   Testes primeiro: a ida e volta em bits, os caracteres inválidos, o
   tamanho errado e o nome desconhecido. Arquivos: `json_codec.hpp/.cpp`,
   `tests/unit/io/test_json_codec.cpp`. Cobre: 04, 07.
+  *Feito:* o leitor (`JsonReader`) devolve `tl::expected` com um
+  `CodecError` interno (tipo, ponteiro e detalhe), que o `project.cpp`
+  converte em `ProjectError` na T08; o base64 só aceita a forma canônica, e
+  os inteiros são conferidos contra o tipo pedido. Suíte local: 598 testes
+  verdes; clang-tidy e g++ 13 `-O2 -Werror` limpos nos arquivos novos.
 - [ ] **T05** O desenho e o documento, com os testes primeiro (a ida e
   volta igual, com `==` nos tipos e bits nos doubles), cobrindo:
   - as entidades: ponto, linha e polilinha aberta e fechada;

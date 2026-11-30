@@ -7,6 +7,8 @@ femapp_add_module(io
         gmsh_cursor.cpp
         gmsh_cursor.hpp
         gmsh_reader.cpp
+        json_codec.cpp
+        json_codec.hpp
     PUBLIC_DEPS
         fem::core
         fem::geom
