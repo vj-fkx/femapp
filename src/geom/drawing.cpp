@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <type_traits>
 #include <utility>
+#include <vector>
 
 namespace fem::geom {
 
@@ -108,6 +109,20 @@ void Drawing::foldApplies(std::size_t applies, bool empty)
     } else {
         m_earlier.resize(first + 1);
     }
+}
+
+void Drawing::restore(std::vector<Entity> entities, std::uint64_t lastId)
+{
+    m_entities = std::move(entities);
+    m_index.clear();
+    m_index.reserve(m_entities.size());
+    m_lastId = lastId;
+    for (std::size_t i = 0; i < m_entities.size(); ++i) {
+        m_index.emplace(key(m_entities[i].id), i);
+        m_lastId = std::max(m_lastId, key(m_entities[i].id));
+    }
+    m_earlier.clear();
+    m_revision = ++m_lastRevision;
 }
 
 void Drawing::insert(const Entity& entity)

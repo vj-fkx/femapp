@@ -1,9 +1,12 @@
 #include <fem/setup/document.hpp>
 
 #include <algorithm>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <type_traits>
+#include <utility>
+#include <vector>
 
 namespace fem::setup {
 
@@ -118,6 +121,23 @@ void Document::revert(const DocumentEdit& edit)
         m_revision = m_earlier.back();
         m_earlier.pop_back();
     }
+}
+
+void Document::restore(std::vector<Item> items, std::uint64_t lastId, UnitSystem units,
+                       std::optional<ItemId> activeCase, const AnalysisSettings& analysis)
+{
+    m_items = std::move(items);
+    std::ranges::sort(m_items,
+                      [](const Item& a, const Item& b) { return key(idOf(a)) < key(idOf(b)); });
+    m_lastId = lastId;
+    for (const Item& item : m_items) {
+        m_lastId = std::max(m_lastId, key(idOf(item)));
+    }
+    m_units = units;
+    m_activeCase = activeCase;
+    m_analysis = analysis;
+    m_earlier.clear();
+    m_revision = ++m_lastRevision;
 }
 
 void Document::insert(const Item& item)

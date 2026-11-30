@@ -4,6 +4,7 @@
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 
 #include <algorithm>
+#include <cstddef>
 #include <cstdint>
 #include <variant>
 #include <vector>
@@ -221,4 +222,50 @@ TEST_CASE("the applies of a command fold into one step", "[geom][drawing]")
     CHECK(drawing.revision() != r0);
     drawing.foldApplies(2, true);
     CHECK(drawing.revision() == r0);
+}
+
+// REQ-014-03 (design 014 §5.4): a drawing opened from a project keeps the
+// ids and the order of its entities; new ids come after the larger of the
+// saved counter and the ids; the revision is new and nothing is left to
+// undo.
+TEST_CASE("a drawing is restored as it was saved", "[geom][drawing][project]")
+{
+    Drawing drawing;
+    drawing.apply({.removed = {}, .added = {line(drawing.nextId(), Vec3(0, 0, 0), Vec3(1, 0, 0))}});
+    const auto before = drawing.revision();
+
+    const std::vector<Entity> saved = {
+        line(EntityId{9}, Vec3(0, 0, 0), Vec3(6, 0, 0)),
+        {.id = EntityId{4}, .shape = PointEntity{.position = Vec3(1, 2, 3)}},
+        {.id = EntityId{7},
+         .shape = PolylineEntity{.vertices = {Vec3(0, 0, 0), Vec3(0, 0, 4), Vec3(3, 0, 4)},
+                                 .closed = true}}};
+    drawing.restore(saved, 12);
+    REQUIRE(drawing.size() == 3);
+    for (std::size_t i = 0; i < saved.size(); ++i) {
+        CHECK(drawing.entities()[i].id == saved[i].id);
+    }
+    CHECK(asLine(drawing.find(EntityId{9})).end == Vec3(6, 0, 0));
+    CHECK(drawing.find(EntityId{1}) == nullptr); // the old one is gone
+    CHECK(value(drawing.nextId()) == 13);
+    CHECK(drawing.revision() != before);
+
+    // Nothing to undo: a revert makes a revision never seen.
+    const auto restored = drawing.revision();
+    const DrawingEdit edit{.removed = {},
+                           .added = {line(drawing.nextId(), Vec3(0, 1, 0), Vec3(1, 1, 0))}};
+    drawing.apply(edit);
+    drawing.revert(edit);
+    CHECK(drawing.revision() == restored);
+    drawing.revert({.removed = {}, .added = {}});
+    CHECK(drawing.revision() != restored);
+    CHECK(drawing.revision() != before);
+
+    // A counter below the ids: after the largest id.
+    drawing.restore(saved, 2);
+    CHECK(value(drawing.nextId()) == 10);
+    // Empty: the next id continues from the counter.
+    drawing.restore({}, 40);
+    CHECK(drawing.empty());
+    CHECK(value(drawing.nextId()) == 41);
 }

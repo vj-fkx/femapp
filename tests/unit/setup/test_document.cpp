@@ -2,7 +2,9 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <variant>
 #include <vector>
 
@@ -181,4 +183,51 @@ TEST_CASE("undo brings the revision of the document back", "[setup][document]")
     CHECK(r3 != r0);
     CHECK(r3 != r1);
     CHECK(r3 != r2);
+}
+
+// REQ-014-03 (design 014 §5.4): a document opened from a project keeps its
+// items and ids, in the order of the ids; its units, active case and
+// analysis; new ids come after the saved counter; the revision is new.
+TEST_CASE("a document is restored as it was saved", "[setup][document][project]")
+{
+    Document source;
+    std::vector<Item> items = oneOfEach(source);
+    const std::uint64_t lastId = value(source.nextId()) + 5;
+
+    Document document;
+    DocumentEdit edit;
+    edit.added = {
+        fem::setup::LoadCase{.id = document.nextId(), .name = "Q", .standard = {}, .category = {}}};
+    document.apply(edit);
+    const std::uint64_t before = document.revision();
+
+    // Given out of order: kept in the order of the ids.
+    const std::vector<Item> shuffled(items.rbegin(), items.rend());
+    const ItemId active = fem::setup::idOf(items[8]);
+    const fem::setup::AnalysisSettings analysis{.type = fem::setup::AnalysisType::Buckling,
+                                                .tolerance = 1e-9,
+                                                .maxIterations = 7,
+                                                .modes = 3};
+    document.restore(shuffled, lastId, fem::setup::UnitSystem::NewtonMillimetre, active, analysis);
+    REQUIRE(document.size() == items.size());
+    for (std::size_t i = 0; i < items.size(); ++i) {
+        CHECK(fem::setup::idOf(document.items()[i]) == fem::setup::idOf(items[i]));
+        CHECK(document.items()[i].index() == items[i].index());
+    }
+    CHECK(document.units() == fem::setup::UnitSystem::NewtonMillimetre);
+    CHECK(document.activeCase() == active);
+    CHECK(document.analysis() == analysis);
+    CHECK(document.revision() != before);
+    CHECK(value(document.nextId()) == lastId + 1);
+
+    // Nothing to undo.
+    const std::uint64_t restored = document.revision();
+    document.revert(DocumentEdit{});
+    CHECK(document.revision() != restored);
+    CHECK(document.revision() != before);
+
+    // A counter below the ids: after the largest id.
+    document.restore(items, 1, fem::setup::UnitSystem::KilonewtonMetre, std::nullopt, {});
+    CHECK(value(document.nextId()) == value(fem::setup::idOf(items.back())) + 1);
+    CHECK_FALSE(document.activeCase().has_value());
 }

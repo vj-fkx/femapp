@@ -107,6 +107,9 @@ public:
     // the parts: where the values jump or the shape has a kink.
     [[nodiscard]] std::span<const SpanPoint> concentrated() const { return m_data.loads.points; }
     [[nodiscard]] std::span<const double> junctions() const { return m_data.junctions; }
+    // Feature 014 (ADR 0012): everything it was made from, for the project
+    // file, which writes it and makes it again from what it reads.
+    [[nodiscard]] const Data& data() const noexcept { return m_data; }
 
 private:
     Data m_data;

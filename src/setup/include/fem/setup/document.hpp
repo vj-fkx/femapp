@@ -220,6 +220,12 @@ public:
     void apply(const DocumentEdit& edit);
     // The inverse of apply.
     void revert(const DocumentEdit& edit);
+    // REQ-014-03: the items of a project in place of these, in the order of
+    // their ids, with the units, the active case and the analysis. The next
+    // id comes after the larger of `lastId` and the ids; the revision is one
+    // never seen, and nothing is left to undo. The ids must be distinct.
+    void restore(std::vector<Item> items, std::uint64_t lastId, UnitSystem units,
+                 std::optional<ItemId> activeCase, const AnalysisSettings& analysis);
 
 private:
     void insert(const Item& item);

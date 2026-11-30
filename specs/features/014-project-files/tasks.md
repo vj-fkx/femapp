@@ -36,7 +36,7 @@ Regras:
   e o ADR foram corrigidos de 3.11. O `check_no_qt_includes` já cobria o
   `io` desde a 003. O teste `test_json_dependency.cpp` confere a ida e volta
   exata de um double. Suíte local: 583 testes verdes.
-- [ ] **T02** Os ganchos de restauração, com os testes primeiro:
+- [x] **T02** Os ganchos de restauração, com os testes primeiro:
   - `BeamResult::data()`;
   - `Drawing::restore`: as entidades com os ids, o próximo id depois do
     maior entre `lastId` e os ids, uma revisão nova e o histórico de
@@ -46,6 +46,10 @@ Regras:
 
   Arquivos: `beam_result.hpp`, `drawing.hpp/.cpp`, `document.hpp/.cpp`,
   `test_drawing.cpp`, `test_document.cpp`. Cobre: 03.
+  *Feito:* `restore` mantém a ordem das entidades do desenho e ordena os
+  itens do documento por id; depois dele, um `revert` sem edição a desfazer
+  dá uma revisão nova. Suíte local: 585 testes verdes; clang-tidy e g++ 13
+  `-O2 -Werror` limpos nos arquivos alterados.
 - [ ] **T03** [P] A câmera:
   - `Camera::setPose(target, yaw, pitch, distance)`, que limita o pitch e a
     distância como os outros movimentos;

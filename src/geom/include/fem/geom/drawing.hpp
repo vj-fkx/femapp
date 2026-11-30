@@ -100,6 +100,11 @@ public:
     // first. With `empty` (they cancelled out, and there is no undo step),
     // that revision comes back now.
     void foldApplies(std::size_t applies, bool empty);
+    // REQ-014-03: the entities of a project, in their order and with their
+    // ids, in place of these. The next id comes after the larger of
+    // `lastId` and the ids; the revision is one never seen, and nothing is
+    // left to undo. The ids must be distinct.
+    void restore(std::vector<Entity> entities, std::uint64_t lastId);
 
 private:
     void insert(const Entity& entity);
