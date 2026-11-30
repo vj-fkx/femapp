@@ -470,7 +470,8 @@ void ResultView::finished(std::uint64_t id, Job job, std::shared_ptr<const Prepa
     const Job pending = std::exchange(m_pending, kNone);
     // Older than the last request, or hidden meanwhile: dropped.
     if (id == m_requestId && prepared && m_shown) {
-        const std::shared_ptr<const PreparedResult> before = std::exchange(m_prepared, prepared);
+        const std::shared_ptr<const PreparedResult> before =
+            std::exchange(m_prepared, std::move(prepared));
         if (job == kWhole) {
             m_sink->setResultScene(m_prepared->scene, m_prepared->values);
             m_sectionsSent = nullptr;
