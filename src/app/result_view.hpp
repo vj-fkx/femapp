@@ -86,23 +86,28 @@ struct PreparedResult
     core::FieldSamples diagramField;
     std::vector<core::BarExtreme> extremes;
     double diagramAutoScale = 1.0;
+    // NFR-013-01: its labels, made with the diagram (in these units).
+    std::vector<render::ResultLabel> diagramLabels;
+    setup::UnitSystem diagramUnits = setup::UnitSystem::NewtonMetre;
     std::shared_ptr<const render::SectionScene> sections;
     std::shared_ptr<const std::vector<float>> sectionValues;
 };
 
 // The work of the worker thread, without Qt: the whole result (with the
-// diagram of `diagram` and the sections of `sections`, if given), the
-// values of another quantity on the samples already made, another diagram,
-// or the sections. The last two need the frames of the samples
-// (hasFrames).
+// diagram of `diagram`, its labels in `units`, and the sections of
+// `sections`, if given), the values of another quantity on the samples
+// already made, another diagram, or the sections. The last two need the
+// frames of the samples (hasFrames).
 [[nodiscard]] std::shared_ptr<const PreparedResult>
 prepareResult(std::shared_ptr<const setup::AnalysisResult> result, int mode,
               core::ResultQuantity quantity, std::optional<core::ResultQuantity> diagram = {},
-              const SectionSource* sections = nullptr);
+              const SectionSource* sections = nullptr,
+              setup::UnitSystem units = setup::UnitSystem::NewtonMetre);
 [[nodiscard]] std::shared_ptr<const PreparedResult> revalueResult(const PreparedResult& prepared,
                                                                   core::ResultQuantity quantity);
 [[nodiscard]] std::shared_ptr<const PreparedResult>
-rediagramResult(const PreparedResult& prepared, std::optional<core::ResultQuantity> diagram);
+rediagramResult(const PreparedResult& prepared, std::optional<core::ResultQuantity> diagram,
+                setup::UnitSystem units = setup::UnitSystem::NewtonMetre);
 [[nodiscard]] std::shared_ptr<const PreparedResult> resectionResult(const PreparedResult& prepared,
                                                                     const SectionSource& sections);
 [[nodiscard]] bool hasFrames(const PreparedResult& prepared) noexcept;

@@ -243,11 +243,25 @@ Regras:
   resultado. O mesmo `ViewportSink` serve aos dois. O aviso aparece na
   barra de status quando uma das duas cenas sai em linhas. O desenho e o
   menu numa janela de verdade ficam para o roteiro T16.
-- [ ] **T15** O benchmark dos diagramas: `bench_diagrams` com o pórtico do
+- [x] **T15** O benchmark dos diagramas: `bench_diagrams` com o pórtico do
   `bench_line_mesh` (Release): o diagrama de Mz com os extremos, tempo
   ≤ 2 s e maior intervalo do laço ≤ 100 ms; a seção extrudada do pórtico
   de 10⁴ barras: triângulos e memória. Arquivos:
   `tests/perf/bench_diagrams.cpp`, `tests/CMakeLists.txt`. Cobre: N01, N02.
+  *Feito:* medido em Release nesta máquina (pórtico de 102 546 barras,
+  929 880 amostras, 47 883 extremos, 419 835 rótulos):
+  - o resultado com o diagrama de Mz: 0,76 s, maior intervalo 36,5 ms;
+  - outro fator do diagrama: 36 ms na thread da interface;
+  - outro esforço (Vy): 0,63 s, maior intervalo 49,1 ms;
+  - a seção extrudada de 19 188 barras: 0,26 s, intervalo 11,6 ms,
+    684 684 triângulos, 96 MB na GPU, simplificada.
+  A primeira medição deu 602 ms de intervalo: os rótulos do diagrama eram
+  feitos na thread da interface (508 ms). Mudança aprovada: eles vão com o
+  diagrama para a thread (`PreparedResult::diagramLabels`, design §5.7 e
+  §6); a troca de unidade refaz o diagrama. Restavam 230 ms, do próprio
+  bench: os símbolos do modelo ainda não existiam e eram feitos na
+  primeira exibição; o bench os faz antes, como o `bench_result_view` e
+  como o app os tem. Os 30 FPS (N01, N02) ficam para o roteiro T16.
 - [ ] **T16** [M] Roteiro manual (AC-8, N01, N02): os seis diagramas no
   pórtico 2×2 e num pórtico 3D, com os rótulos; a seção extrudada de
   perfis I, cantoneiras, tubos e uma barra curva, no modelo e no resultado

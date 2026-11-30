@@ -231,6 +231,26 @@ target_include_directories(bench_result_view PRIVATE "${PROJECT_SOURCE_DIR}/src/
 target_link_libraries(bench_result_view PRIVATE fem::mesher fem::render fem::setup Qt6::Gui)
 femapp_set_warnings(bench_result_view)
 
+# NFR-013-01, 02: the force diagrams and the extruded sections against the
+# interface, run by hand on a Release build.
+add_executable(bench_diagrams perf/bench_diagrams.cpp
+    "${PROJECT_SOURCE_DIR}/src/app/analysis_text.cpp"
+    "${PROJECT_SOURCE_DIR}/src/app/check_issues.cpp"
+    "${PROJECT_SOURCE_DIR}/src/app/model_controller.cpp"
+    "${PROJECT_SOURCE_DIR}/src/app/model_controller.hpp"
+    "${PROJECT_SOURCE_DIR}/src/app/model_section_view.cpp"
+    "${PROJECT_SOURCE_DIR}/src/app/model_section_view.hpp"
+    "${PROJECT_SOURCE_DIR}/src/app/result_display_settings.cpp"
+    "${PROJECT_SOURCE_DIR}/src/app/result_view.cpp"
+    "${PROJECT_SOURCE_DIR}/src/app/result_view.hpp"
+    "${PROJECT_SOURCE_DIR}/src/app/section_geometry.cpp"
+    "${PROJECT_SOURCE_DIR}/src/app/section_outlines.cpp"
+    "${PROJECT_SOURCE_DIR}/src/app/symbol_builder.cpp")
+set_target_properties(bench_diagrams PROPERTIES AUTOMOC ON)
+target_include_directories(bench_diagrams PRIVATE "${PROJECT_SOURCE_DIR}/src/app")
+target_link_libraries(bench_diagrams PRIVATE fem::mesher fem::render fem::setup Qt6::Gui)
+femapp_set_warnings(bench_diagrams)
+
 # NFR-011-03: cost of the run control, run by hand on a Release build.
 add_executable(bench_run_control perf/bench_run_control.cpp)
 target_link_libraries(bench_run_control PRIVATE fem::core)

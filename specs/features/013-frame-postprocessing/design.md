@@ -258,7 +258,7 @@ Um rótulo de barra com menos de 40 px na tela é omitido, junto com os que se s
 
 **Trabalho do `ResultView`.** Quando há diagrama ou seções ligadas, o trabalho:
 - pede a amostragem com `frames`;
-- faz a `DiagramScene` e os `barExtremes`;
+- faz a `DiagramScene`, os `barExtremes` e os rótulos do diagrama (`diagramAnnotations`, na unidade do documento; uma troca de unidade refaz o diagrama). São duas pontas por barra mais os extremos, centenas de milhares no pórtico do NFR-013-01: feitos na thread da interface, a travavam por 0,5 s (medido na T15);
 - faz a `SectionScene`, com os contornos das barras pelo documento atual. Isso só vale se a malha do resultado é a do modelo; senão, as seções do resultado não aparecem.
 
 **Exibição de resultados desligada.** O `ModelSectionView` prepara a seção extrudada do modelo a partir do `setup::build` do caso ativo (`geometryOf`), depois de cada mudança do modelo, no mesmo esquema de gerações da 012.
@@ -267,7 +267,8 @@ Um rótulo de barra com menos de 40 px na tela é omitido, junto com os que se s
 
 ```
 Barra (diagrama, escala) ──► ResultView ──► QThread: sampleShape(frames), barExtremes,
-                                                   buildDiagramScene, buildSectionScene
+                                                   buildDiagramScene, diagramAnnotations,
+                                                   buildSectionScene
                                          └─► Viewport: setDiagramScene / setSectionScene
 Escala do diagrama ─► setDiagramDisplay (uniforme)
 View ▸ Show Sections ─► ModelSectionView (modelo) ou ResultView (resultado)

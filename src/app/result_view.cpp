@@ -41,9 +41,12 @@ core::ResultFields fieldsFor(const setup::AnalysisResult& result, int mode)
 }
 
 // REQ-013-01, 04, 05: the diagram of `force` (none: no diagram).
-void makeDiagram(PreparedResult& out, std::optional<core::ResultQuantity> force)
+void makeDiagram(PreparedResult& out, std::optional<core::ResultQuantity> force,
+                 setup::UnitSystem units)
 {
     out.diagram.reset();
+    out.diagramLabels.clear();
+    out.diagramUnits = units;
     out.diagramField = {};
     out.extremes.clear();
     out.diagramAutoScale = 1.0;
@@ -54,6 +57,18 @@ void makeDiagram(PreparedResult& out, std::optional<core::ResultQuantity> force)
     out.extremes = core::barExtremes(out.fields, *out.shape, out.diagramField);
     out.diagram = render::buildDiagramScene(*out.shape, out.diagramField);
     out.diagramAutoScale = render::diagramAutoScale(*out.shape, out.diagramField);
+    // NFR-013-01: the labels too, off the thread of the interface (two per
+    // bar and its extremes: too many to make there).
+    DiagramLabelInput in;
+    in.result = out.result.get();
+    in.fields = &out.fields;
+    in.shape = out.shape.get();
+    in.field = &out.diagramField;
+    in.extremes = out.extremes;
+    in.settings.diagram = force;
+    in.settings.diagramLabels = true;
+    in.units = units;
+    out.diagramLabels = diagramAnnotations(in);
 }
 
 // REQ-013-08: the outline of each bar of the samples, by the section of its
@@ -88,7 +103,7 @@ void makeSections(PreparedResult& out, const SectionSource* source)
 std::shared_ptr<const PreparedResult>
 prepareResult(std::shared_ptr<const setup::AnalysisResult> result, int mode,
               core::ResultQuantity quantity, std::optional<core::ResultQuantity> diagram,
-              const SectionSource* sections)
+              const SectionSource* sections, setup::UnitSystem units)
 {
     auto out = std::make_shared<PreparedResult>();
     out->result = std::move(result);
@@ -103,7 +118,7 @@ prepareResult(std::shared_ptr<const setup::AnalysisResult> result, int mode,
     out->scene = render::buildResultScene(*shape, out->result->mesh);
     out->values = render::segmentValues(*out->scene, out->field);
     out->shape = std::move(shape);
-    makeDiagram(*out, diagram);
+    makeDiagram(*out, diagram, units);
     makeSections(*out, sections);
     return out;
 }
@@ -122,10 +137,11 @@ std::shared_ptr<const PreparedResult> revalueResult(const PreparedResult& prepar
 }
 
 std::shared_ptr<const PreparedResult> rediagramResult(const PreparedResult& prepared,
-                                                      std::optional<core::ResultQuantity> diagram)
+                                                      std::optional<core::ResultQuantity> diagram,
+                                                      setup::UnitSystem units)
 {
     auto out = std::make_shared<PreparedResult>(prepared);
-    makeDiagram(*out, diagram);
+    makeDiagram(*out, diagram, units);
     return out;
 }
 
@@ -187,7 +203,8 @@ ResultView::Job ResultView::missing() const
         job |= kValues;
     }
     const std::optional<core::ResultQuantity> diagram = diagramFor(result);
-    if (diagram && (!m_prepared->diagram || m_prepared->diagramField.quantity != *diagram)) {
+    if (diagram && (!m_prepared->diagram || m_prepared->diagramField.quantity != *diagram ||
+                    m_prepared->diagramUnits != m_controller->document().units())) {
         job |= kDiagram;
     }
     if (wantsSections(result) && !m_prepared->sections) {
@@ -359,8 +376,13 @@ void ResultView::resultsChanged()
 
 void ResultView::modelChanged()
 {
-    if (m_shown) {
-        apply();
+    if (!m_shown) {
+        return;
+    }
+    apply();
+    // The units of the labels of the diagram, the mesh of the sections.
+    if (const Job job = missing(); job != kNone) {
+        request(job);
     }
 }
 
@@ -399,6 +421,7 @@ void ResultView::start(Job job)
         source->mesh = m_controller->mesh();
         sections = std::move(source);
     }
+    const setup::UnitSystem units = m_controller->document().units();
     QThread* thread = nullptr;
     if ((job & kWhole) != 0) {
         ++m_sceneBuilds;
@@ -407,8 +430,8 @@ void ResultView::start(Job job)
         const std::shared_ptr<const setup::AnalysisResult> copy =
             m_controller->results().share(result->item);
         const int mode = m_mode;
-        thread = QThread::create([out, copy, mode, quantity, diagram, sections] {
-            *out = prepareResult(copy, mode, quantity, diagram, sections.get());
+        thread = QThread::create([out, copy, mode, quantity, diagram, sections, units] {
+            *out = prepareResult(copy, mode, quantity, diagram, sections.get(), units);
         });
     } else {
         const bool values = (job & kValues) != 0;
@@ -417,19 +440,20 @@ void ResultView::start(Job job)
         m_diagramBuilds += newDiagram ? 1 : 0;
         m_sectionBuilds += sections ? 1 : 0;
         const std::shared_ptr<const PreparedResult> prepared = m_prepared;
-        thread = QThread::create([out, prepared, quantity, diagram, sections, values, newDiagram] {
-            std::shared_ptr<const PreparedResult> next = prepared;
-            if (values) {
-                next = revalueResult(*next, quantity);
-            }
-            if (newDiagram) {
-                next = rediagramResult(*next, diagram);
-            }
-            if (sections) {
-                next = resectionResult(*next, *sections);
-            }
-            *out = std::move(next);
-        });
+        thread = QThread::create(
+            [out, prepared, quantity, diagram, sections, values, newDiagram, units] {
+                std::shared_ptr<const PreparedResult> next = prepared;
+                if (values) {
+                    next = revalueResult(*next, quantity);
+                }
+                if (newDiagram) {
+                    next = rediagramResult(*next, diagram, units);
+                }
+                if (sections) {
+                    next = resectionResult(*next, *sections);
+                }
+                *out = std::move(next);
+            });
     }
     m_running = true;
     // Queued: QThread::finished is emitted on the worker thread.
@@ -504,17 +528,9 @@ void ResultView::apply()
         diagramDisplayFor(m_settings, m_prepared->diagramAutoScale);
     m_sink->setDiagramDisplay(diagram);
     if (m_diagramSent != nullptr && diagram.labels) {
-        DiagramLabelInput labels;
-        labels.result = &result;
-        labels.fields = &m_prepared->fields;
-        labels.shape = m_prepared->shape.get();
-        labels.field = &m_prepared->diagramField;
-        labels.extremes = m_prepared->extremes;
-        labels.settings = m_settings;
-        labels.units = in.units;
-        for (render::ResultLabel& label : diagramAnnotations(labels)) {
-            annotations.labels.push_back(std::move(label));
-        }
+        // Made with the diagram, on the worker thread (NFR-013-01).
+        annotations.labels.insert(annotations.labels.end(), m_prepared->diagramLabels.begin(),
+                                  m_prepared->diagramLabels.end());
     }
     m_sink->setResultAnnotations(std::move(annotations));
 }
