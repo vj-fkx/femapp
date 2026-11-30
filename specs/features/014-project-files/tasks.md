@@ -129,7 +129,7 @@ Regras:
   cobrem os 15 tipos pedidos (o Pyr5 é o `Pyramid5`). Suíte local: 608
   testes verdes; clang-tidy e g++ 13 `-O2 -Werror` limpos nos arquivos
   novos.
-- [ ] **T07** Os resultados (design §5.3):
+- [x] **T07** Os resultados (design §5.3):
   - `AnalysisResult` com as opções, os avisos e os nós apoiados;
   - `StaticResult`, `SecondOrderResult` e `BucklingResult`;
   - as vigas em colunas, com os campos variáveis por deslocamentos;
@@ -145,6 +145,17 @@ Regras:
 
   Arquivos: `project_results.cpp`, `test_project_results.cpp`. Cobre: 02,
   03, 07.
+  *Feito:* as vigas vão em colunas: um registro fixo de 116 valores por
+  viga, 4 marcas, os índices do estado de referência e da viga
+  isoparamétrica, e colunas de tamanho variável com deslocamentos (`ends`,
+  `junctions`, os pedaços, os pontos, os pedaços fixos, `isoNodes` e
+  `isoValues`). A ordem dos valores está documentada no código. O estado de
+  referência e o `IsoBeamData` ficam em tabelas por resultado, cada um uma
+  vez por ponteiro, e os modos continuam compartilhando o mesmo estado
+  depois de lidos. Dentro dos blobs, os eixos das cargas isoparamétricas vão
+  como 0 ou 1. As opções da análise do documento e do resultado usam as
+  mesmas funções (`writeAnalysisSettings`). Suíte local: 613 testes verdes;
+  clang-tidy e g++ 13 `-O2 -Werror` limpos nos arquivos alterados.
 - [ ] **T08** `writeProject` e `readProject` inteiros, e uma primeira
   medição:
   - o envelope (`format`, `formatVersion`, `writtenBy`), as malhas, a

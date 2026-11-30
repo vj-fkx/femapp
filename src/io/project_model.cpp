@@ -973,6 +973,24 @@ Decoded<setup::Item> readItem(const JsonReader& value)
 
 } // namespace
 
+Json writeAnalysisSettings(const setup::AnalysisSettings& settings)
+{
+    return {{"type", writeEnum(settings.type)},
+            {"tolerance", writeNumber(settings.tolerance)},
+            {"maxIterations", settings.maxIterations},
+            {"modes", settings.modes}};
+}
+
+Decoded<setup::AnalysisSettings> readAnalysisSettings(const JsonReader& value)
+{
+    FEM_IO_ASSIGN(type, enumAt<setup::AnalysisType>(value, "type"));
+    FEM_IO_ASSIGN(tolerance, numberAt(value, "tolerance"));
+    FEM_IO_ASSIGN(maxIterations, integerAt<int>(value, "maxIterations"));
+    FEM_IO_ASSIGN(modes, integerAt<int>(value, "modes"));
+    return setup::AnalysisSettings{
+        .type = type, .tolerance = tolerance, .maxIterations = maxIterations, .modes = modes};
+}
+
 Json writeDrawing(const geom::Drawing& drawing)
 {
     Json entities = Json::array();
@@ -1013,13 +1031,8 @@ Json writeDocument(const setup::Document& document)
         object["id"] = static_cast<std::uint64_t>(setup::idOf(item));
         items.push_back(std::move(object));
     }
-    const setup::AnalysisSettings& analysis = document.analysis();
     Json object{{"lastId", document.lastId()},
-                {"analysis",
-                 {{"type", writeEnum(analysis.type)},
-                  {"tolerance", writeNumber(analysis.tolerance)},
-                  {"maxIterations", analysis.maxIterations},
-                  {"modes", analysis.modes}}},
+                {"analysis", writeAnalysisSettings(document.analysis())},
                 {"items", std::move(items)}};
     if (const auto active = document.activeCase()) {
         object["activeCase"] = static_cast<std::uint64_t>(*active);
@@ -1032,15 +1045,7 @@ Decoded<setup::Document> readDocument(const JsonReader& value, setup::UnitSystem
     FEM_IO_ASSIGN(lastId, integerAt<std::uint64_t>(value, "lastId"));
 
     FEM_IO_ASSIGN(analysisValue, value.at("analysis"));
-    setup::AnalysisSettings analysis;
-    FEM_IO_ASSIGN(type, enumAt<setup::AnalysisType>(analysisValue, "type"));
-    FEM_IO_ASSIGN(tolerance, numberAt(analysisValue, "tolerance"));
-    FEM_IO_ASSIGN(maxIterations, integerAt<int>(analysisValue, "maxIterations"));
-    FEM_IO_ASSIGN(modes, integerAt<int>(analysisValue, "modes"));
-    analysis.type = type;
-    analysis.tolerance = tolerance;
-    analysis.maxIterations = maxIterations;
-    analysis.modes = modes;
+    FEM_IO_ASSIGN(analysis, readAnalysisSettings(analysisValue));
 
     FEM_IO_ASSIGN(itemsValue, value.at("items"));
     FEM_IO_ASSIGN(elements, itemsValue.elements());

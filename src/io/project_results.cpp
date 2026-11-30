@@ -1,14 +1,26 @@
 #include "project_results.hpp"
 
 #include "json_codec.hpp"
+#include "project_model.hpp"
 
+#include <fem/core/beam_element.hpp>
+#include <fem/core/beam_iso.hpp>
+#include <fem/core/beam_loads.hpp>
+#include <fem/core/beam_result.hpp>
 #include <fem/core/element_type.hpp>
+#include <fem/core/isoparametric.hpp>
 #include <fem/core/mesh.hpp>
 #include <fem/core/mesh_builder.hpp>
+#include <fem/core/shape_functions.hpp>
+#include <fem/core/stability_analysis.hpp>
+#include <fem/core/static_analysis.hpp>
 #include <fem/geom/drawing.hpp>
 #include <fem/mesher/line_mesher.hpp>
+#include <fem/setup/analysis.hpp>
+#include <fem/setup/build.hpp>
 
 #include <Eigen/Core>
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -16,7 +28,9 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <unordered_map>
 #include <utility>
+#include <variant>
 #include <vector>
 
 namespace fem::io::detail {
@@ -295,6 +309,1056 @@ Decoded<SavedMesh> readMesh(const JsonReader& value)
     // Built before returning: the static analyser loses the shared pointers
     // of an aggregate converted on the return and reports a leak.
     Decoded<SavedMesh> result(std::move(saved));
+    return result;
+}
+
+// --- The results ------------------------------------------------------------------
+
+template <>
+struct EnumNames<setup::Severity>
+{
+    static constexpr std::array kNames{std::pair{setup::Severity::Error, "Error"},
+                                       std::pair{setup::Severity::Warning, "Warning"}};
+};
+
+template <>
+struct EnumNames<setup::IssueKind>
+{
+    static constexpr std::array kNames{
+        std::pair{setup::IssueKind::NoMesh, "NoMesh"},
+        std::pair{setup::IssueKind::MeshOutOfDate, "MeshOutOfDate"},
+        std::pair{setup::IssueKind::MissingEntity, "MissingEntity"},
+        std::pair{setup::IssueKind::EntityNotMeshed, "EntityNotMeshed"},
+        std::pair{setup::IssueKind::MissingGroup, "MissingGroup"},
+        std::pair{setup::IssueKind::StaleSelection, "StaleSelection"},
+        std::pair{setup::IssueKind::MissingElement, "MissingElement"},
+        std::pair{setup::IssueKind::MissingNode, "MissingNode"},
+        std::pair{setup::IssueKind::UnknownMaterial, "UnknownMaterial"},
+        std::pair{setup::IssueKind::UnknownSection, "UnknownSection"},
+        std::pair{setup::IssueKind::UnknownLoad, "UnknownLoad"},
+        std::pair{setup::IssueKind::SettlementNotHeld, "SettlementNotHeld"},
+        std::pair{setup::IssueKind::TrussBuckling, "TrussBuckling"},
+        std::pair{setup::IssueKind::Core, "Core"}};
+};
+
+namespace {
+
+template <class... Ts>
+struct Overloaded : Ts...
+{
+    using Ts::operator()...;
+};
+
+Decoded<Eigen::Vector3d> readVector3(const JsonReader& value)
+{
+    FEM_IO_ASSIGN(count, value.size());
+    if (count != 3) {
+        return tl::unexpected(value.error(CodecError::Kind::WrongType, "expected 3 numbers"));
+    }
+    Eigen::Vector3d vector;
+    for (std::size_t i = 0; i < 3; ++i) {
+        FEM_IO_ASSIGN(element, value.at(i));
+        FEM_IO_ASSIGN(number, element.number());
+        vector(static_cast<Eigen::Index>(i)) = number;
+    }
+    return vector;
+}
+
+// The beams go in columns (design §5.3). The order of the values of each
+// record below is part of format version 1: a change in the core data is a
+// new version (ADR 0012).
+//
+// BeamData, 70 values: axial, torsional, bendingY, bendingZ, shearY, shearZ,
+// axes (9, column-major), shearCentre (2), offsets (2 x 3), springs (2 x 6),
+// foundation (4), fixedEndLoads (12), warpingStiffness, curvature (3),
+// warpingSprings (2), endAxes (9), arcLength, polarRadius2, monosymmetryY,
+// monosymmetryZ. Its reference and warpingContinuous go apart.
+constexpr std::size_t kBeamDataValues = 70;
+// A beam, 116 values: length, axes (9), BeamData (70), displacements (12),
+// start and end forces (9 each: n, vy, vz, t, my, mz, b, tsv, tw), the
+// scalars of SpanLoads (imposedStrain, curvatureY, curvatureZ), origin (3).
+constexpr std::size_t kBeamValues = 116;
+// A beam, 4 flags: exact, planar, warpingContinuous (2).
+constexpr std::size_t kBeamFlags = 4;
+// SpanPiece: from, to, start (4), end (4), point (2).
+constexpr std::size_t kPieceValues = 12;
+// SpanPoint: at, force (3), moment (3), point (2).
+constexpr std::size_t kPointValues = 9;
+// SpanFixedPiece: from, to, start (3), end (3), point (2).
+constexpr std::size_t kFixedPieceValues = 10;
+// ReferenceProfile: loadFactor, start (6); then `count` values and `count`
+// base points of 6 values each (n, vy, vz, t, my, mz).
+constexpr std::size_t kReferenceScalars = 7;
+constexpr std::size_t kReferencePointValues = 6;
+// IsoBeamData, 77 values: BeamData (70), roll, reference (3, zero when
+// absent), the scalars of IsoLoads (imposedStrain, curvatureY, curvatureZ).
+constexpr std::size_t kIsoValues = 77;
+// IsoBeamData, 3 flags: has a reference, warpingContinuous (2).
+constexpr std::size_t kIsoFlags = 3;
+// IsoLoads::Distributed: axes (0 global, 1 local), startValue (3),
+// endValue (3), from, to, startTorque, endTorque, point (2).
+constexpr std::size_t kIsoDistributedValues = 13;
+// IsoLoads::Concentrated: axes, force (3), moment (3), at, point (2).
+constexpr std::size_t kIsoConcentratedValues = 10;
+
+class Packer
+{
+public:
+    explicit Packer(std::vector<double>& out)
+        : m_out(out)
+    {}
+
+    void add(double value) { m_out.push_back(value); }
+    template <typename Derived>
+    void add(const Eigen::MatrixBase<Derived>& matrix)
+    {
+        for (Eigen::Index j = 0; j < matrix.cols(); ++j) {
+            for (Eigen::Index i = 0; i < matrix.rows(); ++i) {
+                m_out.push_back(matrix(i, j));
+            }
+        }
+    }
+    void add(const core::BeamForces& f)
+    {
+        for (const double value : {f.n, f.vy, f.vz, f.t, f.my, f.mz, f.b, f.tsv, f.tw}) {
+            m_out.push_back(value);
+        }
+    }
+    void add(const core::ReferencePoint& p)
+    {
+        for (const double value : {p.n, p.vy, p.vz, p.t, p.my, p.mz}) {
+            m_out.push_back(value);
+        }
+    }
+    void add(const core::BeamData& b)
+    {
+        for (const double value :
+             {b.axial, b.torsional, b.bendingY, b.bendingZ, b.shearY, b.shearZ}) {
+            add(value);
+        }
+        add(b.axes);
+        add(b.shearCentre);
+        add(b.offsets[0]);
+        add(b.offsets[1]);
+        for (const auto& end : b.springs) {
+            for (const double value : end) {
+                add(value);
+            }
+        }
+        add(b.foundation);
+        add(b.fixedEndLoads);
+        add(b.warpingStiffness);
+        add(b.curvature);
+        add(b.warpingSprings[0]);
+        add(b.warpingSprings[1]);
+        add(b.endAxes);
+        add(b.arcLength);
+        add(b.polarRadius2);
+        add(b.monosymmetryY);
+        add(b.monosymmetryZ);
+    }
+
+private:
+    std::vector<double>& m_out;
+};
+
+// Reads the values in the order the Packer wrote them; the caller checks the
+// size first.
+class Unpacker
+{
+public:
+    explicit Unpacker(std::span<const double> values)
+        : m_values(values)
+    {}
+
+    double next() { return m_values[m_position++]; }
+    template <typename Derived>
+    void read(Eigen::MatrixBase<Derived>& matrix)
+    {
+        for (Eigen::Index j = 0; j < matrix.cols(); ++j) {
+            for (Eigen::Index i = 0; i < matrix.rows(); ++i) {
+                matrix(i, j) = next();
+            }
+        }
+    }
+    void read(core::BeamForces& f)
+    {
+        for (double* value : {&f.n, &f.vy, &f.vz, &f.t, &f.my, &f.mz, &f.b, &f.tsv, &f.tw}) {
+            *value = next();
+        }
+    }
+    void read(core::ReferencePoint& p)
+    {
+        for (double* value : {&p.n, &p.vy, &p.vz, &p.t, &p.my, &p.mz}) {
+            *value = next();
+        }
+    }
+    void read(core::BeamData& b)
+    {
+        for (double* value :
+             {&b.axial, &b.torsional, &b.bendingY, &b.bendingZ, &b.shearY, &b.shearZ}) {
+            *value = next();
+        }
+        read(b.axes);
+        read(b.shearCentre);
+        read(b.offsets[0]);
+        read(b.offsets[1]);
+        for (auto& end : b.springs) {
+            for (double& value : end) {
+                value = next();
+            }
+        }
+        read(b.foundation);
+        read(b.fixedEndLoads);
+        b.warpingStiffness = next();
+        read(b.curvature);
+        b.warpingSprings[0] = next();
+        b.warpingSprings[1] = next();
+        read(b.endAxes);
+        b.arcLength = next();
+        b.polarRadius2 = next();
+        b.monosymmetryY = next();
+        b.monosymmetryZ = next();
+    }
+
+private:
+    std::span<const double> m_values;
+    std::size_t m_position = 0;
+};
+
+// A column of records of varying count: the offsets (one more than the
+// rows) into the values.
+struct VariableColumn
+{
+    std::vector<std::uint64_t> offsets{0};
+    std::vector<double> values;
+
+    void endRow() { offsets.push_back(values.size()); }
+    [[nodiscard]] Json write() const
+    {
+        return {{"offsets", writeBlob<std::uint64_t>(offsets)},
+                {"values", writeBlob<double>(values)}};
+    }
+};
+
+// The rows of a variable column read back: the values of each.
+class ReadColumn
+{
+public:
+    // `rows` rows, each a whole number of records of `record` values and at
+    // most `limit` values.
+    static Decoded<ReadColumn> read(const JsonReader& object, std::string_view key,
+                                    std::size_t rows, std::size_t record,
+                                    std::optional<std::size_t> limit = std::nullopt)
+    {
+        FEM_IO_ASSIGN(value, object.at(key));
+        FEM_IO_ASSIGN(offsets, blobAt<std::uint64_t>(value, "offsets", rows + 1));
+        FEM_IO_ASSIGN(values, blobAt<double>(value, "values"));
+        if (offsets.front() != 0 || offsets.back() != values.size()) {
+            return tl::unexpected(value.errorAt("offsets", CodecError::Kind::Inconsistent,
+                                                "the offsets do not cover the values"));
+        }
+        for (std::size_t i = 0; i < rows; ++i) {
+            const bool backwards = offsets[i + 1] < offsets[i];
+            const std::uint64_t size = backwards ? 0 : offsets[i + 1] - offsets[i];
+            if (backwards || size % record != 0 || (limit && size > *limit)) {
+                return tl::unexpected(
+                    value.errorAt("offsets", CodecError::Kind::Inconsistent,
+                                  "row " + std::to_string(i) + " has a wrong number of values"));
+            }
+        }
+        ReadColumn column;
+        column.m_offsets = std::move(offsets);
+        column.m_values = std::move(values);
+        return column;
+    }
+
+    [[nodiscard]] std::span<const double> row(std::size_t i) const
+    {
+        const auto first = static_cast<std::size_t>(m_offsets[i]);
+        const auto last = static_cast<std::size_t>(m_offsets[i + 1]);
+        return std::span<const double>(m_values).subspan(first, last - first);
+    }
+
+private:
+    std::vector<std::uint64_t> m_offsets;
+    std::vector<double> m_values;
+};
+
+Decoded<std::vector<std::uint8_t>> flagsAt(const JsonReader& object, std::string_view key,
+                                           std::size_t count)
+{
+    FEM_IO_ASSIGN(flags, blobAt<std::uint8_t>(object, key, count));
+    for (const std::uint8_t flag : flags) {
+        if (flag > 1) {
+            return tl::unexpected(
+                object.errorAt(key, CodecError::Kind::Inconsistent, "a flag other than 0 or 1"));
+        }
+    }
+    return flags;
+}
+
+// --- The reference states: a table, each once by pointer.
+
+class ReferenceWriter
+{
+public:
+    std::int32_t index(const std::shared_ptr<const core::ReferenceProfile>& profile)
+    {
+        if (!profile) {
+            return -1;
+        }
+        const auto [found, added] =
+            m_indices.try_emplace(profile.get(), static_cast<std::int32_t>(m_count.size()));
+        if (added) {
+            const core::ReferenceProfile& p = *profile;
+            m_count.push_back(p.count);
+            m_statics.push_back(p.statics ? 1 : 0);
+            Packer scalars(m_scalars);
+            scalars.add(p.loadFactor);
+            scalars.add(p.start);
+            Packer values(m_values);
+            Packer base(m_base);
+            for (std::size_t k = 0; k < static_cast<std::size_t>(p.count); ++k) {
+                values.add(p.values.at(k));
+                base.add(p.base.at(k));
+            }
+        }
+        return found->second;
+    }
+
+    [[nodiscard]] Json write() const
+    {
+        return {{"count", writeBlob<std::int32_t>(m_count)},
+                {"statics", writeBlob<std::uint8_t>(m_statics)},
+                {"scalars", writeBlob<double>(m_scalars)},
+                {"values", writeBlob<double>(m_values)},
+                {"base", writeBlob<double>(m_base)}};
+    }
+
+private:
+    std::unordered_map<const core::ReferenceProfile*, std::int32_t> m_indices;
+    std::vector<std::int32_t> m_count;
+    std::vector<std::uint8_t> m_statics;
+    std::vector<double> m_scalars;
+    std::vector<double> m_values;
+    std::vector<double> m_base;
+};
+
+using References = std::vector<std::shared_ptr<const core::ReferenceProfile>>;
+
+Decoded<References> readReferences(const JsonReader& value)
+{
+    FEM_IO_ASSIGN(count, blobAt<std::int32_t>(value, "count"));
+    const std::size_t profiles = count.size();
+    FEM_IO_ASSIGN(statics, flagsAt(value, "statics", profiles));
+    FEM_IO_ASSIGN(scalars, blobAt<double>(value, "scalars", profiles * kReferenceScalars));
+    std::size_t points = 0;
+    for (const std::int32_t c : count) {
+        if (c < 0 || c > 2 * core::kMaxReferenceParts) {
+            return tl::unexpected(
+                value.errorAt("count", CodecError::Kind::Inconsistent,
+                              "a reference state of " + std::to_string(c) + " points"));
+        }
+        points += static_cast<std::size_t>(c);
+    }
+    FEM_IO_ASSIGN(values, blobAt<double>(value, "values", points * kReferencePointValues));
+    FEM_IO_ASSIGN(base, blobAt<double>(value, "base", points * kReferencePointValues));
+
+    References references;
+    references.reserve(profiles);
+    Unpacker scalarReader(scalars);
+    Unpacker valueReader(values);
+    Unpacker baseReader(base);
+    for (std::size_t i = 0; i < profiles; ++i) {
+        auto profile = std::make_shared<core::ReferenceProfile>();
+        profile->count = count[i];
+        profile->statics = statics[i] != 0;
+        profile->loadFactor = scalarReader.next();
+        scalarReader.read(profile->start);
+        for (std::size_t k = 0; k < static_cast<std::size_t>(count[i]); ++k) {
+            valueReader.read(profile->values.at(k));
+            baseReader.read(profile->base.at(k));
+        }
+        references.push_back(std::move(profile));
+    }
+    return references;
+}
+
+Decoded<std::shared_ptr<const core::ReferenceProfile>> referenceAt(const References& references,
+                                                                   std::int32_t index,
+                                                                   const JsonReader& where,
+                                                                   std::string_view key)
+{
+    if (index == -1) {
+        return std::shared_ptr<const core::ReferenceProfile>{};
+    }
+    if (index < 0 || static_cast<std::size_t>(index) >= references.size()) {
+        return tl::unexpected(
+            where.errorAt(key, CodecError::Kind::Inconsistent,
+                          "reference state " + std::to_string(index) + " is not in the table"));
+    }
+    return references[static_cast<std::size_t>(index)];
+}
+
+// --- The isoparametric beams: a table, each once by pointer.
+
+class IsoWriter
+{
+public:
+    explicit IsoWriter(ReferenceWriter& references)
+        : m_references(references)
+    {}
+
+    std::int32_t index(const std::shared_ptr<const core::IsoBeamData>& iso)
+    {
+        if (!iso) {
+            return -1;
+        }
+        const auto [found, added] =
+            m_indices.try_emplace(iso.get(), static_cast<std::int32_t>(m_reference.size()));
+        if (added) {
+            const core::IsoBeamData& d = *iso;
+            Packer values(m_values);
+            values.add(d.beam);
+            values.add(d.roll);
+            values.add(d.reference.value_or(Eigen::Vector3d::Zero()));
+            values.add(d.loads.imposedStrain);
+            values.add(d.loads.curvatureY);
+            values.add(d.loads.curvatureZ);
+            m_flags.push_back(d.reference ? 1 : 0);
+            m_flags.push_back(d.beam.warpingContinuous[0] ? 1 : 0);
+            m_flags.push_back(d.beam.warpingContinuous[1] ? 1 : 0);
+            m_reference.push_back(m_references.index(d.beam.reference));
+            Packer distributed(m_distributed.values);
+            for (const auto& load : d.loads.distributed) {
+                distributed.add(load.axes == core::Axes::Local ? 1.0 : 0.0);
+                distributed.add(load.startValue);
+                distributed.add(load.endValue);
+                for (const double value : {load.from, load.to, load.startTorque, load.endTorque}) {
+                    distributed.add(value);
+                }
+                distributed.add(load.point);
+            }
+            m_distributed.endRow();
+            Packer concentrated(m_concentrated.values);
+            for (const auto& load : d.loads.concentrated) {
+                concentrated.add(load.axes == core::Axes::Local ? 1.0 : 0.0);
+                concentrated.add(load.force);
+                concentrated.add(load.moment);
+                concentrated.add(load.at);
+                concentrated.add(load.point);
+            }
+            m_concentrated.endRow();
+        }
+        return found->second;
+    }
+
+    [[nodiscard]] Json write() const
+    {
+        return {{"values", writeBlob<double>(m_values)},
+                {"flags", writeBlob<std::uint8_t>(m_flags)},
+                {"reference", writeBlob<std::int32_t>(m_reference)},
+                {"distributed", m_distributed.write()},
+                {"concentrated", m_concentrated.write()}};
+    }
+
+private:
+    ReferenceWriter& m_references;
+    std::unordered_map<const core::IsoBeamData*, std::int32_t> m_indices;
+    std::vector<double> m_values;
+    std::vector<std::uint8_t> m_flags;
+    std::vector<std::int32_t> m_reference;
+    VariableColumn m_distributed;
+    VariableColumn m_concentrated;
+};
+
+using IsoBeams = std::vector<std::shared_ptr<const core::IsoBeamData>>;
+
+Decoded<core::Axes> axesFrom(double value, const JsonReader& where, std::string_view key)
+{
+    if (value == 0.0) {
+        return core::Axes::Global;
+    }
+    if (value == 1.0) {
+        return core::Axes::Local;
+    }
+    return tl::unexpected(
+        where.errorAt(key, CodecError::Kind::Inconsistent, "axes other than 0 or 1"));
+}
+
+Decoded<IsoBeams> readIsoBeams(const JsonReader& value, const References& references)
+{
+    FEM_IO_ASSIGN(reference, blobAt<std::int32_t>(value, "reference"));
+    const std::size_t count = reference.size();
+    FEM_IO_ASSIGN(values, blobAt<double>(value, "values", count * kIsoValues));
+    FEM_IO_ASSIGN(flags, flagsAt(value, "flags", count * kIsoFlags));
+    FEM_IO_ASSIGN(distributed,
+                  ReadColumn::read(value, "distributed", count, kIsoDistributedValues));
+    FEM_IO_ASSIGN(concentrated,
+                  ReadColumn::read(value, "concentrated", count, kIsoConcentratedValues));
+
+    IsoBeams isoBeams;
+    isoBeams.reserve(count);
+    for (std::size_t i = 0; i < count; ++i) {
+        auto iso = std::make_shared<core::IsoBeamData>();
+        Unpacker reader(std::span<const double>(values).subspan(i * kIsoValues, kIsoValues));
+        reader.read(iso->beam);
+        iso->roll = reader.next();
+        Eigen::Vector3d axis;
+        reader.read(axis);
+        if (flags[i * kIsoFlags] != 0) {
+            iso->reference = axis;
+        }
+        iso->loads.imposedStrain = reader.next();
+        iso->loads.curvatureY = reader.next();
+        iso->loads.curvatureZ = reader.next();
+        iso->beam.warpingContinuous = {flags[i * kIsoFlags + 1] != 0,
+                                       flags[i * kIsoFlags + 2] != 0};
+        FEM_IO_ASSIGN(profile, referenceAt(references, reference[i], value, "reference"));
+        iso->beam.reference = std::move(profile);
+
+        const auto distributedRow = distributed.row(i);
+        for (std::size_t k = 0; k < distributedRow.size(); k += kIsoDistributedValues) {
+            Unpacker load(distributedRow.subspan(k, kIsoDistributedValues));
+            core::IsoLoads::Distributed piece;
+            FEM_IO_ASSIGN(axes, axesFrom(load.next(), value, "distributed"));
+            piece.axes = axes;
+            load.read(piece.startValue);
+            load.read(piece.endValue);
+            piece.from = load.next();
+            piece.to = load.next();
+            piece.startTorque = load.next();
+            piece.endTorque = load.next();
+            load.read(piece.point);
+            iso->loads.distributed.push_back(piece);
+        }
+        const auto concentratedRow = concentrated.row(i);
+        for (std::size_t k = 0; k < concentratedRow.size(); k += kIsoConcentratedValues) {
+            Unpacker load(concentratedRow.subspan(k, kIsoConcentratedValues));
+            core::IsoLoads::Concentrated point;
+            FEM_IO_ASSIGN(axes, axesFrom(load.next(), value, "concentrated"));
+            point.axes = axes;
+            load.read(point.force);
+            load.read(point.moment);
+            point.at = load.next();
+            load.read(point.point);
+            iso->loads.concentrated.push_back(point);
+        }
+        isoBeams.push_back(std::move(iso));
+    }
+    return isoBeams;
+}
+
+// --- The beams of one result or mode.
+
+using Beams = std::vector<std::optional<core::BeamResult>>;
+
+Json writeBeams(const Beams& beams, ReferenceWriter& references, IsoWriter& isoBeams)
+{
+    std::vector<std::uint8_t> has;
+    std::vector<double> values;
+    std::vector<std::uint8_t> flags;
+    std::vector<std::int32_t> reference;
+    std::vector<std::int32_t> iso;
+    std::vector<std::int32_t> nodeType;
+    Json nodeTypes = Json::array();
+    std::vector<core::ElementType> typesSeen;
+    VariableColumn ends;
+    VariableColumn junctions;
+    VariableColumn pieces;
+    VariableColumn points;
+    VariableColumn fixedPieces;
+    VariableColumn isoNodes;
+    VariableColumn isoValues;
+
+    has.reserve(beams.size());
+    for (const auto& beam : beams) {
+        has.push_back(beam ? 1 : 0);
+        if (!beam) {
+            continue;
+        }
+        const core::BeamResult::Data& d = beam->data();
+        Packer packer(values);
+        packer.add(d.length);
+        packer.add(d.axes);
+        packer.add(d.beam);
+        packer.add(d.displacements);
+        packer.add(d.start);
+        packer.add(d.end);
+        packer.add(d.loads.imposedStrain);
+        packer.add(d.loads.curvatureY);
+        packer.add(d.loads.curvatureZ);
+        packer.add(d.origin);
+        flags.push_back(d.exact ? 1 : 0);
+        flags.push_back(d.planar ? 1 : 0);
+        flags.push_back(d.beam.warpingContinuous[0] ? 1 : 0);
+        flags.push_back(d.beam.warpingContinuous[1] ? 1 : 0);
+        reference.push_back(references.index(d.beam.reference));
+        iso.push_back(isoBeams.index(d.iso));
+
+        Packer(ends.values).add(d.ends);
+        ends.endRow();
+        junctions.values.insert(junctions.values.end(), d.junctions.begin(), d.junctions.end());
+        junctions.endRow();
+        Packer piecePacker(pieces.values);
+        for (const core::SpanPiece& piece : d.loads.pieces) {
+            piecePacker.add(piece.from);
+            piecePacker.add(piece.to);
+            piecePacker.add(piece.start);
+            piecePacker.add(piece.end);
+            piecePacker.add(piece.point);
+        }
+        pieces.endRow();
+        Packer pointPacker(points.values);
+        for (const core::SpanPoint& point : d.loads.points) {
+            pointPacker.add(point.at);
+            pointPacker.add(point.force);
+            pointPacker.add(point.moment);
+            pointPacker.add(point.point);
+        }
+        points.endRow();
+        Packer fixedPacker(fixedPieces.values);
+        for (const core::SpanFixedPiece& piece : d.loads.fixedPieces) {
+            fixedPacker.add(piece.from);
+            fixedPacker.add(piece.to);
+            fixedPacker.add(piece.start);
+            fixedPacker.add(piece.end);
+            fixedPacker.add(piece.point);
+        }
+        fixedPieces.endRow();
+
+        // The nodes of an isoparametric beam: the type by name in a small
+        // table, and the count coordinates.
+        std::size_t typeIndex = 0;
+        while (typeIndex < typesSeen.size() && typesSeen[typeIndex] != d.isoNodes.type) {
+            ++typeIndex;
+        }
+        if (typeIndex == typesSeen.size()) {
+            typesSeen.push_back(d.isoNodes.type);
+            nodeTypes.push_back(std::string(core::elementTypeInfo(d.isoNodes.type).name));
+        }
+        nodeType.push_back(static_cast<std::int32_t>(typeIndex));
+        Packer nodePacker(isoNodes.values);
+        for (std::size_t k = 0; k < static_cast<std::size_t>(d.isoNodes.count); ++k) {
+            nodePacker.add(d.isoNodes.x.at(k));
+        }
+        isoNodes.endRow();
+        isoValues.values.insert(isoValues.values.end(), d.isoValues.begin(), d.isoValues.end());
+        isoValues.endRow();
+    }
+
+    return {{"has", writeBlob<std::uint8_t>(has)},
+            {"values", writeBlob<double>(values)},
+            {"flags", writeBlob<std::uint8_t>(flags)},
+            {"reference", writeBlob<std::int32_t>(reference)},
+            {"iso", writeBlob<std::int32_t>(iso)},
+            {"ends", ends.write()},
+            {"junctions", junctions.write()},
+            {"pieces", pieces.write()},
+            {"points", points.write()},
+            {"fixedPieces", fixedPieces.write()},
+            {"isoNodeTypes", std::move(nodeTypes)},
+            {"isoNodeType", writeBlob<std::int32_t>(nodeType)},
+            {"isoNodes", isoNodes.write()},
+            {"isoValues", isoValues.write()}};
+}
+
+struct Tables
+{
+    References references;
+    IsoBeams isoBeams;
+};
+
+Decoded<Beams> readBeams(const JsonReader& value, std::size_t elementCount, const Tables& tables)
+{
+    FEM_IO_ASSIGN(has, flagsAt(value, "has", elementCount));
+    std::size_t count = 0;
+    for (const std::uint8_t flag : has) {
+        count += flag;
+    }
+    FEM_IO_ASSIGN(values, blobAt<double>(value, "values", count * kBeamValues));
+    FEM_IO_ASSIGN(flags, flagsAt(value, "flags", count * kBeamFlags));
+    FEM_IO_ASSIGN(reference, blobAt<std::int32_t>(value, "reference", count));
+    FEM_IO_ASSIGN(iso, blobAt<std::int32_t>(value, "iso", count));
+    FEM_IO_ASSIGN(ends, ReadColumn::read(value, "ends", count, 1, core::kMaxStateDofs));
+    FEM_IO_ASSIGN(junctions, ReadColumn::read(value, "junctions", count, 1));
+    FEM_IO_ASSIGN(pieces, ReadColumn::read(value, "pieces", count, kPieceValues));
+    FEM_IO_ASSIGN(points, ReadColumn::read(value, "points", count, kPointValues));
+    FEM_IO_ASSIGN(fixedPieces, ReadColumn::read(value, "fixedPieces", count, kFixedPieceValues));
+    FEM_IO_ASSIGN(isoNodes, ReadColumn::read(value, "isoNodes", count, 3, 3 * core::kMaxNodes));
+    FEM_IO_ASSIGN(isoValues, ReadColumn::read(value, "isoValues", count, 1));
+    FEM_IO_ASSIGN(typesValue, value.at("isoNodeTypes"));
+    FEM_IO_ASSIGN(typeNames, typesValue.elements());
+    std::vector<core::ElementType> types;
+    for (const JsonReader& typeName : typeNames) {
+        FEM_IO_ASSIGN(name, typeName.string());
+        const auto type = elementTypeNamed(name);
+        if (!type) {
+            return tl::unexpected(typeName.error(CodecError::Kind::WrongType,
+                                                 "unknown element type \"" + name + "\""));
+        }
+        types.push_back(*type);
+    }
+    FEM_IO_ASSIGN(nodeType, blobAt<std::int32_t>(value, "isoNodeType", count));
+
+    Beams beams(elementCount);
+    std::size_t row = 0;
+    for (std::size_t element = 0; element < elementCount; ++element) {
+        if (has[element] == 0) {
+            continue;
+        }
+        core::BeamResult::Data d;
+        Unpacker reader(std::span<const double>(values).subspan(row * kBeamValues, kBeamValues));
+        d.length = reader.next();
+        reader.read(d.axes);
+        reader.read(d.beam);
+        reader.read(d.displacements);
+        reader.read(d.start);
+        reader.read(d.end);
+        d.loads.imposedStrain = reader.next();
+        d.loads.curvatureY = reader.next();
+        d.loads.curvatureZ = reader.next();
+        reader.read(d.origin);
+        d.exact = flags[row * kBeamFlags] != 0;
+        d.planar = flags[row * kBeamFlags + 1] != 0;
+        d.beam.warpingContinuous = {flags[row * kBeamFlags + 2] != 0,
+                                    flags[row * kBeamFlags + 3] != 0};
+        FEM_IO_ASSIGN(profile, referenceAt(tables.references, reference[row], value, "reference"));
+        d.beam.reference = std::move(profile);
+        const std::int32_t isoIndex = iso[row];
+        if (isoIndex != -1) {
+            if (isoIndex < 0 || static_cast<std::size_t>(isoIndex) >= tables.isoBeams.size()) {
+                return tl::unexpected(value.errorAt(
+                    "iso", CodecError::Kind::Inconsistent,
+                    "isoparametric beam " + std::to_string(isoIndex) + " is not in the table"));
+            }
+            d.iso = tables.isoBeams[static_cast<std::size_t>(isoIndex)];
+        }
+
+        const auto endValues = ends.row(row);
+        d.ends = core::StateBarVector::Map(endValues.data(),
+                                           static_cast<Eigen::Index>(endValues.size()));
+        const auto junctionValues = junctions.row(row);
+        d.junctions.assign(junctionValues.begin(), junctionValues.end());
+        const auto pieceValues = pieces.row(row);
+        for (std::size_t k = 0; k < pieceValues.size(); k += kPieceValues) {
+            Unpacker load(pieceValues.subspan(k, kPieceValues));
+            core::SpanPiece piece;
+            piece.from = load.next();
+            piece.to = load.next();
+            load.read(piece.start);
+            load.read(piece.end);
+            load.read(piece.point);
+            d.loads.pieces.push_back(piece);
+        }
+        const auto pointValues = points.row(row);
+        for (std::size_t k = 0; k < pointValues.size(); k += kPointValues) {
+            Unpacker load(pointValues.subspan(k, kPointValues));
+            core::SpanPoint point;
+            point.at = load.next();
+            load.read(point.force);
+            load.read(point.moment);
+            load.read(point.point);
+            d.loads.points.push_back(point);
+        }
+        const auto fixedValues = fixedPieces.row(row);
+        for (std::size_t k = 0; k < fixedValues.size(); k += kFixedPieceValues) {
+            Unpacker load(fixedValues.subspan(k, kFixedPieceValues));
+            core::SpanFixedPiece piece;
+            piece.from = load.next();
+            piece.to = load.next();
+            load.read(piece.start);
+            load.read(piece.end);
+            load.read(piece.point);
+            d.loads.fixedPieces.push_back(piece);
+        }
+
+        const std::int32_t typeIndex = nodeType[row];
+        if (typeIndex < 0 || static_cast<std::size_t>(typeIndex) >= types.size()) {
+            return tl::unexpected(value.errorAt("isoNodeType", CodecError::Kind::Inconsistent,
+                                                "no element type " + std::to_string(typeIndex)));
+        }
+        d.isoNodes.type = types[static_cast<std::size_t>(typeIndex)];
+        const auto nodeValues = isoNodes.row(row);
+        d.isoNodes.count = static_cast<int>(nodeValues.size() / 3);
+        Unpacker nodeReader(nodeValues);
+        for (std::size_t k = 0; k < static_cast<std::size_t>(d.isoNodes.count); ++k) {
+            nodeReader.read(d.isoNodes.x.at(k));
+        }
+        const auto isoValueRow = isoValues.row(row);
+        d.isoValues.assign(isoValueRow.begin(), isoValueRow.end());
+
+        beams[element].emplace(std::move(d));
+        ++row;
+    }
+    return beams;
+}
+
+// --- Per node and per element vectors.
+
+Json writeVectors3(const std::vector<Eigen::Vector3d>& vectors)
+{
+    std::vector<double> values;
+    values.reserve(3 * vectors.size());
+    for (const Eigen::Vector3d& v : vectors) {
+        values.insert(values.end(), {v.x(), v.y(), v.z()});
+    }
+    return writeBlob<double>(values);
+}
+
+// A vector of `count` entries (or none, for the optional ones).
+Decoded<std::vector<double>> sizedAt(const JsonReader& object, std::string_view key,
+                                     std::size_t count, std::size_t width, bool mayBeEmpty)
+{
+    FEM_IO_ASSIGN(values, blobAt<double>(object, key));
+    if (values.size() != count * width && !(mayBeEmpty && values.empty())) {
+        return tl::unexpected(object.errorAt(key, CodecError::Kind::Inconsistent,
+                                             std::to_string(values.size() / width) +
+                                                 " values for " + std::to_string(count) +
+                                                 " entries of the mesh"));
+    }
+    return values;
+}
+
+Decoded<std::vector<Eigen::Vector3d>> vectors3At(const JsonReader& object, std::string_view key,
+                                                 std::size_t count)
+{
+    FEM_IO_ASSIGN(values, sizedAt(object, key, count, 3, true));
+    std::vector<Eigen::Vector3d> vectors;
+    vectors.reserve(values.size() / 3);
+    for (std::size_t i = 0; i + 2 < values.size(); i += 3) {
+        vectors.emplace_back(values[i], values[i + 1], values[i + 2]);
+    }
+    return vectors;
+}
+
+Json writeStatic(const core::StaticResult& result, ReferenceWriter& references, IsoWriter& isoBeams)
+{
+    Json applied = Json::array();
+    for (int i = 0; i < 3; ++i) {
+        applied.push_back(writeNumber(result.appliedForce(i)));
+    }
+    return {{"displacements", writeVectors3(result.displacements)},
+            {"reactions", writeVectors3(result.reactions)},
+            {"rotations", writeVectors3(result.rotations)},
+            {"reactionMoments", writeVectors3(result.reactionMoments)},
+            {"warping", writeBlob<double>(result.warping)},
+            {"reactionBimoments", writeBlob<double>(result.reactionBimoments)},
+            {"axialForce", writeBlob<double>(result.axialForce)},
+            {"strain", writeBlob<double>(result.strain)},
+            {"stress", writeBlob<double>(result.stress)},
+            {"appliedForce", std::move(applied)},
+            {"beams", writeBeams(result.beams, references, isoBeams)}};
+}
+
+Decoded<core::StaticResult> readStatic(const JsonReader& value, const SavedMesh& mesh,
+                                       const Tables& tables)
+{
+    const auto nodes = static_cast<std::size_t>(mesh.mesh->nodeCount());
+    const auto elements = static_cast<std::size_t>(mesh.mesh->elementCount());
+    core::StaticResult result;
+    result.mesh = mesh.mesh;
+    FEM_IO_ASSIGN(displacements, vectors3At(value, "displacements", nodes));
+    FEM_IO_ASSIGN(reactions, vectors3At(value, "reactions", nodes));
+    FEM_IO_ASSIGN(rotations, vectors3At(value, "rotations", nodes));
+    FEM_IO_ASSIGN(reactionMoments, vectors3At(value, "reactionMoments", nodes));
+    FEM_IO_ASSIGN(warping, sizedAt(value, "warping", nodes, 1, true));
+    FEM_IO_ASSIGN(reactionBimoments, sizedAt(value, "reactionBimoments", nodes, 1, true));
+    FEM_IO_ASSIGN(axialForce, sizedAt(value, "axialForce", elements, 1, true));
+    FEM_IO_ASSIGN(strain, sizedAt(value, "strain", elements, 1, true));
+    FEM_IO_ASSIGN(stress, sizedAt(value, "stress", elements, 1, true));
+    FEM_IO_ASSIGN(appliedValue, value.at("appliedForce"));
+    FEM_IO_ASSIGN(applied, readVector3(appliedValue));
+    FEM_IO_ASSIGN(beamsValue, value.at("beams"));
+    FEM_IO_ASSIGN(hasValue, beamsValue.at("has"));
+    FEM_IO_ASSIGN(hasCount, hasValue.at("count").and_then(
+                                [](const JsonReader& r) { return r.integer<std::uint64_t>(); }));
+    // Without bars the vector is empty; otherwise one entry per element.
+    FEM_IO_ASSIGN(beams, readBeams(beamsValue, hasCount == 0 ? 0 : elements, tables));
+    result.displacements = std::move(displacements);
+    result.reactions = std::move(reactions);
+    result.rotations = std::move(rotations);
+    result.reactionMoments = std::move(reactionMoments);
+    result.warping = std::move(warping);
+    result.reactionBimoments = std::move(reactionBimoments);
+    result.axialForce = std::move(axialForce);
+    result.strain = std::move(strain);
+    result.stress = std::move(stress);
+    result.appliedForce = applied;
+    result.beams = std::move(beams);
+    return result;
+}
+
+} // namespace
+
+Json writeResult(const setup::AnalysisResult& result, std::size_t meshIndex)
+{
+    ReferenceWriter references;
+    IsoWriter isoBeams(references);
+
+    Json warnings = Json::array();
+    for (const setup::BuildIssue& issue : result.warnings) {
+        Json warning{{"severity", writeEnum(issue.severity)},
+                     {"kind", writeEnum(issue.kind)},
+                     {"detail", issue.detail}};
+        if (issue.item) {
+            warning["item"] = static_cast<std::uint64_t>(*issue.item);
+        }
+        warnings.push_back(std::move(warning));
+    }
+
+    Json object{{"item", static_cast<std::uint64_t>(result.item)},
+                {"mesh", meshIndex},
+                {"settings", writeAnalysisSettings(result.settings)},
+                {"warnings", std::move(warnings)},
+                {"supported", writeBlob<std::int32_t>(result.supported)}};
+    std::visit(Overloaded{[&](const core::StaticResult& r) {
+                              object["static"] = writeStatic(r, references, isoBeams);
+                          },
+                          [&](const core::SecondOrderResult& r) {
+                              object["secondOrder"] = {
+                                  {"result", writeStatic(r.result, references, isoBeams)},
+                                  {"iterations", r.iterations},
+                                  {"change", writeNumber(r.change)}};
+                          },
+                          [&](const core::BucklingResult& r) {
+                              Json modes = Json::array();
+                              for (const core::BucklingMode& mode : r.modes) {
+                                  modes.push_back(
+                                      {{"factor", writeNumber(mode.factor)},
+                                       {"displacements", writeVectors3(mode.displacements)},
+                                       {"rotations", writeVectors3(mode.rotations)},
+                                       {"warping", writeBlob<double>(mode.warping)},
+                                       {"beams", writeBeams(mode.beams, references, isoBeams)}});
+                              }
+                              object["buckling"] = {{"note", r.note}, {"modes", std::move(modes)}};
+                          }},
+               result.data);
+    // The tables last: the beams fill them.
+    object["references"] = references.write();
+    object["isoBeams"] = isoBeams.write();
+    return object;
+}
+
+Decoded<setup::AnalysisResult> readResult(const JsonReader& value,
+                                          std::span<const SavedMesh> meshes)
+{
+    setup::AnalysisResult result;
+    FEM_IO_ASSIGN(item, value.at("item").and_then(
+                            [](const JsonReader& r) { return r.integer<std::uint64_t>(); }));
+    if (item == 0) {
+        return tl::unexpected(
+            value.errorAt("item", CodecError::Kind::Inconsistent, "id 0 is not used"));
+    }
+    result.item = setup::ItemId{item};
+    FEM_IO_ASSIGN(meshIndex, value.at("mesh").and_then(
+                                 [](const JsonReader& r) { return r.integer<std::uint64_t>(); }));
+    if (meshIndex >= meshes.size()) {
+        return tl::unexpected(
+            value.errorAt("mesh", CodecError::Kind::Inconsistent, "no mesh with this index"));
+    }
+    const SavedMesh& mesh = meshes[static_cast<std::size_t>(meshIndex)];
+    result.mesh = mesh.mesh;
+    FEM_IO_ASSIGN(settingsValue, value.at("settings"));
+    FEM_IO_ASSIGN(settings, readAnalysisSettings(settingsValue));
+    result.settings = settings;
+
+    FEM_IO_ASSIGN(warningsValue, value.at("warnings"));
+    FEM_IO_ASSIGN(warnings, warningsValue.elements());
+    for (const JsonReader& warning : warnings) {
+        setup::BuildIssue issue;
+        FEM_IO_ASSIGN(severity, warning.at("severity").and_then([](const JsonReader& r) {
+            return r.enumeration<setup::Severity>();
+        }));
+        FEM_IO_ASSIGN(kind, warning.at("kind").and_then([](const JsonReader& r) {
+            return r.enumeration<setup::IssueKind>();
+        }));
+        FEM_IO_ASSIGN(
+            detail, warning.at("detail").and_then([](const JsonReader& r) { return r.string(); }));
+        issue.severity = severity;
+        issue.kind = kind;
+        issue.detail = std::move(detail);
+        if (warning.has("item")) {
+            FEM_IO_ASSIGN(id, warning.at("item").and_then(
+                                  [](const JsonReader& r) { return r.integer<std::uint64_t>(); }));
+            issue.item = setup::ItemId{id};
+        }
+        result.warnings.push_back(std::move(issue));
+    }
+
+    FEM_IO_ASSIGN(supported, blobAt<std::int32_t>(value, "supported"));
+    for (const std::int32_t node : supported) {
+        if (node < 0 || node >= mesh.mesh->nodeCount()) {
+            return tl::unexpected(
+                value.errorAt("supported", CodecError::Kind::Inconsistent,
+                              "node index " + std::to_string(node) + " outside the mesh"));
+        }
+    }
+    result.supported = std::move(supported);
+
+    Tables tables;
+    FEM_IO_ASSIGN(referencesValue, value.at("references"));
+    FEM_IO_ASSIGN(references, readReferences(referencesValue));
+    tables.references = std::move(references);
+    FEM_IO_ASSIGN(isoValue, value.at("isoBeams"));
+    FEM_IO_ASSIGN(isoBeams, readIsoBeams(isoValue, tables.references));
+    tables.isoBeams = std::move(isoBeams);
+
+    const int kinds = static_cast<int>(value.has("static")) +
+                      static_cast<int>(value.has("secondOrder")) +
+                      static_cast<int>(value.has("buckling"));
+    if (kinds != 1) {
+        return tl::unexpected(value.error(CodecError::Kind::WrongType,
+                                          "expected one of static, secondOrder and buckling"));
+    }
+    if (value.has("static")) {
+        FEM_IO_ASSIGN(staticValue, value.at("static"));
+        FEM_IO_ASSIGN(data, readStatic(staticValue, mesh, tables));
+        result.data = std::move(data);
+    } else if (value.has("secondOrder")) {
+        FEM_IO_ASSIGN(secondValue, value.at("secondOrder"));
+        FEM_IO_ASSIGN(staticValue, secondValue.at("result"));
+        FEM_IO_ASSIGN(data, readStatic(staticValue, mesh, tables));
+        FEM_IO_ASSIGN(iterations, secondValue.at("iterations").and_then([](const JsonReader& r) {
+            return r.integer<int>();
+        }));
+        FEM_IO_ASSIGN(change, secondValue.at("change").and_then(
+                                  [](const JsonReader& r) { return r.number(); }));
+        result.data = core::SecondOrderResult{
+            .result = std::move(data), .iterations = iterations, .change = change};
+    } else {
+        FEM_IO_ASSIGN(bucklingValue, value.at("buckling"));
+        core::BucklingResult buckling;
+        FEM_IO_ASSIGN(note, bucklingValue.at("note").and_then(
+                                [](const JsonReader& r) { return r.string(); }));
+        buckling.note = std::move(note);
+        const auto nodes = static_cast<std::size_t>(mesh.mesh->nodeCount());
+        const auto elements = static_cast<std::size_t>(mesh.mesh->elementCount());
+        FEM_IO_ASSIGN(modesValue, bucklingValue.at("modes"));
+        FEM_IO_ASSIGN(modes, modesValue.elements());
+        for (const JsonReader& modeValue : modes) {
+            core::BucklingMode mode;
+            FEM_IO_ASSIGN(factor, modeValue.at("factor").and_then(
+                                      [](const JsonReader& r) { return r.number(); }));
+            FEM_IO_ASSIGN(displacements, vectors3At(modeValue, "displacements", nodes));
+            FEM_IO_ASSIGN(rotations, vectors3At(modeValue, "rotations", nodes));
+            FEM_IO_ASSIGN(warping, sizedAt(modeValue, "warping", nodes, 1, true));
+            FEM_IO_ASSIGN(beamsValue, modeValue.at("beams"));
+            FEM_IO_ASSIGN(hasValue, beamsValue.at("has"));
+            FEM_IO_ASSIGN(hasCount, hasValue.at("count").and_then([](const JsonReader& r) {
+                return r.integer<std::uint64_t>();
+            }));
+            FEM_IO_ASSIGN(beams, readBeams(beamsValue, hasCount == 0 ? 0 : elements, tables));
+            mode.factor = factor;
+            mode.displacements = std::move(displacements);
+            mode.rotations = std::move(rotations);
+            mode.warping = std::move(warping);
+            mode.beams = std::move(beams);
+            buckling.modes.push_back(std::move(mode));
+        }
+        result.data = std::move(buckling);
+    }
     return result;
 }
 

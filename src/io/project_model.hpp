@@ -95,6 +95,11 @@ struct EnumNames<core::BarEnd>
                                        std::pair{core::BarEnd::Both, "Both"}};
 };
 
+// {"type", "tolerance", "maxIterations", "modes"}: of the document and of
+// each result.
+[[nodiscard]] Json writeAnalysisSettings(const setup::AnalysisSettings& settings);
+[[nodiscard]] Decoded<setup::AnalysisSettings> readAnalysisSettings(const JsonReader& value);
+
 // {"lastId": n, "entities": [{"id": n, "line": {...}}, ...]}, in the order of
 // the drawing.
 [[nodiscard]] Json writeDrawing(const geom::Drawing& drawing);
