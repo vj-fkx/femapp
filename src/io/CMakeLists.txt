@@ -1,10 +1,18 @@
+# Feature 014 (ADR 0012): the project file over the drawing, the model
+# document and the mesh map, in JSON.
+find_package(nlohmann_json CONFIG REQUIRED)
+
 femapp_add_module(io
     SOURCES
         gmsh_cursor.cpp
         gmsh_cursor.hpp
         gmsh_reader.cpp
     PUBLIC_DEPS
-        fem::core)
+        fem::core
+        fem::geom
+        fem::mesher
+        fem::setup
+        nlohmann_json::nlohmann_json)
 
 # Private headers, also visible to the module's own unit tests.
 target_include_directories(fem_io PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")

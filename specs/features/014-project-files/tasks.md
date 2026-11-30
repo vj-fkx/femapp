@@ -1,6 +1,6 @@
 # Tarefas — 014 project-files
 
-Status: aprovado
+Status: em andamento
 Design: [design.md](design.md) · Requisitos: [requirements.md](requirements.md)
 
 Regras:
@@ -22,7 +22,7 @@ Regras:
 
 ## Fase 1 — Preparação
 
-- [ ] **T01** O nlohmann/json e o grafo do `io` (ADR 0012):
+- [x] **T01** O nlohmann/json e o grafo do `io` (ADR 0012):
   - `nlohmann-json` no `vcpkg.json`;
   - o `io` passa a depender de `geom`, `mesher`, `setup` e
     `nlohmann_json::nlohmann_json` (pública);
@@ -32,6 +32,10 @@ Regras:
 
   Arquivos: `vcpkg.json`, `src/io/CMakeLists.txt`, `tests/CMakeLists.txt`.
   Cobre: N03.
+  *Feito:* o vcpkg trouxe o nlohmann/json 3.12.0 (o baseline); o design
+  e o ADR foram corrigidos de 3.11. O `check_no_qt_includes` já cobria o
+  `io` desde a 003. O teste `test_json_dependency.cpp` confere a ida e volta
+  exata de um double. Suíte local: 583 testes verdes.
 - [ ] **T02** Os ganchos de restauração, com os testes primeiro:
   - `BeamResult::data()`;
   - `Drawing::restore`: as entidades com os ids, o próximo id depois do

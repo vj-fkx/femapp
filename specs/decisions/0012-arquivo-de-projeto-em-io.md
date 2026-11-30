@@ -35,7 +35,7 @@ Há duas outras escolhas a fazer:
 - **O `io` passa a depender de `geom`, `mesher` e `setup`**, além do
   `core`. Ele continua sem Qt, e o `check_no_qt_includes` passa a cobri-lo.
   Só o `app` depende do `io`.
-- **O nlohmann/json 3.11 (MIT, só cabeçalhos, pelo vcpkg)** entra como
+- **O nlohmann/json 3.12 (MIT, só cabeçalhos, pelo vcpkg)** entra como
   dependência pública do `io`, porque a vista vai no `Project` como um
   `nlohmann::json`. O `app` grava a vista, que é dele.
 - **O `BeamResult` é gravado inteiro.** O `core` ganha um acessor

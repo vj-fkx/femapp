@@ -584,7 +584,7 @@ Export VTU (UI)                   worker
 
 ## 11. Novas dependências
 
-- **nlohmann/json** 3.11.3, licença MIT, só cabeçalhos, pelo vcpkg
+- **nlohmann/json** 3.12.0 (a do baseline do vcpkg), licença MIT, só cabeçalhos, pelo vcpkg
   (`nlohmann-json`). Ela é pública no `io`, porque `Project::view` é um
   `nlohmann::json`, e o `app` a usa para a vista (ADR 0012). Ela já estava
   prevista na arquitetura (§1).
