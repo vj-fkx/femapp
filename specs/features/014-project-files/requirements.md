@@ -46,7 +46,7 @@ malha de 1 milhão de Tet4, e medir o NFR-005-02, adiado desde a 005.
 | REQ-014-03 | QUANDO o usuário abrir um `.femapp`, O sistema DEVE restaurar tudo o que o REQ-014-02 grava, de modo que salvar de novo produza o mesmo conteúdo. Um resultado salvo como atual DEVE abrir atual, e um desatualizado, desatualizado. Os ids das entidades e dos itens DEVEM se manter, e os novos DEVEM continuar depois dos maiores salvos. O histórico de desfazer começa vazio. | US-1 |
 | REQ-014-04 | O arquivo DEVE ser um JSON único em UTF-8, com `"formatVersion"` e a versão do femapp que o gravou. Os arrays numéricos grandes (as coordenadas e a conectividade da malha e os valores dos resultados) DEVEM ir em binário little-endian codificado em base64; o resto, em JSON legível. Os números de ponto flutuante DEVEM voltar exatamente iguais (sem perda). | US-1, US-7 |
 | REQ-014-05 | QUANDO o usuário pedir New ou Open, ou fechar a janela, com alterações não salvas, O sistema DEVE perguntar se salva, descarta ou cancela. Cancelar mantém tudo como está. | US-2 |
-| REQ-014-06 | O título da janela DEVE mostrar o nome do projeto ("Untitled" antes de salvar) e um marcador de alterações não salvas. Uma alteração é qualquer edição do desenho ou do documento (inclusive desfazer e refazer), uma nova malha, um novo resultado ou uma mudança da vista. Desfazer até o ponto salvo volta a não ter alterações. | US-2 |
+| REQ-014-06 | O título da janela DEVE mostrar o nome do projeto ("Untitled" antes de salvar) e um marcador de alterações não salvas. Uma alteração é qualquer edição do desenho ou do documento (inclusive desfazer e refazer), uma nova malha, um novo resultado ou uma mudança das opções de exibição (mover a câmera não conta; ela é salva junto quando o projeto é salvo). Desfazer até o ponto salvo volta a não ter alterações. | US-2 |
 | REQ-014-07 | SE o arquivo não puder ser lido (inexistente, sem permissão, JSON inválido, campo faltando ou com tipo errado, dados binários incoerentes), ENTÃO O sistema DEVE informar o arquivo e o motivo, sem alterar o projeto aberto. SE o arquivo for de uma versão de formato mais nova que a do programa, ENTÃO O sistema DEVE recusá-lo, dizendo a versão necessária. | US-1, US-8 |
 | REQ-014-08 | SE a gravação falhar (sem permissão, disco cheio), ENTÃO O sistema DEVE informar o motivo e manter intacto o arquivo anterior: a gravação vai para um arquivo temporário, que só substitui o anterior quando completa. | US-1 |
 | REQ-014-09 | QUANDO o sistema abrir um arquivo de uma versão de formato anterior, O sistema DEVE convertê-lo para a atual na memória. A primeira versão do formato é a 1. | US-8 |
@@ -66,7 +66,7 @@ malha de 1 milhão de Tet4, e medir o NFR-005-02, adiado desde a 005.
 | ID | Requisito | História |
 |----|-----------|----------|
 | REQ-014-15 | QUANDO o usuário pedir Export VTU e escolher um nome, O sistema DEVE gravar: <br>• um `.vtu` (VTK XML UnstructuredGrid) com a malha e os grupos, sem resultados, se não houver nenhum; <br>• senão, um `.vtu` por resultado (caso ou combinação; na flambagem, um por modo) e um `.pvd` que os reúne, legível pelo ParaView. <br>Os resultados desatualizados também vão, marcados como tais. | US-6 |
-| REQ-014-16 | Cada `.vtu` DEVE ter: <br>• os nós e as células de todos os tipos da malha, com o tipo VTK correspondente (linear e quadrático); <br>• os grupos da malha como dados de célula; <br>• os deslocamentos e as rotações nodais como vetores de ponto; <br>• as reações dos nós apoiados como vetores de ponto (zero nos demais); <br>• os esforços das barras (N, Vy, Vz, T, My, Mz) nas duas pontas de cada elemento, como dados de célula; <br>• na flambagem, o fator do modo como dado do campo; <br>• as unidades do documento nos nomes dos campos. | US-6 |
+| REQ-014-16 | Cada `.vtu` DEVE ter: <br>• os nós e as células de todos os tipos da malha, com o tipo VTK correspondente (linear e quadrático; os de ordem acima de 2 como a célula linear dos vértices, com um aviso); <br>• os grupos da malha como dados de célula; <br>• os deslocamentos e as rotações nodais como vetores de ponto; <br>• as reações dos nós apoiados como vetores de ponto (zero nos demais); <br>• os esforços das barras (N, Vy, Vz, T, My, Mz) nas duas pontas de cada elemento, como dados de célula; <br>• na flambagem, o fator do modo como dado do campo; <br>• as unidades do documento nos nomes dos campos. | US-6 |
 | REQ-014-17 | SE a exportação falhar, ENTÃO O sistema DEVE informar o motivo, sem deixar arquivos incompletos com os nomes escolhidos. | US-6 |
 
 ### Interface responsiva
@@ -160,3 +160,9 @@ constituição §2.3 e §2.4 (caminhos e UTF-8), §4.1 (`io` sem Qt) e §7.2
   comando e arrastando, e autosalvamento (decidido em 2026-11-30).
 - [x] Os limites do NFR-014-01 (5 s) e do NFR-014-02 (2 s) e o intervalo de
   5 minutos do autosalvamento (decidido em 2026-11-30).
+
+## 9. Histórico
+
+- 2026-11-30, no design: mover a câmera não marca alteração (REQ-014-06), e
+  os elementos de ordem acima de 2 saem no `.vtu` como a célula linear dos
+  vértices (REQ-014-16). Aprovado pelo mantenedor.

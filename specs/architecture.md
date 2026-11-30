@@ -58,10 +58,11 @@ app ──► render ──────────► core
  ├────► io ─────────────────┤
  │       │                  │
  │       ▼                  │
- ├────► mesher ──► geom     │
- │        ▲ └───────────────┤
- └────► setup ──────────────┘
-          └──────► geom
+ ├────► setup ──────────────┤
+ │       │ └──────► geom    │
+ │       ▼                  │
+ └────► mesher ──► geom     │
+          └─────────────────┘
 ```
 
 | Módulo | Tipo | Pode depender de |
@@ -70,7 +71,7 @@ app ──► render ──────────► core
 | `geom` | lib estática | STL, Eigen, OpenCASCADE |
 | `mesher` | lib estática | `core` (apenas `Mesh`), `geom`, oneTBB |
 | `setup` | lib estática | `core`, `geom`, `mesher` (o documento do modelo e a montagem do `core::Model`; ADR 0010, feature 010) |
-| `io` | lib estática | `core`; `geom` e nlohmann/json quando chegarem STEP/IGES/DXF e o arquivo de projeto |
+| `io` | lib estática | `core`, `geom`, `mesher`, `setup`, nlohmann/json (o arquivo de projeto e o `.vtu`; ADR 0012, feature 014) |
 | `render` | lib estática | `core`, `geom`, Qt Gui (RHI, headers privados), Qt Widgets (`QRhiWidget`); Qt Shader Tools no build — ver ADR 0002 |
 | `app` | executável | todos, Qt Widgets |
 
