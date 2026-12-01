@@ -14,6 +14,8 @@ femapp_add_module(io
         json_codec.cpp
         json_codec.hpp
         project.cpp
+        project_migration.cpp
+        project_migration.hpp
         project_model.cpp
         project_model.hpp
         project_results.cpp

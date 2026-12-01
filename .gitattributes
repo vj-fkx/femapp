@@ -4,3 +4,6 @@
 *.icns binary
 # Gmsh .msh files are compared byte for byte by the tests
 *.msh binary
+# The project files of the tests are compared byte for byte
+*.femapp binary
+tests/data/project/*.json -text

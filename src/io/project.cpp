@@ -1,5 +1,6 @@
 #include "binary_format.hpp"
 #include "json_codec.hpp"
+#include "project_migration.hpp"
 #include "project_model.hpp"
 #include "project_results.hpp"
 #include "text_format.hpp"
@@ -8,12 +9,16 @@
 #include <fem/setup/units.hpp>
 
 #include <algorithm>
+#include <cerrno>
 #include <cstddef>
 #include <cstdint>
+#include <fstream>
+#include <ios>
 #include <limits>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <utility>
 #include <vector>
 
@@ -127,35 +132,35 @@ ProjectError fromBinary(detail::BinaryError error)
                             error.version, std::numeric_limits<int>::max()))};
 }
 
-// The keys only the text has: what it is and its version.
-std::optional<ProjectError> checkTextHeader(const Json& tree)
+// The keys only the text has: what it is and its version, returned.
+tl::expected<int, ProjectError> textVersionOf(const Json& tree)
 {
     const JsonReader root(tree);
     if (!tree.is_object()) {
-        return toProjectError(
-            root.error(CodecError::Kind::WrongType, "the file is not a JSON object"));
+        return tl::unexpected(toProjectError(
+            root.error(CodecError::Kind::WrongType, "the file is not a JSON object")));
     }
     const auto format = root.at("format").and_then([](const JsonReader& r) { return r.string(); });
     if (!format || *format != kFormatName) {
-        return toProjectError(
-            root.errorAt("format", CodecError::Kind::WrongType, "not a femapp project"));
+        return tl::unexpected(toProjectError(
+            root.errorAt("format", CodecError::Kind::WrongType, "not a femapp project")));
     }
     const auto version =
         root.at("formatVersion").and_then([](const JsonReader& r) { return r.integer<int>(); });
     if (!version) {
-        return toProjectError(version.error());
+        return tl::unexpected(toProjectError(version.error()));
     }
     if (*version > kProjectFormatVersion) {
-        return ProjectError{.kind = ProjectError::Kind::NewerFormat,
-                            .where = "/formatVersion",
-                            .detail = "requires a newer femapp",
-                            .version = *version};
+        return tl::unexpected(ProjectError{.kind = ProjectError::Kind::NewerFormat,
+                                           .where = "/formatVersion",
+                                           .detail = "requires a newer femapp",
+                                           .version = *version});
     }
     if (*version < 1) {
-        return toProjectError(root.errorAt("formatVersion", CodecError::Kind::WrongType,
-                                           "an invalid format version"));
+        return tl::unexpected(toProjectError(root.errorAt(
+            "formatVersion", CodecError::Kind::WrongType, "an invalid format version")));
     }
-    return std::nullopt;
+    return *version;
 }
 
 Decoded<Project> readRoot(const JsonReader& root)
@@ -228,6 +233,64 @@ Decoded<Project> readRoot(const JsonReader& root)
     return project;
 }
 
+// A file's tree, before it is converted to the project.
+struct FileTree
+{
+    Json tree;
+    ProjectFormat format = ProjectFormat::Binary;
+    int version = kProjectFormatVersion;
+};
+
+tl::expected<FileTree, ProjectError> fileTreeOf(std::string_view bytes)
+{
+    const std::optional<ProjectFormat> format = projectFormatOf(bytes);
+    if (!format) {
+        return tl::unexpected(ProjectError{.kind = ProjectError::Kind::UnknownFormat,
+                                           .where = {},
+                                           .detail = "neither a binary nor a text femapp project"});
+    }
+    if (*format == ProjectFormat::Binary) {
+        auto decoded = detail::decodeBinary(bytes);
+        if (!decoded) {
+            return tl::unexpected(fromBinary(std::move(decoded).error()));
+        }
+        // Below the current one, as decodeBinary refuses a newer version.
+        const auto version = static_cast<int>(decoded->version);
+        return FileTree{.tree = std::move(decoded->tree), .format = *format, .version = version};
+    }
+    auto parsed = detail::readText(bytes);
+    if (!parsed) {
+        const detail::TextError& error = parsed.error();
+        return tl::unexpected(ProjectError{.kind = ProjectError::Kind::InvalidJson,
+                                           .where = "line " + std::to_string(error.line) +
+                                                    ", column " + std::to_string(error.column),
+                                           .detail = error.detail});
+    }
+    const auto version = textVersionOf(*parsed);
+    if (!version) {
+        return tl::unexpected(version.error());
+    }
+    return FileTree{.tree = std::move(*parsed), .format = *format, .version = *version};
+}
+
+// REQ-014-09: the older versions are converted first, the same in both
+// formats.
+tl::expected<Project, ProjectError> projectOf(FileTree file)
+{
+    detail::migrate(file.tree, file.version);
+    auto project = readRoot(JsonReader(file.tree));
+    if (!project) {
+        return tl::unexpected(toProjectError(std::move(project).error()));
+    }
+    return std::move(*project);
+}
+
+// Why the last file operation failed, as the C library has it.
+std::string lastSystemError()
+{
+    return std::generic_category().message(errno);
+}
+
 } // namespace
 
 std::optional<ProjectFormat> projectFormatOf(std::string_view bytes)
@@ -259,40 +322,88 @@ std::string writeProject(const Project& project, std::string_view appVersion, Pr
 
 tl::expected<Project, ProjectError> readProject(std::string_view bytes)
 {
-    const std::optional<ProjectFormat> format = projectFormatOf(bytes);
-    if (!format) {
-        return tl::unexpected(ProjectError{.kind = ProjectError::Kind::UnknownFormat,
-                                           .where = {},
-                                           .detail = "neither a binary nor a text femapp project"});
-    }
+    return fileTreeOf(bytes).and_then(projectOf);
+}
 
-    Json tree;
-    if (*format == ProjectFormat::Binary) {
-        auto decoded = detail::decodeBinary(bytes);
-        if (!decoded) {
-            return tl::unexpected(fromBinary(std::move(decoded).error()));
+tl::expected<LoadedProject, ProjectError> loadProject(const std::filesystem::path& path)
+{
+    const auto cannotOpen = [] {
+        return tl::unexpected(ProjectError{
+            .kind = ProjectError::Kind::CannotOpen, .where = {}, .detail = lastSystemError()});
+    };
+    std::string bytes;
+    {
+        std::ifstream in(path, std::ios::binary | std::ios::ate);
+        if (!in) {
+            return cannotOpen();
         }
-        tree = std::move(decoded->tree);
-    } else {
-        auto parsed = detail::readText(bytes);
-        if (!parsed) {
-            const detail::TextError& error = parsed.error();
-            return tl::unexpected(ProjectError{.kind = ProjectError::Kind::InvalidJson,
-                                               .where = "line " + std::to_string(error.line) +
-                                                        ", column " + std::to_string(error.column),
-                                               .detail = error.detail});
+        const std::streamoff size = in.tellg();
+        if (size < 0 || !in.seekg(0)) {
+            return cannotOpen();
         }
-        tree = std::move(*parsed);
-        if (auto failure = checkTextHeader(tree)) {
-            return tl::unexpected(std::move(*failure));
+        bytes.resize(static_cast<std::size_t>(size));
+        if (!in.read(bytes.data(), static_cast<std::streamsize>(size))) {
+            return cannotOpen();
         }
     }
 
-    auto project = readRoot(JsonReader(tree));
+    auto file = fileTreeOf(bytes);
+    bytes = std::string(); // design §10: the bytes go before the conversion
+    if (!file) {
+        return tl::unexpected(std::move(file).error());
+    }
+    const ProjectFormat format = file->format;
+    auto project = projectOf(std::move(*file));
     if (!project) {
-        return tl::unexpected(toProjectError(std::move(project).error()));
+        return tl::unexpected(std::move(project).error());
     }
-    return std::move(*project);
+    return LoadedProject{.project = std::move(*project), .format = format};
+}
+
+tl::expected<void, ProjectError> saveProject(const Project& project,
+                                             const std::filesystem::path& path,
+                                             std::string_view appVersion, ProjectFormat format)
+{
+    const std::string bytes = writeProject(project, appVersion, format);
+    std::filesystem::path temporary = path;
+    temporary += ".tmp";
+    const auto cannotWrite = [](std::string detail) {
+        return tl::unexpected(ProjectError{
+            .kind = ProjectError::Kind::CannotWrite, .where = {}, .detail = std::move(detail)});
+    };
+    // Only a .tmp this call made is removed.
+    const auto removeTemporary = [&temporary] {
+        std::error_code ignored;
+        std::filesystem::remove(temporary, ignored);
+    };
+
+    {
+        std::ofstream out(temporary, std::ios::binary | std::ios::trunc);
+        if (!out) {
+            return cannotWrite("cannot create the temporary file: " + lastSystemError());
+        }
+        out.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
+        out.flush();
+        if (!out) {
+            const std::string reason = lastSystemError();
+            out.close();
+            removeTemporary();
+            return cannotWrite("cannot write the temporary file: " + reason);
+        }
+        out.close();
+        if (out.fail()) {
+            removeTemporary();
+            return cannotWrite("cannot close the temporary file");
+        }
+    }
+
+    std::error_code error;
+    std::filesystem::rename(temporary, path, error);
+    if (error) {
+        removeTemporary();
+        return cannotWrite("cannot replace the file: " + error.message());
+    }
+    return {};
 }
 
 } // namespace fem::io

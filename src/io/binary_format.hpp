@@ -46,6 +46,7 @@ struct BinaryContent
 {
     Json tree;
     std::string writtenBy;
+    std::uint32_t version = kBinaryFormatVersion; // of the file, for the migration
 };
 
 // The file for a tree as the codec builds it (the precondition): no

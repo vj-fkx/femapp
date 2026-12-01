@@ -307,7 +307,7 @@ Regras:
     O binário cumpre os limites com folga, então a tabela de valores únicos
     do design §10 não foi necessária. Suíte local verde; clang-tidy e g++ 13
     `-O2 -Werror` limpos.
-- [ ] **T13** Os arquivos e as versões:
+- [x] **T13** Os arquivos e as versões:
   - `loadProject`, que devolve o `LoadedProject` com o formato e libera o
     buffer do arquivo depois de montar a árvore;
   - `saveProject(project, path, appVersion, format)`, que grava em
@@ -325,6 +325,27 @@ Regras:
   impossível) deixa o arquivo anterior igual byte a byte. Arquivos:
   `project.cpp`, `project_migration.cpp`, `tests/data/project/*`,
   `test_project_file.cpp`. Cobre: 03, 07, 08, 09, 20.
+  *Feito:* `loadProject` monta a árvore, solta os bytes do arquivo e só
+  então converte; `saveProject` grava o `.tmp`, faz flush e renomeia, e só
+  apaga um `.tmp` que ele mesmo criou.
+  - **Versões:** `migrate` (`project_migration.hpp/.cpp`) recebe a versão
+    do cabeçalho do binário (agora no `BinaryContent`) ou do `formatVersion`
+    do texto. A cadeia está vazia, e um `static_assert` obriga quem subir a
+    versão a escrever o passo.
+  - **Arquivos** (`tests/data/project/`, com README): os dois `frame_v1` e
+    13 arquivos com defeito, gerados pelo teste oculto
+    `[generate-project-data]`. O `.gitattributes` os guarda byte a byte.
+  - **Testes:**
+    - cada arquivo com defeito dá o tipo e o lugar do erro;
+    - os `frame_v1`, regravados, dão o mesmo arquivo. Comparados ao projeto
+      montado no teste, os inteiros e textos são iguais, e os doubles iguais
+      a 1e-9, porque outro compilador pode mudar os últimos bits do
+      resultado;
+    - gravar e abrir nos dois formatos, e um arquivo que não existe;
+    - a falha com um `.tmp` impossível (uma pasta com o nome dele) e com o
+      arquivo aberto por outro programa (Windows) ou a pasta só de leitura
+      (Linux e macOS, pulado como root) deixa o arquivo anterior igual
+      byte a byte.
 - [ ] **T14** [P] A exportação VTU (design §5.6):
   - a tabela Gmsh → VTK com as permutações (Tet10, Hex20, Wedge15, Hex27);
   - as ordens acima de 2 como a célula linear, com aviso;

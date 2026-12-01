@@ -557,7 +557,8 @@ tl::expected<BinaryContent, BinaryError> decodeBinary(std::string_view bytes)
         return tl::unexpected(std::move(tree).error());
     }
     return BinaryContent{.tree = std::move(*tree),
-                         .writtenBy = std::string(bytes.substr(kWrittenByAt + 2, writtenBySize))};
+                         .writtenBy = std::string(bytes.substr(kWrittenByAt + 2, writtenBySize)),
+                         .version = version};
 }
 
 } // namespace fem::io::detail

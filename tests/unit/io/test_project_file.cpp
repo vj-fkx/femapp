@@ -1,5 +1,6 @@
-// Feature 014 (T12): the whole project file in both formats (REQ-014-02, 03,
-// 04, 07, 19, 20; AC-1, AC-12).
+// Feature 014 (T12, T13): the whole project file in both formats, and the
+// files on disk (REQ-014-02, 03, 04, 07, 08, 09, 19, 20; AC-1, AC-3, AC-4,
+// AC-12).
 
 #include "binary_format.hpp"
 #include "crc32.hpp"
@@ -14,18 +15,28 @@
 #include <catch2/generators/catch_generators.hpp>
 #include <nlohmann/json.hpp>
 
+#include <algorithm>
+#include <chrono>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <optional>
 #include <string>
 #include <utility>
 #include <variant>
+#include <vector>
 
+using fem::io::loadProject;
 using fem::io::Project;
 using fem::io::ProjectError;
 using fem::io::ProjectFormat;
 using fem::io::projectFormatOf;
 using fem::io::readProject;
+using fem::io::saveProject;
 using fem::io::writeProject;
 namespace core = fem::core;
 namespace detail = fem::io::detail;
@@ -101,6 +112,142 @@ ProjectError readError(const std::string& bytes)
 const char* nameOf(ProjectFormat format)
 {
     return format == ProjectFormat::Binary ? "binary" : "text";
+}
+
+// The binary file with another version in its header, the header's CRC
+// made right.
+std::string withBinaryVersion(std::string file, std::uint8_t version)
+{
+    file[8] = static_cast<char>(version);
+    const auto headerSize = static_cast<std::size_t>(static_cast<std::uint8_t>(file[12]));
+    const std::uint32_t crc =
+        detail::crc32({reinterpret_cast<const std::uint8_t*>(file.data()), headerSize - 4});
+    for (std::size_t k = 0; k < 4; ++k) {
+        file[headerSize - 4 + k] = static_cast<char>(static_cast<std::uint8_t>(crc >> (8 * k)));
+    }
+    return file;
+}
+
+// T13: the files kept in the repository, written once by the hidden test
+// "[generate-project-data]" with this program version.
+const std::filesystem::path kDataDir = std::filesystem::path(FEMAPP_TEST_DATA_DIR) / "project";
+constexpr const char* kDataVersion = "0.1.0";
+
+std::string fileBytes(const std::filesystem::path& path)
+{
+    std::ifstream in(path, std::ios::binary);
+    REQUIRE(in);
+    return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+}
+
+void writeBytes(const std::filesystem::path& path, const std::string& bytes)
+{
+    std::ofstream out(path, std::ios::binary | std::ios::trunc);
+    out.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
+    REQUIRE(out);
+}
+
+// A folder of its own under the temporary one, removed at the end.
+class ScratchFolder
+{
+public:
+    ScratchFolder()
+        : m_path(std::filesystem::temp_directory_path() /
+                 ("femapp_project_" +
+                  std::to_string(std::chrono::steady_clock::now().time_since_epoch().count())))
+    {
+        std::filesystem::create_directories(m_path);
+    }
+    ScratchFolder(const ScratchFolder&) = delete;
+    ScratchFolder& operator=(const ScratchFolder&) = delete;
+    ScratchFolder(ScratchFolder&&) = delete;
+    ScratchFolder& operator=(ScratchFolder&&) = delete;
+    ~ScratchFolder()
+    {
+        std::error_code ignored;
+        std::filesystem::permissions(m_path, std::filesystem::perms::owner_all,
+                                     std::filesystem::perm_options::add, ignored);
+        std::filesystem::remove_all(m_path, ignored);
+    }
+    [[nodiscard]] const std::filesystem::path& path() const { return m_path; }
+
+private:
+    std::filesystem::path m_path;
+};
+
+// The first place two trees differ, or "": the doubles of the results may
+// differ in the last bits between compilers, so they are compared to 1e-9
+// of their size; all else must be equal.
+bool closeDoubles(double a, double b)
+{
+    if (std::isnan(a) || std::isnan(b)) {
+        return std::isnan(a) && std::isnan(b);
+    }
+    return a == b || std::abs(a - b) <= 1e-9 * std::max({1.0, std::abs(a), std::abs(b)});
+}
+
+std::string firstDifference(const Json& a, const Json& b, const std::string& where)
+{
+    if (a.is_number_float() && b.is_number()) {
+        return closeDoubles(a.get<double>(), b.get<double>()) ? "" : where;
+    }
+    if (a.type() != b.type()) {
+        return where;
+    }
+    if (a.is_object()) {
+        if (a.size() != b.size()) {
+            return where;
+        }
+        for (const auto& [key, value] : a.items()) {
+            std::string inner = where;
+            inner += '/';
+            inner += key;
+            if (!b.contains(key)) {
+                return inner;
+            }
+            if (auto found = firstDifference(value, b.at(key), inner); !found.empty()) {
+                return found;
+            }
+        }
+        return "";
+    }
+    if (a.is_array()) {
+        if (a.size() != b.size()) {
+            return where;
+        }
+        for (std::size_t k = 0; k < a.size(); ++k) {
+            if (auto found = firstDifference(a[k], b[k], where + "/" + std::to_string(k));
+                !found.empty()) {
+                return found;
+            }
+        }
+        return "";
+    }
+    if (a.is_binary() && a.get_binary().has_subtype() && a.get_binary().subtype() == 1 &&
+        b.get_binary().has_subtype() && b.get_binary().subtype() == 1) {
+        const auto& x = a.get_binary();
+        const auto& y = b.get_binary();
+        if (x.size() != y.size()) {
+            return where;
+        }
+        for (std::size_t k = 0; k + 8 <= x.size(); k += 8) {
+            double u = 0;
+            double v = 0;
+            std::memcpy(&u, x.data() + k, 8);
+            std::memcpy(&v, y.data() + k, 8);
+            if (!closeDoubles(u, v)) {
+                return where + " [" + std::to_string(k / 8) + "]";
+            }
+        }
+        return "";
+    }
+    return a == b ? "" : where;
+}
+
+// The tree with one blob changed.
+Json::binary_t& blobAt(Json& tree, const char* pointer)
+{
+    return tree.at(Json::json_pointer(pointer)).get_binary();
 }
 
 } // namespace
@@ -229,15 +376,8 @@ TEST_CASE("a bad project file says what and where", "[io][project]")
     }
     SECTION("a newer binary format")
     {
-        std::string file = writeProject(Project{}, "0.2.0");
-        file[8] = 2; // formatVersion, then the header's CRC made right
-        const auto headerSize = static_cast<std::size_t>(static_cast<std::uint8_t>(file[12]));
-        const std::uint32_t crc =
-            detail::crc32({reinterpret_cast<const std::uint8_t*>(file.data()), headerSize - 4});
-        for (std::size_t k = 0; k < 4; ++k) {
-            file[headerSize - 4 + k] = static_cast<char>(static_cast<std::uint8_t>(crc >> (8 * k)));
-        }
-        const ProjectError error = readError(file);
+        const ProjectError error =
+            readError(withBinaryVersion(writeProject(Project{}, "0.2.0"), 2));
         CHECK(error.kind == ProjectError::Kind::NewerFormat);
         CHECK(error.version == 2);
     }
@@ -284,4 +424,202 @@ TEST_CASE("a bad project content has the same pointer in both formats", "[io][pr
         CHECK(error.kind == ProjectError::Kind::WrongType);
         CHECK(error.where == "/view");
     }
+}
+
+// T13: writes the files of tests/data/project. Run once by hand, with
+// `test_io "[generate-project-data]"`; the files are kept in the repository
+// and must keep opening as they are (REQ-014-09).
+TEST_CASE("generate the project test files", "[.][generate-project-data]")
+{
+    std::filesystem::create_directories(kDataDir);
+    const Project project = frameProject();
+    const std::string binary = writeProject(project, kDataVersion);
+    const std::string text = writeProject(project, kDataVersion, ProjectFormat::Text);
+    writeBytes(kDataDir / "frame_v1.femapp", binary);
+    writeBytes(kDataDir / "frame_v1.femapp.json", text);
+
+    // The defects of one format.
+    writeBytes(kDataDir / "bad_truncated.femapp", binary.substr(0, binary.size() / 2));
+    std::string crc = binary;
+    crc[crc.size() - 16] = static_cast<char>(crc[crc.size() - 16] ^ 0x01);
+    writeBytes(kDataDir / "bad_crc.femapp", crc);
+    std::string syntax = text;
+    const std::size_t at = syntax.find("\"generation\"");
+    REQUIRE(at != std::string::npos);
+    syntax.insert(at, "oops ");
+    writeBytes(kDataDir / "bad_syntax.femapp.json", syntax);
+
+    // The defects of the content, in both formats.
+    for (const ProjectFormat format : {ProjectFormat::Binary, ProjectFormat::Text}) {
+        const std::string extension = format == ProjectFormat::Binary ? ".femapp" : ".femapp.json";
+        // From the binary tree, whose blobs are binary nodes (the text gives
+        // them back as arrays), with the keys of the text's header.
+        Json root = treeOf(binary);
+        if (format == ProjectFormat::Text) {
+            const Json header = treeOf(text);
+            for (const char* key : {"format", "formatVersion", "writtenBy"}) {
+                root[key] = header.at(key);
+            }
+        }
+        const auto write = [&](const char* name, const Json& tree) {
+            const std::string bytes =
+                format == ProjectFormat::Binary
+                    ? detail::encodeBinary(tree, std::string("femapp ") + kDataVersion)
+                    : detail::writeText(tree);
+            writeBytes(kDataDir / (std::string(name) + extension), bytes);
+        };
+
+        Json missing = root;
+        missing.at("meshes").at(0).at("nodes").erase("xyz");
+        write("bad_missing_field", missing);
+
+        Json wrongType = root;
+        wrongType["mesh"]["generation"] = "seven";
+        write("bad_wrong_type", wrongType);
+
+        Json blob = root;
+        Json::binary_t& xyz = blobAt(blob, "/meshes/0/nodes/xyz");
+        xyz.resize(xyz.size() - 8); // a node without its z
+        write("bad_blob", blob);
+
+        Json index = root;
+        Json::binary_t& nodes = blobAt(index, "/meshes/0/blocks/0/nodes");
+        nodes[0] = 0xFF; // the first node of the first element: 0x7FFFFFFF
+        nodes[1] = 0xFF;
+        nodes[2] = 0xFF;
+        nodes[3] = 0x7F;
+        write("bad_mesh_index", index);
+
+        if (format == ProjectFormat::Text) {
+            Json newer = root;
+            newer["formatVersion"] = 99;
+            write("bad_version_99", newer);
+        } else {
+            writeBytes(kDataDir / "bad_version_99.femapp", withBinaryVersion(binary, 99));
+        }
+    }
+}
+
+TEST_CASE("the version 1 examples open as the project built here", "[io][project]")
+{
+    const std::string name = GENERATE("frame_v1.femapp", "frame_v1.femapp.json");
+    INFO(name);
+    const bool binary = !name.ends_with(".json");
+    const std::string file = fileBytes(kDataDir / name);
+
+    const auto loaded = loadProject(kDataDir / name);
+    REQUIRE(loaded.has_value());
+    CHECK(loaded->format == (binary ? ProjectFormat::Binary : ProjectFormat::Text));
+    // Written back, the same file: the version 1 format has not changed.
+    CHECK(writeProject(loaded->project, kDataVersion, loaded->format) == file);
+
+    // What it holds is the project built here: every count, id and flag
+    // equal, and the doubles equal but for the last bits of another compiler.
+    const Json built = treeOf(writeProject(frameProject(), kDataVersion, loaded->format));
+    CHECK(firstDifference(treeOf(file), built, "") == "");
+}
+
+TEST_CASE("each damaged file says what and where", "[io][project]")
+{
+    struct Damaged
+    {
+        const char* name;
+        ProjectError::Kind kind;
+        const char* where;
+        int version;
+    };
+    using Kind = ProjectError::Kind;
+    const Damaged damaged = GENERATE(
+        Damaged{"bad_truncated.femapp", Kind::Corrupted, "", 0},
+        Damaged{"bad_crc.femapp", Kind::Corrupted, "byte 8928", 0},
+        Damaged{"bad_syntax.femapp.json", Kind::InvalidJson, "line 332, column 5", 0},
+        Damaged{"bad_missing_field.femapp", Kind::MissingField, "/meshes/0/nodes/xyz", 0},
+        Damaged{"bad_missing_field.femapp.json", Kind::MissingField, "/meshes/0/nodes/xyz", 0},
+        Damaged{"bad_wrong_type.femapp", Kind::WrongType, "/mesh/generation", 0},
+        Damaged{"bad_wrong_type.femapp.json", Kind::WrongType, "/mesh/generation", 0},
+        Damaged{"bad_blob.femapp", Kind::InvalidBlob, "/meshes/0/nodes/xyz", 0},
+        Damaged{"bad_blob.femapp.json", Kind::InvalidBlob, "/meshes/0/nodes/xyz", 0},
+        Damaged{"bad_mesh_index.femapp", Kind::Inconsistent, "/meshes/0/blocks/0/nodes", 0},
+        Damaged{"bad_mesh_index.femapp.json", Kind::Inconsistent, "/meshes/0/blocks/0/nodes", 0},
+        Damaged{"bad_version_99.femapp", Kind::NewerFormat, "", 99},
+        Damaged{"bad_version_99.femapp.json", Kind::NewerFormat, "/formatVersion", 99});
+    INFO(damaged.name);
+    const auto loaded = loadProject(kDataDir / damaged.name);
+    REQUIRE_FALSE(loaded.has_value());
+    INFO(loaded.error().detail);
+    CHECK(loaded.error().kind == damaged.kind);
+    CHECK(loaded.error().where == damaged.where);
+    CHECK(loaded.error().version == damaged.version);
+}
+
+TEST_CASE("a saved project loads back in its format", "[io][project]")
+{
+    const ProjectFormat format = GENERATE(ProjectFormat::Binary, ProjectFormat::Text);
+    INFO(nameOf(format));
+    const ScratchFolder folder;
+    const std::filesystem::path path = folder.path() / "frame.femapp";
+    const Project project = frameProject();
+
+    REQUIRE(saveProject(Project{}, path, "0.2.0", format).has_value());
+    REQUIRE(saveProject(project, path, "0.2.0", format).has_value()); // over the old one
+    CHECK_FALSE(std::filesystem::exists(folder.path() / "frame.femapp.tmp"));
+    CHECK(fileBytes(path) == writeProject(project, "0.2.0", format));
+
+    const auto loaded = loadProject(path);
+    REQUIRE(loaded.has_value());
+    CHECK(loaded->format == format); // by the content, whatever the extension
+    CHECK(writeProject(loaded->project, "0.2.0", format) == fileBytes(path));
+}
+
+TEST_CASE("a file that cannot be read says so", "[io][project]")
+{
+    const ScratchFolder folder;
+    const auto loaded = loadProject(folder.path() / "missing.femapp");
+    REQUIRE_FALSE(loaded.has_value());
+    CHECK(loaded.error().kind == ProjectError::Kind::CannotOpen);
+    CHECK_FALSE(loaded.error().detail.empty());
+}
+
+TEST_CASE("a failed save leaves the old file as it was", "[io][project]")
+{
+    const ScratchFolder folder;
+    const std::filesystem::path path = folder.path() / "frame.femapp";
+    REQUIRE(saveProject(Project{}, path, "0.2.0", ProjectFormat::Binary).has_value());
+    const std::string before = fileBytes(path);
+    const Project project = frameProject();
+
+    SECTION("the .tmp cannot be made")
+    {
+        // A folder with the .tmp's name, with a file in it.
+        const std::filesystem::path temporary = folder.path() / "frame.femapp.tmp";
+        std::filesystem::create_directory(temporary);
+        writeBytes(temporary / "keep", "x");
+        const auto saved = saveProject(project, path, "0.2.0", ProjectFormat::Text);
+        REQUIRE_FALSE(saved.has_value());
+        CHECK(saved.error().kind == ProjectError::Kind::CannotWrite);
+        CHECK(std::filesystem::exists(temporary / "keep")); // not ours to remove
+    }
+    SECTION("the old file cannot be replaced")
+    {
+#ifdef _WIN32
+        // Open in another program, without sharing the right to delete it.
+        const std::ifstream open(path, std::ios::binary);
+        REQUIRE(open);
+#else
+        // A folder that cannot be written.
+        std::filesystem::permissions(folder.path(),
+                                     std::filesystem::perms::owner_write |
+                                         std::filesystem::perms::group_write |
+                                         std::filesystem::perms::others_write,
+                                     std::filesystem::perm_options::remove);
+        if (std::ofstream(folder.path() / "probe")) {
+            SKIP("the folder can still be written (running as root)");
+        }
+#endif
+        const auto saved = saveProject(project, path, "0.2.0", ProjectFormat::Binary);
+        REQUIRE_FALSE(saved.has_value());
+        CHECK(saved.error().kind == ProjectError::Kind::CannotWrite);
+        CHECK_FALSE(std::filesystem::exists(folder.path() / "frame.femapp.tmp"));
+    }
+    CHECK(fileBytes(path) == before);
 }

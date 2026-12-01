@@ -16,6 +16,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <filesystem>
 #include <memory>
 #include <optional>
 #include <string>
@@ -81,6 +82,13 @@ struct ProjectError
     int version = 0;    // NewerFormat: the version needed
 };
 
+// NOLINTNEXTLINE(bugprone-exception-escape): moving the drawing can only fail to allocate.
+struct LoadedProject
+{
+    Project project;
+    ProjectFormat format = ProjectFormat::Binary; // Save keeps it (REQ-014-20)
+};
+
 // REQ-014-20: by the content, not the extension: the binary signature, or
 // (after an optional UTF-8 BOM and white space) a '{'.
 [[nodiscard]] std::optional<ProjectFormat> projectFormatOf(std::string_view bytes);
@@ -96,5 +104,18 @@ struct ProjectError
 // REQ-014-03, 07, 20: the format by the content; every field, size and
 // index is checked.
 [[nodiscard]] tl::expected<Project, ProjectError> readProject(std::string_view bytes);
+
+// REQ-014-07, 09, 20: readProject on a file; an older version is converted
+// in memory. The file's bytes are let go before the tree is converted.
+[[nodiscard]] tl::expected<LoadedProject, ProjectError>
+loadProject(const std::filesystem::path& path);
+
+// REQ-014-08: written to "<path>.tmp" in the same folder, flushed, then
+// renamed over <path>; on a failure the .tmp is removed and the old file is
+// left as it was (CannotWrite).
+[[nodiscard]] tl::expected<void, ProjectError> saveProject(const Project& project,
+                                                           const std::filesystem::path& path,
+                                                           std::string_view appVersion,
+                                                           ProjectFormat format);
 
 } // namespace fem::io
