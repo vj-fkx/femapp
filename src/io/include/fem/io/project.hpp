@@ -1,0 +1,100 @@
+#pragma once
+
+// Feature 014 (design §4, §5.1; ADR 0012, 0013): the project file: the
+// drawing, the model document, the meshes and the results, as one tree in
+// either of two formats: the default binary `.femapp`, or the readable text
+// `.femapp.json`.
+
+#include <fem/core/mesh.hpp>
+#include <fem/geom/drawing.hpp>
+#include <fem/mesher/line_mesher.hpp>
+#include <fem/setup/analysis.hpp>
+#include <fem/setup/document.hpp>
+
+#include <nlohmann/json.hpp>
+#include <tl/expected.hpp>
+
+#include <cstddef>
+#include <cstdint>
+#include <memory>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace fem::io {
+
+// One for both formats (REQ-014-09).
+inline constexpr int kProjectFormatVersion = 1;
+
+// REQ-014-04, 19: the default binary file and the readable text one.
+enum class ProjectFormat : std::uint8_t { Binary, Text };
+
+// One saved mesh: the current one, or one a result was analysed on.
+struct ProjectMesh
+{
+    std::shared_ptr<const core::Mesh> mesh;
+    std::shared_ptr<const mesher::LineMeshMap> map; // null: imported
+};
+
+struct ProjectResult
+{
+    setup::AnalysisResult result; // result.mesh is one of Project::meshes
+    bool current = false;         // REQ-014-03
+};
+
+// REQ-014-02: what the program had.
+// NOLINTNEXTLINE(bugprone-exception-escape): moving the drawing can only fail to allocate.
+struct Project
+{
+    geom::Drawing drawing;
+    setup::Document document;
+    std::vector<ProjectMesh> meshes;  // each once, by pointer
+    std::optional<std::size_t> mesh;  // the current one, in meshes
+    std::uint64_t meshGeneration = 0; // REQ-010-13: picks stay valid
+    bool meshCurrent = false;         // MESH of the drawing as it is
+    std::vector<ProjectResult> results;
+    nlohmann::json view = nlohmann::json::object(); // the app's (REQ-014-12)
+};
+
+// REQ-014-07: why a file could not be read or written; the app words the
+// message.
+struct ProjectError
+{
+    enum class Kind : std::uint8_t {
+        CannotOpen,
+        CannotWrite,
+        UnknownFormat, // neither the binary signature nor a JSON object
+        Corrupted,     // binary: truncated, a CRC mismatch, a malformed tree
+        InvalidJson,   // text: a syntax error
+        MissingField,
+        WrongType,
+        InvalidBlob,
+        Inconsistent,
+        NewerFormat
+    };
+    Kind kind = Kind::InvalidJson;
+    // A pointer in the tree, "/results/2/data/beams", the same in both
+    // formats; or "byte 1234" (binary) or "line 3, column 7" (text).
+    std::string where;
+    std::string detail; // English
+    int version = 0;    // NewerFormat: the version needed
+};
+
+// REQ-014-20: by the content, not the extension: the binary signature, or
+// (after an optional UTF-8 BOM and white space) a '{'.
+[[nodiscard]] std::optional<ProjectFormat> projectFormatOf(std::string_view bytes);
+
+// REQ-014-02, 04, 19: the whole project. Writing is total: a Project in
+// memory is always valid. The keys are sorted and the items, entities and
+// results go in the order of their ids, so the same project always gives
+// the same file (AC-1), and a file converted to the other format and back
+// gives the same file again (AC-12).
+[[nodiscard]] std::string writeProject(const Project& project, std::string_view appVersion,
+                                       ProjectFormat format = ProjectFormat::Binary);
+
+// REQ-014-03, 07, 20: the format by the content; every field, size and
+// index is checked.
+[[nodiscard]] tl::expected<Project, ProjectError> readProject(std::string_view bytes);
+
+} // namespace fem::io

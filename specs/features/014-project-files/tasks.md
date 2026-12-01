@@ -256,7 +256,7 @@ Regras:
     bits, e a árvore lida é igual à do auxiliar `throughText`. Os erros de
     sintaxe são conferidos em 4 casos. Suíte local verde; clang-tidy e
     g++ 13 `-O2 -Werror` limpos.
-- [ ] **T12** `writeProject` e `readProject` inteiros, e a medição:
+- [x] **T12** `writeProject` e `readProject` inteiros, e a medição:
   - a árvore: `units`, `drawing`, `document`, as malhas, a atual com
     geração e `current`, os resultados com `current` e a `view` opaca; no
     texto, também `format`, `formatVersion` e `writtenBy`;
@@ -281,6 +281,32 @@ Regras:
   únicos do design §10 antes de seguir.** Arquivos: `project.hpp/.cpp`,
   `test_project_file.cpp`, `tests/perf/bench_project_file.cpp`,
   `tests/CMakeLists.txt`. Cobre: 02, 03, 04, 19, 20, N01, N02.
+  *Feito:* `writeProject` monta uma árvore só; o binário a grava com o
+  `writtenBy` no cabeçalho, e o texto acrescenta `format`, `formatVersion` e
+  `writtenBy` à raiz.
+  - **Leitura:** o `readProject` detecta o formato e converte os erros do
+    binário (`Corrupted`, `NewerFormat`) e do texto (`InvalidJson`, com
+    "line L, column C") em `ProjectError`.
+  - **Versão:** um `static_assert` garante uma versão só para os dois
+    formatos.
+  - **Testes** (`test_project_file.cpp`), nos dois formatos:
+    - salvar, ler e salvar de novo dá o mesmo arquivo;
+    - binário → texto → binário dá o primeiro arquivo;
+    - a detecção com BOM e espaços, e 7 conteúdos que não são projeto;
+    - as mesmas incoerências, com o mesmo ponteiro;
+    - binário truncado e versão 2 nos dois formatos.
+  - **Medição** (Release, máquina do mantenedor, melhor de 3):
+
+    | Caso | Formato | Tamanho | Salvar | Abrir | Limite |
+    |------|---------|---------|--------|-------|--------|
+    | N01: 10⁵ trechos e 1 053 696 Tet4 | binário | 42,5 MB | 0,33 s | 0,45 s | 5 s |
+    | N01 | texto (1 vez) | 76,8 MB | 1,72 s | 2,37 s | nenhum |
+    | N02: pórtico, 186 705 elementos e o resultado | binário | 251,4 MB | 0,95 s | 1,04 s | 2 s |
+    | N02 | texto (1 vez) | 412,1 MB | 8,72 s | 13,18 s | nenhum |
+
+    O binário cumpre os limites com folga, então a tabela de valores únicos
+    do design §10 não foi necessária. Suíte local verde; clang-tidy e g++ 13
+    `-O2 -Werror` limpos.
 - [ ] **T13** Os arquivos e as versões:
   - `loadProject`, que devolve o `LoadedProject` com o formato e libera o
     buffer do arquivo depois de montar a árvore;

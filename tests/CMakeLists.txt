@@ -106,6 +106,7 @@ femapp_add_test(io SOURCES
     test_gmsh_reader.cpp
     test_json_codec.cpp
     test_json_dependency.cpp
+    test_project_file.cpp
     test_project_mesh.cpp
     test_project_model.cpp
     test_project_results.cpp
@@ -179,6 +180,12 @@ femapp_set_warnings(bench_gmsh_read)
 add_executable(bench_mesh_scene perf/bench_mesh_scene.cpp)
 target_link_libraries(bench_mesh_scene PRIVATE fem::io fem::render)
 femapp_set_warnings(bench_mesh_scene)
+
+# NFR-014-01, 02: saving and opening a project, run by hand on a Release
+# build.
+add_executable(bench_project_file perf/bench_project_file.cpp)
+target_link_libraries(bench_project_file PRIVATE fem::io)
+femapp_set_warnings(bench_project_file)
 
 # NFR-005-01: object snap benchmark, run by hand on a Release build.
 add_executable(bench_drafting perf/bench_drafting.cpp)

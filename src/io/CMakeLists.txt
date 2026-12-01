@@ -13,6 +13,7 @@ femapp_add_module(io
         gmsh_reader.cpp
         json_codec.cpp
         json_codec.hpp
+        project.cpp
         project_model.cpp
         project_model.hpp
         project_results.cpp
