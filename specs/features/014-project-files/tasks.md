@@ -182,7 +182,7 @@ Regras:
   contagem das vigas (`has`) passou a ser lida pelo próprio blob. Suíte
   local: 613 testes verdes; clang-tidy e g++ 13 `-O2 -Werror` limpos nos
   arquivos alterados.
-- [ ] **T09** [P] O CRC32 (design §5.1.2): o polinômio do zlib, por fatias
+- [x] **T09** [P] O CRC32 (design §5.1.2): o polinômio do zlib, por fatias
   de 8 bytes, com as tabelas geradas em tempo de compilação, e uma função
   que continua um CRC já começado.
 
@@ -190,6 +190,12 @@ Regras:
   alinhamentos diferentes iguais ao cálculo byte a byte; um buffer de
   1 MB em pedaços igual a ele inteiro. Arquivos: `crc32.hpp/.cpp`,
   `test_crc32.cpp`. Cobre: 04.
+  *Feito:* `detail::crc32(bytes, crc = 0)`; passar o resultado anterior
+  continua o cálculo. Os bytes são combinados um a um, então o valor não
+  depende da ordem dos bytes da máquina nem do alinhamento. O teste compara
+  com a definição bit a bit em 8 alinhamentos e tamanhos 0 a 17, e com
+  1 MB cortado em pedaços desiguais. Suíte local verde; clang-tidy e g++ 13
+  `-O2 -Werror` limpos.
 - [ ] **T10** O formato binário (design §5.1.2):
   - `encodeBinary(tree, writtenBy)`: o cabeçalho, a árvore em pré-ordem
     com as etiquetas 0 a 9, os blocos alinhados a 8 e os três CRC;
