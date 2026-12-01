@@ -196,7 +196,7 @@ Regras:
   com a definição bit a bit em 8 alinhamentos e tamanhos 0 a 17, e com
   1 MB cortado em pedaços desiguais. Suíte local verde; clang-tidy e g++ 13
   `-O2 -Werror` limpos.
-- [ ] **T10** O formato binário (design §5.1.2):
+- [x] **T10** O formato binário (design §5.1.2):
   - `encodeBinary(tree, writtenBy)`: o cabeçalho, a árvore em pré-ordem
     com as etiquetas 0 a 9, os blocos alinhados a 8 e os três CRC;
   - `decodeBinary(bytes)`: as conferências na ordem do design (assinatura,
@@ -215,6 +215,21 @@ Regras:
 
   Arquivos: `binary_format.hpp/.cpp`, `test_binary_format.cpp`. Cobre: 04,
   07.
+  *Feito:* `encodeBinary` e `decodeBinary` ficam em `fem::io::detail`, com
+  um `BinaryError` próprio (`UnknownFormat`, `Corrupted`, `NewerFormat`),
+  que a T12 traduz para o `ProjectError`. Também há
+  `hasBinarySignature`, para a detecção do formato.
+  - **Escrita:** os blobs são copiados uma vez só, direto para o arquivo, e o
+    CRC deles vai sendo continuado.
+  - **Cabeçalho:** o enchimento depois do `writtenBy` faz o cabeçalho ter
+    tamanho múltiplo de 8. Esse enchimento e o do fim da árvore têm de ser
+    zeros, e o `treeSize` e o `blobsSize` incluem o próprio enchimento.
+  - **Leitura:** recusa como `Corrupted` também a versão 0, uma chave
+    repetida num objeto, bytes depois do último blob e contagens maiores que
+    o resto da árvore. Essa última conferência evita alocar memória à toa.
+  - **Profundidade:** a raiz tem profundidade 1, e 64 níveis são aceitos.
+  - **Testes:** 8 casos e 214 verificações. Suíte local verde; clang-tidy e
+    g++ 13 `-O2 -Werror` limpos.
 - [ ] **T11** [P] O formato de texto (design §5.1.3):
   - `writeText(tree)`, em fluxo: 2 espaços por nível, chaves ordenadas,
     blobs como arrays de 8 números por linha, todo número pelo `dump` do

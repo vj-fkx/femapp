@@ -4,6 +4,8 @@ find_package(nlohmann_json CONFIG REQUIRED)
 
 femapp_add_module(io
     SOURCES
+        binary_format.cpp
+        binary_format.hpp
         crc32.cpp
         crc32.hpp
         gmsh_cursor.cpp
