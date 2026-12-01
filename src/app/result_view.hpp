@@ -127,6 +127,9 @@ public:
 
     // REQ-012-04: the result chosen in the Results dock (and its mode).
     void showResult(setup::ItemId item, int mode);
+    // REQ-014-12: the result chosen and its mode, for the view saved.
+    [[nodiscard]] std::optional<setup::ItemId> chosenItem() const noexcept { return m_item; }
+    [[nodiscard]] int chosenMode() const noexcept { return m_mode; }
 
     void setSettings(const ResultDisplaySettings& settings);
     [[nodiscard]] const ResultDisplaySettings& settings() const noexcept { return m_settings; }

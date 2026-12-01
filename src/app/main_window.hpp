@@ -3,6 +3,7 @@
 #include "check_issues.hpp"
 #include "fields.hpp"
 #include "symbol_builder.hpp"
+#include "view_state.hpp"
 
 #include <fem/render/display_options.hpp>
 #include <fem/setup/analysis.hpp>
@@ -14,6 +15,7 @@
 #include <QString>
 #include <QStringList>
 
+#include <array>
 #include <cstddef>
 #include <memory>
 #include <vector>
@@ -70,6 +72,12 @@ public:
 
     // Smoke test: messages go to the standard output instead of dialogs.
     void setQuietMessages(bool quiet) noexcept { m_quietMessages = quiet; }
+
+    // REQ-014-12: the view saved with the project, and put back on opening
+    // it, after the scene: the camera, the display options and their menu
+    // items, and the result chosen, when it still exists.
+    [[nodiscard]] ViewState viewState() const;
+    void applyViewState(const ViewState& state);
 
 public slots:
     // REQ-004-01 to 03: imports a .msh file in the background.
@@ -145,8 +153,18 @@ private:
     void analysisCaseFinished(const setup::CaseOutcome& outcome);
     void analysisFinished(bool cancelled);
 
+    // The View menu's items checked from the viewport's state (REQ-014-12).
+    void syncViewActions();
+
     QPointer<render::Viewport> m_viewport;
     QList<QAction*> m_viewActions;
+    QAction* m_orthographicAction = nullptr;
+    std::array<QAction*, 3> m_displayActions{};
+    std::array<QAction*, 2> m_colorActions{};
+    std::array<QAction*, 4> m_dimensionActions{};
+    QAction* m_nodesAction = nullptr;
+    QAction* m_gridAction = nullptr;
+    QAction* m_axesAction = nullptr;
     MeshImport* m_import = nullptr;
     QAction* m_importAction = nullptr;
     QProgressBar* m_progress = nullptr;

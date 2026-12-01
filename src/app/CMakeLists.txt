@@ -57,6 +57,8 @@ qt_add_executable(femapp WIN32 MACOSX_BUNDLE
     symbol_builder.hpp
     thin_walled_table.cpp
     thin_walled_table.hpp
+    view_state.cpp
+    view_state.hpp
     main_window.hpp
     mesh_import.cpp
     mesh_import.hpp)

@@ -209,6 +209,7 @@ void MainWindow::createViewMenu()
                                           : render::Projection::Perspective);
     });
     m_viewActions.append(orthographic);
+    m_orthographicAction = orthographic;
 
     // REQ-002-18
     QAction* fitAll = viewMenu->addAction(tr("Fit &All"), m_viewport, &render::Viewport::fitAll);
@@ -231,7 +232,8 @@ void MainWindow::createViewMenu()
         {.text = tr("&Shaded"), .mode = render::DisplayMode::Shaded},
         {.text = tr("&Wireframe"), .mode = render::DisplayMode::Wireframe},
     }};
-    for (const DisplayEntry& entry : displayModes) {
+    for (std::size_t k = 0; k < displayModes.size(); ++k) {
+        const DisplayEntry& entry = displayModes.at(k);
         const render::DisplayMode mode = entry.mode;
         QAction* action = displayMenu->addAction(
             entry.text, m_viewport, [this, mode] { m_viewport->setDisplayMode(mode); });
@@ -239,6 +241,7 @@ void MainWindow::createViewMenu()
         action->setChecked(mode == m_viewport->displayOptions().mode);
         displayGroup->addAction(action);
         m_viewActions.append(action);
+        m_displayActions.at(k) = action;
     }
 
     // REQ-004-14: colors.
@@ -254,7 +257,8 @@ void MainWindow::createViewMenu()
         {.text = tr("By &Dimension"), .mode = render::ColorMode::ByDimension},
         {.text = tr("By &Group"), .mode = render::ColorMode::ByGroup},
     }};
-    for (const ColorEntry& entry : colorModes) {
+    for (std::size_t k = 0; k < colorModes.size(); ++k) {
+        const ColorEntry& entry = colorModes.at(k);
         const render::ColorMode mode = entry.mode;
         QAction* action = colorMenu->addAction(entry.text, m_viewport,
                                                [this, mode] { m_viewport->setColorMode(mode); });
@@ -262,6 +266,7 @@ void MainWindow::createViewMenu()
         action->setChecked(mode == m_viewport->displayOptions().color);
         colorGroup->addAction(action);
         m_viewActions.append(action);
+        m_colorActions.at(k) = action;
     }
 
     // REQ-004-16: visibility per dimension.
@@ -277,6 +282,7 @@ void MainWindow::createViewMenu()
             m_viewport->setDimensionVisible(dimension, visible);
         });
         m_viewActions.append(action);
+        m_dimensionActions.at(static_cast<std::size_t>(dimension)) = action;
     }
 
     // REQ-004-34
@@ -285,6 +291,7 @@ void MainWindow::createViewMenu()
     nodes->setChecked(m_viewport->displayOptions().showNodes);
     connect(nodes, &QAction::toggled, m_viewport, &render::Viewport::setNodesShown);
     m_viewActions.append(nodes);
+    m_nodesAction = nodes;
 
     // REQ-004-37, 39: the viewport may refuse (empty selection) or turn it off
     // by itself (selection emptied), so the action follows it.
@@ -307,12 +314,14 @@ void MainWindow::createViewMenu()
     grid->setShortcut(QKeySequence(Qt::Key_F7));
     connect(grid, &QAction::toggled, m_viewport, &render::Viewport::setGridVisible);
     m_viewActions.append(grid);
+    m_gridAction = grid;
 
     QAction* axes = viewMenu->addAction(tr("A&xes"));
     axes->setCheckable(true);
     axes->setChecked(m_viewport->isAxesVisible());
     connect(axes, &QAction::toggled, m_viewport, &render::Viewport::setAxesVisible);
     m_viewActions.append(axes);
+    m_axesAction = axes;
 
     // REQ-012-01: the result in place of the mesh.
     viewMenu->addSeparator();
@@ -979,6 +988,70 @@ void MainWindow::createResultDisplay()
             [this](const render::ResultPick& pick) { m_resultView->setQuery(pick); });
     connect(m_viewport, &render::Viewport::resultPickMissed, this,
             [this] { m_resultView->setQuery(std::nullopt); });
+}
+
+ViewState MainWindow::viewState() const
+{
+    ViewState state;
+    if (m_viewport) {
+        readViewport(*m_viewport, state);
+    }
+    if (m_resultView != nullptr) {
+        state.resultsShown = m_resultView->isShown();
+        state.result = m_resultView->chosenItem();
+        state.mode = m_resultView->chosenMode();
+        state.settings = m_resultView->settings();
+    }
+    state.sectionsShown = m_showSectionsAction != nullptr && m_showSectionsAction->isChecked();
+    return state;
+}
+
+void MainWindow::applyViewState(const ViewState& state)
+{
+    if (m_viewport) {
+        applyToViewport(state, *m_viewport);
+        syncViewActions();
+    }
+    if (m_resultView == nullptr) {
+        return;
+    }
+    m_resultBar->setSettings(state.settings);
+    m_resultView->setSettings(state.settings);
+    if (state.result && m_model->results().find(*state.result) != nullptr) {
+        m_results->showItem(*state.result, state.mode);
+    }
+    if (m_showSectionsAction != nullptr) {
+        m_showSectionsAction->setChecked(state.sectionsShown);
+    }
+    // Refused when the result chosen is gone.
+    m_resultView->setShown(state.resultsShown);
+}
+
+void MainWindow::syncViewActions()
+{
+    const auto check = [](QAction* action, bool on) {
+        if (action != nullptr) {
+            const QSignalBlocker block(action);
+            action->setChecked(on);
+        }
+    };
+    const render::DisplayOptions& options = m_viewport->displayOptions();
+    check(m_orthographicAction, m_viewport->projection() == render::Projection::Orthographic);
+    const std::array displayModes{render::DisplayMode::ShadedWithEdges, render::DisplayMode::Shaded,
+                                  render::DisplayMode::Wireframe};
+    for (std::size_t k = 0; k < displayModes.size(); ++k) {
+        check(m_displayActions.at(k), options.mode == displayModes.at(k));
+    }
+    const std::array colorModes{render::ColorMode::ByDimension, render::ColorMode::ByGroup};
+    for (std::size_t k = 0; k < colorModes.size(); ++k) {
+        check(m_colorActions.at(k), options.color == colorModes.at(k));
+    }
+    for (std::size_t k = 0; k < m_dimensionActions.size(); ++k) {
+        check(m_dimensionActions.at(k), options.dimensionVisible.at(k));
+    }
+    check(m_nodesAction, options.showNodes);
+    check(m_gridAction, m_viewport->isGridVisible());
+    check(m_axesAction, m_viewport->isAxesVisible());
 }
 
 void MainWindow::showLocalAxes(AxesShown shown)

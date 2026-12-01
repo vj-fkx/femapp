@@ -27,8 +27,10 @@ class ResultsPanel : public QWidget
 public:
     explicit ResultsPanel(ModelController* controller, QWidget* parent = nullptr);
 
-    // Shows the result of an item, if it has one.
-    void showItem(setup::ItemId item);
+    // Shows the result of an item, if it has one, and its mode `mode` when
+    // it has that mode (-1: the mode stays); tells resultChosen either way
+    // (REQ-014-12).
+    void showItem(setup::ItemId item, int mode = -1);
 
 signals:
     // REQ-011-15: the nodes or elements of the rows selected.

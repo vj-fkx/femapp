@@ -379,7 +379,7 @@ Regras:
 
 ## Fase 3 — Integração (`app`)
 
-- [ ] **T15** A vista (design §5.5):
+- [x] **T15** A vista (design §5.5):
   - `ViewState` com a câmera, a exibição, os resultados e
     `ResultDisplaySettings`;
   - `toJson` e `viewStateFrom`, em que uma chave faltando assume o padrão;
@@ -388,6 +388,21 @@ Regras:
   Testes: a ida e volta, o JSON parcial e a câmera aplicada ao viewport
   (offscreen). Arquivos: `view_state.hpp/.cpp`, `main_window.*`,
   `test_view_state.cpp`. Cobre: 12.
+  *Feito:* `view_state.hpp/.cpp` com o JSON da câmera, da exibição e dos
+  resultados (enumerações por nome), e `readViewport` / `applyToViewport`
+  para a parte do viewport.
+  - **`MainWindow`:** `viewState()` e `applyViewState()`. Esta aplica a vista
+    ao viewport, acerta as marcas do menu View, as opções da barra de
+    resultados, o resultado escolhido e o modo (pelo `ResultsPanel`, se o
+    resultado ainda existe), as seções e a exibição do resultado.
+  - **Apoio:** `ResultView::chosenItem()` e `chosenMode()`, e
+    `ResultsPanel::showItem(item, mode)`, que também avisa a escolha.
+  - **Testes** (`test_app_widgets`, offscreen): a ida e volta bit a bit,
+    também pelo texto; o JSON vazio, parcial, com tipos e nomes errados; a
+    vista aplicada a um `Viewport` e lida de volta.
+  - **Não verificado aqui:** o `applyViewState` com a janela inteira, que
+    não tem teste unitário. Ele é exercitado na abertura (T18 a T20) e no
+    roteiro manual.
 - [ ] **T16** [P] `ProjectSession` (design §5.7):
   - o caminho e o formato, `isModified` (o ponto limpo do `QUndoStack` ou
     o marcador), `markChanged`, `saved(path, format)`,

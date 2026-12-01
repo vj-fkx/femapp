@@ -124,12 +124,17 @@ ResultsPanel::ResultsPanel(ModelController* controller, QWidget* parent)
     refresh();
 }
 
-void ResultsPanel::showItem(setup::ItemId item)
+void ResultsPanel::showItem(setup::ItemId item, int mode)
 {
     const int at = m_cases->findData(QVariant::fromValue(static_cast<quint64>(item)));
-    if (at >= 0) {
-        m_cases->setCurrentIndex(at);
+    if (at < 0) {
+        return;
     }
+    m_cases->setCurrentIndex(at);
+    if (mode >= 0 && mode < m_modes->count()) {
+        m_modes->setCurrentIndex(mode);
+    }
+    emitChosen();
 }
 
 void ResultsPanel::refresh()
