@@ -17,6 +17,8 @@ femapp_add_module(io
         project_model.hpp
         project_results.cpp
         project_results.hpp
+        text_format.cpp
+        text_format.hpp
     PUBLIC_DEPS
         fem::core
         fem::geom

@@ -230,7 +230,7 @@ Regras:
   - **Profundidade:** a raiz tem profundidade 1, e 64 níveis são aceitos.
   - **Testes:** 8 casos e 214 verificações. Suíte local verde; clang-tidy e
     g++ 13 `-O2 -Werror` limpos.
-- [ ] **T11** [P] O formato de texto (design §5.1.3):
+- [x] **T11** [P] O formato de texto (design §5.1.3):
   - `writeText(tree)`, em fluxo: 2 espaços por nível, chaves ordenadas,
     blobs como arrays de 8 números por linha, todo número pelo `dump` do
     nlohmann e os não finitos dos blobs como strings;
@@ -242,6 +242,20 @@ Regras:
   bits); o texto esperado de uma árvore pequena, caractere a caractere;
   os não finitos; um JSON inválido com a linha e a coluna. Arquivos:
   `text_format.hpp/.cpp`, `test_text_format.cpp`. Cobre: 07, 19.
+  *Feito:* `writeText` e `readText` ficam em `fem::io::detail`, e o
+  `readText` devolve um `TextError` com a linha, a coluna (em bytes, a
+  partir de 1) e a mensagem do nlohmann.
+  - **Arrays e objetos comuns:** saem como no `dump(2)`, um item por linha.
+  - **Blobs:** 8 números por linha; as linhas seguintes ficam um nível mais
+    para dentro.
+  - **Fim do arquivo:** o texto termina com uma quebra de linha.
+  - **Posição do erro:** a linha e a coluna são calculadas a partir do
+    `byte` da exceção do nlohmann, que só é capturada ali.
+  - **Testes:** o texto de uma árvore pequena é conferido caractere a
+    caractere. Na ida e volta, os blobs dos 5 tipos voltam com os mesmos
+    bits, e a árvore lida é igual à do auxiliar `throughText`. Os erros de
+    sintaxe são conferidos em 4 casos. Suíte local verde; clang-tidy e
+    g++ 13 `-O2 -Werror` limpos.
 - [ ] **T12** `writeProject` e `readProject` inteiros, e a medição:
   - a árvore: `units`, `drawing`, `document`, as malhas, a atual com
     geração e `current`, os resultados com `current` e a `view` opaca; no
