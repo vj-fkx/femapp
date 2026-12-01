@@ -22,6 +22,7 @@ femapp_add_module(io
         project_results.hpp
         text_format.cpp
         text_format.hpp
+        vtu_export.cpp
     PUBLIC_DEPS
         fem::core
         fem::geom

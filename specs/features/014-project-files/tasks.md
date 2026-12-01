@@ -346,7 +346,7 @@ Regras:
       arquivo aberto por outro programa (Windows) ou a pasta só de leitura
       (Linux e macOS, pulado como root) deixa o arquivo anterior igual
       byte a byte.
-- [ ] **T14** [P] A exportação VTU (design §5.6):
+- [x] **T14** [P] A exportação VTU (design §5.6):
   - a tabela Gmsh → VTK com as permutações (Tet10, Hex20, Wedge15, Hex27);
   - as ordens acima de 2 como a célula linear, com aviso;
   - `DataArray` binário com cabeçalho UInt64 (o base64 do `json_codec`);
@@ -363,6 +363,19 @@ Regras:
 
   Arquivos: `vtu_export.hpp/.cpp`, `test_vtu_export.cpp`. Cobre: 15, 16,
   17.
+  *Feito:* `exportVtu` e `detail::vtkCellOf`; os arquivos são gravados um a
+  um como `.tmp` e renomeados juntos no fim.
+  - **Ajuste aprovado** (design §12, item 6): Wedge18 → 32, Pyramid13 → 27
+    e Pyramid14 → 27 sem o centro da base, com aviso.
+  - **Testes** (com um leitor mínimo de XML no teste):
+    - a ordem dos nós dos 90 tipos, conferida pelas coordenadas de
+      referência do Gmsh contra as arestas e faces de cada célula VTK;
+    - o `all_types.msh` dá os tipos certos e um aviso por tipo reduzido;
+    - o pórtico, com um resultado linear, um de segunda ordem e uma
+      flambagem de 3 modos, dá 5 `.vtu` e o `.pvd`, com os nomes, as
+      unidades e os valores do `core` em bits;
+    - um `.tmp` impossível no meio não deixa nenhum arquivo.
+  - Suíte local verde (643); clang-tidy e g++ 13 `-O2 -Werror` limpos.
 
 ## Fase 3 — Integração (`app`)
 

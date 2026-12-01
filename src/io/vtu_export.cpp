@@ -1,0 +1,628 @@
+#include "json_codec.hpp"
+
+#include <fem/core/beam_result.hpp>
+#include <fem/io/vtu_export.hpp>
+
+#include <Eigen/Core>
+#include <algorithm>
+#include <array>
+#include <bit>
+#include <cerrno>
+#include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <cstdio>
+#include <cstring>
+#include <fstream>
+#include <ios>
+#include <numeric>
+#include <optional>
+#include <span>
+#include <string>
+#include <string_view>
+#include <system_error>
+#include <type_traits>
+#include <utility>
+#include <variant>
+#include <vector>
+
+namespace fem::io {
+
+namespace detail {
+
+namespace {
+
+std::vector<int> firstNodes(int count)
+{
+    std::vector<int> nodes(static_cast<std::size_t>(count));
+    std::iota(nodes.begin(), nodes.end(), 0);
+    return nodes;
+}
+
+// The VTK cell types (vtkCellType.h).
+constexpr std::uint8_t kVtkVertex = 1;
+constexpr std::uint8_t kVtkLine = 3;
+constexpr std::uint8_t kVtkTriangle = 5;
+constexpr std::uint8_t kVtkQuad = 9;
+constexpr std::uint8_t kVtkTetra = 10;
+constexpr std::uint8_t kVtkHexahedron = 12;
+constexpr std::uint8_t kVtkWedge = 13;
+constexpr std::uint8_t kVtkPyramid = 14;
+constexpr std::uint8_t kVtkQuadraticEdge = 21;
+constexpr std::uint8_t kVtkQuadraticTriangle = 22;
+constexpr std::uint8_t kVtkQuadraticQuad = 23;
+constexpr std::uint8_t kVtkQuadraticTetra = 24;
+constexpr std::uint8_t kVtkQuadraticHexahedron = 25;
+constexpr std::uint8_t kVtkQuadraticWedge = 26;
+constexpr std::uint8_t kVtkQuadraticPyramid = 27;
+constexpr std::uint8_t kVtkBiquadraticQuad = 28;
+constexpr std::uint8_t kVtkTriquadraticHexahedron = 29;
+constexpr std::uint8_t kVtkBiquadraticQuadraticWedge = 32;
+
+// For each VTK node, the Gmsh node. The vertices are the same in both; the
+// nodes on the edges and faces follow each one's list of edges and faces.
+// VTK edges (0,1) (1,2) (2,3) (3,0) (4,5) (5,6) (6,7) (7,4) (0,4) (1,5)
+// (2,6) (3,7); Gmsh's (0,1) (0,3) (0,4) (1,2) (1,5) (2,3) (2,6) (3,7) (4,5)
+// (4,7) (5,6) (6,7).
+constexpr std::array<int, 20> kHex20{0,  1, 2,  3,  4,  5,  6,  7,  8,  11,
+                                     13, 9, 16, 18, 19, 17, 10, 12, 14, 15};
+// Then the faces: VTK x-, x+, y-, y+, z-, z+; Gmsh z-, y-, x-, x+, y+, z+.
+constexpr std::array<int, 27> kHex27{0,  1,  2,  3,  4,  5,  6,  7,  8,  11, 13, 9,  16, 18,
+                                     19, 17, 10, 12, 14, 15, 22, 23, 21, 24, 20, 25, 26};
+// VTK edges (0,1) (1,2) (2,0) (3,4) (4,5) (5,3) (0,3) (1,4) (2,5); Gmsh's
+// (0,1) (0,2) (0,3) (1,2) (1,4) (2,5) (3,4) (3,5) (4,5).
+constexpr std::array<int, 15> kWedge15{0, 1, 2, 3, 4, 5, 6, 9, 7, 12, 14, 13, 8, 10, 11};
+// Then the quadrilateral faces: VTK (0,1,4,3) (1,2,5,4) (2,0,3,5); Gmsh
+// (0,1,4,3) (0,2,5,3) (1,2,5,4).
+constexpr std::array<int, 18> kWedge18{0,  1,  2,  3, 4,  5,  6,  9,  7,
+                                       12, 14, 13, 8, 10, 11, 15, 17, 16};
+// VTK edges (0,1) (1,2) (2,3) (3,0) (0,4) (1,4) (2,4) (3,4); Gmsh's (0,1)
+// (0,3) (0,4) (1,2) (1,4) (2,3) (2,4) (3,4).
+constexpr std::array<int, 13> kPyramid13{0, 1, 2, 3, 4, 5, 8, 10, 6, 7, 9, 11, 12};
+
+template <std::size_t N>
+std::vector<int> nodesOf(const std::array<int, N>& table)
+{
+    return {table.begin(), table.end()};
+}
+
+std::uint8_t linearCellOf(core::ElementFamily family)
+{
+    switch (family) {
+    case core::ElementFamily::Point:
+        return kVtkVertex;
+    case core::ElementFamily::Line:
+        return kVtkLine;
+    case core::ElementFamily::Triangle:
+        return kVtkTriangle;
+    case core::ElementFamily::Quadrilateral:
+        return kVtkQuad;
+    case core::ElementFamily::Tetrahedron:
+        return kVtkTetra;
+    case core::ElementFamily::Hexahedron:
+        return kVtkHexahedron;
+    case core::ElementFamily::Wedge:
+        return kVtkWedge;
+    case core::ElementFamily::Pyramid:
+        return kVtkPyramid;
+    }
+    return kVtkVertex;
+}
+
+} // namespace
+
+VtkCell vtkCellOf(core::ElementType type)
+{
+    using T = core::ElementType;
+    const core::ElementTypeInfo& info = core::elementTypeInfo(type);
+    switch (type) {
+    case T::Line3:
+        return {.type = kVtkQuadraticEdge, .nodes = firstNodes(3), .reduced = false};
+    case T::Tri6:
+        return {.type = kVtkQuadraticTriangle, .nodes = firstNodes(6), .reduced = false};
+    case T::Quad8:
+        return {.type = kVtkQuadraticQuad, .nodes = firstNodes(8), .reduced = false};
+    case T::Quad9:
+        return {.type = kVtkBiquadraticQuad, .nodes = firstNodes(9), .reduced = false};
+    case T::Tet10:
+        // VTK's edges (1,3) and (2,3) are Gmsh's 9 and 8.
+        return {
+            .type = kVtkQuadraticTetra, .nodes = {0, 1, 2, 3, 4, 5, 6, 7, 9, 8}, .reduced = false};
+    case T::Hex20:
+        return {.type = kVtkQuadraticHexahedron, .nodes = nodesOf(kHex20), .reduced = false};
+    case T::Hex27:
+        return {.type = kVtkTriquadraticHexahedron, .nodes = nodesOf(kHex27), .reduced = false};
+    case T::Wedge15:
+        return {.type = kVtkQuadraticWedge, .nodes = nodesOf(kWedge15), .reduced = false};
+    case T::Wedge18:
+        return {
+            .type = kVtkBiquadraticQuadraticWedge, .nodes = nodesOf(kWedge18), .reduced = false};
+    case T::Pyramid13:
+        return {.type = kVtkQuadraticPyramid, .nodes = nodesOf(kPyramid13), .reduced = false};
+    case T::Pyramid14:
+        return {.type = kVtkQuadraticPyramid, .nodes = nodesOf(kPyramid13), .reduced = true};
+    default:
+        break;
+    }
+    // The linear types, and the vertices of those above order 2.
+    return {.type = linearCellOf(info.family),
+            .nodes = firstNodes(info.vertexCount),
+            .reduced = info.order > 1};
+}
+
+} // namespace detail
+
+namespace {
+
+static_assert(std::endian::native == std::endian::little,
+              "the DataArrays are written as the memory holds them");
+
+// --- XML ------------------------------------------------------------------------
+
+std::string escaped(std::string_view text)
+{
+    std::string out;
+    out.reserve(text.size());
+    for (const char c : text) {
+        switch (c) {
+        case '&':
+            out += "&amp;";
+            break;
+        case '<':
+            out += "&lt;";
+            break;
+        case '>':
+            out += "&gt;";
+            break;
+        case '"':
+            out += "&quot;";
+            break;
+        default:
+            out += c;
+        }
+    }
+    return out;
+}
+
+// A DataArray in format="binary": the base64 of a UInt64 with the number of
+// bytes, then the bytes.
+template <typename T>
+void dataArray(std::string& xml, std::string_view type, std::string_view name, int components,
+               std::span<const T> values)
+{
+    static_assert(std::is_arithmetic_v<T>);
+    const std::uint64_t size = values.size_bytes();
+    std::vector<std::uint8_t> bytes(sizeof size + values.size_bytes());
+    std::memcpy(bytes.data(), &size, sizeof size);
+    if (!values.empty()) {
+        std::memcpy(bytes.data() + sizeof size, values.data(), values.size_bytes());
+    }
+    xml += "        <DataArray type=\"";
+    xml += type;
+    xml += "\" Name=\"";
+    xml += escaped(name);
+    xml += "\" NumberOfComponents=\"" + std::to_string(components) + "\" format=\"binary\">\n";
+    xml += "          ";
+    xml += detail::encodeBase64(bytes);
+    xml += "\n        </DataArray>\n";
+}
+
+// A one-value string of the field data, in VTK's ascii form: the character
+// codes and a 0.
+void stringArray(std::string& xml, std::string_view name, std::string_view value)
+{
+    xml += R"(      <DataArray type="String" Name=")";
+    xml += escaped(name);
+    xml += "\" NumberOfTuples=\"1\" format=\"ascii\">\n        ";
+    for (const char c : value) {
+        xml += std::to_string(static_cast<unsigned char>(c));
+        xml += ' ';
+    }
+    xml += "0\n      </DataArray>\n";
+}
+
+void fieldNumber(std::string& xml, std::string_view type, std::string_view name, double value)
+{
+    xml += "      <DataArray type=\"";
+    xml += type;
+    xml += "\" Name=\"";
+    xml += escaped(name);
+    xml += "\" NumberOfTuples=\"1\" format=\"ascii\">\n        ";
+    if (type == "Float64") {
+        std::array<char, 32> text{};
+        const auto written = std::snprintf(text.data(), text.size(), "%.17g", value);
+        xml.append(text.data(), static_cast<std::size_t>(written));
+    } else {
+        xml += std::to_string(static_cast<long long>(value));
+    }
+    xml += "\n      </DataArray>\n";
+}
+
+// --- One file -------------------------------------------------------------------
+
+// What a file shows; nothing but the mesh when `result` is false.
+struct Fields
+{
+    bool result = false;
+    std::span<const Eigen::Vector3d> displacements;
+    std::span<const Eigen::Vector3d> rotations;
+    std::span<const Eigen::Vector3d> reactions;
+    std::span<const Eigen::Vector3d> reactionMoments;
+    std::span<const std::optional<core::BeamResult>> beams;
+    std::span<const double> axialForce; // the trusses' N
+    std::optional<double> factor;
+    bool current = true;
+    std::string name;
+};
+
+// Per node, 3 components; 0 where the vector is shorter than the mesh.
+std::vector<double> vectorsOf(std::span<const Eigen::Vector3d> values, int nodeCount)
+{
+    std::vector<double> out(3 * static_cast<std::size_t>(nodeCount), 0.0);
+    const std::size_t count = std::min(values.size(), static_cast<std::size_t>(nodeCount));
+    for (std::size_t i = 0; i < count; ++i) {
+        out[3 * i] = values[i].x();
+        out[3 * i + 1] = values[i].y();
+        out[3 * i + 2] = values[i].z();
+    }
+    return out;
+}
+
+std::string vtuOf(const core::Mesh& mesh, const Fields& fields, setup::UnitSystem units)
+{
+    const int nodeCount = mesh.nodeCount();
+    const int elementCount = mesh.elementCount();
+    const std::string force = " [" + setup::unitLabel(units, setup::quantity::kForce) + "]";
+    const std::string moment = " [" + setup::unitLabel(units, setup::quantity::kMoment) + "]";
+    const std::string length = " [" + setup::unitLabel(units, setup::quantity::kLength) + "]";
+
+    std::string xml = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+                      "<VTKFile type=\"UnstructuredGrid\" version=\"1.0\" "
+                      "byte_order=\"LittleEndian\" header_type=\"UInt64\">\n"
+                      "  <UnstructuredGrid>\n";
+    if (fields.result) {
+        xml += "    <FieldData>\n";
+        stringArray(xml, "case", fields.name);
+        fieldNumber(xml, "Int32", "current", fields.current ? 1.0 : 0.0);
+        if (fields.factor) {
+            fieldNumber(xml, "Float64", "factor", *fields.factor);
+        }
+        xml += "    </FieldData>\n";
+    }
+    xml += "    <Piece NumberOfPoints=\"" + std::to_string(nodeCount) + "\" NumberOfCells=\"" +
+           std::to_string(elementCount) + "\">\n";
+
+    // The points' data.
+    xml += "      <PointData>\n";
+    std::vector<std::int64_t> nodeIds(static_cast<std::size_t>(nodeCount));
+    for (int i = 0; i < nodeCount; ++i) {
+        nodeIds[static_cast<std::size_t>(i)] = mesh.nodeId(i);
+    }
+    dataArray<std::int64_t>(xml, "Int64", "node id", 1, nodeIds);
+    if (fields.result) {
+        dataArray<double>(xml, "Float64", "displacement" + length, 3,
+                          vectorsOf(fields.displacements, nodeCount));
+        dataArray<double>(xml, "Float64", "rotation [rad]", 3,
+                          vectorsOf(fields.rotations, nodeCount));
+        dataArray<double>(xml, "Float64", "reaction" + force, 3,
+                          vectorsOf(fields.reactions, nodeCount));
+        dataArray<double>(xml, "Float64", "reaction moment" + moment, 3,
+                          vectorsOf(fields.reactionMoments, nodeCount));
+    }
+    xml += "      </PointData>\n";
+
+    // The cells' data: the first group, the id and the bars' end forces.
+    xml += "      <CellData>\n";
+    const auto cells = static_cast<std::size_t>(elementCount);
+    std::vector<std::int32_t> group(cells, -1);
+    const auto groups = mesh.groups();
+    for (std::size_t g = 0; g < groups.size(); ++g) {
+        for (const core::ElementIndex e : groups[g].elements) {
+            auto& first = group[static_cast<std::size_t>(e)];
+            if (first < 0) {
+                first = static_cast<std::int32_t>(g);
+            }
+        }
+    }
+    dataArray<std::int32_t>(xml, "Int32", "group", 1, group);
+    std::vector<std::int64_t> elementIds(cells);
+    for (std::size_t e = 0; e < cells; ++e) {
+        elementIds[e] = mesh.elementId(static_cast<core::ElementIndex>(e));
+    }
+    dataArray<std::int64_t>(xml, "Int64", "element id", 1, elementIds);
+    if (fields.result) {
+        // Per element: N, Vy, Vz, T, My, Mz at the start, then at the end.
+        std::vector<std::array<double, 12>> ends(cells, std::array<double, 12>{});
+        for (std::size_t e = 0; e < cells; ++e) {
+            if (e < fields.beams.size() && fields.beams[e]) {
+                const core::BeamResult& beam = *fields.beams[e];
+                const core::BeamForces& s = beam.start();
+                const core::BeamForces& f = beam.end();
+                ends[e] = {s.n, s.vy, s.vz, s.t, s.my, s.mz, f.n, f.vy, f.vz, f.t, f.my, f.mz};
+            } else if (e < fields.axialForce.size() && std::isfinite(fields.axialForce[e])) {
+                ends[e][0] = fields.axialForce[e];
+                ends[e][6] = fields.axialForce[e];
+            }
+        }
+        constexpr std::array<std::string_view, 6> kNames{"N", "Vy", "Vz", "T", "My", "Mz"};
+        std::vector<double> column(cells);
+        for (std::size_t k = 0; k < 6; ++k) {
+            const std::string& unit = k < 3 ? force : moment;
+            for (std::size_t end = 0; end < 2; ++end) {
+                for (std::size_t e = 0; e < cells; ++e) {
+                    column[e] = ends[e][6 * end + k];
+                }
+                dataArray<double>(xml, "Float64",
+                                  std::string(kNames[k]) + (end == 0 ? " start" : " end") + unit, 1,
+                                  column);
+            }
+        }
+    }
+    xml += "      </CellData>\n";
+
+    // The points.
+    std::vector<double> xyz(3 * static_cast<std::size_t>(nodeCount));
+    for (int i = 0; i < nodeCount; ++i) {
+        const Eigen::Vector3d p = mesh.nodeCoordinates(i);
+        const auto k = 3 * static_cast<std::size_t>(i);
+        xyz[k] = p.x();
+        xyz[k + 1] = p.y();
+        xyz[k + 2] = p.z();
+    }
+    xml += "      <Points>\n";
+    dataArray<double>(xml, "Float64", "Points", 3, xyz);
+    xml += "      </Points>\n";
+
+    // The cells, in the order of the elements.
+    std::vector<std::int64_t> connectivity;
+    std::vector<std::int64_t> offsets;
+    std::vector<std::uint8_t> types;
+    offsets.reserve(cells);
+    types.reserve(cells);
+    for (const core::ElementBlock& block : mesh.blocks()) {
+        const detail::VtkCell cell = detail::vtkCellOf(block.type);
+        const auto perElement =
+            static_cast<std::size_t>(core::elementTypeInfo(block.type).nodeCount);
+        const auto count = static_cast<std::size_t>(block.elementCount());
+        connectivity.reserve(connectivity.size() + count * cell.nodes.size());
+        for (std::size_t e = 0; e < count; ++e) {
+            for (const int node : cell.nodes) {
+                connectivity.push_back(
+                    block.connectivity[e * perElement + static_cast<std::size_t>(node)]);
+            }
+            offsets.push_back(static_cast<std::int64_t>(connectivity.size()));
+            types.push_back(cell.type);
+        }
+    }
+    xml += "      <Cells>\n";
+    dataArray<std::int64_t>(xml, "Int64", "connectivity", 1, connectivity);
+    dataArray<std::int64_t>(xml, "Int64", "offsets", 1, offsets);
+    dataArray<std::uint8_t>(xml, "UInt8", "types", 1, types);
+    xml += "      </Cells>\n"
+           "    </Piece>\n"
+           "  </UnstructuredGrid>\n"
+           "</VTKFile>\n";
+    return xml;
+}
+
+// --- The files ------------------------------------------------------------------
+
+std::string utf8Of(const std::filesystem::path& path)
+{
+    const std::u8string text = path.u8string();
+    return {reinterpret_cast<const char*>(text.data()), text.size()};
+}
+
+// The files written as ".tmp", renamed together at the end.
+class Outputs
+{
+public:
+    Outputs() = default;
+    Outputs(const Outputs&) = delete;
+    Outputs& operator=(const Outputs&) = delete;
+    Outputs(Outputs&&) = delete;
+    Outputs& operator=(Outputs&&) = delete;
+    ~Outputs() { removeTemporaries(); }
+
+    // The error, or "".
+    std::string write(const std::filesystem::path& path, const std::string& content)
+    {
+        std::filesystem::path temporary = path;
+        temporary += ".tmp";
+        std::ofstream out(temporary, std::ios::binary | std::ios::trunc);
+        if (!out) {
+            return "cannot create " + utf8Of(temporary.filename()) + ": " +
+                   std::generic_category().message(errno);
+        }
+        m_files.push_back({.path = path, .temporary = temporary});
+        out.write(content.data(), static_cast<std::streamsize>(content.size()));
+        out.close();
+        if (!out) {
+            return "cannot write " + utf8Of(temporary.filename());
+        }
+        return {};
+    }
+
+    // The error, or "": the .tmp still there are removed either way.
+    std::string commit()
+    {
+        for (auto& file : m_files) {
+            std::error_code error;
+            std::filesystem::rename(file.temporary, file.path, error);
+            if (error) {
+                return "cannot write " + utf8Of(file.path.filename()) + ": " + error.message();
+            }
+            file.temporary.clear();
+        }
+        return {};
+    }
+
+private:
+    void removeTemporaries() noexcept
+    {
+        for (const auto& file : m_files) {
+            if (!file.temporary.empty()) {
+                std::error_code ignored;
+                std::filesystem::remove(file.temporary, ignored);
+            }
+        }
+    }
+
+    struct File
+    {
+        std::filesystem::path path;
+        std::filesystem::path temporary; // empty once renamed
+    };
+    std::vector<File> m_files;
+};
+
+// The warnings of the cells VTK has not, once per type.
+void warnAbout(const core::Mesh& mesh, std::vector<bool>& warned, std::vector<VtuWarning>& warnings)
+{
+    for (const core::ElementBlock& block : mesh.blocks()) {
+        const auto index = static_cast<std::size_t>(block.type);
+        const detail::VtkCell cell = detail::vtkCellOf(block.type);
+        if (!cell.reduced || warned[index]) {
+            continue;
+        }
+        warned[index] = true;
+        const std::string name(core::elementTypeInfo(block.type).name);
+        warnings.push_back({.detail = block.type == core::ElementType::Pyramid14
+                                          ? name + ": written as Pyramid13, without the centre "
+                                                   "of the base"
+                                          : name + ": written as the linear cell of its vertices"});
+    }
+}
+
+tl::unexpected<ProjectError> cannotWrite(std::string detail)
+{
+    return tl::unexpected(ProjectError{
+        .kind = ProjectError::Kind::CannotWrite, .where = {}, .detail = std::move(detail)});
+}
+
+// "ULS, mode 2", with " (out of date)" when it is.
+std::string modeLabel(const std::string& name, std::size_t mode, std::string_view outOfDate)
+{
+    std::string label = name;
+    label += ", mode ";
+    label += std::to_string(mode);
+    label += outOfDate;
+    return label;
+}
+
+Fields fieldsOf(const core::StaticResult& result)
+{
+    return {.result = true,
+            .displacements = result.displacements,
+            .rotations = result.rotations,
+            .reactions = result.reactions,
+            .reactionMoments = result.reactionMoments,
+            .beams = result.beams,
+            .axialForce = result.axialForce,
+            .factor = std::nullopt,
+            .current = true,
+            .name = {}};
+}
+
+} // namespace
+
+tl::expected<std::vector<VtuWarning>, ProjectError> exportVtu(const VtuExport& what,
+                                                              const std::filesystem::path& path)
+{
+    std::vector<VtuWarning> warnings;
+    std::vector<bool> warned(static_cast<std::size_t>(core::kElementTypeCount), false);
+    std::filesystem::path stem = path;
+    stem.replace_extension();
+    Outputs outputs;
+
+    if (what.results.empty()) {
+        if (what.mesh == nullptr) {
+            return cannotWrite("there is no mesh");
+        }
+        warnAbout(*what.mesh, warned, warnings);
+        std::filesystem::path file = stem;
+        file += ".vtu";
+        if (auto error = outputs.write(file, vtuOf(*what.mesh, Fields{}, what.units));
+            !error.empty()) {
+            return cannotWrite(std::move(error));
+        }
+    } else {
+        std::string pvd = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+                          "<VTKFile type=\"Collection\" version=\"1.0\" "
+                          "byte_order=\"LittleEndian\" header_type=\"UInt64\">\n"
+                          "  <Collection>\n";
+        int index = 0;
+        const auto put = [&](const core::Mesh& mesh, const Fields& fields,
+                             std::string_view label) -> std::string {
+            std::filesystem::path file = stem;
+            file += "_" + std::to_string(index) + ".vtu";
+            if (auto error = outputs.write(file, vtuOf(mesh, fields, what.units)); !error.empty()) {
+                return error;
+            }
+            pvd += R"(    <DataSet timestep=")";
+            pvd += std::to_string(index);
+            pvd += R"(" part="0" file=")";
+            pvd += escaped(utf8Of(file.filename()));
+            pvd += R"(" name=")";
+            pvd += escaped(label);
+            pvd += "\"/>\n";
+            ++index;
+            return {};
+        };
+        for (std::size_t r = 0; r < what.results.size(); ++r) {
+            const setup::AnalysisResult& result = *what.results[r];
+            if (result.mesh == nullptr) {
+                return cannotWrite("a result without its mesh");
+            }
+            const core::Mesh& mesh = *result.mesh;
+            warnAbout(mesh, warned, warnings);
+            const bool current = r < what.current.size() && what.current[r];
+            const std::string name = r < what.names.size() ? what.names[r] : std::string();
+            const std::string outOfDate = current ? "" : " (out of date)";
+
+            std::string error;
+            if (const auto* buckling = std::get_if<core::BucklingResult>(&result.data)) {
+                for (std::size_t m = 0; m < buckling->modes.size() && error.empty(); ++m) {
+                    const core::BucklingMode& mode = buckling->modes[m];
+                    error = put(mesh,
+                                {.result = true,
+                                 .displacements = mode.displacements,
+                                 .rotations = mode.rotations,
+                                 .reactions = {},
+                                 .reactionMoments = {},
+                                 .beams = mode.beams,
+                                 .axialForce = {},
+                                 .factor = mode.factor,
+                                 .current = current,
+                                 .name = name},
+                                modeLabel(name, m + 1, outOfDate));
+                }
+            } else {
+                const core::StaticResult& data =
+                    std::holds_alternative<core::StaticResult>(result.data)
+                        ? std::get<core::StaticResult>(result.data)
+                        : std::get<core::SecondOrderResult>(result.data).result;
+                Fields fields = fieldsOf(data);
+                fields.current = current;
+                fields.name = name;
+                error = put(mesh, fields, name + outOfDate);
+            }
+            if (!error.empty()) {
+                return cannotWrite(std::move(error));
+            }
+        }
+        pvd += "  </Collection>\n</VTKFile>\n";
+        std::filesystem::path file = stem;
+        file += ".pvd";
+        if (auto error = outputs.write(file, pvd); !error.empty()) {
+            return cannotWrite(std::move(error));
+        }
+    }
+
+    if (auto error = outputs.commit(); !error.empty()) {
+        return cannotWrite(std::move(error));
+    }
+    return warnings;
+}
+
+} // namespace fem::io

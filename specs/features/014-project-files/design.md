@@ -761,6 +761,11 @@ Export VTU (UI)                   worker
    texto, e conferem campo a campo, com os números em bits, uma amostra de
    cada tipo. O `==` fica para os tipos que já o têm (`Targets`,
    `AnalysisSettings`…).
+6. **T14, os quadráticos que a tabela do §5.6 não listava** (aprovado em
+   2026-12-01): Wedge18 → 32 (cunha bi-quadrática, os nós das faces
+   quadradas na ordem do VTK); Pyramid13 → 27 (a ordem de arestas do VTK);
+   Pyramid14 → 27, sem o centro da base e com aviso, porque o VTK não tem
+   a pirâmide de 14 nós.
 
 ### Revisão do formato (aprovada em 2026-11-30, depois da medição da T08)
 

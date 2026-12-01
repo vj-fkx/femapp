@@ -111,7 +111,8 @@ femapp_add_test(io SOURCES
     test_project_model.cpp
     test_project_results.cpp
     test_surface_of_samples.cpp
-    test_text_format.cpp)
+    test_text_format.cpp
+    test_vtu_export.cpp)
 target_include_directories(test_io PRIVATE "${PROJECT_SOURCE_DIR}/src/io"
                                            "${PROJECT_SOURCE_DIR}/tests/unit/setup")
 # REQ-003-26: sample .msh files live in tests/data.

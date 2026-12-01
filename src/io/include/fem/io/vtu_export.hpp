@@ -1,0 +1,65 @@
+#pragma once
+
+// Feature 014 (design §5.6): the mesh and the results as VTK XML files for
+// ParaView: one `.vtu` (UnstructuredGrid) per result, and per mode of a
+// buckling, gathered by a `.pvd`; or the mesh alone in one `.vtu`.
+
+#include <fem/core/element_type.hpp>
+#include <fem/core/mesh.hpp>
+#include <fem/io/project.hpp>
+#include <fem/setup/analysis.hpp>
+#include <fem/setup/units.hpp>
+
+#include <tl/expected.hpp>
+
+#include <cstdint>
+#include <filesystem>
+#include <optional>
+#include <span>
+#include <string>
+#include <vector>
+
+namespace fem::io {
+
+struct VtuExport
+{
+    const core::Mesh* mesh = nullptr;                  // no results: the mesh alone
+    std::vector<const setup::AnalysisResult*> results; // with their own meshes
+    std::vector<bool> current;                         // one per result
+    std::vector<std::string> names;                    // the cases' and combinations'
+    setup::UnitSystem units{};
+};
+
+// Orders above 2, and the quadratic pyramid of 14 nodes, which VTK has not
+// (REQ-014-16).
+struct VtuWarning
+{
+    std::string detail;
+};
+
+// REQ-014-15, 17: `<stem>.vtu` with the mesh alone when there is no result;
+// otherwise `<stem>_<k>.vtu`, k from 0 over the results and the modes of
+// each buckling, and `<stem>.pvd`, where <stem> is `path` without its
+// extension. Each file is written as "<name>.tmp", and they are renamed only
+// once all are complete; on a failure no file of the chosen names is made
+// or replaced (CannotWrite).
+[[nodiscard]] tl::expected<std::vector<VtuWarning>, ProjectError>
+exportVtu(const VtuExport& what, const std::filesystem::path& path);
+
+namespace detail {
+
+// A Gmsh type as a VTK cell (design §5.6): the VTK type and, for each VTK
+// node, the index of the Gmsh node in the element. Orders above 2 are the
+// linear cell of the vertices (`reduced`); the 14-node pyramid is the
+// 13-node one without its base centre (`reduced` too).
+struct VtkCell
+{
+    std::uint8_t type = 0;
+    std::vector<int> nodes;
+    bool reduced = false;
+};
+[[nodiscard]] VtkCell vtkCellOf(core::ElementType type);
+
+} // namespace detail
+
+} // namespace fem::io
