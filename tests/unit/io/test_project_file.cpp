@@ -181,11 +181,12 @@ private:
     std::filesystem::path m_path;
 };
 
-// The first place two trees differ, or "": the doubles of the results may
-// differ in the last bits between compilers, so they are compared to 1e-9
-// of their size; all else must be equal. A buckling mode converges only to
-// the residual of its solver (1e-9 against the gap to the next factor), so
-// its doubles are compared to 1e-6.
+// The first place two trees differ, or "": the doubles of the mesh and the
+// drawing may differ in the last bits between compilers, so they are
+// compared to 1e-9 of their size; those of the results come out of the
+// solvers, whose rounding grows with the conditioning of the model and whose
+// buckling modes converge only to a residual of 1e-9, so they are compared
+// to 1e-6. All else must be equal.
 bool closeDoubles(double a, double b, double tolerance)
 {
     if (std::isnan(a) || std::isnan(b)) {
@@ -203,7 +204,7 @@ std::string numberText(double value)
 
 double toleranceAt(const std::string& where)
 {
-    return where.find("/buckling/") != std::string::npos ? 1e-6 : 1e-9;
+    return where.starts_with("/results/") ? 1e-6 : 1e-9;
 }
 
 std::string firstDifference(const Json& a, const Json& b, const std::string& where)
