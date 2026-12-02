@@ -23,9 +23,11 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <iomanip>
 #include <iterator>
 #include <memory>
 #include <optional>
+#include <sstream>
 #include <string>
 #include <utility>
 #include <variant>
@@ -181,19 +183,36 @@ private:
 
 // The first place two trees differ, or "": the doubles of the results may
 // differ in the last bits between compilers, so they are compared to 1e-9
-// of their size; all else must be equal.
-bool closeDoubles(double a, double b)
+// of their size; all else must be equal. A buckling mode converges only to
+// the residual of its solver (1e-9 against the gap to the next factor), so
+// its doubles are compared to 1e-6.
+bool closeDoubles(double a, double b, double tolerance)
 {
     if (std::isnan(a) || std::isnan(b)) {
         return std::isnan(a) && std::isnan(b);
     }
-    return a == b || std::abs(a - b) <= 1e-9 * std::max({1.0, std::abs(a), std::abs(b)});
+    return a == b || std::abs(a - b) <= tolerance * std::max({1.0, std::abs(a), std::abs(b)});
+}
+
+std::string numberText(double value)
+{
+    std::ostringstream text;
+    text << std::setprecision(17) << value;
+    return text.str();
+}
+
+double toleranceAt(const std::string& where)
+{
+    return where.find("/buckling/") != std::string::npos ? 1e-6 : 1e-9;
 }
 
 std::string firstDifference(const Json& a, const Json& b, const std::string& where)
 {
     if (a.is_number_float() && b.is_number()) {
-        return closeDoubles(a.get<double>(), b.get<double>()) ? "" : where;
+        return closeDoubles(a.get<double>(), b.get<double>(), toleranceAt(where))
+                   ? ""
+                   : where + " (" + numberText(a.get<double>()) + " vs " +
+                         numberText(b.get<double>()) + ")";
     }
     if (a.type() != b.type()) {
         return where;
@@ -239,8 +258,9 @@ std::string firstDifference(const Json& a, const Json& b, const std::string& whe
             double v = 0;
             std::memcpy(&u, x.data() + k, 8);
             std::memcpy(&v, y.data() + k, 8);
-            if (!closeDoubles(u, v)) {
-                return where + " [" + std::to_string(k / 8) + "]";
+            if (!closeDoubles(u, v, toleranceAt(where))) {
+                return where + " [" + std::to_string(k / 8) + "] (" + numberText(u) + " vs " +
+                       numberText(v) + ")";
             }
         }
         return "";

@@ -378,6 +378,7 @@ constexpr std::size_t kBeamDataValues = 70;
 // start and end forces (9 each: n, vy, vz, t, my, mz, b, tsv, tw), the
 // scalars of SpanLoads (imposedStrain, curvatureY, curvatureZ), origin (3).
 constexpr std::size_t kBeamValues = 116;
+static_assert(kBeamValues == 1 + 9 + kBeamDataValues + 12 + 18 + 3 + 3);
 // A beam, 4 flags: exact, planar, warpingContinuous (2).
 constexpr std::size_t kBeamFlags = 4;
 // SpanPiece: from, to, start (4), end (4), point (2).
