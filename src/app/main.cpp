@@ -4,6 +4,8 @@
 #include <fem/core/version.hpp>
 
 #include <QApplication>
+#include <QCoreApplication>
+#include <QFileInfo>
 #include <QLocale>
 #include <QObject>
 #include <QString>
@@ -24,16 +26,17 @@ constexpr int kSmokeTestTimeoutMs = 10000;
 int run(int argc, char** argv)
 {
     const std::span<const char* const> args(argv, static_cast<std::size_t>(argc));
-    const fem::app::CliOptions options = fem::app::parseCliOptions(args);
     const std::string_view version = fem::core::versionString();
 
     // Handled before QApplication exists so it works without a display.
-    if (options.showVersion) {
+    if (fem::app::parseCliOptions(args).showVersion) {
         std::cout << "femapp " << version << '\n';
         return EXIT_SUCCESS;
     }
 
     const QApplication app(argc, argv);
+    // REQ-014-10: where QSettings keeps the recent projects.
+    QApplication::setOrganizationName(QStringLiteral("femapp"));
     QApplication::setApplicationName(QStringLiteral("femapp"));
     QApplication::setApplicationVersion(
         QString::fromUtf8(version.data(), static_cast<qsizetype>(version.size())));
@@ -44,10 +47,16 @@ int run(int argc, char** argv)
         QApplication::installTranslator(&translator);
     }
 
+    // REQ-014-11: the paths as the system gave them, every character kept.
+    const fem::app::CliOptions options = fem::app::parseCliOptions(QCoreApplication::arguments());
+
     fem::app::MainWindow window;
     window.setQuietMessages(options.smokeTest);
     window.show();
-    if (options.meshFile) {
+    if (options.projectFile) {
+        // REQ-014-11: a project wins over a mesh.
+        window.openProject(QFileInfo(*options.projectFile).absoluteFilePath());
+    } else if (options.meshFile) {
         // REQ-004-03
         window.importMesh(QString::fromStdString(*options.meshFile));
     }
@@ -64,8 +73,16 @@ int run(int argc, char** argv)
                 QApplication::exit(EXIT_SUCCESS);
             }
         };
-        // REQ-004-31: with a mesh, wait until it is on screen.
-        if (options.meshFile) {
+        // REQ-014-11: with a project, wait until it is open.
+        if (options.projectFile) {
+            QObject::connect(&window, &fem::app::MainWindow::projectOpened, &window,
+                             [finish] { finish("project opened"); });
+            QObject::connect(&window, &fem::app::MainWindow::projectFailed, &window, [] {
+                std::cout << "femapp: smoke test: project open failed\n" << std::flush;
+                QApplication::exit(EXIT_FAILURE);
+            });
+        } else if (options.meshFile) {
+            // REQ-004-31: with a mesh, wait until it is on screen.
             QObject::connect(&window, &fem::app::MainWindow::meshShown, &window,
                              [finish] { finish("mesh rendered"); });
             QObject::connect(&window, &fem::app::MainWindow::meshImportFailed, &window, [] {

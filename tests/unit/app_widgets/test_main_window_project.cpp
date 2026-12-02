@@ -1,20 +1,28 @@
-// Feature 014 (T20; design §5.7, §5.9, §6): the File menu of the main window,
-// on the offscreen platform, with the questions answered by the test
-// (REQ-014-01, 05, 06, 12, 18, 20; AC-5, AC-12).
+// Feature 014 (T20, T21; design §5.7, §5.9, §6): the File menu of the main
+// window, its recent files and the drop of a project, on the offscreen
+// platform, with the questions answered by the test (REQ-014-01, 05, 06, 10,
+// 11, 12, 18, 20; AC-5, AC-6, AC-12).
 
 #include "main_window.hpp"
 #include "model_controller.hpp"
 #include "project_session.hpp"
+#include "recent_files.hpp"
 #include "widgets_application.hpp"
 
 #include <fem/io/project.hpp>
 
 #include <QAction>
+#include <QCoreApplication>
 #include <QDir>
+#include <QDropEvent>
 #include <QEventLoop>
 #include <QFile>
+#include <QMenu>
+#include <QMimeData>
+#include <QSettings>
 #include <QTemporaryDir>
 #include <QTimer>
+#include <QUrl>
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -153,6 +161,46 @@ struct Window
         return outcome;
     }
 };
+
+// The recent files of the window's submenu, as kept.
+QStringList recentPaths(const MainWindow& window)
+{
+    const auto* menu = window.findChild<QMenu*>(QStringLiteral("recentMenu"));
+    REQUIRE(menu != nullptr);
+    QStringList paths;
+    for (const QAction* action : menu->actions()) {
+        paths.append(QDir::fromNativeSeparators(action->statusTip()));
+    }
+    return paths;
+}
+
+QAction* recentAction(const MainWindow& window, qsizetype index)
+{
+    const auto* menu = window.findChild<QMenu*>(QStringLiteral("recentMenu"));
+    REQUIRE(menu != nullptr);
+    REQUIRE(index < menu->actions().size());
+    return menu->actions().at(index);
+}
+
+// No recent files from an earlier test case.
+void clearRecentFiles()
+{
+    fem::app::test::ensureWidgetsApplication();
+    QSettings().remove(QStringLiteral("project/recentFiles"));
+}
+
+// Drops `path` on the window, as a file from the desktop; whether the
+// window took it.
+[[nodiscard]] bool dropFile(MainWindow& window, const QString& path)
+{
+    QMimeData data;
+    data.setUrls({QUrl::fromLocalFile(path)});
+    QDragEnterEvent enter(QPoint(10, 10), Qt::CopyAction, &data, Qt::LeftButton, Qt::NoModifier);
+    QCoreApplication::sendEvent(&window, &enter);
+    QDropEvent event(QPointF(10, 10), Qt::CopyAction, &data, Qt::LeftButton, Qt::NoModifier);
+    QCoreApplication::sendEvent(&window, &event);
+    return enter.isAccepted() && event.isAccepted();
+}
 
 // A copy of the frame of 013 in `dir`, to save over.
 QString frameCopy(const QTemporaryDir& dir, const char* name = "frame.femapp")
@@ -444,4 +492,81 @@ TEST_CASE("the extension follows the format", "[app][project][window]")
     CHECK(projectPathFor(dir + "Frame.FEMAPP", ProjectFormat::Binary) == dir + "Frame.FEMAPP");
     CHECK(projectPathFor(dir + "frame.json", ProjectFormat::Text) ==
           dir + "frame.json.femapp.json");
+}
+
+TEST_CASE("the recent files are the projects opened and saved", "[app][project][window][recent]")
+{
+    using fem::app::RecentFiles;
+    const QTemporaryDir dir;
+    REQUIRE(dir.isValid());
+    clearRecentFiles();
+    Window w;
+    const auto* menu = w.window->findChild<QMenu*>(QStringLiteral("recentMenu"));
+    REQUIRE(menu != nullptr);
+    CHECK(recentPaths(*w.window).isEmpty());
+    CHECK_FALSE(menu->menuAction()->isEnabled());
+
+    // Opened, then saved as another: the last first.
+    const QString first = frameCopy(dir);
+    w.window->openProject(first);
+    REQUIRE(w.waitForJobs() == "opened");
+    const QString second = dir.filePath(QStringLiteral("other.femapp.json"));
+    w.answers.target = ProjectPrompts::Target{.path = second, .format = ProjectFormat::Text};
+    w.window->saveProjectAs();
+    REQUIRE(w.waitForJobs() == "saved");
+    CHECK(recentPaths(*w.window) ==
+          QStringList{RecentFiles::normalized(second), RecentFiles::normalized(first)});
+    CHECK(menu->menuAction()->isEnabled());
+    CHECK(recentAction(*w.window, 0)->text() == QStringLiteral("&1 other.femapp.json"));
+    CHECK(recentAction(*w.window, 1)->text() == QStringLiteral("&2 frame.femapp"));
+
+    // Chosen: it opens, and comes first.
+    recentAction(*w.window, 1)->trigger();
+    CHECK(w.waitForJobs() == "opened");
+    CHECK(w.session().format() == ProjectFormat::Binary);
+    CHECK(recentPaths(*w.window).first() == RecentFiles::normalized(first));
+
+    // Kept for the next session.
+    {
+        const Window again;
+        CHECK(recentPaths(*again.window) == recentPaths(*w.window));
+    }
+
+    // A file gone: told, out of the list, and nothing opened or asked.
+    w.change();
+    REQUIRE(QFile::remove(second));
+    recentAction(*w.window, 1)->trigger();
+    CHECK(w.waitForJobs().empty());
+    CHECK(w.answers.askedToSave == 0);
+    CHECK(recentPaths(*w.window) == QStringList{RecentFiles::normalized(first)});
+    CHECK(w.session().path() == first);
+    CHECK(w.session().isModified());
+}
+
+TEST_CASE("a project dropped on the window is opened", "[app][project][window]")
+{
+    const QTemporaryDir dir;
+    REQUIRE(dir.isValid());
+    clearRecentFiles();
+    Window w;
+
+    const QString binary = frameCopy(dir, "Dropped.FEMAPP");
+    CHECK(dropFile(*w.window, binary));
+    CHECK(w.waitForJobs() == "opened");
+    CHECK(w.session().path() == binary);
+    CHECK(w.session().format() == ProjectFormat::Binary);
+
+    // With changes, the question first; the format comes from the content.
+    w.change();
+    w.answers.save = {Answer::Discard};
+    CHECK(dropFile(*w.window, dataFile("frame_v1.femapp.json")));
+    CHECK(w.waitForJobs() == "opened");
+    CHECK(w.answers.askedToSave == 1);
+    CHECK(w.session().format() == ProjectFormat::Text);
+
+    // Another kind of file does nothing.
+    const QString notes = dir.filePath(QStringLiteral("notes.txt"));
+    CHECK_FALSE(dropFile(*w.window, notes));
+    CHECK(w.waitForJobs().empty());
+    CHECK(w.session().path() == dataFile("frame_v1.femapp.json"));
 }

@@ -29,7 +29,9 @@ class QDockWidget;
 class QAction;
 class QCloseEvent;
 class QEvent;
+class QMenu;
 class QProgressDialog;
+class QSettings;
 class QLabel;
 class QModelIndex;
 class QPoint;
@@ -61,6 +63,7 @@ class CheckPanel;
 class MeshImport;
 class ProjectJob;
 class ProjectSession;
+class RecentFiles;
 
 // REQ-014-05, 20 (design §6): the questions of the File menu about the
 // project. The window asks them through this interface, so that the tests
@@ -222,6 +225,9 @@ private:
     // Feature 014 (design §5.7, §5.9, §6).
     enum class JobKind : std::uint8_t { None, Open, Save };
     void createFileMenu();
+    // REQ-014-10: the submenu, from the list; a file gone leaves it.
+    void showRecentFiles();
+    void openRecent(const QString& path);
     // Runs `then` when there are no changes, or they were saved or
     // discarded; not when cancelled or the save failed.
     void maybeSave(std::function<void()> then);
@@ -300,6 +306,9 @@ private:
     QList<QPointer<QWidget>> m_lockedWidgets;
     bool m_closeAfterJob = false;
     QPointer<QProgressDialog> m_waitDialog;
+    QSettings* m_settings = nullptr;
+    std::unique_ptr<RecentFiles> m_recent;
+    QMenu* m_recentMenu = nullptr;
 };
 
 } // namespace fem::app

@@ -1,45 +1,38 @@
 #include "cli_options.hpp"
 
-#include <algorithm>
-#include <cctype>
-#include <string_view>
-
 namespace fem::app {
 
-namespace {
-
-bool endsWithMsh(std::string_view value)
-{
-    constexpr std::string_view kExtension = ".msh";
-    if (value.size() <= kExtension.size()) {
-        return false;
-    }
-    const std::string_view tail = value.substr(value.size() - kExtension.size());
-    return std::ranges::equal(tail, kExtension, [](char a, char b) {
-        return std::tolower(static_cast<unsigned char>(a)) == b;
-    });
-}
-
-} // namespace
-
-CliOptions parseCliOptions(std::span<const char* const> args)
+CliOptions parseCliOptions(const QStringList& args)
 {
     CliOptions options;
-    if (args.empty()) {
-        return options;
-    }
-
-    for (const char* arg : args.subspan(1)) {
-        const std::string_view value = arg != nullptr ? arg : "";
-        if (value == "--version") {
+    for (qsizetype i = 1; i < args.size(); ++i) {
+        const QString& value = args.at(i);
+        const auto endsWith = [&value](QLatin1StringView extension) {
+            return value.size() > extension.size() &&
+                   value.endsWith(extension, Qt::CaseInsensitive);
+        };
+        if (value == QLatin1StringView("--version")) {
             options.showVersion = true;
-        } else if (value == "--smoke-test") {
+        } else if (value == QLatin1StringView("--smoke-test")) {
             options.smokeTest = true;
-        } else if (!options.meshFile && endsWithMsh(value)) {
-            options.meshFile = std::string(value);
+        } else if (!options.meshFile && endsWith(QLatin1StringView(".msh"))) {
+            options.meshFile = value.toStdString();
+        } else if (!options.projectFile && (endsWith(QLatin1StringView(".femapp")) ||
+                                            endsWith(QLatin1StringView(".femapp.json")))) {
+            options.projectFile = value;
         }
     }
     return options;
+}
+
+CliOptions parseCliOptions(std::span<const char* const> args)
+{
+    QStringList list;
+    list.reserve(static_cast<qsizetype>(args.size()));
+    for (const char* arg : args) {
+        list.append(arg != nullptr ? QString::fromLocal8Bit(arg) : QString());
+    }
+    return parseCliOptions(list);
 }
 
 } // namespace fem::app

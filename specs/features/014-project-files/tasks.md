@@ -635,7 +635,7 @@ Regras:
     - `projectPathFor`.
   - **Não verificado aqui:** os diálogos reais, os atalhos, o diálogo
     "Saving..." e a aparência na tela. Ficam para o roteiro manual (T25).
-- [ ] **T21** File ▸ Recent Files, a linha de comando e o arrastar:
+- [x] **T21** File ▸ Recent Files, a linha de comando e o arrastar:
   - o submenu, que avisa e tira da lista um arquivo que sumiu;
   - `CliOptions::projectFile`, a partir de `QCoreApplication::arguments()`,
     para `.femapp` e `.femapp.json`;
@@ -646,6 +646,32 @@ Regras:
   com um projeto e um `.msh`; o submenu com um arquivo que sumiu. Arquivos:
   `main_window.*`, `cli_options.*`, `main.cpp`, `test_cli_options.cpp`,
   `test_main_window_project.cpp`. Cobre: 10, 11, 20.
+
+  Feito:
+  - **Recentes:** o submenu Recent Files (`&1 nome` … `1&0 nome`, o caminho
+    na dica) é refeito quando a lista muda: ao abrir e ao salvar (não no
+    autosave). Fica desabilitado quando vazio. Um arquivo que sumiu é
+    avisado e sai da lista antes de qualquer pergunta. A janela guarda a
+    lista num `QSettings` da organização "femapp".
+  - **Linha de comando:** `parseCliOptions` ganhou uma sobrecarga com
+    `QStringList`, usada com `QCoreApplication::arguments()` depois que o
+    `QApplication` existe; a de `argv` converte e chama a mesma, só para o
+    `--version`. `projectFile` é o primeiro `.femapp` ou `.femapp.json`.
+    - **Decisão:** com um projeto e um `.msh`, o projeto é aberto e o
+      `.msh` fica de fora; abrir e importar juntos misturariam os dois. O
+      `--smoke-test` com um projeto espera `projectOpened`.
+  - **Arrastar:** aceita `.femapp` e `.femapp.json` (abre, com a pergunta
+    de salvar) além do `.msh`; recusa tudo enquanto um projeto abre ou
+    salva.
+  - **Testes:** `test_cli_options.cpp` (binário, texto, `.msh`, os dois, e
+    um caminho com acentos pelo `QStringList`); em
+    `test_main_window_project.cpp`, a lista ao abrir e salvar, a escolha,
+    a lista na sessão seguinte, o arquivo que sumiu e o arrastar de binário,
+    de texto (com a pergunta) e de outro arquivo. Os testes de janela usam
+    um `QSettings` INI numa pasta temporária, nunca o do usuário.
+  - **Não verificado aqui:** o menu e o arrastar de verdade na tela, e a
+    linha de comando do executável (o `--smoke-test` com um projeto
+    gravaria nos recentes do usuário). Ficam para o roteiro manual (T25).
 - [ ] **T22** A recuperação (design §5.8):
   - `Recovery`, com a cópia binária, o arquivo do caminho original e a
     `QLockFile` por sessão;

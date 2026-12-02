@@ -15,6 +15,7 @@
 #include "project_job.hpp"
 #include "project_session.hpp"
 #include "property_panel.hpp"
+#include "recent_files.hpp"
 #include "result_display_bar.hpp"
 #include "result_view.hpp"
 #include "results_panel.hpp"
@@ -31,6 +32,7 @@
 #include <QActionGroup>
 #include <QCloseEvent>
 #include <QCoreApplication>
+#include <QDir>
 #include <QDockWidget>
 #include <QDragEnterEvent>
 #include <QDropEvent>
@@ -48,6 +50,7 @@
 #include <QPointer>
 #include <QProgressBar>
 #include <QProgressDialog>
+#include <QSettings>
 #include <QSignalBlocker>
 #include <QStatusBar>
 #include <QString>
@@ -125,15 +128,25 @@ public:
     }
 };
 
-// REQ-004-02: local files ending in .msh, in any case.
-QString droppedMeshFile(const QMimeData* data)
+// REQ-014-11: the extension only chooses between opening a project and
+// importing a mesh; the content gives the format of a project.
+bool isProjectFile(const QString& path)
+{
+    return path.endsWith(kBinarySuffix, Qt::CaseInsensitive) ||
+           path.endsWith(kTextSuffix, Qt::CaseInsensitive);
+}
+
+// REQ-004-02, REQ-014-11: the first local file ending in .msh, .femapp or
+// .femapp.json, in any case.
+QString droppedFile(const QMimeData* data)
 {
     if (data == nullptr || !data->hasUrls()) {
         return {};
     }
     for (const QUrl& url : data->urls()) {
         const QString path = url.toLocalFile();
-        if (!path.isEmpty() && path.endsWith(QStringLiteral(".msh"), Qt::CaseInsensitive)) {
+        if (!path.isEmpty() &&
+            (path.endsWith(QStringLiteral(".msh"), Qt::CaseInsensitive) || isProjectFile(path))) {
             return path;
         }
     }
@@ -1644,6 +1657,9 @@ void MainWindow::createFileMenu()
     m_projectJob = new ProjectJob(this);
     // NOLINTEND(cppcoreguidelines-owning-memory)
     m_prompts = std::make_unique<DialogPrompts>();
+    // REQ-014-10: in the organization and application main() names.
+    m_settings = new QSettings(this); // NOLINT(cppcoreguidelines-owning-memory)
+    m_recent = std::make_unique<RecentFiles>(m_settings);
 
     auto* fileMenu = menuBar()->findChild<QMenu*>(QStringLiteral("fileMenu"));
     QAction* newAction = fileMenu->addAction(tr("&New"), this, &MainWindow::newProject);
@@ -1654,6 +1670,9 @@ void MainWindow::createFileMenu()
     saveAction->setShortcut(QKeySequence::Save);
     QAction* saveAsAction =
         fileMenu->addAction(tr("Save &As..."), this, &MainWindow::saveProjectAs);
+    m_recentMenu = fileMenu->addMenu(tr("Recent &Files"));
+    m_recentMenu->setObjectName(QStringLiteral("recentMenu"));
+    showRecentFiles();
     // Not every platform has a standard key for it.
     saveAsAction->setShortcut(QKeySequence::SaveAs);
     if (saveAsAction->shortcut().isEmpty()) {
@@ -1695,6 +1714,39 @@ void MainWindow::createFileMenu()
     connect(m_projectJob, &ProjectJob::opened, this, &MainWindow::projectJobOpened);
     connect(m_projectJob, &ProjectJob::saved, this, &MainWindow::projectJobSaved);
     connect(m_projectJob, &ProjectJob::failed, this, &MainWindow::projectJobFailed);
+}
+
+void MainWindow::showRecentFiles()
+{
+    m_recentMenu->clear();
+    const QStringList paths = m_recent->paths();
+    for (qsizetype i = 0; i < paths.size(); ++i) {
+        const QString& path = paths.at(i);
+        // "&1 frame.femapp" ... "1&0 ...": a key for each.
+        const QString number = QString::number(i + 1);
+        const QString label =
+            number.left(number.size() - 1) + QLatin1Char('&') + number.right(1) + QLatin1Char(' ') +
+            QFileInfo(path).fileName().replace(QLatin1Char('&'), QStringLiteral("&&"));
+        QAction* action = m_recentMenu->addAction(label, this, [this, path] { openRecent(path); });
+        action->setToolTip(QDir::toNativeSeparators(path));
+        action->setStatusTip(QDir::toNativeSeparators(path));
+    }
+    m_recentMenu->menuAction()->setEnabled(!paths.isEmpty());
+}
+
+void MainWindow::openRecent(const QString& path)
+{
+    if (!QFileInfo::exists(path)) {
+        // REQ-014-10: told, and out of the list.
+        m_recent->remove(path);
+        showRecentFiles();
+        showMessage(tr("Could not open the project"),
+                    tr("%1 no longer exists. It was removed from the recent files.")
+                        .arg(QDir::toNativeSeparators(path)),
+                    true);
+        return;
+    }
+    openProject(path);
 }
 
 void MainWindow::setProjectPrompts(std::unique_ptr<ProjectPrompts> prompts)
@@ -1874,6 +1926,8 @@ void MainWindow::projectJobOpened(const QString& path, io::ProjectFormat format,
     jobDone();
     showProject(*project, scene, QFileInfo(path).fileName());
     m_session->reset(path, format, false);
+    m_recent->add(path);
+    showRecentFiles();
     statusBar()->showMessage(tr("Opened %1.").arg(QFileInfo(path).fileName()), 5000);
     emit projectOpened(path);
 }
@@ -1912,6 +1966,8 @@ void MainWindow::projectJobSaved(const QString& path)
 {
     jobDone();
     m_session->saved(path, m_savingFormat);
+    m_recent->add(path);
+    showRecentFiles();
     statusBar()->showMessage(tr("Saved %1.").arg(QFileInfo(path).fileName()), 5000);
     emit projectSaved(path);
     if (m_afterSave) {
@@ -2098,16 +2154,26 @@ void MainWindow::showMessage(const QString& title, const QString& text, bool err
 
 void MainWindow::dragEnterEvent(QDragEnterEvent* event)
 {
-    if (!droppedMeshFile(event->mimeData()).isEmpty() && !m_import->isRunning()) {
+    const QString path = droppedFile(event->mimeData());
+    if (path.isEmpty() || isProjectBusy()) {
+        return;
+    }
+    if (isProjectFile(path) || !m_import->isRunning()) {
         event->acceptProposedAction();
     }
 }
 
 void MainWindow::dropEvent(QDropEvent* event)
 {
-    const QString path = droppedMeshFile(event->mimeData());
-    if (!path.isEmpty()) {
-        event->acceptProposedAction();
+    const QString path = droppedFile(event->mimeData());
+    if (path.isEmpty() || isProjectBusy()) {
+        return;
+    }
+    event->acceptProposedAction();
+    if (isProjectFile(path)) {
+        // REQ-014-11: asks to save the changes first, as Open does.
+        openProject(path);
+    } else {
         importMesh(path);
     }
 }
