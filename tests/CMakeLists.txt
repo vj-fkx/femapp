@@ -335,19 +335,20 @@ target_link_libraries(test_app PRIVATE fem::io fem::mesher fem::render fem::setu
 femapp_set_warnings(test_app)
 catch_discover_tests(test_app DISCOVERY_MODE PRE_TEST)
 
-# Features 012 and 014: the widgets of the app, on the offscreen platform.
+# Features 012 and 014: the widgets of the app, on the offscreen platform,
+# up to the main window (T20): built with every source of the app.
+get_property(FEMAPP_APP_SOURCES GLOBAL PROPERTY FEMAPP_APP_SOURCES)
 add_executable(test_app_widgets
+    unit/app_widgets/test_main_window_project.cpp
     unit/app_widgets/test_result_display_bar.cpp
     unit/app_widgets/test_view_state.cpp
-    "${PROJECT_SOURCE_DIR}/src/app/result_display_bar.cpp"
-    "${PROJECT_SOURCE_DIR}/src/app/result_display_bar.hpp"
-    "${PROJECT_SOURCE_DIR}/src/app/result_display_settings.cpp"
-    "${PROJECT_SOURCE_DIR}/src/app/view_state.cpp")
+    ${FEMAPP_APP_SOURCES})
 set_target_properties(test_app_widgets PROPERTIES AUTOMOC ON)
 target_include_directories(test_app_widgets PRIVATE "${PROJECT_SOURCE_DIR}/src/app")
 target_compile_features(test_app_widgets PRIVATE cxx_std_20)
-target_link_libraries(test_app_widgets PRIVATE fem::io fem::render fem::setup Qt6::Widgets
-                                               Catch2::Catch2WithMain)
+target_compile_definitions(test_app_widgets PRIVATE FEMAPP_TEST_DATA_DIR="${PROJECT_SOURCE_DIR}/tests/data")
+target_link_libraries(test_app_widgets PRIVATE fem::core fem::geom fem::mesher fem::io fem::render
+                                               fem::setup Qt6::Widgets Catch2::Catch2WithMain)
 femapp_set_warnings(test_app_widgets)
 catch_discover_tests(test_app_widgets DISCOVERY_MODE PRE_TEST)
 

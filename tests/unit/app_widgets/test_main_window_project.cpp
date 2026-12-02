@@ -1,0 +1,447 @@
+// Feature 014 (T20; design §5.7, §5.9, §6): the File menu of the main window,
+// on the offscreen platform, with the questions answered by the test
+// (REQ-014-01, 05, 06, 12, 18, 20; AC-5, AC-12).
+
+#include "main_window.hpp"
+#include "model_controller.hpp"
+#include "project_session.hpp"
+#include "widgets_application.hpp"
+
+#include <fem/io/project.hpp>
+
+#include <QAction>
+#include <QDir>
+#include <QEventLoop>
+#include <QFile>
+#include <QTemporaryDir>
+#include <QTimer>
+
+#include <catch2/catch_test_macros.hpp>
+
+#include <deque>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
+#include <memory>
+#include <optional>
+#include <string>
+#include <utility>
+
+namespace {
+
+using fem::app::MainWindow;
+using fem::app::ModelController;
+using fem::app::ProjectPrompts;
+using fem::io::ProjectFormat;
+using Answer = ProjectPrompts::Answer;
+
+// The answers the test gives, and what was asked.
+struct Answers
+{
+    std::deque<Answer> save;                      // askToSave, in order
+    QString open;                                 // openPath
+    std::optional<ProjectPrompts::Target> target; // savePath
+    int askedToSave = 0;
+    int askedToOpen = 0;
+    int askedWhere = 0;
+};
+
+class StubPrompts : public ProjectPrompts
+{
+public:
+    explicit StubPrompts(Answers& answers)
+        : m_answers(answers)
+    {}
+
+    Answer askToSave(QWidget* /*parent*/, const QString& /*name*/) override
+    {
+        ++m_answers.askedToSave;
+        REQUIRE_FALSE(m_answers.save.empty());
+        const Answer answer = m_answers.save.front();
+        m_answers.save.pop_front();
+        return answer;
+    }
+    QString openPath(QWidget* /*parent*/) override
+    {
+        ++m_answers.askedToOpen;
+        return m_answers.open;
+    }
+    std::optional<Target> savePath(QWidget* /*parent*/, const QString& /*suggested*/,
+                                   ProjectFormat /*format*/) override
+    {
+        ++m_answers.askedWhere;
+        return m_answers.target;
+    }
+
+private:
+    Answers& m_answers;
+};
+
+QString dataFile(const char* name)
+{
+    return QStringLiteral(FEMAPP_TEST_DATA_DIR "/project/") + QString::fromLatin1(name);
+}
+
+std::string bytesOf(const QString& path)
+{
+    std::ifstream in(std::filesystem::path(path.toStdU16String()), std::ios::binary);
+    return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+}
+
+// A window whose questions the test answers.
+struct Window
+{
+    Answers answers;
+    std::unique_ptr<MainWindow> window;
+
+    Window()
+    {
+        fem::app::test::ensureWidgetsApplication();
+        qputenv("FEM_RHI_BACKEND", "null");
+        window = std::make_unique<MainWindow>();
+        window->setQuietMessages(true);
+        window->setProjectPrompts(std::make_unique<StubPrompts>(answers));
+    }
+
+    [[nodiscard]] const fem::app::ProjectSession& session() const
+    {
+        return window->projectSession();
+    }
+    [[nodiscard]] const ModelController& model() const
+    {
+        const auto* model = window->findChild<ModelController*>();
+        REQUIRE(model != nullptr);
+        return *model;
+    }
+    [[nodiscard]] QAction* action(const QString& text) const
+    {
+        QAction* found = nullptr;
+        for (QAction* a : window->findChildren<QAction*>()) {
+            if (a->text() == text) {
+                found = a;
+            }
+        }
+        INFO("the action " << text.toStdString());
+        REQUIRE(found != nullptr);
+        return found;
+    }
+    // A display option changed by the user: a change of the project.
+    void change() const { action(QStringLiteral("&Grid"))->trigger(); }
+
+    // Waits (at most 60 s) for the jobs of the project to end; the last
+    // outcome: "opened", "saved", "failed" or "" (nothing ran).
+    [[nodiscard]] std::string waitForJobs() const
+    {
+        std::string outcome;
+        while (window->isProjectBusy()) {
+            QEventLoop loop;
+            QObject::connect(window.get(), &MainWindow::projectOpened, &loop, [&] {
+                outcome = "opened";
+                loop.quit();
+            });
+            QObject::connect(window.get(), &MainWindow::projectSaved, &loop, [&] {
+                outcome = "saved";
+                loop.quit();
+            });
+            QObject::connect(window.get(), &MainWindow::projectFailed, &loop, [&] {
+                outcome = "failed";
+                loop.quit();
+            });
+            QTimer::singleShot(60000, &loop, &QEventLoop::quit);
+            loop.exec();
+        }
+        return outcome;
+    }
+};
+
+// A copy of the frame of 013 in `dir`, to save over.
+QString frameCopy(const QTemporaryDir& dir, const char* name = "frame.femapp")
+{
+    const QString path = dir.filePath(QString::fromLatin1(name));
+    REQUIRE(QFile::copy(dataFile("frame_v1.femapp"), path));
+    QFile(path).setPermissions(QFile::ReadOwner | QFile::WriteOwner);
+    return path;
+}
+
+} // namespace
+
+TEST_CASE("the window opens a project with its file, format and title", "[app][project][window]")
+{
+    const QTemporaryDir dir;
+    REQUIRE(dir.isValid());
+    Window w;
+    CHECK(w.window->windowTitle() == QStringLiteral("Untitled[*] \u2014 femapp"));
+    CHECK_FALSE(w.session().isModified());
+
+    const QString path = frameCopy(dir);
+    w.window->openProject(path);
+    CHECK(w.window->isProjectBusy());
+    CHECK(w.waitForJobs() == "opened");
+    CHECK(w.session().path() == path);
+    CHECK(w.session().format() == ProjectFormat::Binary);
+    CHECK_FALSE(w.session().isModified());
+    CHECK(w.window->windowTitle() == QStringLiteral("frame.femapp[*] \u2014 femapp"));
+    CHECK_FALSE(w.window->isWindowModified());
+
+    const auto project = fem::io::loadProject(std::filesystem::path(path.toStdU16String()));
+    REQUIRE(project.has_value());
+    CHECK(w.model().document().items().size() == project->project.document.items().size());
+    CHECK(w.model().results().all().size() == project->project.results.size());
+    REQUIRE(w.model().mesh().mesh != nullptr);
+    // A display option marks it; the title shows it.
+    w.change();
+    CHECK(w.session().isModified());
+    CHECK(w.window->isWindowModified());
+    // An open text project is Text.
+    w.answers.save = {Answer::Discard};
+    w.window->openProject(dataFile("frame_v1.femapp.json"));
+    CHECK(w.waitForJobs() == "opened");
+    CHECK(w.session().format() == ProjectFormat::Text);
+}
+
+TEST_CASE("Cancel keeps everything as it was", "[app][project][window]")
+{
+    const QTemporaryDir dir;
+    REQUIRE(dir.isValid());
+    Window w;
+    const QString path = frameCopy(dir);
+    w.window->openProject(path);
+    REQUIRE(w.waitForJobs() == "opened");
+    const std::size_t items = w.model().document().items().size();
+    w.change();
+    REQUIRE(w.session().isModified());
+
+    w.answers.save = {Answer::Cancel, Answer::Cancel, Answer::Cancel, Answer::Cancel};
+    w.window->newProject();
+    w.window->chooseProject();
+    w.window->openProject(dataFile("frame_v1.femapp.json"));
+    CHECK(w.waitForJobs().empty());
+    CHECK(w.answers.askedToSave == 3);
+    CHECK(w.answers.askedToOpen == 0);
+    CHECK(w.session().path() == path);
+    CHECK(w.session().isModified());
+    CHECK(w.model().document().items().size() == items);
+
+    // Closing the window too.
+    w.window->show();
+    CHECK_FALSE(w.window->close());
+    CHECK(w.window->isVisible());
+    CHECK(w.answers.askedToSave == 4);
+    CHECK(w.session().isModified());
+}
+
+TEST_CASE("Discard goes on, and Save saves first", "[app][project][window]")
+{
+    const QTemporaryDir dir;
+    REQUIRE(dir.isValid());
+    Window w;
+    const QString path = frameCopy(dir);
+    w.window->openProject(path);
+    REQUIRE(w.waitForJobs() == "opened");
+
+    SECTION("Discard: the other project opens, this one is not saved")
+    {
+        w.change();
+        const std::string before = bytesOf(path);
+        w.answers.save = {Answer::Discard};
+        w.window->openProject(dataFile("frame_v1.femapp.json"));
+        CHECK(w.waitForJobs() == "opened");
+        CHECK(w.session().path() == dataFile("frame_v1.femapp.json"));
+        CHECK_FALSE(w.session().isModified());
+        CHECK(bytesOf(path) == before);
+    }
+
+    SECTION("Save: saved, then the other project opens")
+    {
+        w.change();
+        int saved = 0;
+        QObject::connect(w.window.get(), &MainWindow::projectSaved,
+                         [&saved](const QString&) { ++saved; });
+        w.answers.save = {Answer::Save};
+        w.answers.open = dataFile("frame_v1.femapp.json");
+        w.window->chooseProject();
+        CHECK(w.waitForJobs() == "opened");
+        CHECK(saved == 1);
+        CHECK(w.answers.askedToOpen == 1);
+        CHECK(w.session().path() == dataFile("frame_v1.femapp.json"));
+        // The view saved has the grid as changed.
+        const auto reread = fem::io::loadProject(std::filesystem::path(path.toStdU16String()));
+        REQUIRE(reread.has_value());
+        CHECK(fem::app::viewStateFrom(reread->project.view).grid);
+    }
+
+    SECTION("New, after Discard: an empty Untitled project")
+    {
+        w.change();
+        w.answers.save = {Answer::Discard};
+        w.window->newProject();
+        CHECK(w.waitForJobs().empty());
+        CHECK(w.session().path().isEmpty());
+        CHECK_FALSE(w.session().isModified());
+        CHECK(w.model().document().items().empty());
+        CHECK(w.model().results().all().empty());
+        CHECK(w.model().mesh().mesh == nullptr);
+        CHECK(w.window->windowTitle() == QStringLiteral("Untitled[*] \u2014 femapp"));
+    }
+
+    SECTION("Closing with Save: saved, then closed")
+    {
+        w.window->show();
+        w.change();
+        w.answers.save = {Answer::Save};
+        CHECK_FALSE(w.window->close()); // closed once saved
+        CHECK(w.waitForJobs() == "saved");
+        QEventLoop loop;
+        QTimer::singleShot(50, &loop, &QEventLoop::quit);
+        loop.exec();
+        CHECK_FALSE(w.window->isVisible());
+        CHECK_FALSE(w.session().isModified());
+    }
+}
+
+TEST_CASE("Save As writes the format of its filter, and Save keeps it", "[app][project][window]")
+{
+    const QTemporaryDir dir;
+    REQUIRE(dir.isValid());
+    Window w;
+
+    // An Untitled project is saved through Save As.
+    const QString first = dir.filePath(QStringLiteral("first.femapp"));
+    w.answers.target = ProjectPrompts::Target{.path = first, .format = ProjectFormat::Binary};
+    w.window->saveProject();
+    CHECK(w.answers.askedWhere == 1);
+    CHECK(w.waitForJobs() == "saved");
+    CHECK(fem::io::projectFormatOf(bytesOf(first)) == ProjectFormat::Binary);
+
+    w.window->openProject(frameCopy(dir));
+    REQUIRE(w.waitForJobs() == "opened");
+    const QString text = dir.filePath(QStringLiteral("frame.femapp.json"));
+    w.answers.target = ProjectPrompts::Target{.path = text, .format = ProjectFormat::Text};
+    w.window->saveProjectAs();
+    CHECK(w.waitForJobs() == "saved");
+    CHECK(fem::io::projectFormatOf(bytesOf(text)) == ProjectFormat::Text);
+    CHECK(w.session().path() == text);
+    CHECK(w.session().format() == ProjectFormat::Text);
+    CHECK(w.window->windowTitle() == QStringLiteral("frame.femapp.json[*] \u2014 femapp"));
+
+    // Save, after a change: still text, without asking where (AC-12).
+    w.change();
+    REQUIRE(w.session().isModified());
+    w.window->saveProject();
+    CHECK(w.waitForJobs() == "saved");
+    CHECK(w.answers.askedWhere == 2);
+    CHECK_FALSE(w.session().isModified());
+    CHECK(fem::io::projectFormatOf(bytesOf(text)) == ProjectFormat::Text);
+    CHECK(fem::app::viewStateFrom(
+              fem::io::loadProject(std::filesystem::path(text.toStdU16String()))->project.view)
+              .grid);
+
+    // Save As cancelled: nothing.
+    w.answers.target.reset();
+    w.window->saveProjectAs();
+    CHECK(w.waitForJobs().empty());
+    CHECK(w.session().path() == text);
+}
+
+TEST_CASE("opening restores the project and its view", "[app][project][window]")
+{
+    const QTemporaryDir dir;
+    REQUIRE(dir.isValid());
+    Window w;
+    w.window->openProject(frameCopy(dir));
+    REQUIRE(w.waitForJobs() == "opened");
+    const std::size_t items = w.model().document().items().size();
+    const std::size_t results = w.model().results().all().size();
+    REQUIRE(results > 0);
+
+    // A view away from the defaults, with the last result chosen.
+    fem::app::ViewState view = w.window->viewState();
+    view.yaw = 0.7;
+    view.pitch = -0.3;
+    view.distance = 42.0;
+    view.projection = fem::render::Projection::Perspective;
+    view.display = fem::render::DisplayMode::Wireframe;
+    view.color = fem::render::ColorMode::ByGroup;
+    view.grid = true;
+    view.axes = false;
+    view.result = (*std::prev(w.model().results().all().end())).item;
+    view.mode = 0;
+    view.settings.bands = 7;
+    w.window->applyViewState(view);
+    const fem::app::ViewState applied = w.window->viewState();
+    CHECK(applied.result == view.result);
+
+    const QString saved = dir.filePath(QStringLiteral("viewed.femapp"));
+    w.answers.target = ProjectPrompts::Target{.path = saved, .format = ProjectFormat::Binary};
+    w.window->saveProjectAs();
+    REQUIRE(w.waitForJobs() == "saved");
+
+    // Into another window.
+    const Window other;
+    other.window->openProject(saved);
+    REQUIRE(other.waitForJobs() == "opened");
+    CHECK(other.model().document().items().size() == items);
+    CHECK(other.model().results().all().size() == results);
+    const fem::app::ViewState back = other.window->viewState();
+    CHECK(back.yaw == applied.yaw);
+    CHECK(back.pitch == applied.pitch);
+    CHECK(back.distance == applied.distance);
+    CHECK(back.target == applied.target);
+    CHECK(back.projection == fem::render::Projection::Perspective);
+    CHECK(back.display == fem::render::DisplayMode::Wireframe);
+    CHECK(back.color == fem::render::ColorMode::ByGroup);
+    CHECK(back.grid);
+    CHECK_FALSE(back.axes);
+    CHECK(back.result == applied.result);
+    CHECK(back.settings.bands == 7);
+    // The menu of the View shows it.
+    CHECK(other.action(QStringLiteral("&Grid"))->isChecked());
+    CHECK_FALSE(other.session().isModified());
+}
+
+TEST_CASE("the edits wait while a project is opened", "[app][project][window]")
+{
+    const QTemporaryDir dir;
+    REQUIRE(dir.isValid());
+    const Window w;
+    QAction* newAction = w.action(QStringLiteral("&New"));
+    QAction* exitAction = w.action(QStringLiteral("E&xit"));
+    QAction* grid = w.action(QStringLiteral("&Grid"));
+    REQUIRE(newAction->isEnabled());
+    const bool gridEnabled = grid->isEnabled();
+
+    w.window->openProject(frameCopy(dir));
+    REQUIRE(w.window->isProjectBusy());
+    CHECK_FALSE(newAction->isEnabled());
+    CHECK_FALSE(grid->isEnabled());
+    CHECK(exitAction->isEnabled());
+    CHECK_FALSE(w.window->centralWidget()->isEnabled());
+    // A second one is not started.
+    w.window->openProject(dataFile("frame_v1.femapp.json"));
+    CHECK(w.waitForJobs() == "opened");
+    CHECK(w.session().path() != dataFile("frame_v1.femapp.json"));
+
+    CHECK(newAction->isEnabled());
+    CHECK(grid->isEnabled() == gridEnabled);
+    CHECK(w.window->centralWidget()->isEnabled());
+
+    // A file that cannot be read: a message, and the project stays.
+    const QString path = w.session().path();
+    w.window->openProject(dir.filePath(QStringLiteral("none.femapp")));
+    CHECK(w.waitForJobs() == "failed");
+    CHECK(w.session().path() == path);
+    CHECK(newAction->isEnabled());
+}
+
+TEST_CASE("the extension follows the format", "[app][project][window]")
+{
+    using fem::app::projectPathFor;
+    const QString dir = QStringLiteral("C:/work/");
+    CHECK(projectPathFor(dir + "frame", ProjectFormat::Binary) == dir + "frame.femapp");
+    CHECK(projectPathFor(dir + "frame", ProjectFormat::Text) == dir + "frame.femapp.json");
+    CHECK(projectPathFor(dir + "frame.femapp", ProjectFormat::Text) == dir + "frame.femapp.json");
+    CHECK(projectPathFor(dir + "frame.femapp.json", ProjectFormat::Binary) == dir + "frame.femapp");
+    CHECK(projectPathFor(dir + "Frame.FEMAPP", ProjectFormat::Binary) == dir + "Frame.FEMAPP");
+    CHECK(projectPathFor(dir + "frame.json", ProjectFormat::Text) ==
+          dir + "frame.json.femapp.json");
+}

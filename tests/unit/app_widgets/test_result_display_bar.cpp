@@ -2,6 +2,7 @@
 // the display of a result in the Results dock, on the offscreen platform.
 
 #include "result_display_bar.hpp"
+#include "widgets_application.hpp"
 
 #include <QApplication>
 #include <QCheckBox>
@@ -26,13 +27,7 @@ using fem::core::ResultQuantity;
 
 void ensureApplication()
 {
-    static int argc = 1;
-    static std::array<char, 18> name = {"test_app_widgets"};
-    static std::array<char*, 2> argv = {name.data(), nullptr};
-    static const std::unique_ptr<QApplication> app = [] {
-        qputenv("QT_QPA_PLATFORM", "offscreen");
-        return std::make_unique<QApplication>(argc, argv.data());
-    }();
+    fem::app::test::ensureWidgetsApplication();
 }
 
 template <typename T>

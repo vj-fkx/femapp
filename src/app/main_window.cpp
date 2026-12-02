@@ -12,6 +12,8 @@
 #include "model_dialogs.hpp"
 #include "model_section_view.hpp"
 #include "model_tree.hpp"
+#include "project_job.hpp"
+#include "project_session.hpp"
 #include "property_panel.hpp"
 #include "result_display_bar.hpp"
 #include "result_view.hpp"
@@ -27,6 +29,8 @@
 
 #include <QAction>
 #include <QActionGroup>
+#include <QCloseEvent>
+#include <QCoreApplication>
 #include <QDockWidget>
 #include <QDragEnterEvent>
 #include <QDropEvent>
@@ -43,6 +47,7 @@
 #include <QMimeData>
 #include <QPointer>
 #include <QProgressBar>
+#include <QProgressDialog>
 #include <QSignalBlocker>
 #include <QStatusBar>
 #include <QString>
@@ -75,6 +80,51 @@ constexpr int kProgressWidth = 120;
 constexpr int kAnalysisProgressMs = 100; // REQ-011-07 (design §5.4)
 constexpr int kPercent = 100;
 
+const QString kBinarySuffix = QStringLiteral(".femapp");
+const QString kTextSuffix = QStringLiteral(".femapp.json");
+
+// The questions asked with the dialogs of Qt.
+class DialogPrompts : public ProjectPrompts
+{
+    Q_DECLARE_TR_FUNCTIONS(fem::app::MainWindow)
+
+public:
+    Answer askToSave(QWidget* parent, const QString& name) override
+    {
+        const auto answer = QMessageBox::warning(
+            parent, tr("Unsaved changes"), tr("Save the changes to %1?").arg(name),
+            QMessageBox::Save | QMessageBox::Discard | QMessageBox::Cancel, QMessageBox::Save);
+        if (answer == QMessageBox::Save) {
+            return Answer::Save;
+        }
+        return answer == QMessageBox::Discard ? Answer::Discard : Answer::Cancel;
+    }
+
+    QString openPath(QWidget* parent) override
+    {
+        return QFileDialog::getOpenFileName(
+            parent, tr("Open Project"), QString(),
+            tr("femapp projects (*.femapp *.femapp.json);;All files (*)"));
+    }
+
+    std::optional<Target> savePath(QWidget* parent, const QString& suggested,
+                                   io::ProjectFormat format) override
+    {
+        const QString binary = tr("femapp project (*.femapp)");
+        const QString text = tr("femapp text project (*.femapp.json)");
+        QString filter = format == io::ProjectFormat::Text ? text : binary;
+        const QString path =
+            QFileDialog::getSaveFileName(parent, tr("Save Project As"), suggested,
+                                         binary + QStringLiteral(";;") + text, &filter);
+        if (path.isEmpty()) {
+            return std::nullopt;
+        }
+        const io::ProjectFormat chosen =
+            filter == text ? io::ProjectFormat::Text : io::ProjectFormat::Binary;
+        return Target{.path = projectPathFor(path, chosen), .format = chosen};
+    }
+};
+
 // REQ-004-02: local files ending in .msh, in any case.
 QString droppedMeshFile(const QMimeData* data)
 {
@@ -90,6 +140,22 @@ QString droppedMeshFile(const QMimeData* data)
     return {};
 }
 } // namespace
+
+QString projectPathFor(const QString& path, io::ProjectFormat format)
+{
+    QString stem = path;
+    if (stem.endsWith(kTextSuffix, Qt::CaseInsensitive)) {
+        stem.chop(kTextSuffix.size());
+    } else if (stem.endsWith(kBinarySuffix, Qt::CaseInsensitive)) {
+        stem.chop(kBinarySuffix.size());
+    } else {
+        return path + (format == io::ProjectFormat::Text ? kTextSuffix : kBinarySuffix);
+    }
+    // The extension typed, in its case, when it is the format's.
+    const QString typed = path.mid(stem.size());
+    const QString wanted = format == io::ProjectFormat::Text ? kTextSuffix : kBinarySuffix;
+    return stem + (typed.compare(wanted, Qt::CaseInsensitive) == 0 ? typed : wanted);
+}
 
 MainWindow::MainWindow(QWidget* parent)
     : QMainWindow(parent)
@@ -110,13 +176,7 @@ MainWindow::MainWindow(QWidget* parent)
     setCentralWidget(viewport);
 
     QMenu* fileMenu = menuBar()->addMenu(tr("&File"));
-    // REQ-004-01
-    m_importAction = fileMenu->addAction(tr("&Import Mesh..."), this, &MainWindow::chooseMeshFile);
-    m_importAction->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_I));
-    fileMenu->addSeparator();
-    QAction* exitAction = fileMenu->addAction(tr("E&xit"), this, &QWidget::close);
-    exitAction->setShortcut(QKeySequence::Quit);
-    exitAction->setMenuRole(QAction::QuitRole);
+    fileMenu->setObjectName(QStringLiteral("fileMenu"));
 
     createDraftingUi();
     createModelUi();
@@ -125,6 +185,7 @@ MainWindow::MainWindow(QWidget* parent)
     createDraftingMenus();
     createModelMenu();
     createAnalysisMenu();
+    createFileMenu();
 
     QMenu* helpMenu = menuBar()->addMenu(tr("&Help"));
     QAction* aboutAction = helpMenu->addAction(tr("&About femapp"), this, &MainWindow::showAbout);
@@ -762,6 +823,10 @@ void MainWindow::analysisCaseFinished(const setup::CaseOutcome& outcome)
     ++m_runIndex;
     const QString name = caseName(m_model->document(), item);
     m_model->caseFinished(outcome);
+    // REQ-014-06: a new result is a change of the project.
+    if (outcome.result) {
+        m_session->markChanged();
+    }
     const auto console = [this](const QString& line) {
         if (m_commandLine) {
             m_commandLine->appendHistory(line);
@@ -1570,6 +1635,342 @@ void MainWindow::createDraftingMenus()
                                         .arg(elements)
                                         .arg(groups));
             });
+}
+
+void MainWindow::createFileMenu()
+{
+    // NOLINTBEGIN(cppcoreguidelines-owning-memory): owned by this window.
+    m_session = new ProjectSession(m_drafting->undoStack(), this);
+    m_projectJob = new ProjectJob(this);
+    // NOLINTEND(cppcoreguidelines-owning-memory)
+    m_prompts = std::make_unique<DialogPrompts>();
+
+    auto* fileMenu = menuBar()->findChild<QMenu*>(QStringLiteral("fileMenu"));
+    QAction* newAction = fileMenu->addAction(tr("&New"), this, &MainWindow::newProject);
+    newAction->setShortcut(QKeySequence::New);
+    QAction* openAction = fileMenu->addAction(tr("&Open..."), this, &MainWindow::chooseProject);
+    openAction->setShortcut(QKeySequence::Open);
+    QAction* saveAction = fileMenu->addAction(tr("&Save"), this, &MainWindow::saveProject);
+    saveAction->setShortcut(QKeySequence::Save);
+    QAction* saveAsAction =
+        fileMenu->addAction(tr("Save &As..."), this, &MainWindow::saveProjectAs);
+    // Not every platform has a standard key for it.
+    saveAsAction->setShortcut(QKeySequence::SaveAs);
+    if (saveAsAction->shortcut().isEmpty()) {
+        saveAsAction->setShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_S));
+    }
+    fileMenu->addSeparator();
+    // REQ-004-01
+    m_importAction = fileMenu->addAction(tr("&Import Mesh..."), this, &MainWindow::chooseMeshFile);
+    m_importAction->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_I));
+    fileMenu->addSeparator();
+    m_exitAction = fileMenu->addAction(tr("E&xit"), this, &QWidget::close);
+    m_exitAction->setShortcut(QKeySequence::Quit);
+    m_exitAction->setMenuRole(QAction::QuitRole);
+
+    // REQ-014-06: the title and its marker.
+    connect(m_session, &ProjectSession::pathChanged, this, &MainWindow::showTitle);
+    connect(m_session, &ProjectSession::modifiedChanged, this, &QWidget::setWindowModified);
+    showTitle();
+
+    // REQ-014-06: what changes the project without the undo stack: a new
+    // mesh, a new result (analysisCaseFinished) and the display options
+    // the user changes. The camera does not.
+    connect(m_model, &ModelController::meshChanged, m_session, &ProjectSession::markChanged);
+    std::vector<QAction*> display{m_orthographicAction, m_nodesAction,       m_gridAction,
+                                  m_axesAction,         m_showResultsAction, m_showSectionsAction};
+    display.insert(display.end(), m_displayActions.begin(), m_displayActions.end());
+    display.insert(display.end(), m_colorActions.begin(), m_colorActions.end());
+    display.insert(display.end(), m_dimensionActions.begin(), m_dimensionActions.end());
+    for (QAction* action : display) {
+        if (action != nullptr) {
+            connect(action, &QAction::triggered, m_session, &ProjectSession::markChanged);
+        }
+    }
+    connect(m_resultBar, &ResultDisplayBar::settingsChanged, m_session,
+            &ProjectSession::markChanged);
+    connect(m_resultBar, &ResultDisplayBar::shownRequested, m_session,
+            &ProjectSession::markChanged);
+
+    connect(m_projectJob, &ProjectJob::opened, this, &MainWindow::projectJobOpened);
+    connect(m_projectJob, &ProjectJob::saved, this, &MainWindow::projectJobSaved);
+    connect(m_projectJob, &ProjectJob::failed, this, &MainWindow::projectJobFailed);
+}
+
+void MainWindow::setProjectPrompts(std::unique_ptr<ProjectPrompts> prompts)
+{
+    m_prompts = std::move(prompts);
+}
+
+void MainWindow::showTitle()
+{
+    setWindowTitle(m_session->windowTitle());
+    setWindowModified(m_session->isModified());
+}
+
+bool MainWindow::refuseWhileRunning()
+{
+    if (isProjectBusy()) {
+        return true;
+    }
+    if (m_import->isRunning() || m_analysis->isRunning()) {
+        showMessage(tr("Project"),
+                    tr("Wait for the mesh import or the analysis to finish, or cancel it."), true);
+        return true;
+    }
+    return false;
+}
+
+void MainWindow::maybeSave(std::function<void()> then)
+{
+    if (!m_session->isModified()) {
+        then();
+        return;
+    }
+    const QString name =
+        m_session->path().isEmpty() ? tr("Untitled") : QFileInfo(m_session->path()).fileName();
+    switch (m_prompts->askToSave(this, name)) {
+    case ProjectPrompts::Answer::Cancel:
+        return;
+    case ProjectPrompts::Answer::Discard:
+        then();
+        return;
+    case ProjectPrompts::Answer::Save:
+        m_afterSave = std::move(then);
+        saveProject();
+        return;
+    }
+}
+
+void MainWindow::newProject()
+{
+    if (refuseWhileRunning()) {
+        return;
+    }
+    maybeSave([this] {
+        showProject(io::Project{}, nullptr, QString());
+        m_session->reset(QString(), io::ProjectFormat::Binary, false);
+    });
+}
+
+void MainWindow::chooseProject()
+{
+    if (refuseWhileRunning()) {
+        return;
+    }
+    maybeSave([this] {
+        const QString path = m_prompts->openPath(this);
+        if (!path.isEmpty()) {
+            startOpen(path);
+        }
+    });
+}
+
+void MainWindow::openProject(const QString& path)
+{
+    if (refuseWhileRunning()) {
+        return;
+    }
+    maybeSave([this, path] { startOpen(path); });
+}
+
+void MainWindow::saveProject()
+{
+    if (m_session->path().isEmpty()) {
+        saveProjectAs();
+        return;
+    }
+    startSave(m_session->path(), m_session->format());
+}
+
+void MainWindow::saveProjectAs()
+{
+    const QString suggested =
+        m_session->path().isEmpty() ? tr("Untitled") + kBinarySuffix : m_session->path();
+    const auto target = m_prompts->savePath(this, suggested, m_session->format());
+    if (!target) {
+        m_afterSave = nullptr;
+        return;
+    }
+    startSave(target->path, target->format);
+}
+
+void MainWindow::startOpen(const QString& path)
+{
+    if (!m_projectJob->open(path)) {
+        return;
+    }
+    setProjectBusy(JobKind::Open, tr("Opening %1...").arg(QFileInfo(path).fileName()));
+}
+
+void MainWindow::startSave(const QString& path, io::ProjectFormat format)
+{
+    // REQ-014-18: the snapshot is taken here; the edits wait for the save.
+    io::Project snapshot = m_model->snapshot();
+    snapshot.view = toJson(viewState());
+    if (isProjectBusy() || !m_projectJob->save(std::move(snapshot), path, format)) {
+        m_afterSave = nullptr;
+        return;
+    }
+    m_savingFormat = format;
+    setProjectBusy(JobKind::Save, tr("Saving %1...").arg(QFileInfo(path).fileName()));
+}
+
+void MainWindow::setProjectBusy(JobKind kind, const QString& message)
+{
+    m_jobKind = kind;
+    // Design §5.9: the viewport, the docks and the actions, but Exit.
+    for (QAction* action : findChildren<QAction*>()) {
+        if (action != m_exitAction && action->menu() == nullptr && action->isEnabled()) {
+            action->setEnabled(false);
+            m_lockedActions.append(action);
+        }
+    }
+    QList<QWidget*> widgets{centralWidget()};
+    for (QDockWidget* dock : findChildren<QDockWidget*>()) {
+        widgets.append(dock);
+    }
+    for (QWidget* widget : widgets) {
+        if (widget != nullptr && widget->isEnabled()) {
+            widget->setEnabled(false);
+            m_lockedWidgets.append(widget);
+        }
+    }
+    m_progress->show();
+    statusBar()->showMessage(message);
+}
+
+void MainWindow::jobDone()
+{
+    m_jobKind = JobKind::None;
+    for (const QPointer<QAction>& action : std::as_const(m_lockedActions)) {
+        if (action) {
+            action->setEnabled(true);
+        }
+    }
+    for (const QPointer<QWidget>& widget : std::as_const(m_lockedWidgets)) {
+        if (widget) {
+            widget->setEnabled(true);
+        }
+    }
+    m_lockedActions.clear();
+    m_lockedWidgets.clear();
+    m_progress->setVisible(m_import->isRunning());
+    statusBar()->clearMessage();
+    if (m_waitDialog) {
+        m_waitDialog->deleteLater();
+    }
+    if (m_closeAfterJob) {
+        m_closeAfterJob = false;
+        QTimer::singleShot(0, this, &QWidget::close);
+    }
+}
+
+void MainWindow::projectJobOpened(const QString& path, io::ProjectFormat format,
+                                  const std::shared_ptr<io::Project>& project,
+                                  const std::shared_ptr<const render::MeshScene>& scene)
+{
+    // The actions come back first: the restore sets some of them.
+    jobDone();
+    showProject(*project, scene, QFileInfo(path).fileName());
+    m_session->reset(path, format, false);
+    statusBar()->showMessage(tr("Opened %1.").arg(QFileInfo(path).fileName()), 5000);
+    emit projectOpened(path);
+}
+
+void MainWindow::showProject(const io::Project& project,
+                             const std::shared_ptr<const render::MeshScene>& scene,
+                             const QString& name)
+{
+    // REQ-014-02, 03 (design §5.4): the drawing, then the model on it.
+    const io::ProjectMesh* mesh = project.mesh && *project.mesh < project.meshes.size()
+                                      ? &project.meshes.at(*project.mesh)
+                                      : nullptr;
+    m_drafting->restore({project.drawing.entities().begin(), project.drawing.entities().end()},
+                        project.drawing.lastId(),
+                        project.meshCurrent && mesh != nullptr && mesh->map != nullptr);
+    m_model->restore(project, scene);
+    if (m_viewport) {
+        m_viewport->clearDrawingSelection();
+        m_viewport->setScene(scene);
+    }
+    if (scene) {
+        const core::Mesh& shown = scene->mesh();
+        m_meshInfo->setText(tr("%1: %2 nodes, %3 elements, %4 groups")
+                                .arg(name)
+                                .arg(shown.nodeCount())
+                                .arg(shown.elementCount())
+                                .arg(shown.groups().size()));
+    } else {
+        m_meshInfo->clear();
+    }
+    // REQ-014-12: the view as it was saved, after the scene.
+    applyViewState(viewStateFrom(project.view));
+}
+
+void MainWindow::projectJobSaved(const QString& path)
+{
+    jobDone();
+    m_session->saved(path, m_savingFormat);
+    statusBar()->showMessage(tr("Saved %1.").arg(QFileInfo(path).fileName()), 5000);
+    emit projectSaved(path);
+    if (m_afterSave) {
+        const std::function<void()> then = std::move(m_afterSave);
+        m_afterSave = nullptr;
+        then();
+    }
+}
+
+void MainWindow::projectJobFailed(const QString& path, const QString& message)
+{
+    const bool saving = m_jobKind == JobKind::Save;
+    // A close waiting for a save that failed does not happen.
+    m_closeAfterJob = m_closeAfterJob && !saving;
+    jobDone();
+    m_afterSave = nullptr;
+    // REQ-014-07, 08: the project open stays as it was.
+    showMessage(saving ? tr("Could not save the project") : tr("Could not open the project"),
+                message, true);
+    emit projectFailed(path, message);
+}
+
+void MainWindow::closeEvent(QCloseEvent* event)
+{
+    // Design §5.9: a job of the project is waited for.
+    if (isProjectBusy()) {
+        event->ignore();
+        m_closeAfterJob = true;
+        if (!m_waitDialog && !m_quietMessages) {
+            // NOLINTBEGIN(cppcoreguidelines-owning-memory): owned by this window.
+            m_waitDialog =
+                new QProgressDialog(m_jobKind == JobKind::Save ? tr("Saving...") : tr("Opening..."),
+                                    QString(), 0, 0, this);
+            // NOLINTEND(cppcoreguidelines-owning-memory)
+            m_waitDialog->setWindowModality(Qt::WindowModal);
+            m_waitDialog->show();
+        }
+        return;
+    }
+    if (!m_session->isModified()) {
+        event->accept();
+        return;
+    }
+    const QString name =
+        m_session->path().isEmpty() ? tr("Untitled") : QFileInfo(m_session->path()).fileName();
+    switch (m_prompts->askToSave(this, name)) {
+    case ProjectPrompts::Answer::Cancel:
+        event->ignore();
+        return;
+    case ProjectPrompts::Answer::Discard:
+        event->accept();
+        return;
+    case ProjectPrompts::Answer::Save:
+        // Closed once saved; not when the save is cancelled or fails.
+        event->ignore();
+        m_afterSave = [this] { QTimer::singleShot(0, this, &QWidget::close); };
+        saveProject();
+        return;
+    }
 }
 
 bool MainWindow::eventFilter(QObject* watched, QEvent* event)

@@ -1,5 +1,6 @@
-qt_add_executable(femapp WIN32 MACOSX_BUNDLE
-    main.cpp
+# Every source of the app but main.cpp: the tests of the main window build
+# them too (feature 014, T20).
+set(FEMAPP_APP_SOURCES
     analysis_job.cpp
     analysis_job.hpp
     analysis_settings_dialog.cpp
@@ -27,6 +28,9 @@ qt_add_executable(femapp WIN32 MACOSX_BUNDLE
     line_mesh_text.cpp
     line_mesh_text.hpp
     main_window.cpp
+    main_window.hpp
+    mesh_import.cpp
+    mesh_import.hpp
     model_controller.cpp
     model_controller.hpp
     model_dialogs.cpp
@@ -40,10 +44,10 @@ qt_add_executable(femapp WIN32 MACOSX_BUNDLE
     project_messages.cpp
     project_session.cpp
     project_session.hpp
-    recent_files.cpp
-    recent_files.hpp
     property_panel.cpp
     property_panel.hpp
+    recent_files.cpp
+    recent_files.hpp
     result_display_bar.cpp
     result_display_bar.hpp
     result_display_settings.cpp
@@ -55,9 +59,9 @@ qt_add_executable(femapp WIN32 MACOSX_BUNDLE
     results_panel.cpp
     results_panel.hpp
     section_geometry.cpp
+    section_geometry.hpp
     section_outlines.cpp
     section_outlines.hpp
-    section_geometry.hpp
     section_view.cpp
     section_view.hpp
     symbol_builder.cpp
@@ -66,9 +70,13 @@ qt_add_executable(femapp WIN32 MACOSX_BUNDLE
     thin_walled_table.hpp
     view_state.cpp
     view_state.hpp
-    main_window.hpp
-    mesh_import.cpp
-    mesh_import.hpp)
+)
+list(TRANSFORM FEMAPP_APP_SOURCES PREPEND "${CMAKE_CURRENT_SOURCE_DIR}/")
+set_property(GLOBAL PROPERTY FEMAPP_APP_SOURCES "${FEMAPP_APP_SOURCES}")
+
+qt_add_executable(femapp WIN32 MACOSX_BUNDLE
+    main.cpp
+    ${FEMAPP_APP_SOURCES})
 
 set_target_properties(femapp PROPERTIES AUTOMOC ON)
 target_compile_features(femapp PRIVATE cxx_std_20)

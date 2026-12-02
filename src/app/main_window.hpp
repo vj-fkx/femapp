@@ -5,6 +5,7 @@
 #include "symbol_builder.hpp"
 #include "view_state.hpp"
 
+#include <fem/io/project.hpp>
 #include <fem/render/display_options.hpp>
 #include <fem/setup/analysis.hpp>
 #include <fem/setup/document.hpp>
@@ -17,13 +18,18 @@
 
 #include <array>
 #include <cstddef>
+#include <cstdint>
+#include <functional>
 #include <memory>
+#include <optional>
 #include <vector>
 
 class QDockWidget;
 
 class QAction;
+class QCloseEvent;
 class QEvent;
+class QProgressDialog;
 class QLabel;
 class QModelIndex;
 class QPoint;
@@ -53,6 +59,42 @@ class ModelTree;
 class PropertyPanel;
 class CheckPanel;
 class MeshImport;
+class ProjectJob;
+class ProjectSession;
+
+// REQ-014-05, 20 (design §6): the questions of the File menu about the
+// project. The window asks them through this interface, so that the tests
+// can answer them (design §8).
+class ProjectPrompts
+{
+public:
+    enum class Answer : std::uint8_t { Save, Discard, Cancel };
+    struct Target
+    {
+        QString path;
+        io::ProjectFormat format = io::ProjectFormat::Binary;
+    };
+
+    ProjectPrompts() = default;
+    virtual ~ProjectPrompts() = default;
+    ProjectPrompts(const ProjectPrompts&) = delete;
+    ProjectPrompts& operator=(const ProjectPrompts&) = delete;
+    ProjectPrompts(ProjectPrompts&&) = delete;
+    ProjectPrompts& operator=(ProjectPrompts&&) = delete;
+
+    // Save the changes to `name` first?
+    [[nodiscard]] virtual Answer askToSave(QWidget* parent, const QString& name) = 0;
+    // The project to open; empty when cancelled.
+    [[nodiscard]] virtual QString openPath(QWidget* parent) = 0;
+    // Save As: the file and the format its filter gives, the extension
+    // completed (projectPathFor); none when cancelled.
+    [[nodiscard]] virtual std::optional<Target> savePath(QWidget* parent, const QString& suggested,
+                                                         io::ProjectFormat format) = 0;
+};
+
+// REQ-014-20: `path` with the extension of `format`: ".femapp" or
+// ".femapp.json", added, or put in place of the other one.
+[[nodiscard]] QString projectPathFor(const QString& path, io::ProjectFormat format);
 
 class MainWindow : public QMainWindow
 {
@@ -79,9 +121,24 @@ public:
     [[nodiscard]] ViewState viewState() const;
     void applyViewState(const ViewState& state);
 
+    // Feature 014: the file of the project and its unsaved changes; the
+    // questions of the File menu (the tests answer them).
+    [[nodiscard]] const ProjectSession& projectSession() const noexcept { return *m_session; }
+    void setProjectPrompts(std::unique_ptr<ProjectPrompts> prompts);
+    // While a project is opened or saved (design §5.9).
+    [[nodiscard]] bool isProjectBusy() const noexcept { return m_jobKind != JobKind::None; }
+
 public slots:
     // REQ-004-01 to 03: imports a .msh file in the background.
     void importMesh(const QString& path);
+    // REQ-014-01, 05, 20: the File menu. Each asks to save the changes
+    // first, when there are some (Save, Discard or Cancel).
+    void newProject();
+    void chooseProject();
+    // REQ-014-11: also from the command line and a drop.
+    void openProject(const QString& path);
+    void saveProject();
+    void saveProjectAs();
 
 signals:
     void viewportFrameRendered();
@@ -89,6 +146,10 @@ signals:
     // The imported mesh appeared on screen.
     void meshShown();
     void meshImportFailed(const QString& message);
+    // Feature 014: a project opened or saved, or why not.
+    void projectOpened(const QString& path);
+    void projectSaved(const QString& path);
+    void projectFailed(const QString& path, const QString& message);
 
 private slots:
     void showAbout();
@@ -101,6 +162,8 @@ private slots:
 
 protected:
     bool eventFilter(QObject* watched, QEvent* event) override;
+    // REQ-014-05: asks to save the changes; waits for a job of the project.
+    void closeEvent(QCloseEvent* event) override;
     void dragEnterEvent(QDragEnterEvent* event) override;
     void dropEvent(QDropEvent* event) override;
 
@@ -156,6 +219,28 @@ private:
     // The View menu's items checked from the viewport's state (REQ-014-12).
     void syncViewActions();
 
+    // Feature 014 (design §5.7, §5.9, §6).
+    enum class JobKind : std::uint8_t { None, Open, Save };
+    void createFileMenu();
+    // Runs `then` when there are no changes, or they were saved or
+    // discarded; not when cancelled or the save failed.
+    void maybeSave(std::function<void()> then);
+    // Opening or New while an import or an analysis runs would mix them.
+    [[nodiscard]] bool refuseWhileRunning();
+    void startOpen(const QString& path);
+    void startSave(const QString& path, io::ProjectFormat format);
+    void projectJobOpened(const QString& path, io::ProjectFormat format,
+                          const std::shared_ptr<io::Project>& project,
+                          const std::shared_ptr<const render::MeshScene>& scene);
+    void projectJobSaved(const QString& path);
+    void projectJobFailed(const QString& path, const QString& message);
+    // The project of `path`, or a new one (null), in the window.
+    void showProject(const io::Project& project,
+                     const std::shared_ptr<const render::MeshScene>& scene, const QString& name);
+    void setProjectBusy(JobKind kind, const QString& message);
+    void jobDone();
+    void showTitle();
+
     QPointer<render::Viewport> m_viewport;
     QList<QAction*> m_viewActions;
     QAction* m_orthographicAction = nullptr;
@@ -203,6 +288,18 @@ private:
     int m_runAnalysed = 0;
     QStringList m_runNotAnalysed;
     bool m_quietMessages = false;
+    // Feature 014: the project.
+    ProjectSession* m_session = nullptr;
+    ProjectJob* m_projectJob = nullptr;
+    std::unique_ptr<ProjectPrompts> m_prompts;
+    QAction* m_exitAction = nullptr;
+    JobKind m_jobKind = JobKind::None;
+    io::ProjectFormat m_savingFormat = io::ProjectFormat::Binary;
+    std::function<void()> m_afterSave;
+    QList<QPointer<QAction>> m_lockedActions;
+    QList<QPointer<QWidget>> m_lockedWidgets;
+    bool m_closeAfterJob = false;
+    QPointer<QProgressDialog> m_waitDialog;
 };
 
 } // namespace fem::app

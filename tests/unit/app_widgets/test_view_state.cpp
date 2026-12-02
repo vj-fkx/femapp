@@ -3,6 +3,7 @@
 // display options on a viewport, on the offscreen platform.
 
 #include "view_state.hpp"
+#include "widgets_application.hpp"
 
 #include <fem/render/viewport.hpp>
 
@@ -25,13 +26,7 @@ namespace render = fem::render;
 
 void ensureApplication()
 {
-    static int argc = 1;
-    static std::array<char, 18> name = {"test_app_widgets"};
-    static std::array<char*, 2> argv = {name.data(), nullptr};
-    static const std::unique_ptr<QApplication> app = [] {
-        qputenv("QT_QPA_PLATFORM", "offscreen");
-        return std::make_unique<QApplication>(argc, argv.data());
-    }();
+    fem::app::test::ensureWidgetsApplication();
 }
 
 // Every value away from its default.

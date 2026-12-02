@@ -557,7 +557,7 @@ Regras:
     - a mensagem de cada tipo de erro.
   - **Não verificado aqui:** o indicador de progresso e o bloqueio das
     edições, que são da T20.
-- [ ] **T20** O menu File e a janela:
+- [x] **T20** O menu File e a janela:
   - New, Open, Save e Save As, com os atalhos padrão;
   - Save no formato da sessão; Save As com os filtros "femapp project
     (*.femapp)" e "femapp text project (*.femapp.json)", que dão o formato
@@ -578,6 +578,63 @@ Regras:
 
   Arquivos: `main_window.hpp/.cpp`, `test_main_window_project.cpp`. Cobre:
   01, 05, 06, 12, 18, 20.
+
+  *Feito (2026-12-02):*
+  - **Menu File:** New (Ctrl+N), Open... (Ctrl+O), Save (Ctrl+S) e Save
+    As... (o atalho padrão, ou Ctrl+Shift+S onde não há um), além de Import
+    Mesh e Exit.
+    - Os diálogos ficam atrás de `ProjectPrompts`. O padrão usa
+      `QMessageBox` e `QFileDialog`, e o teste troca por respostas fixas.
+    - `projectPathFor` completa a extensão do formato do filtro, ou troca a
+      outra extensão.
+  - **A pergunta Save/Discard/Cancel** (`maybeSave`) vem antes de New,
+    Open e `closeEvent`.
+    - Com Save, a ação continua só depois de salvar. Ela não continua se o
+      Save As for cancelado ou se a gravação falhar.
+    - Fechar durante um job espera o fim, com um `QProgressDialog` modal
+      que não trava o laço de eventos.
+    - New e Open são recusados, com uma mensagem, enquanto uma importação
+      de malha ou uma análise roda, para não misturá-las.
+  - **O bloqueio** (§5.9): todas as ações habilitadas, exceto Exit, mais o
+    viewport e os docks são desabilitados e depois voltam. Só voltam os que
+    o bloqueio desabilitou, e isso acontece antes da restauração.
+  - **Abrir:**
+    - o desenho (`meshCurrent` só para malha do MESH), o modelo, a cena, o
+      texto da malha e a vista, nessa ordem;
+    - depois o `reset` da sessão, para que nada disso conte como
+      alteração.
+  - **O marcador:** a malha nova (`meshChanged`) e o resultado novo (só um
+    caso analisado com sucesso) marcam. As opções de exibição marcam
+    quando o usuário as muda: as ações do menu View que o
+    `syncViewActions` acerta, mostrar resultados e seções, e a barra de
+    resultados.
+    - **Decisão:** escolher outro caso no dock de resultados não marca. O
+      painel reemite a escolha quando os resultados mudam, inclusive ao
+      desfazer, e isso quebraria "desfazer até o ponto salvo limpa". A
+      escolha é salva com a vista, como a câmera.
+  - **Build:** `src/app` expõe `FEMAPP_APP_SOURCES` (todos menos o
+    `main.cpp`) numa propriedade global. O `test_app_widgets` compila essa
+    lista, define `FEMAPP_TEST_DATA_DIR` e passa a usar um único
+    `QApplication` (`widgets_application.hpp`).
+  - **Testes** (`test_main_window_project.cpp`, offscreen, backend null):
+    - abrir binário e texto: caminho, formato, título, marcador e modelo;
+    - Cancelar em New, Open e fechar mantém tudo;
+    - Descartar abre sem salvar;
+    - Salvar grava (com a grade da vista) e depois abre;
+    - New dá um projeto vazio sem título;
+    - fechar com Save salva e fecha;
+    - um projeto sem título vai pelo Save As;
+    - Save As em texto muda o título, e o Save seguinte continua em texto
+      (AC-12);
+    - Save As cancelado não faz nada;
+    - a vista (câmera, exibição, cores, grade, eixos, resultado escolhido,
+      faixas) volta numa outra janela, com o menu marcado;
+    - o bloqueio durante a abertura e o desbloqueio;
+    - um segundo pedido ignorado;
+    - um arquivo que falta dá mensagem e o projeto fica;
+    - `projectPathFor`.
+  - **Não verificado aqui:** os diálogos reais, os atalhos, o diálogo
+    "Saving..." e a aparência na tela. Ficam para o roteiro manual (T25).
 - [ ] **T21** File ▸ Recent Files, a linha de comando e o arrastar:
   - o submenu, que avisa e tira da lista um arquivo que sumiu;
   - `CliOptions::projectFile`, a partir de `QCoreApplication::arguments()`,
