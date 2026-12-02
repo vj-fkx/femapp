@@ -22,11 +22,13 @@
 #include "section_geometry.hpp"
 
 #include <fem/core/version.hpp>
+#include <fem/io/vtu_export.hpp>
 #include <fem/render/camera.hpp>
 #include <fem/render/display_options.hpp>
 #include <fem/render/mesh_scene.hpp>
 #include <fem/render/selection.hpp>
 #include <fem/render/viewport.hpp>
+#include <fem/setup/editing.hpp>
 
 #include <QAction>
 #include <QActionGroup>
@@ -124,6 +126,12 @@ public:
         box.setDefaultButton(recover);
         box.exec();
         return box.clickedButton() == recover ? RecoveryAnswer::Recover : RecoveryAnswer::Discard;
+    }
+
+    QString exportPath(QWidget* parent, const QString& suggested) override
+    {
+        return QFileDialog::getSaveFileName(parent, tr("Export VTU"), suggested,
+                                            tr("VTK unstructured grid (*.vtu)"));
     }
 
     QString openPath(QWidget* parent) override
@@ -1742,6 +1750,8 @@ void MainWindow::createFileMenu()
     // REQ-004-01
     m_importAction = fileMenu->addAction(tr("&Import Mesh..."), this, &MainWindow::chooseMeshFile);
     m_importAction->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_I));
+    // REQ-014-15
+    fileMenu->addAction(tr("&Export VTU..."), this, &MainWindow::exportVtu);
     fileMenu->addSeparator();
     m_exitAction = fileMenu->addAction(tr("E&xit"), this, &QWidget::close);
     m_exitAction->setShortcut(QKeySequence::Quit);
@@ -1773,6 +1783,7 @@ void MainWindow::createFileMenu()
 
     connect(m_projectJob, &ProjectJob::opened, this, &MainWindow::projectJobOpened);
     connect(m_projectJob, &ProjectJob::saved, this, &MainWindow::projectJobSaved);
+    connect(m_projectJob, &ProjectJob::exported, this, &MainWindow::projectJobExported);
     connect(m_projectJob, &ProjectJob::failed, this, &MainWindow::projectJobFailed);
 }
 
@@ -1838,17 +1849,80 @@ void MainWindow::autosaveDue(const QString& path)
     m_autosaving = m_projectJob->autosave(std::move(snapshot), path);
 }
 
-void MainWindow::autosaveDone()
+void MainWindow::exportVtu()
+{
+    // One job of the project at a time; the window is locked during the
+    // others, and a copy for the recovery is short.
+    if (isProjectBusy() || isBackgroundJobRunning() || m_projectJob->isRunning()) {
+        showMessage(tr("Export VTU"), tr("Try again once the project is written."), false);
+        return;
+    }
+    const std::shared_ptr<const core::Mesh>& mesh = m_model->mesh().mesh;
+    const auto all = m_model->results().all();
+    if (!mesh && std::ranges::empty(all)) {
+        showMessage(tr("Export VTU"), tr("There is no mesh to export."), false);
+        return;
+    }
+    const QString stem = m_session->path().isEmpty()
+                             ? tr("Untitled")
+                             : projectPathFor(m_session->path(), io::ProjectFormat::Binary)
+                                   .chopped(kBinarySuffix.size());
+    QString path = m_prompts->exportPath(this, stem + QStringLiteral(".vtu"));
+    if (path.isEmpty()) {
+        return;
+    }
+    if (!path.endsWith(QStringLiteral(".vtu"), Qt::CaseInsensitive)) {
+        path += QStringLiteral(".vtu");
+    }
+
+    // REQ-014-15, 16: every result, the out-of-date ones marked, with the
+    // names of their cases and combinations and the units of the document.
+    io::VtuExport what;
+    std::vector<std::shared_ptr<const void>> keepAlive{mesh};
+    what.mesh = mesh.get();
+    what.units = m_model->document().units();
+    const setup::AnalysedState now = m_model->state();
+    for (const setup::AnalysisResult& result : all) {
+        std::shared_ptr<const setup::AnalysisResult> shared = m_model->results().share(result.item);
+        const setup::Item* item = m_model->document().find(result.item);
+        what.results.push_back(shared.get());
+        what.current.push_back(setup::ResultSet::isCurrent(result, now));
+        what.names.push_back(item != nullptr ? setup::nameOf(*item) : std::string());
+        keepAlive.push_back(std::move(shared));
+    }
+    m_exporting = m_projectJob->exportVtu(std::move(what), std::move(keepAlive), path);
+    if (m_exporting) {
+        statusBar()->showMessage(tr("Exporting %1...").arg(QFileInfo(path).fileName()));
+    }
+}
+
+void MainWindow::projectJobExported(const QString& path, const QStringList& warnings)
+{
+    backgroundJobDone();
+    const QString name = QFileInfo(path).fileName();
+    statusBar()->showMessage(tr("Exported %1.").arg(name), 5000);
+    if (!warnings.isEmpty()) {
+        // REQ-014-16: what was exported otherwise.
+        showMessage(
+            tr("Export VTU"),
+            tr("%1 was exported with warnings:\n\n%2").arg(name, warnings.join(QLatin1Char('\n'))),
+            false);
+    }
+    emit vtuExported(path, warnings);
+}
+
+void MainWindow::backgroundJobDone()
 {
     m_autosaving = false;
+    m_exporting = false;
     if (m_closeAfterJob) {
         m_closeAfterJob = false;
         QTimer::singleShot(0, this, &QWidget::close);
         return;
     }
-    if (m_afterAutosave) {
-        const std::function<void()> then = std::move(m_afterAutosave);
-        m_afterAutosave = nullptr;
+    if (m_afterBackgroundJob) {
+        const std::function<void()> then = std::move(m_afterBackgroundJob);
+        m_afterBackgroundJob = nullptr;
         then();
     }
 }
@@ -1973,9 +2047,9 @@ void MainWindow::saveProjectAs()
 
 void MainWindow::startOpen(const QString& path)
 {
-    if (m_autosaving) {
-        // After the copy, which is quick.
-        m_afterAutosave = [this, path] { startOpen(path); };
+    if (isBackgroundJobRunning()) {
+        // After the copy or the export.
+        m_afterBackgroundJob = [this, path] { startOpen(path); };
         return;
     }
     if (!m_projectJob->open(path)) {
@@ -1986,8 +2060,8 @@ void MainWindow::startOpen(const QString& path)
 
 void MainWindow::startSave(const QString& path, io::ProjectFormat format)
 {
-    if (m_autosaving) {
-        m_afterAutosave = [this, path, format] { startSave(path, format); };
+    if (isBackgroundJobRunning()) {
+        m_afterBackgroundJob = [this, path, format] { startSave(path, format); };
         return;
     }
     // REQ-014-18: the snapshot is taken here; the edits wait for the save.
@@ -2114,7 +2188,7 @@ void MainWindow::showProject(const io::Project& project,
 void MainWindow::projectJobSaved(const QString& path)
 {
     if (m_autosaving) {
-        autosaveDone();
+        backgroundJobDone();
         emit autosaved(path);
         return;
     }
@@ -2136,8 +2210,16 @@ void MainWindow::projectJobFailed(const QString& path, const QString& message)
 {
     if (m_autosaving) {
         // Not worth a dialog: the next one tries again.
-        autosaveDone();
+        backgroundJobDone();
         statusBar()->showMessage(tr("Could not write the recovery copy: %1").arg(message), 5000);
+        return;
+    }
+    if (m_exporting) {
+        // REQ-014-17: why, and no file of the names chosen.
+        backgroundJobDone();
+        statusBar()->clearMessage();
+        showMessage(tr("Could not export"), message, true);
+        emit projectFailed(path, message);
         return;
     }
     m_recovering.reset();
@@ -2169,8 +2251,8 @@ void MainWindow::closeEvent(QCloseEvent* event)
         }
         return;
     }
-    // The copy being written would outlive the close.
-    if (m_autosaving) {
+    // The copy or the export being written would outlive the close.
+    if (isBackgroundJobRunning()) {
         event->ignore();
         m_closeAfterJob = true;
         return;

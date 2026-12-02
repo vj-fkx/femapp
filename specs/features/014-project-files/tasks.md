@@ -730,7 +730,7 @@ Regras:
   - **Não verificado aqui:** o diálogo de recuperação de verdade e um
     processo morto de fato (o teste simula a órfã sem trava). Ficam para o
     roteiro manual (T25).
-- [ ] **T23** [P] File ▸ Export VTU:
+- [x] **T23** [P] File ▸ Export VTU:
   - o `VtuExport`, a partir do `ResultSet`, com os nomes dos casos e
     combinações e as unidades;
   - o diálogo de nome;
@@ -740,6 +740,34 @@ Regras:
   Teste (offscreen): exportar o pórtico com resultados gera os arquivos.
   Arquivos: `main_window.*`, `test_main_window_project.cpp`. Cobre: 01,
   15, 17.
+
+  Feito:
+  - **File ▸ Export VTU...** (depois de Import Mesh):
+    - monta o `VtuExport` com a malha atual e todos os resultados, cada um
+      com o nome do seu caso ou combinação (`setup::nameOf`), se está
+      atualizado, e as unidades do documento;
+    - o job guarda vivos a malha e os resultados (`share`).
+  - **O nome:** o diálogo sugere o nome do projeto com `.vtu` (`Untitled.vtu`
+    sem projeto) e completa a extensão.
+  - **Sem malha nem resultados:** avisa e não pergunta.
+  - **Durante a exportação:** a janela não é bloqueada.
+    - Save e Open pedidos nesse tempo esperam e rodam em seguida, como na
+      cópia de recuperação.
+    - Fechar também espera.
+    - Uma exportação pedida enquanto outro job do projeto roda é recusada,
+      com uma mensagem.
+  - **O fim:** o progresso e o resultado vão para a barra de status. Os
+    avisos (ordens acima de 2) aparecem numa mensagem. A falha mostra o
+    motivo e emite `projectFailed`; o `io` garante que não sobra arquivo
+    com os nomes escolhidos.
+  - **Teste** (`test_main_window_project.cpp`):
+    - sem malha, nada é perguntado;
+    - cancelar não grava nada;
+    - o pórtico com resultados gera um `.vtu` por resultado e modo e o
+      `.pvd` com as mesmas entradas, sem `.tmp` e sem marcar alteração;
+    - uma pasta que não existe dá a falha, sem arquivos.
+  - **Não verificado aqui:** a abertura no ParaView. Fica para o roteiro
+    manual (T25, AC-10).
 - [ ] **T24** O benchmark completo:
   - o `bench_project_file` com o `ProjectJob` e o timer de 10 ms na thread
     da interface: salvar e abrir os dois projetos no binário (e, só

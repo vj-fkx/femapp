@@ -94,6 +94,9 @@ public:
     // `saved` by a session that did not end normally, or discard it?
     [[nodiscard]] virtual RecoveryAnswer askToRecover(QWidget* parent, const QString& original,
                                                       const QDateTime& saved) = 0;
+    // REQ-014-15: the .vtu to export to, from `suggested`; empty when
+    // cancelled.
+    [[nodiscard]] virtual QString exportPath(QWidget* parent, const QString& suggested) = 0;
     // The project to open; empty when cancelled.
     [[nodiscard]] virtual QString openPath(QWidget* parent) = 0;
     // Save As: the file and the format its filter gives, the extension
@@ -156,6 +159,9 @@ public slots:
     void openProject(const QString& path);
     void saveProject();
     void saveProjectAs();
+    // REQ-014-15 to 17: the mesh and the results for ParaView, in the
+    // background, from a snapshot (the edits go on).
+    void exportVtu();
 
 signals:
     void viewportFrameRendered();
@@ -169,6 +175,9 @@ signals:
     void projectFailed(const QString& path, const QString& message);
     // REQ-014-13: the recovery copy was written to `path`.
     void autosaved(const QString& path);
+    // REQ-014-15: exported to `path` (a failure is projectFailed); the
+    // warnings of REQ-014-16, if any.
+    void vtuExported(const QString& path, const QStringList& warnings);
 
 private slots:
     void showAbout();
@@ -247,7 +256,14 @@ private:
     // REQ-014-13 (design §5.8): the copy, its timer and the Autosave menu.
     void createRecovery(const QString& folder);
     void autosaveDue(const QString& path);
-    void autosaveDone();
+    // The copy and the export: they do not lock the window; an open or a
+    // save asked for meanwhile runs after them.
+    [[nodiscard]] bool isBackgroundJobRunning() const noexcept
+    {
+        return m_autosaving || m_exporting;
+    }
+    void backgroundJobDone();
+    void projectJobExported(const QString& path, const QStringList& warnings);
     // Runs `then` when there are no changes, or they were saved or
     // discarded; not when cancelled or the save failed.
     void maybeSave(std::function<void()> then);
@@ -331,8 +347,9 @@ private:
     QMenu* m_recentMenu = nullptr;
     Recovery* m_recovery = nullptr;
     bool m_autosaving = false;
-    // An open or a save asked for while the copy is written.
-    std::function<void()> m_afterAutosave;
+    bool m_exporting = false;
+    // An open or a save asked for while the copy or the export runs.
+    std::function<void()> m_afterBackgroundJob;
     // The copy being recovered (REQ-014-14).
     std::optional<Recovery::Orphan> m_recovering;
 };

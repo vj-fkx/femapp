@@ -1,7 +1,8 @@
-// Feature 014 (T20 to T22; design §5.7 to §5.9, §6): the File menu of the
-// main window, its recent files, the drop of a project and the recovery
-// copy, on the offscreen platform, with the questions answered by the test
-// (REQ-014-01, 05, 06, 10 to 14, 18, 20; AC-5, AC-6, AC-8, AC-12).
+// Feature 014 (T20 to T23; design §5.7 to §5.9, §6): the File menu of the
+// main window, its recent files, the drop of a project, the recovery copy
+// and the export to VTU, on the offscreen platform, with the questions
+// answered by the test (REQ-014-01, 05, 06, 10 to 18, 20; AC-5, AC-6, AC-8,
+// AC-12).
 
 #include "main_window.hpp"
 #include "model_controller.hpp"
@@ -27,12 +28,14 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <chrono>
+#include <cstddef>
 #include <deque>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
 #include <memory>
 #include <optional>
+#include <ranges>
 #include <string>
 #include <utility>
 
@@ -57,6 +60,8 @@ struct Answers
     int askedWhere = 0;
     std::deque<ProjectPrompts::RecoveryAnswer> recover; // askToRecover, in order
     QStringList askedToRecover;                         // the originals
+    QString exportTo;                                   // exportPath
+    QString exportSuggested;                            // what it was given
 };
 
 class StubPrompts : public ProjectPrompts
@@ -82,6 +87,11 @@ public:
         const RecoveryAnswer answer = m_answers.recover.front();
         m_answers.recover.pop_front();
         return answer;
+    }
+    QString exportPath(QWidget* /*parent*/, const QString& suggested) override
+    {
+        m_answers.exportSuggested = suggested;
+        return m_answers.exportTo;
     }
     QString openPath(QWidget* /*parent*/) override
     {
@@ -126,6 +136,28 @@ struct Window
         window->setProjectPrompts(std::make_unique<StubPrompts>(answers));
         REQUIRE(recoveryDir.isValid());
         window->setRecoveryFolder(recoveryDir.filePath(QStringLiteral("recovery")));
+    }
+
+    // Waits (at most 60 s) for an export: "exported", "failed" or "".
+    [[nodiscard]] std::string waitForExport(QStringList* warnings = nullptr) const
+    {
+        std::string outcome;
+        QEventLoop loop;
+        QObject::connect(window.get(), &MainWindow::vtuExported, &loop,
+                         [&](const QString& /*path*/, const QStringList& told) {
+                             outcome = "exported";
+                             if (warnings != nullptr) {
+                                 *warnings = told;
+                             }
+                             loop.quit();
+                         });
+        QObject::connect(window.get(), &MainWindow::projectFailed, &loop, [&] {
+            outcome = "failed";
+            loop.quit();
+        });
+        QTimer::singleShot(60000, &loop, &QEventLoop::quit);
+        loop.exec();
+        return outcome;
     }
 
     // Waits (at most `wait`) for a recovery copy; whether one was written.
@@ -705,4 +737,57 @@ TEST_CASE("a copy left by a session that died is offered", "[app][project][windo
     CHECK(w.session().path() == original);
     // None left.
     CHECK_FALSE(w.window->offerRecovery());
+}
+
+TEST_CASE("the frame and its results are exported to VTU", "[app][project][window][vtu]")
+{
+    const QTemporaryDir dir;
+    REQUIRE(dir.isValid());
+    clearRecentFiles();
+    Window w;
+    // Nothing to export yet: told, and nothing asked.
+    w.window->exportVtu();
+    CHECK(w.answers.exportSuggested.isEmpty());
+
+    const QString path = frameCopy(dir);
+    w.window->openProject(path);
+    REQUIRE(w.waitForJobs() == "opened");
+    const std::size_t results = std::ranges::distance(w.model().results().all());
+    REQUIRE(results > 0);
+
+    // Cancelled: nothing.
+    w.window->exportVtu();
+    CHECK(w.answers.exportSuggested == dir.filePath(QStringLiteral("frame.vtu")));
+    CHECK(QDir(dir.path()).entryList({QStringLiteral("*.vtu")}).isEmpty());
+
+    // The extension is added; one .vtu per result and mode, and the .pvd.
+    const QDir out(dir.filePath(QStringLiteral("out")));
+    REQUIRE(QDir().mkpath(out.path()));
+    w.answers.exportTo = out.filePath(QStringLiteral("frame"));
+    QStringList warnings{QStringLiteral("not told")};
+    w.window->exportVtu();
+    REQUIRE(w.waitForExport(&warnings) == "exported");
+    CHECK(warnings.isEmpty());
+    const QStringList vtus = out.entryList({QStringLiteral("*.vtu")}, QDir::Files, QDir::Name);
+    CHECK(static_cast<std::size_t>(vtus.size()) >= results);
+    CHECK(vtus.first() == QStringLiteral("frame_0.vtu"));
+    REQUIRE(QFile::exists(out.filePath(QStringLiteral("frame.pvd"))));
+    const std::string pvd = bytesOf(out.filePath(QStringLiteral("frame.pvd")));
+    std::size_t dataSets = 0;
+    for (std::size_t at = pvd.find("<DataSet"); at != std::string::npos;
+         at = pvd.find("<DataSet", at + 1)) {
+        ++dataSets;
+    }
+    CHECK(dataSets == static_cast<std::size_t>(vtus.size()));
+    CHECK(out.entryList({QStringLiteral("*.tmp")}, QDir::Files).isEmpty());
+    // The edits went on: the project is as it was.
+    CHECK_FALSE(w.session().isModified());
+
+    // A folder that does not exist: told, and no file.
+    const QString nowhere = dir.filePath(QStringLiteral("none/frame.vtu"));
+    w.answers.exportTo = nowhere;
+    w.window->exportVtu();
+    CHECK(w.waitForExport() == "failed");
+    CHECK_FALSE(QFile::exists(nowhere));
+    CHECK_FALSE(QDir(dir.filePath(QStringLiteral("none"))).exists());
 }
