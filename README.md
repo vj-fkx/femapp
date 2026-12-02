@@ -87,12 +87,14 @@ Opções de linha de comando:
 
 | Opção | Efeito |
 |-------|--------|
-| `<arquivo.msh>` | Importa a malha do Gmsh (formato 4.1, ASCII ou binário) ao abrir |
+| `<projeto.femapp>` ou `<projeto.femapp.json>` | Abre o projeto |
+| `<arquivo.msh>` | Importa a malha do Gmsh (formato 4.1, ASCII ou binário) ao abrir; com um projeto também, só o projeto é aberto |
 | `--version` | Imprime a versão e sai |
 | `--smoke-test` | Abre a janela principal e fecha sozinho (usado nos testes) |
 
 Malhas também podem ser abertas em Arquivo ▸ Importar malha (Ctrl+I) ou
-arrastando o arquivo `.msh` para a janela.
+arrastando o arquivo `.msh` para a janela. Um projeto arrastado para a
+janela é aberto.
 
 Mouse no viewport:
 
@@ -254,6 +256,36 @@ aviso na barra de status.
 
 O `bench_diagrams` mede o diagrama de Mz no mesmo pórtico e a seção
 extrudada de cerca de 10⁴ barras: `build/release/bin/bench_diagrams`.
+
+### Arquivos de projeto (menu File)
+
+O projeto guarda o desenho, o modelo, as malhas, os resultados e a vista
+(câmera e opções de exibição) num arquivo só (feature 014):
+
+- **New** (Ctrl+N), **Open** (Ctrl+O), **Save** (Ctrl+S) e **Save As**
+  (Ctrl+Shift+S). Com alterações não salvas, New, Open e fechar a janela
+  perguntam se é para salvar. O título mostra o nome e um `*` quando há
+  alterações.
+- **Dois formatos.** O binário (`.femapp`) é o padrão: compacto, com
+  conferência de integridade (CRC32). O de texto (`.femapp.json`) é JSON
+  legível, cerca de 2,5 vezes maior e mais lento. O Save As escolhe o
+  formato pelo filtro; o Save mantém o do arquivo aberto. Ao abrir, o
+  formato é reconhecido pelo conteúdo.
+- **Recent Files** lista os 10 últimos projetos.
+- **Autosave.** Com alterações, uma cópia de recuperação é gravada a cada 5
+  minutos (Off, 2, 5, 10 ou 30 em File ▸ Autosave), na pasta de dados do
+  aplicativo, sem tocar no seu arquivo. Se o femapp não fechar
+  normalmente, ele oferece recuperar a cópia na próxima vez.
+- **Export VTU** grava a malha e os resultados para o
+  [ParaView](https://www.paraview.org): um `.vtu` por resultado (na
+  flambagem, um por modo) e um `.pvd` que os reúne, ou um `.vtu` só com a
+  malha quando não há resultado.
+
+Abrir e salvar rodam fora da interface, com o progresso na barra de status.
+O `bench_project_file` mede os dois formatos com o desenho de 10⁵ trechos e
+a malha de 10⁶ Tet4 e com o pórtico de cerca de 10⁵ barras, e grava o
+projeto grande em `nfr_005_02.femapp`:
+`build/release/bin/bench_project_file [arquivo.femapp]`.
 
 Para malhas grandes (centenas de milhares de elementos ou mais), use o build
 de Release (`cmake --preset release` e `cmake --build --preset release`): o

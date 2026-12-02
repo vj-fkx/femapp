@@ -818,7 +818,7 @@ Regras:
 
   Adiado para a sessão de testes manuais, como os da 009 à 013. Cobre:
   01, 11, 14, 18, 20, NFR-005-02.
-- [ ] **T26** [P] Documentação:
+- [x] **T26** [P] Documentação:
   - `architecture.md` §6 (o `ProjectFile` com os dois formatos e o
     `VtuWriter` como ficaram) e §5 (`ProjectJob`, `ProjectSession`,
     `Recovery`);
@@ -827,6 +827,19 @@ Regras:
 
   Arquivos: `specs/architecture.md`, `README.md`,
   `specs/features/005-drafting-basics/*`. Cobre: —.
+
+  Feito:
+  - `architecture.md` §5 ganhou "Arquivos de projeto (feature 014)":
+    `ProjectJob` (retrato, restauração, bloqueio), `ProjectSession`,
+    `RecentFiles`, `Recovery` e o menu File. A §6 troca o `ProjectFile` e o
+    `VtuWriter` planejados pelo que ficou: a árvore, os dois formatos, a
+    gravação pelo `.tmp`, os erros e o `exportVtu`.
+  - README: o projeto na linha de comando e no arrastar, e uma seção
+    "Arquivos de projeto (menu File)", com os dois formatos, os recentes,
+    o autosave, o Export VTU e o `bench_project_file`.
+  - A 005 (requisitos e matriz) aponta o NFR-005-02 para o roteiro da T25,
+    com o `nfr_005_02.femapp`.
+  - O roadmap lista a 014 T25 entre os roteiros manuais adiados.
 
 ## Fase 4 — Fechamento
 

@@ -185,7 +185,7 @@ Regras:
 | REQ-005-34 | T13, T22 | Roteiro manual (AC-8) |
 | REQ-005-35 | T19, T22 | Roteiro manual (AC-9) |
 | NFR-005-01 | T21, T23 | `bench_drafting` (AC-10) |
-| NFR-005-02 | — (adiado para a 014) | Medição na feature 014 |
+| NFR-005-02 | — (adiado para a 014) | Roteiro manual da 014 (T25), com o `nfr_005_02.femapp` do `bench_project_file` |
 | NFR-005-03 | T23 | Medição manual (AC-10) |
 
 ## Notas de implementação

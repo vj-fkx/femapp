@@ -573,6 +573,36 @@ Qt) guarda o que o usuário prepara sobre o desenho e a malha, e monta dele o
     N, Vy, Vz, T, My, Mz), a escala dele (Auto ou User) e Values,
     desabilitados na flambagem. O menu View tem Show Sections, e a barra
     de status avisa quando as seções viram linhas.
+- **Arquivos de projeto (feature 014)**:
+  - **`ProjectJob`.** Abre, salva, grava a cópia de recuperação e exporta
+    o VTU numa `QThread`, um trabalho por vez, com o resultado por sinal
+    enfileirado e a mensagem do erro pronta (`projectErrorMessage`).
+    - Ao salvar, o `ModelController::snapshot` tira o retrato na thread
+      da interface: copia o desenho e o documento e compartilha as malhas
+      e os resultados (`shared_ptr<const>`).
+    - Ao abrir, a leitura e a cena da malha são feitas no worker. Na
+      thread da interface, o `DraftingController` e o `ModelController`
+      restauram o projeto (`restore`), e a vista volta (`view_state`).
+      Um resultado que só o projeto aberto segura é assumido sem cópia.
+    - Enquanto um projeto abre ou salva, a janela bloqueia as edições
+      (o viewport, os docks e as ações, menos Exit). A cópia de
+      recuperação e a exportação não bloqueiam; um Open ou Save pedido
+      nesse tempo roda depois delas, e fechar espera.
+  - **`ProjectSession`.** O caminho, o formato e as alterações não
+    salvas: o ponto limpo do `QUndoStack` mais um marcador para o que não
+    passa pela pilha (malha nova, resultado novo, opções de exibição). O
+    título mostra o nome e o `[*]`.
+  - **`RecentFiles`.** Os 10 últimos projetos, em `QSettings`.
+  - **`Recovery`.** Com alterações, a cada N minutos (File ▸ Autosave), uma
+    cópia binária em `AppDataLocation/recovery`, com um arquivo ao lado (o
+    original e a data) e uma `QLockFile` da sessão. Ela é apagada ao
+    salvar, ao trocar de projeto e ao fechar normalmente. No início, as
+    cópias com a trava livre são oferecidas.
+  - **Menu File.** New, Open, Save, Save As (o filtro escolhe o formato),
+    Recent Files, Autosave, Import Mesh, Export VTU e Exit. As perguntas
+    (salvar, onde, recuperar) passam pela interface `ProjectPrompts`, que
+    os testes respondem. A linha de comando e o arrastar abrem `.femapp` e
+    `.femapp.json`.
 - **`MeshRunner`**: mesma mecânica do `AnalysisJob`, para os geradores de malha.
 - Internacionalização com `tr()` + arquivos `.ts`.
 
@@ -580,10 +610,37 @@ Qt) guarda o que o usuário prepara sobre o desenho e a malha, e monta dele o
 
 - `readGmsh` — `.msh` 4.1 ASCII e binário (parser próprio, sem SDK do Gmsh): nós,
   elementos dos tipos suportados e grupos físicos (feature 003).
-- `ProjectFile` — JSON versionado (`"formatVersion"`), malha embutida ou referenciada.
+- **Arquivo de projeto** (feature 014; ADR 0012 e 0013) — `fem::io::Project`
+  é o retrato do programa: o desenho, o documento, as malhas (a atual e as
+  dos resultados, cada uma uma vez), os resultados com a marca de
+  atualizados e a vista (um objeto JSON do `app`).
+  - **A árvore.** O codec converte o projeto numa árvore `nlohmann::json`,
+    campo a campo, com os arrays grandes como nós binários (little-endian,
+    o tipo no `subtype`). A versão do formato (`kProjectFormatVersion`)
+    vai no arquivo; uma versão antiga passa pelas migrações ao abrir, e
+    uma mais nova é recusada.
+  - **Dois formatos da mesma árvore**, reconhecidos pelo conteúdo
+    (`projectFormatOf`), não pela extensão:
+    - **binário** (`.femapp`, o padrão): assinatura `89 FEMAPP 1A`,
+      cabeçalho com versões, a árvore compacta e os arrays em blocos
+      contíguos alinhados a 8 bytes, cada parte com CRC32;
+    - **texto** (`.femapp.json`): JSON indentado, escrito em fluxo, com os
+      arrays como números.
+  - **Gravação e leitura.** `saveProject` grava num `.tmp` e só então
+    substitui o arquivo. `loadProject` confere a integridade e a
+    consistência e devolve o erro com o tipo e o ponto da árvore
+    (`ProjectError`). Os dois formatos dão o mesmo projeto, e converter de
+    um ao outro e de volta dá o mesmo arquivo.
 - `StepIgesIo` — fachada sobre os leitores/escritores do OCCT (via `geom`).
 - `DxfIo` — leitor/escritor DXF próprio (entidades 2D/3D básicas, camadas).
-- `VtuWriter` — exportação de malha + resultados.
+- **`exportVtu`** (feature 014) — XML VTK escrito à mão, sem VTK: um
+  `.vtu` (UnstructuredGrid, arrays em base64) com a malha e os grupos, ou
+  um por resultado (na flambagem, um por modo) e um `.pvd` que os reúne.
+  Cada `.vtu` leva os tipos de célula do VTK (os de ordem acima de 2 como
+  a célula linear, com aviso), os deslocamentos, as rotações e as reações
+  por ponto, os esforços das pontas das barras por célula e as unidades
+  nos nomes. Os arquivos são gravados como `.tmp` e renomeados só quando
+  todos ficam prontos.
 
 ## 7. Estratégia de testes
 
