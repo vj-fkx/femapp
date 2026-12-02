@@ -403,7 +403,7 @@ Regras:
   - **Não verificado aqui:** o `applyViewState` com a janela inteira, que
     não tem teste unitário. Ele é exercitado na abertura (T18 a T20) e no
     roteiro manual.
-- [ ] **T16** [P] `ProjectSession` (design §5.7):
+- [x] **T16** [P] `ProjectSession` (design §5.7):
   - o caminho e o formato, `isModified` (o ponto limpo do `QUndoStack` ou
     o marcador), `markChanged`, `saved(path, format)`,
     `reset(path, format, modified)` e o título com `[*]`.
@@ -417,6 +417,20 @@ Regras:
 
   Arquivos: `project_session.hpp/.cpp`, `test_project_session.cpp`. Cobre:
   05, 06, 20.
+
+  *Feito (2026-12-01):*
+  - **`ProjectSession`:** liga-se ao `cleanChanged` da pilha, então
+    desfazer e refazer até o ponto limpo também avisam. `modifiedChanged`
+    só é emitido quando o estado muda, e `pathChanged` só quando o caminho
+    muda. `saved` e `reset` acertam o ponto limpo da pilha. O título é
+    "Untitled[*] — femapp" ou o nome do arquivo (com `.femapp.json`
+    inteiro), com `tr("Untitled")`.
+  - **Testes** (`test_app`, que agora liga `fem::io`): os quatro do plano e
+    o `reset` de abrir, recuperar e New.
+  - **Não verificado aqui:** quem chama `markChanged` (a malha, o
+    resultado, as opções de exibição) e o fato de a câmera não chamar é a
+    ligação da `MainWindow`, testada na T20. Aqui o teste da câmera só
+    mostra que a sessão não muda sem a pilha ou o marcador.
 - [ ] **T17** [P] `RecentFiles` em `QSettings`.
 
   Testes, num `QSettings` de arquivo temporário:
