@@ -71,7 +71,9 @@ class ResultSet
 {
 public:
     void put(AnalysisResult result); // replaces the item's
-    void erase(ItemId item);         // the item left the document
+    // The same, shared (feature 014, design §12, item 8); never null.
+    void put(std::shared_ptr<const AnalysisResult> result);
+    void erase(ItemId item); // the item left the document
     [[nodiscard]] const AnalysisResult* find(ItemId item) const;
     // Feature 012 (design §6): the result itself, shared, without a copy; it
     // stays alive for its holder when a new analysis replaces it here.

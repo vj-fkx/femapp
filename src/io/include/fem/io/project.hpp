@@ -40,8 +40,11 @@ struct ProjectMesh
 
 struct ProjectResult
 {
-    setup::AnalysisResult result; // result.mesh is one of Project::meshes
-    bool current = false;         // REQ-014-03
+    // Shared, never null (design §12, item 8): a snapshot shares the
+    // program's results, and a project opened holds the only reference.
+    // result->mesh is one of Project::meshes.
+    std::shared_ptr<const setup::AnalysisResult> result;
+    bool current = false; // REQ-014-03
 };
 
 // REQ-014-02: what the program had.

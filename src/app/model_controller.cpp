@@ -240,9 +240,18 @@ void ModelController::restore(const io::Project& project,
                                      .drawingRevision = kNeverRevision,
                                      .meshGeneration = now.meshGeneration};
     for (const io::ProjectResult& saved : project.results) {
-        setup::AnalysisResult result = saved.result;
-        result.state = saved.current ? now : never;
-        m_results.put(std::move(result));
+        const setup::AnalysedState& stateNow = saved.current ? now : never;
+        if (saved.result.use_count() == 1) {
+            // Design §12, item 8: held by the project opened alone, and made
+            // mutable by the io; taken over, not copied.
+            const auto owned = std::const_pointer_cast<setup::AnalysisResult>(saved.result);
+            owned->state = stateNow;
+            m_results.put(owned);
+        } else {
+            setup::AnalysisResult result = *saved.result;
+            result.state = stateNow;
+            m_results.put(std::move(result));
+        }
     }
 
     emit documentChanged();
@@ -272,8 +281,10 @@ io::Project ModelController::snapshot() const
         if (result.mesh && !known) {
             project.meshes.push_back(io::ProjectMesh{.mesh = result.mesh, .map = nullptr});
         }
-        project.results.push_back(io::ProjectResult{
-            .result = result, .current = setup::ResultSet::isCurrent(result, now)});
+        // Design §12, item 8: shared, not copied.
+        project.results.push_back(
+            io::ProjectResult{.result = m_results.share(result.item),
+                              .current = setup::ResultSet::isCurrent(result, now)});
     }
     return project;
 }

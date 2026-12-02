@@ -1,5 +1,5 @@
-// Feature 014 (T18; design §5.4): the project restored in the model
-// controller, and its snapshot for saving (REQ-014-02, 03; AC-2).
+// Feature 014 (T18, T24; design §5.4, §12 item 8): the project restored in
+// the model controller, and its snapshot for saving (REQ-014-02, 03; AC-2).
 
 #include "frame_document.hpp"
 #include "model_controller.hpp"
@@ -162,7 +162,7 @@ TEST_CASE("a project snapshot has the current state of the mesh and the results"
     CHECK(project.meshCurrent);
     REQUIRE(project.results.size() == 2);
     for (const fem::io::ProjectResult& r : project.results) {
-        CHECK(r.current == (r.result.item == o.second));
+        CHECK(r.current == (r.result->item == o.second));
     }
 
     // An edit of the drawing: neither the mesh nor the results are current.
@@ -231,8 +231,52 @@ TEST_CASE("a restored project has its results current or out of date as saved",
     CHECK(again.meshCurrent);
     REQUIRE(again.results.size() == 2);
     for (const fem::io::ProjectResult& r : again.results) {
-        CHECK(r.current == (r.result.item == o.second));
+        CHECK(r.current == (r.result->item == o.second));
     }
+}
+
+// Design §12, item 8: the snapshot shares the results; a restore takes over
+// those that the project alone holds and copies the others.
+TEST_CASE("the results are shared, not copied", "[app][project][restore]")
+{
+    Opened o;
+    QUndoStack undo;
+    ModelController controller(&undo, o.frame.drawing);
+    build(o, controller);
+
+    const fem::io::Project snapshot = controller.snapshot();
+    REQUIRE(snapshot.results.size() == 2);
+    for (const fem::io::ProjectResult& r : snapshot.results) {
+        CHECK(r.result == controller.results().share(r.result->item));
+    }
+
+    // Opened: the project holds each result alone; taken over.
+    const fem::io::Project opened = throughFile(snapshot);
+    std::vector<const s::AnalysisResult*> read;
+    for (const fem::io::ProjectResult& r : opened.results) {
+        REQUIRE(r.result.use_count() == 1);
+        read.push_back(r.result.get());
+    }
+    Drawing drawing;
+    QUndoStack otherUndo;
+    ModelController other(&otherUndo, drawing);
+    restoreDrawing(drawing, opened);
+    other.restore(opened, sceneOf(controller.mesh()));
+    for (const s::AnalysisResult* result : read) {
+        CHECK(other.results().find(result->item) == result);
+    }
+    CHECK(isCurrent(other, o.second));
+    CHECK_FALSE(isCurrent(other, o.first));
+
+    // Shared with the first controller: copied, which keeps its own state.
+    QUndoStack thirdUndo;
+    ModelController third(&thirdUndo, drawing);
+    third.restore(snapshot, sceneOf(controller.mesh()));
+    for (const fem::io::ProjectResult& r : snapshot.results) {
+        CHECK(third.results().find(r.result->item) != r.result.get());
+    }
+    CHECK(isCurrent(controller, o.second));
+    CHECK_FALSE(isCurrent(controller, o.first));
 }
 
 TEST_CASE("the picks of a restored project stay valid", "[app][project][restore]")

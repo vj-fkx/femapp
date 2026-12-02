@@ -24,6 +24,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <memory>
 #include <optional>
 #include <string>
 #include <utility>
@@ -76,8 +77,11 @@ Project frameProject()
     project.mesh = 0;
     project.meshGeneration = 7;
     project.meshCurrent = true;
-    project.results.push_back({.result = *buckling.result, .current = false});
-    project.results.push_back({.result = *linear.result, .current = true});
+    project.results.push_back(
+        {.result = std::make_shared<fem::setup::AnalysisResult>(*buckling.result),
+         .current = false});
+    project.results.push_back(
+        {.result = std::make_shared<fem::setup::AnalysisResult>(*linear.result), .current = true});
     project.view = Json{{"camera", {{"yaw", 0.5}}}, {"grid", true}};
     return project;
 }
@@ -288,8 +292,8 @@ TEST_CASE("a project is written, read and written again to the same file", "[io]
     CHECK(read->meshes[0].map != nullptr);
     REQUIRE(read->results.size() == 2);
     for (const auto& result : read->results) {
-        CHECK(result.result.mesh == read->meshes[0].mesh);
-        CHECK(result.current == std::holds_alternative<core::StaticResult>(result.result.data));
+        CHECK(result.result->mesh == read->meshes[0].mesh);
+        CHECK(result.current == std::holds_alternative<core::StaticResult>(result.result->data));
     }
     CHECK(read->view == project.view);
 }

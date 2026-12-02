@@ -130,7 +130,8 @@ struct ProjectMesh {
 };
 
 struct ProjectResult {
-    setup::AnalysisResult result; // result.mesh is one of Project::meshes
+    std::shared_ptr<const setup::AnalysisResult> result; // shared, never null;
+                                  // result->mesh is one of Project::meshes (§12, item 8)
     bool current = false;         // REQ-014-03
 };
 
@@ -772,6 +773,20 @@ Export VTU (UI)                   worker
    projeto é do MESH e estava em dia com o desenho. Com ele, uma edição
    depois de abrir avisa que a malha ficou desatualizada (REQ-009-15). Uma
    malha importada ou já desatualizada não avisa.
+8. **T24, os resultados compartilhados** (aprovado em 2026-12-02): o
+   benchmark pelo job mostrou o pórtico do NFR-014-02 parando a interface
+   123 ms ao salvar (a cópia dos resultados no retrato levava 114 ms) e
+   109 ms na restauração ao abrir (outra cópia).
+   - `io::ProjectResult::result` passa a ser
+     `std::shared_ptr<const setup::AnalysisResult>`: o retrato compartilha
+     os resultados do `ResultSet` (`share`), como já fazia com as malhas.
+   - `ModelController::restore` assume, sem copiar, um resultado que só o
+     projeto aberto segura (`use_count() == 1`), e só ajusta a marca de
+     atualizado; um resultado compartilhado com mais alguém é copiado.
+   - Para isso, o `io` e o `ResultSet::put` criam os resultados como
+     objetos não constantes, e o `ResultSet` ganha um `put` de um
+     `shared_ptr`.
+   - O formato do arquivo não muda.
 
 ### Revisão do formato (aprovada em 2026-11-30, depois da medição da T08)
 

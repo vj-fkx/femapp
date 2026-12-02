@@ -768,7 +768,7 @@ Regras:
     - uma pasta que não existe dá a falha, sem arquivos.
   - **Não verificado aqui:** a abertura no ParaView. Fica para o roteiro
     manual (T25, AC-10).
-- [ ] **T24** O benchmark completo:
+- [x] **T24** O benchmark completo:
   - o `bench_project_file` com o `ProjectJob` e o timer de 10 ms na thread
     da interface: salvar e abrir os dois projetos no binário (e, só
     informativo, no texto), o tempo, o maior intervalo e o pico de memória;
@@ -776,6 +776,35 @@ Regras:
     para o roteiro.
 
   Arquivos: `tests/perf/bench_project_file.cpp`. Cobre: N01, N02, 18.
+
+  Feito:
+  - **O benchmark:** salva e abre pelo `ProjectJob` (o caminho da janela),
+    com um `QTimer` de 10 ms na thread da interface. Ele mede:
+    - a maior pausa entre ticks, com a cópia do retrato incluída;
+    - à parte, a cópia do retrato e a restauração do desenho e do modelo
+      na thread da interface, que vêm depois do job;
+    - o pico de memória do processo (`PeakWorkingSetSize` no Windows,
+      `ru_maxrss` nos outros).
+    Grava `nfr_005_02.femapp` (ou o caminho dado) em binário. Linka as
+    fontes do app que usa, como o `bench_result_view`.
+  - **Primeira medição:** o pórtico parava a interface 123 ms ao salvar
+    (a cópia dos resultados no retrato, 114 ms) e 109 ms na restauração
+    (outra cópia). Daí a mudança aprovada do design §12, item 8:
+    resultados compartilhados em `io::ProjectResult` e assumidos sem cópia
+    no `restore`. Teste novo: "the results are shared, not copied"
+    (`test_project_restore.cpp`).
+  - **Medição final** (Release, máquina do mantenedor, 2026-12-02):
+
+    | Caso | Formato | Salvar | Abrir | Maior pausa | Restauração | Pico |
+    |------|---------|--------|-------|-------------|-------------|------|
+    | N01: 10⁵ trechos, 1 053 696 Tet4 | binário (42,5 MB) | 0,355 s | 1,388 s | 14 ms | 8 ms | 388 MB |
+    | N01 | texto (76,8 MB) | 1,77 s | 4,35 s | 18 ms | 11 ms | 388 MB |
+    | N02: pórtico, 186 705 elementos | binário (251 MB) | 1,283 s | 1,355 s | 17 ms | 9 ms | 2,57 GB |
+    | N02 | texto (412 MB) | 8,93 s | 12,7 s | 11 ms | 14 ms | 2,67 GB |
+
+    Os limites do NFR-014-01 (5 s) e do NFR-014-02 (2 s) e o de 100 ms
+    são cumpridos. O pico do N02 inclui a análise do pórtico, feita no
+    mesmo processo antes de salvar.
 - [ ] **T25** [M] Roteiro manual (AC-10):
   - os menus e os atalhos;
   - o título e o marcador;

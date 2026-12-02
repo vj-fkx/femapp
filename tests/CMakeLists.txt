@@ -182,10 +182,26 @@ add_executable(bench_mesh_scene perf/bench_mesh_scene.cpp)
 target_link_libraries(bench_mesh_scene PRIVATE fem::io fem::render)
 femapp_set_warnings(bench_mesh_scene)
 
-# NFR-014-01, 02: saving and opening a project, run by hand on a Release
-# build.
-add_executable(bench_project_file perf/bench_project_file.cpp)
-target_link_libraries(bench_project_file PRIVATE fem::io)
+# NFR-014-01, 02: saving and opening a project through the job of the
+# window, against the interface, run by hand on a Release build.
+add_executable(bench_project_file perf/bench_project_file.cpp
+    "${PROJECT_SOURCE_DIR}/src/app/analysis_text.cpp"
+    "${PROJECT_SOURCE_DIR}/src/app/check_issues.cpp"
+    "${PROJECT_SOURCE_DIR}/src/app/model_controller.cpp"
+    "${PROJECT_SOURCE_DIR}/src/app/model_controller.hpp"
+    "${PROJECT_SOURCE_DIR}/src/app/project_job.cpp"
+    "${PROJECT_SOURCE_DIR}/src/app/project_job.hpp"
+    "${PROJECT_SOURCE_DIR}/src/app/project_messages.cpp"
+    "${PROJECT_SOURCE_DIR}/src/app/result_display_settings.cpp"
+    "${PROJECT_SOURCE_DIR}/src/app/section_geometry.cpp"
+    "${PROJECT_SOURCE_DIR}/src/app/section_outlines.cpp"
+    "${PROJECT_SOURCE_DIR}/src/app/symbol_builder.cpp")
+set_target_properties(bench_project_file PROPERTIES AUTOMOC ON)
+target_include_directories(bench_project_file PRIVATE "${PROJECT_SOURCE_DIR}/src/app")
+target_link_libraries(bench_project_file PRIVATE fem::io fem::mesher fem::render fem::setup Qt6::Gui)
+if(WIN32)
+    target_link_libraries(bench_project_file PRIVATE psapi)
+endif()
 femapp_set_warnings(bench_project_file)
 
 # NFR-005-01: object snap benchmark, run by hand on a Release build.

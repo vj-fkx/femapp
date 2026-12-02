@@ -76,11 +76,11 @@ Json treeOf(const Project& project)
     std::vector<const ProjectResult*> results;
     results.reserve(project.results.size());
     for (const ProjectResult& result : project.results) {
-        table.add(result.result.mesh, nullptr);
+        table.add(result.result->mesh, nullptr);
         results.push_back(&result);
     }
     std::ranges::sort(results, [](const ProjectResult* a, const ProjectResult* b) {
-        return a->result.item < b->result.item;
+        return a->result->item < b->result->item;
     });
 
     Json meshes = Json::array();
@@ -96,8 +96,8 @@ Json treeOf(const Project& project)
     }
     Json resultValues = Json::array();
     for (const ProjectResult* result : results) {
-        const auto index = table.find(result->result.mesh.get());
-        Json value = detail::writeResult(result->result, index.value_or(0));
+        const auto index = table.find(result->result->mesh.get());
+        Json value = detail::writeResult(*result->result, index.value_or(0));
         value["current"] = result->current;
         resultValues.push_back(std::move(value));
     }
@@ -214,7 +214,7 @@ Decoded<Project> readRoot(const JsonReader& root)
         }
         const bool repeated =
             std::ranges::any_of(project.results, [&result](const ProjectResult& other) {
-                return other.result.item == result.item;
+                return other.result->item == result.item;
             });
         if (repeated) {
             return tl::unexpected(
@@ -222,7 +222,10 @@ Decoded<Project> readRoot(const JsonReader& root)
         }
         FEM_IO_ASSIGN(isCurrent, resultValue.at("current").and_then(
                                      [](const JsonReader& r) { return r.boolean(); }));
-        project.results.push_back({.result = std::move(result), .current = isCurrent});
+        // Not const: the program takes it over without a copy (design §12).
+        project.results.push_back(
+            {.result = std::make_shared<setup::AnalysisResult>(std::move(result)),
+             .current = isCurrent});
     }
 
     FEM_IO_ASSIGN(view, root.at("view"));

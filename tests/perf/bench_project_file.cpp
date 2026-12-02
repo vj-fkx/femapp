@@ -1,21 +1,38 @@
-// Measures the project file (NFR-014-01, 02): the io module alone, without
-// the interface (the 10 ms timer comes with the job). The limits are for the
-// binary format; the text one is measured for information only. Not part of
-// ctest: run it on a Release build.
+// Measures the project file (NFR-014-01, 02; REQ-014-18) as the window
+// does it: saving and opening through the ProjectJob, on its worker, while a
+// 10 ms timer on the interface thread measures the longest gap between its
+// ticks. Then, on the interface thread, the restore of the model opened
+// (ModelController::restore), which blocks the interface. The limits are for
+// the binary format; the text one is measured for information only. The peak
+// memory of the process is printed after each step. Not part of ctest: run it
+// on a Release build.
 //
 // Usage: bench_project_file [file.femapp] [bays] [storeys]
 //   N01: a drawing of 100 000 lines and a structured mesh of more than
-//        1 million Tet4 (the case of NFR-005-02), written in binary to
-//        `file.femapp` when given.
+//        1 million Tet4 (the case of NFR-005-02), saved in binary to
+//        `file.femapp` (default nfr_005_02.femapp), for the manual script.
 //   N02: the frame of bench_line_mesh with the document of bench_setup,
 //        meshed, and the linear result of its combination.
 
 #include "analysis_building.hpp"
+#include "model_controller.hpp"
+#include "project_job.hpp"
 
 #include <fem/core/mesh_builder.hpp>
 #include <fem/io/project.hpp>
 #include <fem/mesher/line_mesher.hpp>
 #include <fem/setup/analysis.hpp>
+
+#include <QCoreApplication>
+#include <QDir>
+#include <QElapsedTimer>
+#include <QEventLoop>
+#include <QFile>
+#include <QFileInfo>
+#include <QString>
+#include <QTemporaryDir>
+#include <QTimer>
+#include <QUndoStack>
 
 #include <algorithm>
 #include <array>
@@ -24,12 +41,26 @@
 #include <cstdio>
 #include <cstdlib>
 #include <exception>
-#include <fstream>
+#include <functional>
 #include <memory>
 #include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
+
+#if defined(_WIN32)
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+// windows.h first.
+#include <psapi.h>
+#else
+#include <sys/resource.h>
+#endif
 
 namespace {
 
@@ -106,43 +137,160 @@ std::shared_ptr<const fem::core::Mesh> tetCube(int n)
     return std::make_shared<const fem::core::Mesh>(std::move(*built));
 }
 
-// Writes and reads `project` in `format`, best of `runs`; returns the file.
-// A limit of 0 is for information only.
-std::string measure(const char* name, const fem::io::Project& project,
-                    fem::io::ProjectFormat format, double limit, int runs)
+// The peak memory of the process so far, in MB.
+double peakMegabytes()
+{
+#if defined(_WIN32)
+    PROCESS_MEMORY_COUNTERS counters{};
+    if (GetProcessMemoryInfo(GetCurrentProcess(), &counters, sizeof(counters)) == 0) {
+        return 0;
+    }
+    return static_cast<double>(counters.PeakWorkingSetSize) / 1e6;
+#else
+    rusage usage{};
+    getrusage(RUSAGE_SELF, &usage);
+#if defined(__APPLE__)
+    return static_cast<double>(usage.ru_maxrss) / 1e6; // bytes
+#else
+    return static_cast<double>(usage.ru_maxrss) / 1e3; // KB
+#endif
+#endif
+}
+
+// One job, waited for with the 10 ms timer of the interface ticking.
+struct Timed
+{
+    double seconds = 0;
+    double longestGap = 0; // ms between two ticks, or since the start
+    std::shared_ptr<fem::io::Project> project;
+    std::shared_ptr<const fem::render::MeshScene> scene;
+};
+
+Timed timed(fem::app::ProjectJob& job, const std::function<bool()>& start)
+{
+    Timed out;
+    QEventLoop loop;
+    bool failed = false;
+    QString message;
+    const auto c1 = QObject::connect(&job, &fem::app::ProjectJob::saved, &loop, &QEventLoop::quit);
+    const auto c2 = QObject::connect(&job, &fem::app::ProjectJob::opened, &loop,
+                                     [&](const QString& /*path*/, fem::io::ProjectFormat /*format*/,
+                                         std::shared_ptr<fem::io::Project> project,
+                                         std::shared_ptr<const fem::render::MeshScene> scene) {
+                                         out.project = std::move(project);
+                                         out.scene = std::move(scene);
+                                         loop.quit();
+                                     });
+    const auto c3 = QObject::connect(&job, &fem::app::ProjectJob::failed, &loop,
+                                     [&](const QString& /*path*/, const QString& why) {
+                                         failed = true;
+                                         message = why;
+                                         loop.quit();
+                                     });
+    QElapsedTimer sinceTick;
+    QTimer ticks;
+    ticks.setInterval(10);
+    QObject::connect(&ticks, &QTimer::timeout, &loop, [&] {
+        out.longestGap =
+            std::max(out.longestGap, static_cast<double>(sinceTick.nsecsElapsed()) / 1e6);
+        sinceTick.restart();
+    });
+
+    const auto begin = Clock::now();
+    sinceTick.start();
+    ticks.start();
+    if (!start()) {
+        throw std::runtime_error("the job did not start");
+    }
+    loop.exec();
+    ticks.stop();
+    out.seconds = secondsSince(begin);
+    // Up to the end, as a tick would have seen it.
+    out.longestGap = std::max(out.longestGap, static_cast<double>(sinceTick.nsecsElapsed()) / 1e6);
+    QObject::disconnect(c1);
+    QObject::disconnect(c2);
+    QObject::disconnect(c3);
+    if (failed) {
+        throw std::runtime_error(message.toStdString());
+    }
+    return out;
+}
+
+// Saves `project` to `path` in `format` and opens it, through the job, best
+// of `runs`; then restores it in a model, on this thread. A limit of 0 is for
+// information only.
+void measure(const char* name, const fem::io::Project& project, const QString& path,
+             fem::io::ProjectFormat format, double limit, int runs)
 {
     const bool binary = format == fem::io::ProjectFormat::Binary;
-    double bestWrite = 1e300;
-    double bestRead = 1e300;
-    std::string text;
+    fem::app::ProjectJob job;
+    double bestSave = 1e300;
+    double bestOpen = 1e300;
+    double bestRestore = 1e300;
+    double longestGap = 0;
+    double saveGap = 0;
+    double openGap = 0;
+    // What the window does before the job starts: the snapshot, a copy of
+    // the drawing and the document that shares the meshes and the results.
+    double copy = 1e300;
     for (int run = 0; run < runs; ++run) {
-        auto start = Clock::now();
-        text = fem::io::writeProject(project, "bench", format);
-        bestWrite = std::min(bestWrite, secondsSince(start));
-        start = Clock::now();
-        const auto read = fem::io::readProject(text);
-        bestRead = std::min(bestRead, secondsSince(start));
-        if (!read) {
-            std::fprintf(stderr, "%s: read failed at %s: %s\n", name, read.error().where.c_str(),
-                         read.error().detail.c_str());
-            std::exit(1);
-        }
+        const auto copyStart = Clock::now();
+        // NOLINTNEXTLINE(performance-unnecessary-copy-initialization): measured.
+        const fem::io::Project copied = project;
+        copy = std::min(copy, secondsSince(copyStart));
     }
-    std::printf("%s %s: %.1f MB; write %.3f s, read %.3f s (best of %d)\n", name,
-                binary ? "binary" : "text", static_cast<double>(text.size()) / 1e6, bestWrite,
-                bestRead, runs);
+    for (int run = 0; run < runs; ++run) {
+        const Timed saved = timed(job, [&] { return job.save(project, path, format); });
+        bestSave = std::min(bestSave, saved.seconds);
+        longestGap = std::max(longestGap, saved.longestGap);
+        saveGap = std::max(saveGap, saved.longestGap);
+
+        const Timed opened = timed(job, [&] { return job.open(path); });
+        bestOpen = std::min(bestOpen, opened.seconds);
+        longestGap = std::max(longestGap, opened.longestGap);
+        openGap = std::max(openGap, opened.longestGap);
+
+        // The window's next step, on the interface thread: the drawing (as
+        // DraftingController::restore puts it back), then the model on it.
+        QUndoStack undo;
+        fem::geom::Drawing drawing;
+        fem::app::ModelController model(&undo, drawing);
+        const auto start = Clock::now();
+        drawing.restore(
+            {opened.project->drawing.entities().begin(), opened.project->drawing.entities().end()},
+            opened.project->drawing.lastId());
+        model.restore(*opened.project, opened.scene);
+        bestRestore = std::min(bestRestore, secondsSince(start));
+    }
+    std::printf("%s %s: %.1f MB; save %.3f s, open %.3f s (best of %d); longest gap of the "
+                "interface %.0f ms; peak memory %.0f MB\n",
+                name, binary ? "binary" : "text", static_cast<double>(QFileInfo(path).size()) / 1e6,
+                bestSave, bestOpen, runs, longestGap, peakMegabytes());
+    std::printf("  then the restore of the drawing and the model on the interface thread: %.3f s\n",
+                bestRestore);
+    std::printf("  longest gap: %.0f ms saving (the copy of the snapshot alone %.0f ms), %.0f ms "
+                "opening%c",
+                saveGap, copy * 1e3, openGap, 10);
     if (limit > 0) {
-        std::printf("  target <= %.0f s each: %s\n", limit,
-                    bestWrite <= limit && bestRead <= limit ? "met" : "NOT met");
+        std::printf("  target <= %.0f s each and gaps <= 100 ms: %s\n", limit,
+                    bestSave <= limit && bestOpen <= limit && longestGap <= 100 ? "met"
+                                                                                : "NOT met");
     }
-    return text;
 }
 
 int run(int argc, char** argv)
 {
-    const char* output = argc > 1 ? argv[1] : nullptr;
+    const QCoreApplication app(argc, argv);
+    const QString output =
+        QFileInfo(argc > 1 ? QString::fromLocal8Bit(argv[1]) : QStringLiteral("nfr_005_02.femapp"))
+            .absoluteFilePath();
     const int bays = argc > 2 ? std::atoi(argv[2]) : 26;
     const int storeys = argc > 3 ? std::atoi(argv[3]) : 24;
+    const QTemporaryDir dir;
+    if (!dir.isValid()) {
+        throw std::runtime_error("no temporary folder");
+    }
+    std::printf("peak memory at the start: %.0f MB\n", peakMegabytes());
 
     // N01
     {
@@ -153,15 +301,15 @@ int run(int argc, char** argv)
         project.meshes.push_back({.mesh = mesh, .map = nullptr});
         project.mesh = 0;
         project.meshGeneration = 1;
-        std::printf("N01: %zu lines, %d nodes, %d Tet4; built in %.2f s\n", project.drawing.size(),
-                    mesh->nodeCount(), mesh->elementCount(), secondsSince(start));
-        const std::string text = measure("N01", project, fem::io::ProjectFormat::Binary, 5.0, 3);
-        (void)measure("N01", project, fem::io::ProjectFormat::Text, 0.0, 1);
-        if (output != nullptr) {
-            std::ofstream file(output, std::ios::binary);
-            file.write(text.data(), static_cast<std::streamsize>(text.size()));
-            std::printf("  written to %s\n", output);
-        }
+        std::printf("N01: %zu lines, %d nodes, %d Tet4; built in %.2f s; peak memory %.0f MB\n",
+                    project.drawing.size(), mesh->nodeCount(), mesh->elementCount(),
+                    secondsSince(start), peakMegabytes());
+        measure("N01", project, dir.filePath(QStringLiteral("n01.femapp.json")),
+                fem::io::ProjectFormat::Text, 0.0, 1);
+        // Last, so that the file kept is the binary one.
+        measure("N01", project, output, fem::io::ProjectFormat::Binary, 5.0, 3);
+        std::printf("  written to %s\n",
+                    QDir::toNativeSeparators(output).toLocal8Bit().constData());
     }
 
     // N02
@@ -194,11 +342,15 @@ int run(int argc, char** argv)
         project.mesh = 0;
         project.meshGeneration = 1;
         project.meshCurrent = true;
-        project.results.push_back({.result = *outcome.result, .current = true});
+        project.results.push_back(
+            {.result = std::make_shared<fem::setup::AnalysisResult>(*outcome.result),
+             .current = true});
         std::printf("N02: %zu pieces, %d elements; meshed and analysed in %.1f s\n",
                     project.drawing.size(), context.mesh->elementCount(), secondsSince(start));
-        (void)measure("N02", project, fem::io::ProjectFormat::Binary, 2.0, 3);
-        (void)measure("N02", project, fem::io::ProjectFormat::Text, 0.0, 1);
+        measure("N02", project, dir.filePath(QStringLiteral("n02.femapp")),
+                fem::io::ProjectFormat::Binary, 2.0, 3);
+        measure("N02", project, dir.filePath(QStringLiteral("n02.femapp.json")),
+                fem::io::ProjectFormat::Text, 0.0, 1);
     }
     return 0;
 }

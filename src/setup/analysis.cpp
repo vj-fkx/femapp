@@ -95,8 +95,14 @@ ItemId itemOf(const std::shared_ptr<const AnalysisResult>& result)
 
 void ResultSet::put(AnalysisResult result)
 {
-    const ItemId item = result.item;
-    auto shared = std::make_shared<const AnalysisResult>(std::move(result));
+    // Not a const object: one that a project alone holds may be taken over
+    // (feature 014, design §12, item 8).
+    put(std::make_shared<AnalysisResult>(std::move(result)));
+}
+
+void ResultSet::put(std::shared_ptr<const AnalysisResult> shared)
+{
+    const ItemId item = shared->item;
     const auto at = std::ranges::lower_bound(m_results, item, {}, itemOf);
     if (at != m_results.end() && (*at)->item == item) {
         *at = std::move(shared);
