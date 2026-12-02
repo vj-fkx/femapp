@@ -1,7 +1,7 @@
-// Feature 014 (T20, T21; design §5.7, §5.9, §6): the File menu of the main
-// window, its recent files and the drop of a project, on the offscreen
-// platform, with the questions answered by the test (REQ-014-01, 05, 06, 10,
-// 11, 12, 18, 20; AC-5, AC-6, AC-12).
+// Feature 014 (T20 to T22; design §5.7 to §5.9, §6): the File menu of the
+// main window, its recent files, the drop of a project and the recovery
+// copy, on the offscreen platform, with the questions answered by the test
+// (REQ-014-01, 05, 06, 10 to 14, 18, 20; AC-5, AC-6, AC-8, AC-12).
 
 #include "main_window.hpp"
 #include "model_controller.hpp"
@@ -26,6 +26,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <chrono>
 #include <deque>
 #include <filesystem>
 #include <fstream>
@@ -42,6 +43,8 @@ using fem::app::ModelController;
 using fem::app::ProjectPrompts;
 using fem::io::ProjectFormat;
 using Answer = ProjectPrompts::Answer;
+using Recover = ProjectPrompts::RecoveryAnswer;
+using namespace std::chrono_literals;
 
 // The answers the test gives, and what was asked.
 struct Answers
@@ -52,6 +55,8 @@ struct Answers
     int askedToSave = 0;
     int askedToOpen = 0;
     int askedWhere = 0;
+    std::deque<ProjectPrompts::RecoveryAnswer> recover; // askToRecover, in order
+    QStringList askedToRecover;                         // the originals
 };
 
 class StubPrompts : public ProjectPrompts
@@ -67,6 +72,15 @@ public:
         REQUIRE_FALSE(m_answers.save.empty());
         const Answer answer = m_answers.save.front();
         m_answers.save.pop_front();
+        return answer;
+    }
+    RecoveryAnswer askToRecover(QWidget* /*parent*/, const QString& original,
+                                const QDateTime& /*saved*/) override
+    {
+        m_answers.askedToRecover.append(original);
+        REQUIRE_FALSE(m_answers.recover.empty());
+        const RecoveryAnswer answer = m_answers.recover.front();
+        m_answers.recover.pop_front();
         return answer;
     }
     QString openPath(QWidget* /*parent*/) override
@@ -100,6 +114,7 @@ std::string bytesOf(const QString& path)
 struct Window
 {
     Answers answers;
+    QTemporaryDir recoveryDir; // never the user's
     std::unique_ptr<MainWindow> window;
 
     Window()
@@ -109,6 +124,22 @@ struct Window
         window = std::make_unique<MainWindow>();
         window->setQuietMessages(true);
         window->setProjectPrompts(std::make_unique<StubPrompts>(answers));
+        REQUIRE(recoveryDir.isValid());
+        window->setRecoveryFolder(recoveryDir.filePath(QStringLiteral("recovery")));
+    }
+
+    // Waits (at most `wait`) for a recovery copy; whether one was written.
+    [[nodiscard]] bool waitForAutosave(std::chrono::milliseconds wait = 10s) const
+    {
+        bool written = false;
+        QEventLoop loop;
+        QObject::connect(window.get(), &MainWindow::autosaved, &loop, [&] {
+            written = true;
+            loop.quit();
+        });
+        QTimer::singleShot(wait, &loop, &QEventLoop::quit);
+        loop.exec();
+        return written;
     }
 
     [[nodiscard]] const fem::app::ProjectSession& session() const
@@ -569,4 +600,109 @@ TEST_CASE("a project dropped on the window is opened", "[app][project][window]")
     CHECK_FALSE(dropFile(*w.window, notes));
     CHECK(w.waitForJobs().empty());
     CHECK(w.session().path() == dataFile("frame_v1.femapp.json"));
+}
+
+TEST_CASE("the recovery copy is written with changes and goes when saved or closed",
+          "[app][project][window][recovery]")
+{
+    const QTemporaryDir dir;
+    REQUIRE(dir.isValid());
+    clearRecentFiles();
+    Window w;
+    const QString path = frameCopy(dir);
+    w.window->openProject(path);
+    REQUIRE(w.waitForJobs() == "opened");
+    fem::app::Recovery& recovery = w.window->recovery();
+    const QString copy = recovery.path();
+    recovery.setInterval(50ms);
+
+    // No changes, no copy.
+    CHECK_FALSE(w.waitForAutosave(300ms));
+    CHECK_FALSE(QFile::exists(copy));
+
+    // With changes: a binary copy, and the file of the user untouched.
+    const std::string before = bytesOf(path);
+    w.change();
+    REQUIRE(w.waitForAutosave());
+    REQUIRE(QFile::exists(copy));
+    CHECK(fem::io::projectFormatOf(bytesOf(copy)) == ProjectFormat::Binary);
+    CHECK(bytesOf(path) == before);
+    CHECK(w.session().isModified());
+
+    // Saved: gone, and no new one while nothing changes.
+    recovery.setInterval(0ms);
+    w.window->saveProject();
+    REQUIRE(w.waitForJobs() == "saved");
+    CHECK_FALSE(QFile::exists(copy));
+    recovery.setInterval(50ms);
+    CHECK_FALSE(w.waitForAutosave(300ms));
+
+    // Closed, the changes discarded: gone.
+    w.change();
+    REQUIRE(w.waitForAutosave());
+    REQUIRE(QFile::exists(copy));
+    recovery.setInterval(0ms);
+    w.window->show();
+    w.answers.save = {Answer::Discard};
+    CHECK(w.window->close());
+    CHECK_FALSE(QFile::exists(copy));
+    CHECK(recovery.orphans().empty());
+}
+
+TEST_CASE("a copy left by a session that died is offered", "[app][project][window][recovery]")
+{
+    const QTemporaryDir dir;
+    REQUIRE(dir.isValid());
+    clearRecentFiles();
+    Window w;
+    const QString folder = w.window->recovery().folder();
+    REQUIRE(QDir().mkpath(folder));
+
+    // The original is a text project; the copy, binary.
+    const QString original = dir.filePath(QStringLiteral("frame.femapp.json"));
+    REQUIRE(QFile::copy(dataFile("frame_v1.femapp.json"), original));
+    QFile(original).setPermissions(QFile::ReadOwner | QFile::WriteOwner);
+    const QString copy = folder + QStringLiteral("/dead.femapp");
+    REQUIRE(QFile::copy(dataFile("frame_v1.femapp"), copy));
+    {
+        QFile side(folder + QStringLiteral("/dead.json"));
+        REQUIRE(side.open(QIODevice::WriteOnly));
+        side.write(QStringLiteral("{\"original\": \"%1\", \"saved\": \"2026-05-06T07:08:09Z\"}")
+                       .arg(original)
+                       .toUtf8());
+    }
+
+    // Recovered: with changes, bound to the original, in its format.
+    w.answers.recover = {Recover::Recover};
+    CHECK(w.window->offerRecovery());
+    CHECK(w.answers.askedToRecover == QStringList{original});
+    CHECK(w.waitForJobs() == "opened");
+    CHECK(w.session().path() == original);
+    CHECK(w.session().format() == ProjectFormat::Text);
+    CHECK(w.session().isModified());
+    CHECK(w.window->windowTitle() == QStringLiteral("frame.femapp.json[*] \u2014 femapp"));
+    CHECK(w.window->isWindowModified());
+    CHECK(w.model().mesh().mesh != nullptr);
+    // Not a recent file: the copy is nobody's.
+    CHECK(recentPaths(*w.window).isEmpty());
+    // Kept until saved; then the original is written, in text.
+    CHECK(QFile::exists(copy));
+    w.window->saveProject();
+    REQUIRE(w.waitForJobs() == "saved");
+    CHECK_FALSE(QFile::exists(copy));
+    CHECK(fem::io::projectFormatOf(bytesOf(original)) == ProjectFormat::Text);
+    CHECK_FALSE(w.session().isModified());
+
+    // Discarded: gone at once, and nothing opened.
+    const QString other = folder + QStringLiteral("/other.femapp");
+    REQUIRE(QFile::copy(dataFile("frame_v1.femapp"), other));
+    w.answers.recover = {Recover::Discard};
+    CHECK_FALSE(w.window->offerRecovery());
+    CHECK(w.answers.askedToRecover.size() == 2);
+    CHECK(w.answers.askedToRecover.back().isEmpty());
+    CHECK(w.waitForJobs().empty());
+    CHECK_FALSE(QFile::exists(other));
+    CHECK(w.session().path() == original);
+    // None left.
+    CHECK_FALSE(w.window->offerRecovery());
 }

@@ -32,10 +32,12 @@
 #include <QActionGroup>
 #include <QCloseEvent>
 #include <QCoreApplication>
+#include <QDateTime>
 #include <QDir>
 #include <QDockWidget>
 #include <QDragEnterEvent>
 #include <QDropEvent>
+#include <QFile>
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QInputDialog>
@@ -43,6 +45,7 @@
 #include <QKeySequence>
 #include <QLabel>
 #include <QLineEdit>
+#include <QLocale>
 #include <QMenu>
 #include <QMenuBar>
 #include <QMessageBox>
@@ -50,6 +53,7 @@
 #include <QPointer>
 #include <QProgressBar>
 #include <QProgressDialog>
+#include <QPushButton>
 #include <QSettings>
 #include <QSignalBlocker>
 #include <QStatusBar>
@@ -66,6 +70,7 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <iostream>
 #include <string_view>
 #include <type_traits>
@@ -101,6 +106,24 @@ public:
             return Answer::Save;
         }
         return answer == QMessageBox::Discard ? Answer::Discard : Answer::Cancel;
+    }
+
+    RecoveryAnswer askToRecover(QWidget* parent, const QString& original,
+                                const QDateTime& saved) override
+    {
+        const QString name =
+            original.isEmpty() ? tr("an untitled project") : QDir::toNativeSeparators(original);
+        QMessageBox box(
+            QMessageBox::Warning, tr("Recover Project"),
+            tr("femapp did not close normally. A recovery copy of %1 was saved on "
+               "%2.\n\nRecover it?")
+                .arg(name, QLocale().toString(saved.toLocalTime(), QLocale::ShortFormat)),
+            QMessageBox::NoButton, parent);
+        QPushButton* recover = box.addButton(tr("&Recover"), QMessageBox::AcceptRole);
+        box.addButton(QMessageBox::Discard);
+        box.setDefaultButton(recover);
+        box.exec();
+        return box.clickedButton() == recover ? RecoveryAnswer::Recover : RecoveryAnswer::Discard;
     }
 
     QString openPath(QWidget* parent) override
@@ -152,6 +175,23 @@ QString droppedFile(const QMimeData* data)
     }
     return {};
 }
+// REQ-014-14, 20: the format of `path` by its content; by its extension
+// when it cannot be read.
+io::ProjectFormat projectFormatOfFile(const QString& path)
+{
+    QFile file(path);
+    if (file.open(QIODevice::ReadOnly)) {
+        constexpr qint64 kHead = 4096;
+        const QByteArray head = file.read(kHead);
+        if (const auto format = io::projectFormatOf(
+                std::string_view(head.constData(), static_cast<std::size_t>(head.size())))) {
+            return *format;
+        }
+    }
+    return path.endsWith(kTextSuffix, Qt::CaseInsensitive) ? io::ProjectFormat::Text
+                                                           : io::ProjectFormat::Binary;
+}
+
 } // namespace
 
 QString projectPathFor(const QString& path, io::ProjectFormat format)
@@ -1660,6 +1700,7 @@ void MainWindow::createFileMenu()
     // REQ-014-10: in the organization and application main() names.
     m_settings = new QSettings(this); // NOLINT(cppcoreguidelines-owning-memory)
     m_recent = std::make_unique<RecentFiles>(m_settings);
+    createRecovery(Recovery::defaultFolder());
 
     auto* fileMenu = menuBar()->findChild<QMenu*>(QStringLiteral("fileMenu"));
     QAction* newAction = fileMenu->addAction(tr("&New"), this, &MainWindow::newProject);
@@ -1673,6 +1714,25 @@ void MainWindow::createFileMenu()
     m_recentMenu = fileMenu->addMenu(tr("Recent &Files"));
     m_recentMenu->setObjectName(QStringLiteral("recentMenu"));
     showRecentFiles();
+    // REQ-014-13 (design §5.8): Off, 2, 5, 10 or 30 minutes, kept.
+    QMenu* autosaveMenu = fileMenu->addMenu(tr("Auto&save"));
+    autosaveMenu->setObjectName(QStringLiteral("autosaveMenu"));
+    auto* autosaveGroup = new QActionGroup(autosaveMenu); // NOLINT(cppcoreguidelines-owning-memory)
+    const int minutes = m_settings
+                            ->value(QStringLiteral("autosave/minutes"),
+                                    static_cast<int>(Recovery::kDefaultInterval.count()))
+                            .toInt();
+    for (const int choice : {0, 2, 5, 10, 30}) {
+        QAction* action = autosaveMenu->addAction(
+            choice == 0 ? tr("&Off") : tr("Every %n minute(s)", nullptr, choice), this,
+            [this, choice] {
+                m_settings->setValue(QStringLiteral("autosave/minutes"), choice);
+                m_recovery->setInterval(std::chrono::minutes{choice});
+            });
+        action->setCheckable(true);
+        action->setChecked(choice == minutes);
+        autosaveGroup->addAction(action);
+    }
     // Not every platform has a standard key for it.
     saveAsAction->setShortcut(QKeySequence::SaveAs);
     if (saveAsAction->shortcut().isEmpty()) {
@@ -1749,6 +1809,69 @@ void MainWindow::openRecent(const QString& path)
     openProject(path);
 }
 
+void MainWindow::createRecovery(const QString& folder)
+{
+    delete m_recovery;                       // NOLINT(cppcoreguidelines-owning-memory)
+    m_recovery = new Recovery(folder, this); // NOLINT(cppcoreguidelines-owning-memory)
+    connect(m_recovery, &Recovery::due, this, &MainWindow::autosaveDue);
+    const int minutes = m_settings
+                            ->value(QStringLiteral("autosave/minutes"),
+                                    static_cast<int>(Recovery::kDefaultInterval.count()))
+                            .toInt();
+    m_recovery->setInterval(std::chrono::minutes{minutes});
+}
+
+void MainWindow::setRecoveryFolder(const QString& folder)
+{
+    createRecovery(folder);
+}
+
+void MainWindow::autosaveDue(const QString& path)
+{
+    // REQ-014-13: only with changes, and never over a job of the project.
+    if (!m_session->isModified() || isProjectBusy() || m_projectJob->isRunning() ||
+        !m_recovery->prepare(m_session->path())) {
+        return;
+    }
+    io::Project snapshot = m_model->snapshot();
+    snapshot.view = toJson(viewState());
+    m_autosaving = m_projectJob->autosave(std::move(snapshot), path);
+}
+
+void MainWindow::autosaveDone()
+{
+    m_autosaving = false;
+    if (m_closeAfterJob) {
+        m_closeAfterJob = false;
+        QTimer::singleShot(0, this, &QWidget::close);
+        return;
+    }
+    if (m_afterAutosave) {
+        const std::function<void()> then = std::move(m_afterAutosave);
+        m_afterAutosave = nullptr;
+        then();
+    }
+}
+
+bool MainWindow::offerRecovery()
+{
+    for (const Recovery::Orphan& orphan : m_recovery->orphans()) {
+        switch (m_prompts->askToRecover(this, orphan.original, orphan.saved)) {
+        case ProjectPrompts::RecoveryAnswer::Discard:
+            m_recovery->remove(orphan);
+            break;
+        case ProjectPrompts::RecoveryAnswer::Recover:
+            if (isProjectBusy() || !m_projectJob->open(orphan.copy)) {
+                return false;
+            }
+            m_recovering = orphan;
+            setProjectBusy(JobKind::Open, tr("Recovering..."));
+            return true;
+        }
+    }
+    return false;
+}
+
 void MainWindow::setProjectPrompts(std::unique_ptr<ProjectPrompts> prompts)
 {
     m_prompts = std::move(prompts);
@@ -1800,6 +1923,7 @@ void MainWindow::newProject()
         return;
     }
     maybeSave([this] {
+        m_recovery->discard();
         showProject(io::Project{}, nullptr, QString());
         m_session->reset(QString(), io::ProjectFormat::Binary, false);
     });
@@ -1849,6 +1973,11 @@ void MainWindow::saveProjectAs()
 
 void MainWindow::startOpen(const QString& path)
 {
+    if (m_autosaving) {
+        // After the copy, which is quick.
+        m_afterAutosave = [this, path] { startOpen(path); };
+        return;
+    }
     if (!m_projectJob->open(path)) {
         return;
     }
@@ -1857,6 +1986,10 @@ void MainWindow::startOpen(const QString& path)
 
 void MainWindow::startSave(const QString& path, io::ProjectFormat format)
 {
+    if (m_autosaving) {
+        m_afterAutosave = [this, path, format] { startSave(path, format); };
+        return;
+    }
     // REQ-014-18: the snapshot is taken here; the edits wait for the save.
     io::Project snapshot = m_model->snapshot();
     snapshot.view = toJson(viewState());
@@ -1924,6 +2057,22 @@ void MainWindow::projectJobOpened(const QString& path, io::ProjectFormat format,
 {
     // The actions come back first: the restore sets some of them.
     jobDone();
+    // REQ-014-13: the changes of the project before are gone.
+    m_recovery->discard();
+    if (m_recovering) {
+        // REQ-014-14: the copy opens with changes, bound to its original in
+        // the original's format; its files go at the next save or discard.
+        const Recovery::Orphan orphan = *m_recovering;
+        m_recovering.reset();
+        const QString name =
+            orphan.original.isEmpty() ? tr("Untitled") : QFileInfo(orphan.original).fileName();
+        showProject(*project, scene, name);
+        m_session->reset(orphan.original, projectFormatOfFile(orphan.original), true);
+        (void)m_recovery->adopt(orphan);
+        statusBar()->showMessage(tr("Recovered %1.").arg(name), 5000);
+        emit projectOpened(path);
+        return;
+    }
     showProject(*project, scene, QFileInfo(path).fileName());
     m_session->reset(path, format, false);
     m_recent->add(path);
@@ -1964,8 +2113,14 @@ void MainWindow::showProject(const io::Project& project,
 
 void MainWindow::projectJobSaved(const QString& path)
 {
+    if (m_autosaving) {
+        autosaveDone();
+        emit autosaved(path);
+        return;
+    }
     jobDone();
     m_session->saved(path, m_savingFormat);
+    m_recovery->discard();
     m_recent->add(path);
     showRecentFiles();
     statusBar()->showMessage(tr("Saved %1.").arg(QFileInfo(path).fileName()), 5000);
@@ -1979,6 +2134,13 @@ void MainWindow::projectJobSaved(const QString& path)
 
 void MainWindow::projectJobFailed(const QString& path, const QString& message)
 {
+    if (m_autosaving) {
+        // Not worth a dialog: the next one tries again.
+        autosaveDone();
+        statusBar()->showMessage(tr("Could not write the recovery copy: %1").arg(message), 5000);
+        return;
+    }
+    m_recovering.reset();
     const bool saving = m_jobKind == JobKind::Save;
     // A close waiting for a save that failed does not happen.
     m_closeAfterJob = m_closeAfterJob && !saving;
@@ -2007,7 +2169,15 @@ void MainWindow::closeEvent(QCloseEvent* event)
         }
         return;
     }
+    // The copy being written would outlive the close.
+    if (m_autosaving) {
+        event->ignore();
+        m_closeAfterJob = true;
+        return;
+    }
     if (!m_session->isModified()) {
+        // REQ-014-13: closed normally.
+        m_recovery->discard();
         event->accept();
         return;
     }
@@ -2018,6 +2188,7 @@ void MainWindow::closeEvent(QCloseEvent* event)
         event->ignore();
         return;
     case ProjectPrompts::Answer::Discard:
+        m_recovery->discard();
         event->accept();
         return;
     case ProjectPrompts::Answer::Save:

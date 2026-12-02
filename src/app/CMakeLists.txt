@@ -48,6 +48,8 @@ set(FEMAPP_APP_SOURCES
     property_panel.hpp
     recent_files.cpp
     recent_files.hpp
+    recovery.cpp
+    recovery.hpp
     result_display_bar.cpp
     result_display_bar.hpp
     result_display_settings.cpp

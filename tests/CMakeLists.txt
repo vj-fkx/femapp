@@ -290,6 +290,7 @@ add_executable(test_app
     unit/app/test_project_restore.cpp
     unit/app/test_project_session.cpp
     unit/app/test_recent_files.cpp
+    unit/app/test_recovery.cpp
     unit/app/test_result_display.cpp
     unit/app/test_result_view.cpp
     unit/app/test_results_model.cpp
@@ -318,6 +319,8 @@ add_executable(test_app
     "${PROJECT_SOURCE_DIR}/src/app/project_session.cpp"
     "${PROJECT_SOURCE_DIR}/src/app/project_session.hpp"
     "${PROJECT_SOURCE_DIR}/src/app/recent_files.cpp"
+    "${PROJECT_SOURCE_DIR}/src/app/recovery.cpp"
+    "${PROJECT_SOURCE_DIR}/src/app/recovery.hpp"
     "${PROJECT_SOURCE_DIR}/src/app/result_display_settings.cpp"
     "${PROJECT_SOURCE_DIR}/src/app/result_view.cpp"
     "${PROJECT_SOURCE_DIR}/src/app/result_view.hpp"

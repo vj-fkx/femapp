@@ -2,6 +2,7 @@
 
 #include "check_issues.hpp"
 #include "fields.hpp"
+#include "recovery.hpp"
 #include "symbol_builder.hpp"
 #include "view_state.hpp"
 
@@ -10,6 +11,7 @@
 #include <fem/setup/analysis.hpp>
 #include <fem/setup/document.hpp>
 
+#include <QDateTime>
 #include <QList>
 #include <QMainWindow>
 #include <QPointer>
@@ -72,6 +74,7 @@ class ProjectPrompts
 {
 public:
     enum class Answer : std::uint8_t { Save, Discard, Cancel };
+    enum class RecoveryAnswer : std::uint8_t { Recover, Discard };
     struct Target
     {
         QString path;
@@ -87,6 +90,10 @@ public:
 
     // Save the changes to `name` first?
     [[nodiscard]] virtual Answer askToSave(QWidget* parent, const QString& name) = 0;
+    // REQ-014-14: recover the copy of `original` (empty: untitled) made at
+    // `saved` by a session that did not end normally, or discard it?
+    [[nodiscard]] virtual RecoveryAnswer askToRecover(QWidget* parent, const QString& original,
+                                                      const QDateTime& saved) = 0;
     // The project to open; empty when cancelled.
     [[nodiscard]] virtual QString openPath(QWidget* parent) = 0;
     // Save As: the file and the format its filter gives, the extension
@@ -130,6 +137,13 @@ public:
     void setProjectPrompts(std::unique_ptr<ProjectPrompts> prompts);
     // While a project is opened or saved (design §5.9).
     [[nodiscard]] bool isProjectBusy() const noexcept { return m_jobKind != JobKind::None; }
+    // REQ-014-13: the recovery copy of this session; another folder for the
+    // tests (the default is Recovery::defaultFolder()).
+    [[nodiscard]] Recovery& recovery() noexcept { return *m_recovery; }
+    void setRecoveryFolder(const QString& folder);
+    // REQ-014-14: at start-up, offers the copies of the sessions that did
+    // not end normally, the newest first. True when one is being opened.
+    bool offerRecovery();
 
 public slots:
     // REQ-004-01 to 03: imports a .msh file in the background.
@@ -153,6 +167,8 @@ signals:
     void projectOpened(const QString& path);
     void projectSaved(const QString& path);
     void projectFailed(const QString& path, const QString& message);
+    // REQ-014-13: the recovery copy was written to `path`.
+    void autosaved(const QString& path);
 
 private slots:
     void showAbout();
@@ -228,6 +244,10 @@ private:
     // REQ-014-10: the submenu, from the list; a file gone leaves it.
     void showRecentFiles();
     void openRecent(const QString& path);
+    // REQ-014-13 (design §5.8): the copy, its timer and the Autosave menu.
+    void createRecovery(const QString& folder);
+    void autosaveDue(const QString& path);
+    void autosaveDone();
     // Runs `then` when there are no changes, or they were saved or
     // discarded; not when cancelled or the save failed.
     void maybeSave(std::function<void()> then);
@@ -309,6 +329,12 @@ private:
     QSettings* m_settings = nullptr;
     std::unique_ptr<RecentFiles> m_recent;
     QMenu* m_recentMenu = nullptr;
+    Recovery* m_recovery = nullptr;
+    bool m_autosaving = false;
+    // An open or a save asked for while the copy is written.
+    std::function<void()> m_afterAutosave;
+    // The copy being recovered (REQ-014-14).
+    std::optional<Recovery::Orphan> m_recovering;
 };
 
 } // namespace fem::app

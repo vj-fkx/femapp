@@ -53,9 +53,24 @@ int run(int argc, char** argv)
     fem::app::MainWindow window;
     window.setQuietMessages(options.smokeTest);
     window.show();
+    // REQ-014-14: the copies of a session that did not end normally first
+    // (never in a smoke test, which nobody answers).
+    const bool recovering = !options.smokeTest && window.offerRecovery();
     if (options.projectFile) {
-        // REQ-014-11: a project wins over a mesh.
-        window.openProject(QFileInfo(*options.projectFile).absoluteFilePath());
+        // REQ-014-11: a project wins over a mesh; after a recovered copy, it
+        // asks to save it.
+        const QString path = QFileInfo(*options.projectFile).absoluteFilePath();
+        if (recovering) {
+            auto* once = new QObject(&window); // NOLINT(cppcoreguidelines-owning-memory)
+            const auto open = [&window, once, path] {
+                once->deleteLater();
+                QTimer::singleShot(0, &window, [&window, path] { window.openProject(path); });
+            };
+            QObject::connect(&window, &fem::app::MainWindow::projectOpened, once, open);
+            QObject::connect(&window, &fem::app::MainWindow::projectFailed, once, open);
+        } else {
+            window.openProject(path);
+        }
     } else if (options.meshFile) {
         // REQ-004-03
         window.importMesh(QString::fromStdString(*options.meshFile));

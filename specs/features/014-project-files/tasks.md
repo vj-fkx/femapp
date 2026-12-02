@@ -672,7 +672,7 @@ Regras:
   - **Não verificado aqui:** o menu e o arrastar de verdade na tela, e a
     linha de comando do executável (o `--smoke-test` com um projeto
     gravaria nos recentes do usuário). Ficam para o roteiro manual (T25).
-- [ ] **T22** A recuperação (design §5.8):
+- [x] **T22** A recuperação (design §5.8):
   - `Recovery`, com a cópia binária, o arquivo do caminho original e a
     `QLockFile` por sessão;
   - o temporizador, que só dispara com alterações e sem job rodando;
@@ -689,6 +689,47 @@ Regras:
 
   Arquivos: `recovery.hpp/.cpp`, `main_window.*`, `main.cpp`,
   `test_recovery.cpp`. Cobre: 13, 14, 20.
+
+  Feito:
+  - **`Recovery`:** a pasta só é criada, e a trava só é tomada, na
+    primeira cópia (`prepare`); uma janela sem alterações não toca o disco.
+    A trava não envelhece (`setStaleLockTime(0)`); a de um processo morto
+    é tomada pelo `QLockFile`.
+    - **Detalhe de interface:** `setInterval` recebe
+      `std::chrono::milliseconds` (os minutos convertem sozinhos), para o
+      teste de 50 ms. Além do §4 há `prepare`, `adopt` (prende a trava da
+      órfã recuperada, que vai embora no próximo `discard`) e `remove` (a
+      órfã descartada).
+  - **A janela:**
+    - o temporizador só grava com alterações e sem job do projeto;
+    - Save ou Open pedidos durante a cópia esperam por ela e rodam em
+      seguida;
+    - fechar espera a cópia, que senão sobreviveria ao fechamento;
+    - uma falha da cópia vai só para a barra de status;
+    - a cópia é apagada ao salvar, ao abrir outro projeto, em New e ao
+      fechar normalmente;
+    - o menu File ▸ Autosave (Off, 2, 5, 10, 30 min) grava
+      `autosave/minutes`.
+  - **A oferta:** `offerRecovery()`, chamado pelo `main.cpp` depois do
+    `show()` (nunca no `--smoke-test`), pergunta por cada órfã, a mais
+    nova primeiro. Recover abre a cópia com alterações, ligada ao
+    original, no formato que o conteúdo do original tem (pela extensão,
+    se ele sumiu), sem entrar nos recentes. Discard apaga na hora. Um
+    projeto da linha de comando abre depois da recuperação, com a pergunta
+    de salvar.
+  - **Testes:**
+    - `test_recovery.cpp`: o temporizador; a trava e o arquivo ao lado; o
+      `discard`; as órfãs na ordem, sem a da sessão viva nem a adotada; o
+      `remove`;
+    - em `test_main_window_project.cpp`, com 50 ms: nenhuma cópia sem
+      alterações; a cópia binária com alterações e o arquivo do usuário
+      intacto; apagada ao salvar e ao fechar descartando; a órfã
+      recuperada (texto, com alterações, título, salva no original) e a
+      descartada.
+    - Todas as janelas de teste usam uma pasta de recuperação temporária.
+  - **Não verificado aqui:** o diálogo de recuperação de verdade e um
+    processo morto de fato (o teste simula a órfã sem trava). Ficam para o
+    roteiro manual (T25).
 - [ ] **T23** [P] File ▸ Export VTU:
   - o `VtuExport`, a partir do `ResultSet`, com os nomes dos casos e
     combinações e as unidades;
