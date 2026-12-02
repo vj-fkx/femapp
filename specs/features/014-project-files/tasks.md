@@ -431,7 +431,7 @@ Regras:
     resultado, as opções de exibição) e o fato de a câmera não chamar é a
     ligação da `MainWindow`, testada na T20. Aqui o teste da câmera só
     mostra que a sessão não muda sem a pilha ou o marcador.
-- [ ] **T17** [P] `RecentFiles` em `QSettings`.
+- [x] **T17** [P] `RecentFiles` em `QSettings`.
 
   Testes, num `QSettings` de arquivo temporário:
   - no máximo 10, o último primeiro;
@@ -439,6 +439,22 @@ Regras:
   - `remove`.
 
   Arquivos: `recent_files.hpp/.cpp`, `test_recent_files.cpp`. Cobre: 10.
+
+  *Feito (2026-12-01):*
+  - **`RecentFiles`:** a lista fica na chave `project/recentFiles`. Os
+    caminhos são guardados canônicos quando o arquivo existe; senão,
+    absolutos e limpos. No Windows e no macOS a comparação ignora
+    maiúsculas. O `remove` também tira o caminho como foi dado, porque um
+    arquivo que sumiu não tem mais caminho canônico.
+  - **Testes** (`test_app`, num INI de pasta temporária):
+    - 12 adicionados guardam os 10 últimos, o último primeiro;
+    - a lista volta numa outra `QSettings` sobre o mesmo arquivo;
+    - um tamanho menor;
+    - grafias diferentes do mesmo arquivo (`..`, `./`, maiúsculas no
+      Windows) não repetem;
+    - o arquivo apagado sai da lista.
+  - **Não verificado aqui:** o submenu Recent Files e o aviso do arquivo
+    que sumiu, que são da T20 e do roteiro manual.
 - [ ] **T18** A restauração e o retrato:
   - `DraftingController::restore`;
   - `ModelController::restore(project, scene)` (design §5.4): a geração da
