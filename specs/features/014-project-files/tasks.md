@@ -510,7 +510,7 @@ Regras:
     do viewport e da linha de comando. Ele é exercitado pela T20 e pelo
     roteiro manual. Um MESH que ainda está rodando ao abrir é tratado pelo
     bloqueio da T20.
-- [ ] **T19** `ProjectJob` (design §6):
+- [x] **T19** `ProjectJob` (design §6):
   - abrir faz a leitura e a cena da malha no worker, e devolve o formato;
   - salvar (no formato pedido), autosalvar (binário) e exportar rodam
     sobre o retrato;
@@ -525,6 +525,38 @@ Regras:
 
   Arquivos: `project_job.hpp/.cpp`, `project_messages.cpp` (as mensagens),
   `test_project_job.cpp`. Cobre: 07, 18, 20.
+
+  *Feito (2026-12-02):*
+  - **`ProjectJob`:**
+    - Cada pedido roda numa `QThread` própria, como o `LineMeshJob`, e o
+      resultado volta na thread do objeto.
+    - Ao abrir, o worker lê o arquivo e monta a cena da malha atual.
+    - Salvar e autosalvar usam o `saveProject`; autosalvar é o salvar em
+      binário. A janela reconhece o `saved` do autosalvamento pelo caminho
+      da cópia de recuperação, sem um sinal a mais.
+    - A exportação segura os `keepAlive` até o fim.
+    - Uma exceção no worker (falta de memória, quase sempre) vira falha com
+      a mensagem, em vez de derrubar o programa. Os lambdas têm NOLINT de
+      `exception-escape`, porque o `run` captura tudo.
+    - `lastThread()` existe para o teste do id da thread.
+  - **`projectErrorMessage`** (`project_messages.cpp`, contexto de tradução
+    `ProjectMessages`): uma frase por tipo de erro, com o caminho nativo, o
+    lugar entre parênteses e o detalhe do `io` sem o ponto final repetido.
+    O `NewerFormat` diz a versão do arquivo e a que o programa lê.
+  - **Testes** (`test_app`, que agora tem `FEMAPP_TEST_DATA_DIR`):
+    - abrir os dois exemplos fora da thread da interface, com o formato e a
+      cena;
+    - salvar em texto grava texto, e em binário com nome `.json` grava
+      binário;
+    - autosalvar grava binário;
+    - falhas: inexistente, truncado, sintaxe (com linha e coluna), campo
+      faltando, versão 99, formato desconhecido e `.tmp` bloqueado (com o
+      arquivo anterior intacto);
+    - os quatro pedidos recusados enquanto um roda;
+    - a exportação da malha;
+    - a mensagem de cada tipo de erro.
+  - **Não verificado aqui:** o indicador de progresso e o bloqueio das
+    edições, que são da T20.
 - [ ] **T20** O menu File e a janela:
   - New, Open, Save e Save As, com os atalhos padrão;
   - Save no formato da sessão; Save As com os filtros "femapp project

@@ -286,6 +286,7 @@ add_executable(test_app
     unit/app/test_model_controller.cpp
     unit/app/test_model_section_view.cpp
     unit/app/test_model_tree.cpp
+    unit/app/test_project_job.cpp
     unit/app/test_project_restore.cpp
     unit/app/test_project_session.cpp
     unit/app/test_recent_files.cpp
@@ -311,6 +312,9 @@ add_executable(test_app
     "${PROJECT_SOURCE_DIR}/src/app/model_section_view.hpp"
     "${PROJECT_SOURCE_DIR}/src/app/model_tree.cpp"
     "${PROJECT_SOURCE_DIR}/src/app/model_tree.hpp"
+    "${PROJECT_SOURCE_DIR}/src/app/project_job.cpp"
+    "${PROJECT_SOURCE_DIR}/src/app/project_job.hpp"
+    "${PROJECT_SOURCE_DIR}/src/app/project_messages.cpp"
     "${PROJECT_SOURCE_DIR}/src/app/project_session.cpp"
     "${PROJECT_SOURCE_DIR}/src/app/project_session.hpp"
     "${PROJECT_SOURCE_DIR}/src/app/recent_files.cpp"
@@ -326,6 +330,7 @@ set_target_properties(test_app PROPERTIES AUTOMOC ON)
 target_include_directories(test_app PRIVATE "${PROJECT_SOURCE_DIR}/src/app"
                                             "${PROJECT_SOURCE_DIR}/tests/unit/setup")
 target_compile_features(test_app PRIVATE cxx_std_20)
+target_compile_definitions(test_app PRIVATE FEMAPP_TEST_DATA_DIR="${PROJECT_SOURCE_DIR}/tests/data")
 target_link_libraries(test_app PRIVATE fem::io fem::mesher fem::render fem::setup Qt6::Gui Catch2::Catch2WithMain)
 femapp_set_warnings(test_app)
 catch_discover_tests(test_app DISCOVERY_MODE PRE_TEST)
