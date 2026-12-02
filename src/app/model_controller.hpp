@@ -7,6 +7,7 @@
 #include "symbol_builder.hpp"
 
 #include <fem/geom/drawing.hpp>
+#include <fem/io/project.hpp>
 #include <fem/mesher/line_mesher.hpp>
 #include <fem/render/mesh_scene.hpp>
 #include <fem/render/selection.hpp>
@@ -21,6 +22,7 @@
 #include <QTimer>
 
 #include <cstdint>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <span>
@@ -28,6 +30,10 @@
 class QUndoStack;
 
 namespace fem::app {
+
+// Design §5.4: a revision no drawing or document ever has, so a state that
+// holds it is never the state now.
+inline constexpr std::uint64_t kNeverRevision = std::numeric_limits<std::uint64_t>::max();
 
 class ModelController : public QObject
 {
@@ -87,6 +93,18 @@ public:
     // combination, and the state now to tell whether each is current.
     [[nodiscard]] const setup::ResultSet& results() const noexcept { return m_results; }
     [[nodiscard]] setup::AnalysedState state() const noexcept;
+
+    // REQ-014-02, 03 (design §5.4): the project opened, after the drawing
+    // (DraftingController::restore). The document keeps its ids with a new
+    // revision; the mesh keeps its generation, so picks stay valid, and is
+    // in step with the drawing if it was; each result is current if it was
+    // and out of date if not. The undo stack is cleared; documentChanged,
+    // meshChanged and resultsChanged are emitted once. `scene` is of the
+    // project's current mesh (built on the worker), or null.
+    void restore(const io::Project& project, const std::shared_ptr<const render::MeshScene>& scene);
+    // For saving: the drawing and the document copied, the meshes and the
+    // results with whether each is current. The view is the window's.
+    [[nodiscard]] io::Project snapshot() const;
 
     std::optional<QString> setSolidFromPolylines(setup::ItemId id,
                                                  std::span<const geom::EntityId> entities);

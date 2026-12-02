@@ -7,6 +7,7 @@
 #include <QUndoCommand>
 #include <QUndoStack>
 
+#include <algorithm>
 #include <utility>
 #include <vector>
 
@@ -211,6 +212,70 @@ void ModelController::meshImported(const std::shared_ptr<const render::MeshScene
     m_mesh.drawingRevision.reset();
     emit meshChanged();
     scheduleSymbols();
+}
+
+void ModelController::restore(const io::Project& project,
+                              const std::shared_ptr<const render::MeshScene>& scene)
+{
+    m_undo->clear();
+    const setup::Document& document = project.document;
+    m_document.restore({document.items().begin(), document.items().end()}, document.lastId(),
+                       document.units(), document.activeCase(), document.analysis());
+
+    m_mesh = setup::MeshContext{};
+    m_mesh.generation = project.meshGeneration;
+    if (project.mesh && *project.mesh < project.meshes.size()) {
+        const io::ProjectMesh& saved = project.meshes.at(*project.mesh);
+        m_mesh.mesh = scene ? scene->sharedMesh() : saved.mesh;
+        m_mesh.map = saved.map;
+        // An imported mesh has no revision of the drawing.
+        if (saved.map) {
+            m_mesh.drawingRevision = project.meshCurrent ? m_drawing.revision() : kNeverRevision;
+        }
+    }
+
+    m_results = setup::ResultSet{};
+    const setup::AnalysedState now = state();
+    const setup::AnalysedState never{.documentRevision = kNeverRevision,
+                                     .drawingRevision = kNeverRevision,
+                                     .meshGeneration = now.meshGeneration};
+    for (const io::ProjectResult& saved : project.results) {
+        setup::AnalysisResult result = saved.result;
+        result.state = saved.current ? now : never;
+        m_results.put(std::move(result));
+    }
+
+    emit documentChanged();
+    emit meshChanged();
+    emit resultsChanged();
+    scheduleSymbols();
+}
+
+io::Project ModelController::snapshot() const
+{
+    io::Project project;
+    project.drawing = m_drawing;
+    project.document = m_document;
+    if (m_mesh.mesh) {
+        project.meshes.push_back(io::ProjectMesh{.mesh = m_mesh.mesh, .map = m_mesh.map});
+        project.mesh = 0;
+    }
+    project.meshGeneration = m_mesh.generation;
+    project.meshCurrent =
+        m_mesh.mesh && m_mesh.drawingRevision && *m_mesh.drawingRevision == m_drawing.revision();
+    const setup::AnalysedState now = state();
+    for (const setup::AnalysisResult& result : m_results.all()) {
+        const bool known =
+            std::ranges::any_of(project.meshes, [&result](const io::ProjectMesh& saved) {
+                return saved.mesh == result.mesh;
+            });
+        if (result.mesh && !known) {
+            project.meshes.push_back(io::ProjectMesh{.mesh = result.mesh, .map = nullptr});
+        }
+        project.results.push_back(io::ProjectResult{
+            .result = result, .current = setup::ResultSet::isCurrent(result, now)});
+    }
+    return project;
 }
 
 void ModelController::changed()

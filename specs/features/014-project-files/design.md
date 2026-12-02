@@ -272,7 +272,8 @@ signals:
 };
 
 // DraftingController / ModelController
-void DraftingController::restore(std::vector<geom::Entity> entities, std::uint64_t lastId);
+void DraftingController::restore(std::vector<geom::Entity> entities, std::uint64_t lastId,
+                                 bool meshCurrent);   // §12, item 7
 void ModelController::restore(const io::Project& project,
                               std::shared_ptr<const render::MeshScene> scene);
 // both clear the undo stack; ModelController emits documentChanged,
@@ -766,6 +767,11 @@ Export VTU (UI)                   worker
    quadradas na ordem do VTK); Pyramid13 → 27 (a ordem de arestas do VTK);
    Pyramid14 → 27, sem o centro da base e com aviso, porque o VTK não tem
    a pirâmide de 14 nós.
+7. **T18, `DraftingController::restore(entities, lastId, meshCurrent)`**
+   (aprovado em 2026-12-02): o terceiro parâmetro diz se a malha do
+   projeto é do MESH e estava em dia com o desenho. Com ele, uma edição
+   depois de abrir avisa que a malha ficou desatualizada (REQ-009-15). Uma
+   malha importada ou já desatualizada não avisa.
 
 ### Revisão do formato (aprovada em 2026-11-30, depois da medição da T08)
 

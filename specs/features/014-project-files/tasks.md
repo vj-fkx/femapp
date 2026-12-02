@@ -455,7 +455,7 @@ Regras:
     - o arquivo apagado sai da lista.
   - **Não verificado aqui:** o submenu Recent Files e o aviso do arquivo
     que sumiu, que são da T20 e do roteiro manual.
-- [ ] **T18** A restauração e o retrato:
+- [x] **T18** A restauração e o retrato:
   - `DraftingController::restore`;
   - `ModelController::restore(project, scene)` (design §5.4): a geração da
     malha, `drawingRevision` com `kNeverRevision` e o estado analisado de
@@ -471,6 +471,45 @@ Regras:
 
   Arquivos: `drafting_controller.*`, `model_controller.*`,
   `test_project_restore.cpp`. Cobre: 02, 03.
+
+  *Feito (2026-12-02):*
+  - **`DraftingController::restore(entities, lastId, meshCurrent)`:**
+    cancela o comando ativo (descartando as mensagens e edições dele) e o
+    prompt do MESH, limpa a pilha e a seleção e troca o desenho. O
+    `meshCurrent` foi acrescentado à interface do design (§12, item 7):
+    com ele, uma edição depois de abrir avisa que a malha ficou
+    desatualizada (REQ-009-15). Uma malha importada ou já desatualizada não
+    avisa.
+  - **`ModelController::restore(project, scene)`** segue o §5.4:
+    - o documento vai por `Document::restore`;
+    - a malha volta com a geração salva e com a revisão nova do desenho,
+      ou `kNeverRevision` se estava desatualizada, ou nenhuma se é
+      importada;
+    - cada resultado volta com o estado atual ou com `kNeverRevision`;
+    - a pilha é limpa e os três sinais saem uma vez.
+    - `kNeverRevision` fica em `model_controller.hpp`.
+  - **`ModelController::snapshot()`:**
+    - a malha atual vai primeiro;
+    - a malha de cada resultado entra uma vez só (comparando o ponteiro),
+      sem mapa;
+    - o `current` de cada item vem do `isCurrent`.
+    - Os resultados são copiados por valor, porque o `io::ProjectResult`
+      os guarda assim.
+  - **Build:** `bench_result_view` e `bench_diagrams` compilam o
+    `model_controller.cpp` e passam a ligar `fem::io`.
+  - **Testes** (`test_app`, `test_project_restore.cpp`, com o projeto
+    passando pelo arquivo, `writeProject` e `readProject`):
+    - o retrato com um resultado atual e outro desatualizado;
+    - a restauração numa janela com pilha e geração diferentes: os estados
+      voltam iguais, e desfazer uma edição volta a deixar o resultado
+      atual;
+    - a escolha de nós continua válida até a próxima malha;
+    - malha desatualizada, malha importada e nenhuma malha (o New);
+    - ids novos maiores.
+  - **Não verificado aqui:** o `DraftingController::restore`, que precisa
+    do viewport e da linha de comando. Ele é exercitado pela T20 e pelo
+    roteiro manual. Um MESH que ainda está rodando ao abrir é tratado pelo
+    bloqueio da T20.
 - [ ] **T19** `ProjectJob` (design §6):
   - abrir faz a leitura e a cena da malha no worker, e devolve o formato;
   - salvar (no formato pedido), autosalvar (binário) e exportar rodam

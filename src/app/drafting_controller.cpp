@@ -282,6 +282,27 @@ void DraftingController::meshReplaced()
     m_meshedRevision.reset();
 }
 
+void DraftingController::restore(std::vector<geom::Entity> entities, std::uint64_t lastId,
+                                 bool meshCurrent)
+{
+    m_meshPrompt = false;
+    if (m_session.isActive()) {
+        m_session.cancel();
+        // Its messages are of the drawing before.
+        static_cast<void>(m_session.takeMessages());
+        static_cast<void>(m_session.takeFinishedEdits());
+    }
+    m_undo->clear();
+    m_drawing->restore(std::move(entities), lastId);
+    m_meshedRevision = meshCurrent ? std::optional(m_drawing->revision()) : std::nullopt;
+    m_outdatedWarned = false;
+    m_cursor.reset();
+    if (m_viewport) {
+        m_viewport->clearDrawingSelection();
+    }
+    sync();
+}
+
 void DraftingController::startMeshPrompt()
 {
     // REQ-009-13: one at a time.

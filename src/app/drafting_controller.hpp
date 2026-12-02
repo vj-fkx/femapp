@@ -16,6 +16,7 @@
 #include <memory>
 #include <optional>
 #include <utility>
+#include <vector>
 
 class QUndoStack;
 
@@ -50,6 +51,13 @@ public:
     // REQ-011-17: asked first on Esc; true when it took the key (the
     // cancel of a running analysis), and the drawing does not see it.
     void setEscapeHandler(std::function<bool()> handler) { m_escapeHandler = std::move(handler); }
+
+    // REQ-014-03 (design §5.4): the drawing of an opened project, with its
+    // ids, in place of this one. A command or the MESH prompt is cancelled
+    // and the undo stack is cleared. `meshCurrent`: the project's mesh is of
+    // MESH and was in step with the drawing, so an edit warns that it is out
+    // of date (REQ-009-15); otherwise there is no mesh of MESH to warn about.
+    void restore(std::vector<geom::Entity> entities, std::uint64_t lastId, bool meshCurrent);
 
 public slots:
     // Menus, toolbar and shortcuts.
