@@ -920,6 +920,10 @@ Regras:
     `test_project_session.cpp` / `test_main_window_project.cpp` (Save mantém
     o formato aberto, Save As o troca).*
 - [ ] **T93** Atualizar `specs/roadmap.md` (status) e documentação afetada
+  *Aguarda a T25. Feito por ora (2026-12-03): a 014 fica em `implementando`,
+  e o roadmap lista a 014 T25 (com o AC-10 e o NFR-005-02) entre os roteiros
+  manuais adiados e as traduções pt_BR da 014 nas pendências; a
+  documentação (arquitetura e README) é a da T26.*
 
 ## Matriz de rastreabilidade
 
