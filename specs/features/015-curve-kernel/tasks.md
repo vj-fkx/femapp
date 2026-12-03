@@ -86,7 +86,7 @@ Regras:
   bruta em 300 buscas sobre 10 mil caixas. Os pares com 1, 2 e todas as
   threads já eram conferidos no teste movido. O ctest passou inteiro, e o
   clang-tidy não acusou nada.
-- [ ] **T04** [P] A divisão graduada vai para o `geom`:
+- [x] **T04** [P] A divisão graduada vai para o `geom`:
   - `fractionsOf` vira `geom::gradedFractions(n, ratio, grading)`, e o
     `geom::Grading` passa a ser o tipo usado pelo `mesher` (com um `using`
     em `mesher::Grading`, para que `app` e `io` não mudem);
@@ -97,6 +97,13 @@ Regras:
   `src/geom/curve_division.cpp`, `src/mesher/line_mesher.cpp`,
   `src/mesher/include/fem/mesher/line_mesher.hpp`,
   `tests/unit/geom/test_curve_algorithms.cpp`. Cobre: 05.
+
+  Feito em 2026-12-03: o teste compara a `gradedFractions` com uma cópia do
+  `fractionsOf` da 009, bit a bit, em 216 combinações de n, razão e
+  graduação. Confere também os casos da 009 feitos à mão e a recusa de
+  n < 1 e de razão nula, negativa, infinita ou NaN. A `curve_algorithms.hpp`
+  tem por ora só a divisão graduada; as curvas entram na T05. O ctest passou
+  inteiro, e o clang-tidy não acusou nada.
 
 ## Fase 2 — As curvas e os algoritmos
 

@@ -279,44 +279,6 @@ int divisionsOf(const LineSizing& sizing, double length)
     return 1;
 }
 
-// The positions of the n + 1 nodes of a piece as fractions of it, from 0
-// to 1, graded as design §5.5 says.
-std::vector<double> fractionsOf(const LineSizing& sizing, int n)
-{
-    std::vector<double> lengths(static_cast<std::size_t>(n), 1.0);
-    if (sizing.ratio != 1.0) {
-        if (sizing.grading == Grading::TowardEnd && n > 1) {
-            const double q = std::pow(sizing.ratio, 1.0 / (n - 1));
-            for (int k = 1; k < n; ++k) {
-                lengths[static_cast<std::size_t>(k)] = lengths[static_cast<std::size_t>(k - 1)] * q;
-            }
-        } else if (sizing.grading == Grading::TowardBoth) {
-            // From both ends to the middle: m sizes, mirrored.
-            const int m = (n + 1) / 2;
-            if (m > 1) {
-                const double q = std::pow(sizing.ratio, 1.0 / (m - 1));
-                for (int k = 1; k < m; ++k) {
-                    const double l = lengths[static_cast<std::size_t>(k - 1)] * q;
-                    lengths[static_cast<std::size_t>(k)] = l;
-                    lengths[static_cast<std::size_t>(n - 1 - k)] = l;
-                }
-            }
-        }
-    }
-    double total = 0.0;
-    for (const double l : lengths) {
-        total += l;
-    }
-    std::vector<double> fractions{0.0};
-    double sum = 0.0;
-    for (int k = 0; k + 1 < n; ++k) {
-        sum += lengths[static_cast<std::size_t>(k)];
-        fractions.push_back(sum / total);
-    }
-    fractions.push_back(1.0); // the end exactly
-    return fractions;
-}
-
 template <typename T>
 T check(core::Expected<T> value)
 {
@@ -538,8 +500,8 @@ tl::expected<LineMeshResult, LineMeshError> meshLines(const geom::Drawing& drawi
                 if (previous >= 0) {
                     const Vec3& from = candidates[static_cast<std::size_t>(previous)].position;
                     const Vec3& to = candidates[static_cast<std::size_t>(root)].position;
-                    const std::vector<double> f =
-                        fractionsOf(sizing, divisionsOf(sizing, (to - from).norm()));
+                    const std::vector<double> f = geom::gradedFractions(
+                        divisionsOf(sizing, (to - from).norm()), sizing.ratio, sizing.grading);
                     std::int32_t start = nodeOf(previous);
                     for (std::size_t k = 1; k < f.size(); ++k) {
                         // Numbered from start to end: the middle node before

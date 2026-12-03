@@ -22,6 +22,7 @@ femapp_add_module(geom
         box_tree.cpp
         command_input.cpp
         commands.cpp
+        curve_division.cpp
         drawing.cpp
         kernel_check.cpp
         point_resolver.cpp

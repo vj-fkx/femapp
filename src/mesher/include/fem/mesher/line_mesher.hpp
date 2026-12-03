@@ -3,6 +3,7 @@
 // Feature 009: the bars of a drawing as a mesh (design 009 §4, §5).
 
 #include <fem/core/mesh.hpp>
+#include <fem/geom/curve_algorithms.hpp>
 #include <fem/geom/drawing.hpp>
 
 #include <tl/expected.hpp>
@@ -16,11 +17,9 @@
 
 namespace fem::mesher {
 
-// REQ-009-06: where a geometric grading makes the elements grow.
-enum class Grading : std::uint8_t {
-    TowardEnd, // the last element is `ratio` times the first, from start to end
-    TowardBoth // symmetric: the largest (middle) element is `ratio` times the end ones
-};
+// REQ-009-06: where a geometric grading makes the elements grow; in geom
+// since 015 (REQ-015-05).
+using Grading = geom::Grading;
 
 // REQ-009-05 to 07: how the pieces of an entity are divided. Without
 // divisions or length: one element per piece.
