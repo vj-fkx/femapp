@@ -1,6 +1,6 @@
 # ADR 0001 — OpenCASCADE como núcleo geométrico
 
-Status: aceita · Data: 2026-11-09
+Status: aceita · Data: 2026-11-09 · alterada em parte pelo [ADR 0014](0014-curvas-proprias-no-desenho.md) (as curvas do desenho são próprias; o OCCT fica com sólidos e STEP/IGES)
 
 ## Contexto
 

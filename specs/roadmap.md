@@ -41,7 +41,7 @@ cargas, resolver e ver diagramas de esforços.
 
 | Nº | Feature | Entrega | Depende de | Status |
 |----|---------|---------|------------|--------|
-| 015 | curve-kernel | Biblioteca própria de curvas em `geom` (curva paramétrica, ponto mais próximo, interseção, comprimento, divisão, aproximação, índice espacial); snaps, malha, tela e seleção pelas curvas. O OpenCASCADE fica com sólidos e STEP/IGES (019, 020) | 005, 009 | requisitos |
+| 015 | curve-kernel | Biblioteca própria de curvas em `geom` (curva paramétrica, ponto mais próximo, interseção, comprimento, divisão, aproximação, índice espacial); snaps, malha, tela e seleção pelas curvas. O OpenCASCADE fica com sólidos e STEP/IGES (019, 020) | 005, 009 | design |
 | 016 | drafting-entities | Círculo, arco, elipse, retângulo, polígono, spline; camadas; snaps de centro, perpendicular, tangente e mais próximo; rastreamento polar | 015 | planejada |
 | 017 | drafting-edit | Rotacionar, espelhar, escalar, offset, trim, estender, fillet, chanfro, matriz, explodir, unir; grips; seleção por janela/cruzamento | 016 | planejada |
 | 018 | drafting-measure | Distância, ângulo, área, cotas básicas | 016 | planejada |
