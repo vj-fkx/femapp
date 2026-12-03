@@ -12,6 +12,7 @@
 #include <limits>
 #include <memory>
 #include <optional>
+#include <ostream>
 #include <random>
 #include <span>
 #include <utility>
@@ -996,5 +997,171 @@ TEST_CASE("the mesh does not depend on the place or the scale", "[mesher][line][
                 CHECK(std::ranges::equal(moved->mesh.elementNodes(e), base->mesh.elementNodes(e)));
             }
         }
+    }
+}
+
+namespace {
+
+// A digest of a mesh and its report, for the meshes recorded before 015:
+// the counts, then a hash of the ids, the element types and nodes, the
+// groups and the coordinates (node and split positions) rounded to the
+// tolerance of the drawing.
+struct Fingerprint
+{
+    std::int64_t nodes = 0;
+    std::int64_t elements = 0;
+    std::int64_t groups = 0;
+    std::int64_t splits = 0;
+    std::uint64_t hash = 0;
+
+    bool operator==(const Fingerprint&) const = default;
+};
+
+std::ostream& operator<<(std::ostream& out, const Fingerprint& f)
+{
+    return out << "Fingerprint{" << f.nodes << ", " << f.elements << ", " << f.groups << ", "
+               << f.splits << ", 0x" << std::hex << std::uppercase << f.hash << std::dec << "ULL}";
+}
+
+class Digest
+{
+public:
+    void add(std::int64_t value)
+    {
+        auto bits = static_cast<std::uint64_t>(value);
+        for (int i = 0; i < 8; ++i) {
+            m_hash ^= bits & 0xFFU;
+            m_hash *= 0x100000001B3ULL; // FNV-1a
+            bits >>= 8U;
+        }
+    }
+    void add(const Vec3& p, double tolerance)
+    {
+        for (int i = 0; i < 3; ++i) {
+            add(std::llround(p[i] / tolerance));
+        }
+    }
+    [[nodiscard]] std::uint64_t value() const { return m_hash; }
+
+private:
+    std::uint64_t m_hash = 0xCBF29CE484222325ULL;
+};
+
+Fingerprint fingerprintOf(const Drawing& drawing, const fem::mesher::LineMeshOptions& options = {})
+{
+    const auto result = meshLines(drawing, options);
+    REQUIRE(result.has_value());
+    const fem::core::Mesh& mesh = result->mesh;
+    const double tolerance = drawing.tolerance();
+    Digest digest;
+    for (fem::core::NodeIndex n = 0; n < mesh.nodeCount(); ++n) {
+        digest.add(mesh.nodeId(n));
+        digest.add(mesh.nodeCoordinates(n), tolerance);
+    }
+    for (fem::core::ElementIndex e = 0; e < mesh.elementCount(); ++e) {
+        digest.add(mesh.elementId(e));
+        digest.add(static_cast<std::int64_t>(mesh.elementType(e)));
+        for (const fem::core::NodeIndex n : mesh.elementNodes(e)) {
+            digest.add(mesh.nodeId(n));
+        }
+    }
+    for (const fem::core::Group& group : mesh.groups()) {
+        for (const char c : group.name) {
+            digest.add(c);
+        }
+        digest.add(group.dimension);
+        for (const fem::core::ElementIndex e : group.elements) {
+            digest.add(mesh.elementId(e));
+        }
+    }
+    for (const fem::mesher::Split& split : result->report.splits) {
+        digest.add(static_cast<std::int64_t>(split.kind));
+        digest.add(split.position, tolerance);
+        for (const EntityId id : split.entities) {
+            digest.add(static_cast<std::int64_t>(id));
+        }
+    }
+    digest.add(result->report.mergedNodes);
+    for (const auto& [id, segment] : result->report.ignored) {
+        digest.add(static_cast<std::int64_t>(id));
+        digest.add(segment);
+    }
+    return {.nodes = mesh.nodeCount(),
+            .elements = mesh.elementCount(),
+            .groups = static_cast<std::int64_t>(mesh.groups().size()),
+            .splits = static_cast<std::int64_t>(result->report.splits.size()),
+            .hash = digest.value()};
+}
+
+} // namespace
+
+// 015 T01: REQ-015-13 — the meshes of the drawings of 009, recorded with
+// the code before the curves of 015; moving the code to the curves must
+// not change them.
+TEST_CASE("the meshes of 009 are unchanged", "[mesher][line][verify]")
+{
+
+    SECTION("the frame with a column end off by less than the tolerance")
+    {
+        Frame f;
+        drawFrame(f);
+        CHECK(fingerprintOf(f.drawing) == Fingerprint{9, 10, 10, 0, 0x61AC78717A77F336ULL});
+    }
+    SECTION("the exact frame with its points")
+    {
+        ExactFrame f;
+        drawExactFrame(f);
+        CHECK(fingerprintOf(f.drawing) == Fingerprint{9, 14, 14, 0, 0xFCA65CF81DA60F17ULL});
+    }
+    SECTION("polylines, open and closed, and a point")
+    {
+        Drawing drawing;
+        addPolyline(drawing, {Vec3(0, 0, 0), Vec3(1, 0, 0), Vec3(1, 1, 0)}, false);
+        addPolyline(drawing, {Vec3(3, 0, 0), Vec3(4, 0, 0), Vec3(4, 1, 0), Vec3(3, 1, 0)}, true);
+        addPoint(drawing, Vec3(5, 5, 5));
+        CHECK(fingerprintOf(drawing) == Fingerprint{8, 7, 3, 0, 0x1C1F5FA9830BA7FFULL});
+    }
+    SECTION("300 crossing lines")
+    {
+        Drawing drawing;
+        drawCrossingLines(drawing, 300);
+        CHECK(fingerprintOf(drawing) ==
+              Fingerprint{10743, 20586, 300, 10143, 0xF675680F988EEFEBULL});
+    }
+    SECTION("every connection, moved far and scaled")
+    {
+        Drawing drawing;
+        drawConnected(drawing, 1e3, Vec3(1e6, -1e6, 1e6));
+        CHECK(fingerprintOf(drawing) == Fingerprint{8, 10, 5, 3, 0x4FC9FB076DDFACF6ULL});
+    }
+    SECTION("a polyline in space through a vertex, and a line through it")
+    {
+        Drawing drawing;
+        addPolyline(drawing, {Vec3(0, 0, 0), Vec3(2, 0, 1), Vec3(2, 3, 1), Vec3(-1, 3, 2)}, false);
+        addLine(drawing, Vec3(1, -1, 1), Vec3(3, 1, 1));
+        addLine(drawing, Vec3(0, 2, 1), Vec3(3, 2, 1));
+        CHECK(fingerprintOf(drawing) == Fingerprint{9, 8, 3, 2, 0xFF55559F32876A16ULL});
+    }
+    SECTION("graded, per entity, through a T")
+    {
+        Drawing drawing;
+        const EntityId beam = addLine(drawing, Vec3(0, 0, 0), Vec3(8, 0, 0));
+        addLine(drawing, Vec3(4, 0, 0), Vec3(4, 5, 0));
+        LineMeshOptions options;
+        options.defaults.length = 0.7;
+        options.defaults.ratio = 3.0;
+        options.defaults.grading = Grading::TowardBoth;
+        options.sizing[static_cast<std::uint64_t>(beam)] = {.divisions = 5, .ratio = 2.0};
+        CHECK(fingerprintOf(drawing, options) == Fingerprint{19, 18, 2, 1, 0x87BDD7FD8E17F1D6ULL});
+    }
+    SECTION("quadratic, with a piece shorter than the tolerance")
+    {
+        Drawing drawing;
+        addLine(drawing, Vec3(0, 0, 0), Vec3(4, 2, 0));
+        addPolyline(drawing, {Vec3(4, 2, 0), Vec3(4, 2 + 1e-12, 0), Vec3(6, 5, 0)}, false);
+        LineMeshOptions options;
+        options.defaults.divisions = 3;
+        options.defaults.quadratic = true;
+        CHECK(fingerprintOf(drawing, options) == Fingerprint{13, 6, 2, 0, 0x96BF2AC66EA506D6ULL});
     }
 }

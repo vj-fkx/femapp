@@ -21,7 +21,7 @@ Regras:
 
 ## Fase 1 — Preparação
 
-- [ ] **T01** As referências de antes da mudança:
+- [x] **T01** As referências de antes da mudança:
   - Em `test_line_mesher.cpp`, o teste "the meshes of 009 are unchanged" (design
     §8). Para cada desenho de teste da 009, ele confere uma impressão digital
     gravada com o código atual: as contagens de nós e de elementos, os IDs, os
@@ -31,6 +31,22 @@ Regras:
     números registrados aqui.
 
   Arquivos: `tests/unit/mesher/test_line_mesher.cpp`. Cobre: 13, N01, N02.
+
+  Feito em 2026-12-03, na base 50bdcb5:
+  - Oito impressões digitais: o pórtico com a ponta fora por menos que a
+    tolerância, o pórtico exato com os pontos, as polilinhas e o ponto, 300
+    retas que se cruzam, as ligações longe da origem e escaladas, uma
+    polilinha no espaço cruzada num vértice e num trecho, a graduação por
+    entidade através de um T, e os elementos quadráticos com um trecho
+    menor que a tolerância. O ctest passou inteiro (683 testes).
+  - Release, MSVC, Windows 11, o melhor de três:
+
+    | Benchmark | Medida | Antes |
+    |-----------|--------|-------|
+    | `bench_drafting` (100 mil trechos) | snap por movimento do mouse | 2,67 ms |
+    | | primeira busca (monta o cache) | 23,64 ms |
+    | `bench_line_mesh` (101.817 trechos) | `meshLines` | 0,629 s |
+    | | árvore / pares | 0,062 s / 0,087 s |
 - [ ] **T02** O contato de dois trechos vai para o `geom`:
   - `mesher/segment_geometry.*` vira `geom/detail/segment_contact.*`
     (namespace `fem::geom::detail`), sem mudar as contas;
