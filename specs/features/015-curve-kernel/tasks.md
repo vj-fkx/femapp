@@ -47,7 +47,7 @@ Regras:
     | | primeira busca (monta o cache) | 23,64 ms |
     | `bench_line_mesh` (101.817 trechos) | `meshLines` | 0,629 s |
     | | árvore / pares | 0,062 s / 0,087 s |
-- [ ] **T02** O contato de dois trechos vai para o `geom`:
+- [x] **T02** O contato de dois trechos vai para o `geom`:
   - `mesher/segment_geometry.*` vira `geom/detail/segment_contact.*`
     (namespace `fem::geom::detail`), sem mudar as contas;
   - o `geom/CMakeLists.txt` deixa o `detail/` visível aos testes do `geom`;
@@ -57,6 +57,13 @@ Regras:
   Arquivos: `src/geom/detail/segment_contact.hpp/.cpp`, `src/geom/CMakeLists.txt`,
   `src/mesher/line_mesher.cpp`, `src/mesher/CMakeLists.txt`, `tests/CMakeLists.txt`.
   Cobre: 04, 15.
+
+  Feito em 2026-12-03: o header em `src/geom/detail/` e o `.cpp` em
+  `src/geom/`, como na tabela do design §3 e no padrão do `mesher`. Até a
+  T14, o `mesher` enxerga o `src/geom` de forma privada para incluir o
+  header. As etiquetas dos testes movidos passam de `[mesher]` a `[geom]`,
+  sem mudar o que verificam. O ctest passou inteiro, e o clang-tidy não
+  acusou nada nos arquivos da T01 e da T02.
 - [ ] **T03** O índice espacial vai para o `geom`:
   - a `SegmentBvh` vira `geom::BoxTree` (`box_tree.hpp/.cpp`) sobre a
     `geom::Box`, com `grown` e `overlaps`;

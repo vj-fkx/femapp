@@ -1,4 +1,4 @@
-#include "detail/segment_geometry.hpp"
+#include "detail/segment_contact.hpp"
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -7,10 +7,10 @@
 #include <optional>
 #include <string>
 
-// Feature 009, T02 (design §5.3): the closest points and the contacts of
-// two pieces, against the values worked out by hand (1e-12 relative), and
-// the same classification with the drawing moved far from the origin and
-// scaled (NFR-009-02).
+// Feature 009, T02 (design §5.3), moved from the mesher by 015 T02: the
+// closest points and the contacts of two pieces, against the values worked
+// out by hand (1e-12 relative), and the same classification with the
+// drawing moved far from the origin and scaled (NFR-009-02).
 
 namespace {
 
@@ -23,11 +23,11 @@ T required(const std::optional<T>& value)
     return value.value_or(T{});
 }
 
-using fem::mesher::detail::classify;
-using fem::mesher::detail::closestPoints;
-using fem::mesher::detail::ContactKind;
-using fem::mesher::detail::interiorParameter;
-using fem::mesher::detail::Vec3;
+using fem::geom::Vec3;
+using fem::geom::detail::classify;
+using fem::geom::detail::closestPoints;
+using fem::geom::detail::ContactKind;
+using fem::geom::detail::interiorParameter;
 
 constexpr double kTol = 1e-9; // a drawing of diagonal 1 or less
 
@@ -43,7 +43,7 @@ bool near(const Vec3& a, const Vec3& b, double scale = 1.0)
 
 } // namespace
 
-TEST_CASE("closest points of two segments", "[mesher][segment]")
+TEST_CASE("closest points of two segments", "[geom][segment]")
 {
     SECTION("crossing in the plane")
     {
@@ -77,7 +77,7 @@ TEST_CASE("closest points of two segments", "[mesher][segment]")
     }
 }
 
-TEST_CASE("a point on the interior of a segment", "[mesher][segment]")
+TEST_CASE("a point on the interior of a segment", "[geom][segment]")
 {
     const Vec3 a(0, 0, 0);
     const Vec3 b(4, 0, 0);
@@ -92,7 +92,7 @@ TEST_CASE("a point on the interior of a segment", "[mesher][segment]")
     CHECK_FALSE(interiorParameter({5, 0, 0}, a, b, kTol).has_value());
 }
 
-TEST_CASE("the contact of two pieces", "[mesher][segment]")
+TEST_CASE("the contact of two pieces", "[geom][segment]")
 {
     SECTION("crossing")
     {
@@ -169,7 +169,7 @@ TEST_CASE("the contact of two pieces", "[mesher][segment]")
 
 // NFR-009-02: the same contacts with the pieces moved far from the origin
 // and scaled; the tolerance follows the scale (1e-9 of a diagonal >= 1).
-TEST_CASE("contacts do not depend on the place or the scale", "[mesher][segment]")
+TEST_CASE("contacts do not depend on the place or the scale", "[geom][segment]")
 {
     struct Case
     {

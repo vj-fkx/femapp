@@ -1,18 +1,17 @@
 #pragma once
 
-// Feature 009 (design §5.3): how two straight pieces of a drawing touch,
-// within the tolerance of the drawing. Every computation is relative to the
-// first point of the first piece, so that the precision does not depend on
-// the distance to the origin (NFR-009-02).
+// Feature 009 (design §5.3), moved from the mesher by 015 (design §5.2):
+// how two straight pieces of a drawing touch, within the tolerance of the
+// drawing. Every computation is relative to the first point of the first
+// piece, so that the precision does not depend on the distance to the
+// origin (NFR-009-02).
 
 #include <fem/geom/drawing.hpp>
 
 #include <cstdint>
 #include <optional>
 
-namespace fem::mesher::detail {
-
-using geom::Vec3;
+namespace fem::geom::detail {
 
 // The closest points of the segments a1-b1 and a2-b2: p1 = a1 + s (b1 - a1)
 // and p2 = a2 + t (b2 - a2), with s and t in [0, 1] (Ericson, Real-Time
@@ -63,4 +62,4 @@ struct Contact
 [[nodiscard]] Contact classify(const Vec3& a1, const Vec3& b1, const Vec3& a2, const Vec3& b2,
                                double tolerance);
 
-} // namespace fem::mesher::detail
+} // namespace fem::geom::detail

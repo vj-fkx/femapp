@@ -1,5 +1,5 @@
 #include "detail/segment_bvh.hpp"
-#include "detail/segment_geometry.hpp"
+#include "detail/segment_contact.hpp"
 
 #include <fem/core/mesh_builder.hpp>
 #include <fem/mesher/line_mesher.hpp>
@@ -421,16 +421,16 @@ tl::expected<LineMeshResult, LineMeshError> meshLines(const geom::Drawing& drawi
             const std::size_t pj = live[static_cast<std::size_t>(j)];
             const Piece& first = pieces[pi];
             const Piece& second = pieces[pj];
-            const detail::Contact contact =
-                detail::classify(first.a, first.b, second.a, second.b, tolerance);
+            const geom::detail::Contact contact =
+                geom::detail::classify(first.a, first.b, second.a, second.b, tolerance);
             switch (contact.kind) {
-            case detail::ContactKind::Overlap:
+            case geom::detail::ContactKind::Overlap:
                 overlaps.overlaps.push_back({.first = (*entities)[first.entity]->id,
                                              .second = (*entities)[second.entity]->id,
                                              .from = contact.from,
                                              .to = contact.to});
                 break;
-            case detail::ContactKind::Crossing: {
+            case geom::detail::ContactKind::Crossing: {
                 const auto c = static_cast<std::int32_t>(candidates.size());
                 candidates.push_back(
                     {.position = contact.position, .entity = first.entity, .vertex = -1});
@@ -442,7 +442,7 @@ tl::expected<LineMeshResult, LineMeshError> meshLines(const geom::Drawing& drawi
                                   .cause = {}});
                 break;
             }
-            case detail::ContactKind::TJoint: {
+            case geom::detail::ContactKind::TJoint: {
                 // The node is the end of the piece that lands on the other.
                 const bool firstSplit = contact.splitFirst.has_value();
                 const Piece& hit = firstSplit ? first : second;
@@ -459,8 +459,8 @@ tl::expected<LineMeshResult, LineMeshError> meshLines(const geom::Drawing& drawi
                                   .cause = {end.entity}});
                 break;
             }
-            case detail::ContactKind::None:
-            case detail::ContactKind::Ends:
+            case geom::detail::ContactKind::None:
+            case geom::detail::ContactKind::Ends:
                 break;
             }
         }
@@ -476,7 +476,7 @@ tl::expected<LineMeshResult, LineMeshError> meshLines(const geom::Drawing& drawi
             for (const std::int32_t k : found) {
                 const std::size_t pk = live[static_cast<std::size_t>(k)];
                 if (const auto s =
-                        detail::interiorParameter(p, pieces[pk].a, pieces[pk].b, tolerance)) {
+                        geom::detail::interiorParameter(p, pieces[pk].a, pieces[pk].b, tolerance)) {
                     splitsOf[pk].emplace_back(*s, c);
                     events.push_back({.kind = SplitKind::PointOnLine,
                                       .candidate = c,

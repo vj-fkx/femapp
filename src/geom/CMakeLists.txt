@@ -21,9 +21,13 @@ femapp_add_module(geom
         drawing.cpp
         kernel_check.cpp
         point_resolver.cpp
+        segment_contact.cpp
     PUBLIC_DEPS
         Eigen3::Eigen
     PRIVATE_DEPS
         ${FEMAPP_OCCT_LIBS})
 
 target_include_directories(fem_geom SYSTEM PRIVATE "${OpenCASCADE_INCLUDE_DIR}")
+
+# Private headers (detail/), also visible to the module's own unit tests.
+target_include_directories(fem_geom PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")

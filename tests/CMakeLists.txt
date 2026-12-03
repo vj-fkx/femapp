@@ -82,11 +82,13 @@ femapp_add_test(geom SOURCES
     test_command_input.cpp
     test_commands.cpp
     test_drawing.cpp
-    test_point_resolver.cpp)
+    test_point_resolver.cpp
+    test_segment_contact.cpp)
+# 015: the private headers of geom (detail/) are tested directly.
+target_include_directories(test_geom PRIVATE "${PROJECT_SOURCE_DIR}/src/geom")
 femapp_add_test(mesher SOURCES
     test_line_mesher.cpp
-    test_segment_bvh.cpp
-    test_segment_geometry.cpp)
+    test_segment_bvh.cpp)
 target_include_directories(test_mesher PRIVATE "${PROJECT_SOURCE_DIR}/src/mesher")
 # Feature 010: the model document.
 femapp_add_test(setup SOURCES

@@ -1,10 +1,10 @@
-#include "detail/segment_geometry.hpp"
+#include "detail/segment_contact.hpp"
 
 #include <Eigen/Geometry>
 #include <algorithm>
 #include <cmath>
 
-namespace fem::mesher::detail {
+namespace fem::geom::detail {
 
 namespace {
 
@@ -149,4 +149,4 @@ Contact classify(const Vec3& a1, const Vec3& b1, const Vec3& a2, const Vec3& b2,
     return out;
 }
 
-} // namespace fem::mesher::detail
+} // namespace fem::geom::detail
