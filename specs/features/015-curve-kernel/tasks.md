@@ -1,6 +1,6 @@
 # Tarefas — 015 curve-kernel
 
-Status: rascunho
+Status: aprovado
 Design: [design.md](design.md) · Requisitos: [requirements.md](requirements.md)
 
 Regras:
