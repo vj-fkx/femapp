@@ -863,7 +863,62 @@ Regras:
   alterados pela 014, e o clang-tidy 19 do CI (linux-clang) verde;
   `check_no_qt_includes` passa, e `core`, `geom`, `mesher`, `setup` e `io`
   não incluem Qt.*
-- [ ] **T92** Conferir todos os critérios de aceite de `requirements.md`
+- [x] **T92** Conferir todos os critérios de aceite de `requirements.md`
+  *Conferido em 2026-12-03:*
+  - *AC-1: `test_project_file.cpp` ("a project is written, read and written
+    again to the same file", nos dois formatos: o pórtico malhado com um
+    resultado estático atual e uma flambagem desatualizada, a mesma malha
+    compartilhada e o mesmo arquivo ao salvar de novo) e
+    `test_project_results.cpp` (o estático, a combinação de segunda ordem e
+    a flambagem voltam bit a bit, também passando pelo texto).*
+  - *AC-2: `test_project_restore.cpp` ("new entities and items of a restored
+    project get larger ids"; "an imported or out of date mesh is restored as
+    such").*
+  - *AC-3: `test_binary_format.cpp` (outra assinatura; truncado em cada
+    ponto), `test_project_file.cpp` ("each damaged file says what and where":
+    o CRC errado, o JSON inválido e, nos dois formatos, o campo faltando, o
+    tipo errado, o bloco de tamanho incoerente, o nó fora da malha e a versão
+    99; "the version 1 examples open as the project built here") e
+    `test_main_window_project.cpp` (um arquivo que não abre deixa o projeto
+    como estava).*
+  - *AC-4: `test_project_file.cpp` ("a failed save leaves the old file as it
+    was": o `.tmp` que não se cria e o arquivo que não se substitui, sem
+    sobrar `.tmp`) e `test_vtu_export.cpp` ("a failed export leaves no file
+    of the chosen names").*
+  - *AC-5: `test_project_session.cpp` (o marcador com edição, ao salvar e ao
+    desfazer até o ponto salvo) e `test_main_window_project.cpp` ("Cancel
+    keeps everything as it was" em New, Open e fechar; "Discard goes on, and
+    Save saves first").*
+  - *AC-6: `test_recent_files.cpp` (10 no máximo, sem repetidos, o último
+    primeiro, e o que sumiu sai), `test_main_window_project.cpp` (os
+    recentes ao abrir e salvar, o arquivo que sumiu, o projeto arrastado) e
+    `test_cli_options.cpp`. O `femapp --smoke-test` com
+    `tests/data/project/frame_v1.femapp` e com o `.femapp.json` deu
+    "project opened", e com o `bad_crc.femapp`, a mensagem do CRC e "project
+    open failed" (rodado à mão: não há teste do ctest com um projeto).*
+  - *AC-7: `test_main_window_project.cpp` ("opening restores the project and
+    its view": a câmera, a projeção, a exibição, as cores, a grade, os eixos,
+    o resultado, o modo e as faixas em outra janela) e `test_camera.cpp` ("a
+    saved pose comes back bit for bit").*
+  - *AC-8: `test_recovery.cpp` e `test_main_window_project.cpp` (com o
+    intervalo de 50 ms: a cópia só com alterações, apagada ao salvar e ao
+    fechar; a de uma sessão que morreu é oferecida e abre com alterações, sem
+    entrar nos recentes).*
+  - *AC-9: `test_vtu_export.cpp` ("the frame with two results and a buckling
+    of 3 modes gives 5 files and a pvd": o XML, os tipos de célula, os
+    campos, as unidades e os valores do `core`; "the mesh of every type alone
+    gives one file of the VTK cells" com os Tet4, Hex8 e quadráticos).*
+  - *AC-10: pendente, o roteiro manual T25 (com o NFR-005-02, 30 FPS).*
+  - *AC-11: `bench_project_file` (T24, Release, binário: o caso do
+    NFR-005-02 em 0,355 s ao salvar e 1,388 s ao abrir, a interface parada
+    no máximo 14 ms; o pórtico em 1,283 s e 1,355 s, 17 ms); os testes de
+    `io` sem Qt e sem GPU, com os exemplos dos dois formatos em
+    `tests/data/project`; o CI verde nas quatro configurações (T90).*
+  - *AC-12: `test_project_file.cpp` ("binary to text to binary gives the
+    first file"; "the format is found by the content" e "a saved project
+    loads back in its format", com o texto salvo como `.femapp`) e
+    `test_project_session.cpp` / `test_main_window_project.cpp` (Save mantém
+    o formato aberto, Save As o troca).*
 - [ ] **T93** Atualizar `specs/roadmap.md` (status) e documentação afetada
 
 ## Matriz de rastreabilidade

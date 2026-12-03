@@ -91,37 +91,37 @@ malha de 1 milhão de Tet4, e medir o NFR-005-02, adiado desde a 005.
 
 ## 5. Critérios de aceite
 
-- [ ] **AC-1** (REQ-014-02, 03, 04, 19) O pórtico 2×2 da 010 malhado, com os
+- [x] **AC-1** (REQ-014-02, 03, 04, 19) O pórtico 2×2 da 010 malhado, com os
   resultados de um caso estático, de uma combinação de segunda ordem e de
   uma flambagem, salvo e aberto em cada formato: o desenho, o documento, a malha, a origem
   dos nós e elementos e os resultados são iguais aos originais (bit a bit
   nos números), os atuais continuam atuais, e salvar de novo produz o
   mesmo arquivo.
-- [ ] **AC-2** (REQ-014-03) Depois de abrir, uma entidade e um item novos
+- [x] **AC-2** (REQ-014-03) Depois de abrir, uma entidade e um item novos
   recebem ids maiores que os salvos; uma malha importada de `.msh` (sem
   desenho) também volta.
-- [ ] **AC-3** (REQ-014-07, 09) Arquivos binários com assinatura errada,
+- [x] **AC-3** (REQ-014-07, 09) Arquivos binários com assinatura errada,
   truncados em vários pontos ou com um byte alterado, arquivos de texto com
   JSON inválido, e, nos dois formatos, campo faltando, tamanho incoerente,
   índice de nó fora da malha e versão mais nova são recusados com mensagem
   que diz o motivo, e o projeto aberto não muda; os arquivos de exemplo da
   versão 1 em `tests/data`, um de cada formato, continuam abrindo.
-- [ ] **AC-4** (REQ-014-08, 17) Com a gravação forçada a falhar no meio, o
+- [x] **AC-4** (REQ-014-08, 17) Com a gravação forçada a falhar no meio, o
   arquivo anterior fica intacto e nenhum arquivo incompleto fica com o nome
   escolhido.
-- [ ] **AC-5** (REQ-014-05, 06) O marcador de alterações aparece após uma
+- [x] **AC-5** (REQ-014-05, 06) O marcador de alterações aparece após uma
   edição, some ao salvar e ao desfazer até o ponto salvo; New, Open e
   fechar perguntam, e Cancelar mantém tudo.
-- [ ] **AC-6** (REQ-014-10, 11) A lista de recentes guarda no máximo 10, sem
+- [x] **AC-6** (REQ-014-10, 11) A lista de recentes guarda no máximo 10, sem
   repetidos, o último primeiro, e tira um arquivo que sumiu; o caminho na
   linha de comando abre o projeto.
-- [ ] **AC-7** (REQ-014-12) A câmera e as opções de exibição salvas voltam
+- [x] **AC-7** (REQ-014-12) A câmera e as opções de exibição salvas voltam
   iguais ao abrir.
-- [ ] **AC-8** (REQ-014-13, 14) Com o intervalo encurtado no teste, a cópia
+- [x] **AC-8** (REQ-014-13, 14) Com o intervalo encurtado no teste, a cópia
   de recuperação é gravada só com alterações, apagada ao salvar e ao fechar
   normalmente, e oferecida no início quando sobra de uma sessão
   interrompida; o projeto recuperado abre com alterações.
-- [ ] **AC-9** (REQ-014-15, 16) O pórtico 2×2 com dois resultados e uma
+- [x] **AC-9** (REQ-014-15, 16) O pórtico 2×2 com dois resultados e uma
   flambagem de 3 modos exporta 5 `.vtu` e um `.pvd`; os arquivos são XML
   VTK válidos, com os tipos de célula, os campos e as unidades esperados, e
   os valores iguais aos do `core`; a malha de Tet4, Hex8 e quadráticos do
@@ -129,11 +129,11 @@ malha de 1 milhão de Tet4, e medir o NFR-005-02, adiado desde a 005.
 - [ ] **AC-10** (REQ-014-01, 11, 14, 18, NFR-005-02, roteiro manual): os
   menus e atalhos, o arrastar, o progresso sem travar, a recuperação após
   matar o processo, a abertura no ParaView e os 30 FPS do NFR-005-02.
-- [ ] **AC-12** (REQ-014-20) O pórtico do AC-1 salvo em binário, aberto,
+- [x] **AC-12** (REQ-014-20) O pórtico do AC-1 salvo em binário, aberto,
   salvo em texto, aberto e salvo em binário dá o primeiro arquivo; os dois
   formatos são reconhecidos com qualquer extensão; Save mantém o formato
   aberto e Save As o troca.
-- [ ] **AC-11** (NFR-014-01, 02, 03) O benchmark dentro dos limites, os
+- [x] **AC-11** (NFR-014-01, 02, 03) O benchmark dentro dos limites, os
   testes sem interface e o CI verde nas quatro configurações.
 
 ## 6. Fora de escopo
