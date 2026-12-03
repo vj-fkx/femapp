@@ -1,0 +1,262 @@
+# Tarefas — 015 curve-kernel
+
+Status: rascunho
+Design: [design.md](design.md) · Requisitos: [requirements.md](requirements.md)
+
+Regras:
+- Uma tarefa = uma mudança pequena, compilável e testável.
+- Testes vêm antes ou junto da implementação que verificam.
+- `[P]` marca tarefas que podem ser feitas em paralelo com a anterior.
+- Marque `[x]` somente com build e testes passando.
+- Os IDs abaixo omitem o prefixo: `01` significa `REQ-015-01`; `N01`
+  significa `NFR-015-01`.
+- Em toda tarefa, as suítes da 001 a 014 continuam passando sem mudar o que
+  verificam (AC-6). Quando um teste só muda de lugar (do `mesher` para o
+  `geom`), as verificações vão junto, iguais.
+- O código das retas é **movido**, não reescrito (design §5.2): as contas
+  ficam as mesmas, para que os resultados fiquem os mesmos.
+- Antes de cada push: o g++ 13 com `-Wall -Wextra -Wpedantic -Werror -O2` e o
+  clang-tidy nos arquivos alterados. O clang-tidy 19 do Linux é mais estrito
+  com `optional` (`checked()` nos testes, como na 014).
+
+## Fase 1 — Preparação
+
+- [ ] **T01** As referências de antes da mudança:
+  - Em `test_line_mesher.cpp`, o teste "the meshes of 009 are unchanged" (design
+    §8). Para cada desenho de teste da 009, ele confere uma impressão digital
+    gravada com o código atual: as contagens de nós e de elementos, os IDs, os
+    grupos, o relatório e a soma das coordenadas arredondada à tolerância. Deve
+    passar já agora.
+  - `bench_drafting` e `bench_line_mesh` em Release, o melhor de três, com os
+    números registrados aqui.
+
+  Arquivos: `tests/unit/mesher/test_line_mesher.cpp`. Cobre: 13, N01, N02.
+- [ ] **T02** O contato de dois trechos vai para o `geom`:
+  - `mesher/segment_geometry.*` vira `geom/detail/segment_contact.*`
+    (namespace `fem::geom::detail`), sem mudar as contas;
+  - o `geom/CMakeLists.txt` deixa o `detail/` visível aos testes do `geom`;
+  - o `meshLines` passa a incluir o arquivo novo;
+  - `test_segment_geometry.cpp` vira `tests/unit/geom/test_segment_contact.cpp`.
+
+  Arquivos: `src/geom/detail/segment_contact.hpp/.cpp`, `src/geom/CMakeLists.txt`,
+  `src/mesher/line_mesher.cpp`, `src/mesher/CMakeLists.txt`, `tests/CMakeLists.txt`.
+  Cobre: 04, 15.
+- [ ] **T03** O índice espacial vai para o `geom`:
+  - a `SegmentBvh` vira `geom::BoxTree` (`box_tree.hpp/.cpp`) sobre a
+    `geom::Box`, com `grown` e `overlaps`;
+  - a busca nova `near(p, r)`;
+  - o `geom` passa a ligar o oneTBB de forma privada (ADR 0004);
+  - o `meshLines` usa o `BoxTree`;
+  - `test_segment_bvh.cpp` vira `test_box_tree.cpp`, com o `near` comparado a
+    uma busca por força bruta em 10 mil caixas aleatórias, e os pares iguais
+    com 1 e com 4 threads.
+
+  Arquivos: `src/geom/include/fem/geom/box_tree.hpp`, `src/geom/box_tree.cpp`,
+  `src/geom/include/fem/geom/drawing.hpp`, `src/geom/CMakeLists.txt`,
+  `src/mesher/*`, `tests/unit/geom/test_box_tree.cpp`. Cobre: 11.
+- [ ] **T04** [P] A divisão graduada vai para o `geom`:
+  - `fractionsOf` vira `geom::gradedFractions(n, ratio, grading)`, e o
+    `geom::Grading` passa a ser o tipo usado pelo `mesher` (com um `using`
+    em `mesher::Grading`, para que `app` e `io` não mudem);
+  - um teste confere a igualdade bit a bit com os casos da 009 e recusa
+    n < 1 e razão ≤ 0.
+
+  Arquivos: `src/geom/include/fem/geom/curve_algorithms.hpp`,
+  `src/geom/curve_division.cpp`, `src/mesher/line_mesher.cpp`,
+  `src/mesher/include/fem/mesher/line_mesher.hpp`,
+  `tests/unit/geom/test_curve_algorithms.cpp`. Cobre: 05.
+
+## Fase 2 — As curvas e os algoritmos
+
+- [ ] **T05** A curva, com os testes primeiro:
+  - `Curve`, `CurveDerivatives`, `Interval`, `CurveKind`;
+  - `LineCurve` e `PolylineCurve` (`pieceAt`, `locate`, `vertices`);
+  - `piece(a, b)`, que mantém os parâmetros;
+  - `curveOf(entity)`;
+  - as curvas de teste em `tests/unit/geom/test_curves.hpp`: círculo, hélice,
+    parábola e lemniscata de Gerono, com as derivadas exatas.
+
+  Testes (`test_curve.cpp`):
+  - ponto, derivadas (contra as fórmulas em 1e-12 e contra diferenças
+    centrais em 1e-6), caixa e `breaks`;
+  - a polilinha aberta e a fechada: o vértice k em t = k, `locate` num
+    vértice e no fim, e a fechada é fechada;
+  - o pedaço, com os mesmos pontos e o mesmo domínio;
+  - o ponto não tem curva.
+
+  Arquivos: `src/geom/include/fem/geom/curve.hpp`, `src/geom/curve.cpp`,
+  `tests/unit/geom/test_curves.hpp`, `tests/unit/geom/test_curve.cpp`.
+  Cobre: 01, 07, 08, 09, N03.
+- [ ] **T06** Comprimento e parâmetro por comprimento:
+  - o caminho rápido das retas e das polilinhas;
+  - Gauss–Kronrod 7-15 adaptativo entre os `breaks`;
+  - Newton com bissecção no parâmetro por comprimento.
+
+  Testes:
+  - o círculo (2πr), a hélice (2π√(r² + c²)) e a parábola (fórmula fechada)
+    em 1e-10 relativo, também em pedaços;
+  - as retas em 1e-15 relativo;
+  - a ida e a volta do parâmetro por comprimento.
+
+  Arquivos: `src/geom/curve_length.cpp`, `curve_algorithms.hpp`,
+  `test_curve_algorithms.cpp`. Cobre: 02, N03.
+- [ ] **T07** [P] A aproximação poligonal:
+  - a reta dá as pontas, e a polilinha os vértices;
+  - o caso geral parte de 4 passos por intervalo, que se dividem pela flecha
+    em ¼, ½ e ¾ e pelo giro de 10°, até 2²⁰ passos.
+
+  Testes: a flecha medida em 64 pontos por corda ≤ `sag` no círculo, na
+  hélice e na lemniscata, com três valores de `sag`.
+
+  Arquivos: `src/geom/curve_division.cpp`, `test_curve_algorithms.cpp`.
+  Cobre: 06, N03.
+- [ ] **T08** O ponto mais próximo:
+  - a projeção limitada nas retas e nas polilinhas;
+  - o caso geral (design §5.3): a cota pela aproximação, Newton nos passos
+    candidatos e as pontas;
+  - o empate dá o menor t.
+
+  Testes:
+  - pontos dentro e fora do círculo, e no centro (o empate dá t = 0);
+  - a hélice, a parábola e os vértices da polilinha;
+  - os mesmos casos transladados para 1e6 e escalados.
+
+  Arquivos: `src/geom/curve_closest.cpp`, `test_curve_algorithms.cpp`.
+  Cobre: 03, 15, N03.
+- [ ] **T09** A interseção, o caminho rápido:
+  - reta × reta pelo `classify` da T02, convertido para o `CurveIntersection`
+    pela tabela do design §5.2;
+  - a polilinha trecho a trecho, com os parâmetros levados ao da polilinha e
+    os pontos repetidos no vértice juntados;
+  - `closestPoints` público em `curve_algorithms.hpp`.
+
+  Testes: cruzamento, T, pontas, paralelas, colineares com sobreposição e
+  reversas em 3D; polilinha × reta num vértice (um ponto só); tudo também
+  transladado e escalado.
+
+  Arquivos: `src/geom/curve_intersection.cpp`, `curve_algorithms.hpp`,
+  `test_curve_algorithms.cpp`. Cobre: 04, 15.
+- [ ] **T10** A interseção, o caminho geral e a autointerseção (design §5.3):
+  - os passos da aproximação, o `BoxTree` dos pares e o Gauss-Newton;
+  - as sobreposições, verificadas em 8 pontos;
+  - a junção dos pontos próximos;
+  - os passos vizinhos na autointerseção.
+
+  Testes:
+  - reta × círculo: secante, tangente e nenhuma;
+  - círculo × círculo: dois pontos, tangentes, e coincidentes com
+    sobreposição;
+  - a autointerseção da lemniscata na origem e a de uma polilinha em laço;
+  - tudo também transladado e escalado.
+
+  Arquivos: `src/geom/curve_intersection.cpp`, `test_curve_algorithms.cpp`.
+  Cobre: 04, 15, N03.
+- [ ] **T11** [P] A divisão de uma curva:
+  - `divide(curve, a, b, fractions)`, com as frações em parâmetros pelo
+    comprimento;
+  - as pontas exatas;
+  - nas retas, a fração é o parâmetro.
+
+  Testes: o círculo dividido em n partes iguais e graduadas (para uma ponta e
+  simétrica), com as razões dos comprimentos em 1e-10; a reta dá as frações.
+
+  Arquivos: `src/geom/curve_division.cpp`, `test_curve_algorithms.cpp`.
+  Cobre: 05, N03.
+
+## Fase 3 — Os usuários
+
+- [ ] **T12** `segmentsOf` e `verticesOf` pelas curvas (design §5.5), com os
+  mesmos pontos e a mesma ordem de hoje nas retas.
+
+  Testes:
+  - `test_drawing.cpp` e os testes de `render` (`drawing_gpu`,
+    `drawing_picker`) e de `app` (símbolos, seções) passam sem mudança;
+  - os exemplos da versão 1 seguem dando os mesmos bytes em
+    `test_project_file.cpp`.
+
+  Arquivos: `src/geom/drawing.cpp`. Cobre: 08, 10, 14.
+- [ ] **T13** Os snaps pelas curvas (design §5.5):
+  - o cache por revisão com as extremidades (as pontas e os `breaks`), os
+    trechos da aproximação e os meios por comprimento (0,5·(a + b) nas
+    retas);
+  - a interseção pelo `closestPoints` relativo;
+  - o `closestPoints` absoluto de `point_resolver.hpp` sai, e os seus testes
+    passam a usar o de `curve_algorithms.hpp`.
+
+  Testes: `test_point_resolver.cpp` sem mudar o que verifica, e um caso novo
+  com o desenho transladado para 1e6, em que a interseção oferecida fica na
+  tolerância.
+
+  Arquivos: `src/geom/point_resolver.cpp`,
+  `src/geom/include/fem/geom/point_resolver.hpp`,
+  `tests/unit/geom/test_point_resolver.cpp`. Cobre: 12, 15.
+- [ ] **T14** A malha de linhas pelas curvas (design §5.5):
+  - `curveOf` e os trechos `pieceAt`;
+  - o `intersect` em vez do `classify`, com o resultado traduzido de volta;
+  - o `closestPoint`, com a regra de interior da 009, nos pontos sobre linhas;
+  - nas retas, a divisão segue pela corda; o `divide` fica pronto para as
+    curvas da 016.
+
+  Testes: `test_line_mesher.cpp` sem mudança, mais as impressões digitais da
+  T01 iguais.
+
+  Arquivos: `src/mesher/line_mesher.cpp`. Cobre: 13, 15.
+- [ ] **T15** [P] Os headers públicos de `geom` sem o OpenCASCADE: um teste do
+  ctest, como o `check_no_qt_includes`, recusa um `#include` de `*.hxx` em
+  `src/geom/include`.
+
+  Arquivos: `cmake/CheckNoOcctInPublicHeaders.cmake`, `tests/CMakeLists.txt`.
+  Cobre: 16.
+- [ ] **T16** As medições:
+  - `bench_drafting` e `bench_line_mesh` em Release, o melhor de três, na
+    mesma sessão que repete a medição de antes (T01);
+  - `bench_curves` (novo, fora do ctest): comprimento, ponto mais próximo e
+    interseção de 10 mil pares de círculos de teste, só para referência.
+
+  Os números ficam registrados aqui.
+
+  Arquivos: `tests/perf/bench_curves.cpp`, `tests/CMakeLists.txt`.
+  Cobre: N01, N02.
+- [ ] **T17** [P] A cobertura de `geom` no CI: o passo "Coverage of geom", com
+  o mínimo de 80% de linhas, como o do `mesher`.
+
+  Arquivos: `.github/workflows/ci.yml`. Cobre: N04.
+- [ ] **T18** A documentação:
+  - em `architecture.md` (§3, `geom`), a biblioteca de curvas, o `BoxTree` no
+    `geom` e o OpenCASCADE restrito a sólidos e STEP/IGES (ADR 0014);
+  - na tabela de módulos, o oneTBB no `geom`.
+
+  Arquivos: `specs/architecture.md`. Cobre: 16.
+
+## Fase 4 — Fechamento
+
+- [ ] **T90** Build e testes verdes nos presets das três plataformas (CI)
+- [ ] **T91** `clang-format` e `clang-tidy` sem pendências; `core`, `geom`,
+  `mesher`, `setup` e `io` sem headers do Qt (`check_no_qt_includes`)
+- [ ] **T92** Conferir todos os critérios de aceite de `requirements.md`
+- [ ] **T93** Atualizar `specs/roadmap.md` (status) e documentação afetada
+
+## Matriz de rastreabilidade
+
+| Requisito | Tarefas | Testes |
+|-----------|---------|--------|
+| REQ-015-01 | T05 | `test_curve.cpp` |
+| REQ-015-02 | T06 | `test_curve_algorithms.cpp` (comprimento) |
+| REQ-015-03 | T08 | `test_curve_algorithms.cpp` (ponto mais próximo) |
+| REQ-015-04 | T02, T09, T10 | `test_segment_contact.cpp`, `test_curve_algorithms.cpp` (interseção) |
+| REQ-015-05 | T04, T11 | `test_curve_algorithms.cpp` (frações, divisão) |
+| REQ-015-06 | T07 | `test_curve_algorithms.cpp` (aproximação) |
+| REQ-015-07 | T05 | `test_curve.cpp` (pedaço) |
+| REQ-015-08 | T05, T12 | `test_curve.cpp`, `test_drawing.cpp` |
+| REQ-015-09 | T05 | `test_curve.cpp` (`locate`, vértices) |
+| REQ-015-10 | T12 | `test_project_file.cpp` (exemplos da versão 1) |
+| REQ-015-11 | T03 | `test_box_tree.cpp` |
+| REQ-015-12 | T13 | `test_point_resolver.cpp` |
+| REQ-015-13 | T01, T14 | `test_line_mesher.cpp` (impressões digitais) |
+| REQ-015-14 | T12 | `test_drawing.cpp`, testes de `render` e `app` |
+| REQ-015-15 | T02, T08, T09, T10, T13, T14 | `test_curve_algorithms.cpp`, `test_point_resolver.cpp`, `test_segment_contact.cpp` |
+| REQ-015-16 | T15, T18 | `check_no_occt_in_public_headers`, `check_no_qt_includes` |
+| NFR-015-01 | T01, T16 | `bench_drafting` |
+| NFR-015-02 | T01, T16 | `bench_line_mesh` |
+| NFR-015-03 | T05 a T11 | `test_curves.hpp`, `test_curve_algorithms.cpp` |
+| NFR-015-04 | T17 | CI, passo "Coverage of geom" |
