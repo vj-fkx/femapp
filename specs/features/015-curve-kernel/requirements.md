@@ -1,6 +1,6 @@
 # Requisitos — 015 curve-kernel
 
-Status: rascunho · Data: 2026-12-03
+Status: aprovado · Data: 2026-12-03
 
 ## 1. Contexto e objetivo
 
@@ -149,12 +149,14 @@ desenho como implementação própria).
 
 - [x] Biblioteca própria de curvas e OpenCASCADE só para sólidos e STEP/IGES
   (decidido em 2026-12-03; o ADR sai com o design).
-- [ ] O nome da feature passa de `occt-kernel` para `curve-kernel`. O roadmap
-  muda a linha da 015 e menciona o OpenCASCADE nas 019 e 020.
-- [ ] Os algoritmos genéricos (REQ-015-02 a 07) entram já nesta feature,
-  verificados com curvas de teste, e não na 016 com as curvas novas.
+- [x] O nome da feature passa de `occt-kernel` para `curve-kernel`, e o
+  roadmap muda a linha da 015 (aprovado em 2026-12-03).
+- [x] Os algoritmos genéricos (REQ-015-02 a 07) entram já nesta feature,
+  verificados com curvas de teste, e não na 016 com as curvas novas
+  (aprovado em 2026-12-03).
 
 ## 9. Histórico
 
 - 2026-12-03: criado. O caminho híbrido (curvas próprias, OpenCASCADE para
   sólidos e STEP/IGES) foi aprovado pelo mantenedor antes da escrita.
+- 2026-12-03: requisitos aprovados pelo mantenedor.
