@@ -334,10 +334,15 @@ std::string vtuOf(const core::Mesh& mesh, const Fields& fields, setup::UnitSyste
         // Per element: N, Vy, Vz, T, My, Mz at the start, then at the end.
         std::vector<std::array<double, 12>> ends(cells, std::array<double, 12>{});
         for (std::size_t e = 0; e < cells; ++e) {
-            if (e < fields.beams.size() && fields.beams[e]) {
-                const core::BeamResult& beam = *fields.beams[e];
-                const core::BeamForces& s = beam.start();
-                const core::BeamForces& f = beam.end();
+            // The optional read once, so that clang-tidy sees it checked.
+            const core::BeamResult* beam = nullptr;
+            if (e < fields.beams.size()) {
+                const std::optional<core::BeamResult>& slot = fields.beams[e];
+                beam = slot.has_value() ? &slot.value() : nullptr;
+            }
+            if (beam != nullptr) {
+                const core::BeamForces& s = beam->start();
+                const core::BeamForces& f = beam->end();
                 ends[e] = {s.n, s.vy, s.vz, s.t, s.my, s.mz, f.n, f.vy, f.vz, f.t, f.my, f.mz};
             } else if (e < fields.axialForce.size() && std::isfinite(fields.axialForce[e])) {
                 ends[e][0] = fields.axialForce[e];

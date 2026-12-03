@@ -3,6 +3,7 @@
 // checked by writing again the same text and by fields, with the numbers in
 // bits.
 
+#include "checked.hpp"
 #include "json_codec.hpp"
 #include "project_model.hpp"
 #include "tree_text.hpp"
@@ -37,6 +38,8 @@ namespace geom = fem::geom;
 namespace setup = fem::setup;
 using Eigen::Vector2d;
 using Eigen::Vector3d;
+
+using fem::io::test::checked;
 
 namespace {
 
@@ -371,7 +374,7 @@ TEST_CASE("a document goes to JSON and back", "[io][project]")
     // A sample of fields, in bits.
     const auto& material = itemAs<setup::MaterialItem>(*read, 1);
     CHECK(material.data.name == "S355");
-    CHECK(sameBits(*material.data.poissonsRatio, kOdd));
+    CHECK(sameBits(checked(material.data.poissonsRatio), kOdd));
     CHECK_FALSE(material.data.conductivity.has_value());
     CHECK(material.standard == "EN 1993-1-1");
     REQUIRE(material.properties.size() == 2);
@@ -380,7 +383,7 @@ TEST_CASE("a document goes to JSON and back", "[io][project]")
 
     const auto& circle = itemAs<setup::SectionItem>(*read, 3);
     REQUIRE(circle.data.shape.has_value());
-    CHECK(sameBits(std::get<core::Circle>(*circle.data.shape).d, kOdd));
+    CHECK(sameBits(std::get<core::Circle>(checked(circle.data.shape)).d, kOdd));
     for (std::uint64_t id = 2; id <= 11; ++id) {
         const auto& before = itemAs<setup::SectionItem>(document, id);
         const auto& after = itemAs<setup::SectionItem>(*read, id);
@@ -390,12 +393,12 @@ TEST_CASE("a document goes to JSON and back", "[io][project]")
         CHECK(after.data.name == before.data.name);
     }
     const auto& thin =
-        std::get<core::ThinWalled>(*itemAs<setup::SectionItem>(*read, 10).data.shape);
+        std::get<core::ThinWalled>(checked(itemAs<setup::SectionItem>(*read, 10).data.shape));
     REQUIRE(thin.walls.size() == 2);
     CHECK(thin.walls[1].to == 2);
     CHECK(thin.walls[1].t == 0.02);
     const auto& polygon =
-        std::get<core::SolidPolygon>(*itemAs<setup::SectionItem>(*read, 11).data.shape);
+        std::get<core::SolidPolygon>(checked(itemAs<setup::SectionItem>(*read, 11).data.shape));
     REQUIRE(polygon.regions.size() == 2);
     REQUIRE(polygon.regions[0].holes.size() == 1);
     CHECK(polygon.regions[0].holes[0][2] == Vector2d(0.3, 0.4));
@@ -411,7 +414,7 @@ TEST_CASE("a document goes to JSON and back", "[io][project]")
     CHECK(assignment.data.theory == core::BeamTheory::Timoshenko);
     CHECK(assignment.data.curved == core::CurvedFormulation::Isoparametric);
     CHECK(assignment.data.warping);
-    CHECK(sameBits(*assignment.data.reference, Vector3d(0, kOdd, 1)));
+    CHECK(sameBits(checked(assignment.data.reference), Vector3d(0, kOdd, 1)));
 
     const auto& connection = itemAs<setup::ConnectionItem>(*read, 14);
     CHECK(connection.data.end == core::BarEnd::End);
@@ -419,7 +422,7 @@ TEST_CASE("a document goes to JSON and back", "[io][project]")
     CHECK(connection.data.stiffness[1] == 0.0);
     CHECK(connection.data.stiffness[3] == kInf); // the rigid spring, as "inf"
     CHECK(written.at("items").at(13).at("connection").at("data").at("stiffness").at(3) == "inf");
-    CHECK(sameBits(*connection.data.stiffness[5], kOdd));
+    CHECK(sameBits(checked(connection.data.stiffness[5]), kOdd));
 
     CHECK(sameBits(itemAs<setup::OffsetItem>(*read, 15).data.end, Vector3d(-0.1, 0, kOdd)));
     CHECK(itemAs<setup::FoundationItem>(*read, 16).data.torsional == 4e2);

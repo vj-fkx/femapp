@@ -1,6 +1,7 @@
 // Feature 014 (T14): the export of the mesh and the results to VTK XML files
 // (REQ-014-15, 16, 17; AC-9), read back by a small XML reader of the test.
 
+#include "checked.hpp"
 #include "frame_document.hpp"
 #include "json_codec.hpp"
 
@@ -39,6 +40,8 @@ namespace core = fem::core;
 namespace detail = fem::io::detail;
 namespace setup = fem::setup;
 namespace ft = fem::setup::test;
+
+using fem::io::test::checked;
 
 namespace {
 
@@ -449,7 +452,7 @@ FrameResults frameResults()
     REQUIRE((buckling.result &&
              std::get<core::BucklingResult>(buckling.result->data).modes.size() == 3));
 
-    out.results = {*linear.result, *second.result, *buckling.result};
+    out.results = {checked(linear.result), checked(second.result), checked(buckling.result)};
     return out;
 }
 

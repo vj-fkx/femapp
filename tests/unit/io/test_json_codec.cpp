@@ -2,6 +2,7 @@
 // REQ-014-04 and 19 (blobs as binary nodes or arrays of numbers, non-finite
 // numbers, names) and REQ-014-07 (every error with its JSON pointer).
 
+#include "checked.hpp"
 #include "json_codec.hpp"
 
 #include <catch2/catch_test_macros.hpp>
@@ -27,6 +28,8 @@ using fem::io::detail::writeBlob;
 using fem::io::detail::writeEnum;
 using fem::io::detail::writeNumber;
 using fem::io::detail::writeVariant;
+
+using fem::io::test::checked;
 
 namespace {
 
@@ -100,7 +103,7 @@ TEST_CASE("base64 matches the RFC 4648 vectors", "[io][json][project]")
         CHECK(encodeBase64(bytes) == encoded);
         const auto decoded = decodeBase64(encoded);
         REQUIRE(decoded.has_value());
-        CHECK(*decoded == bytes);
+        CHECK(checked(decoded) == bytes);
     }
 }
 
@@ -113,7 +116,7 @@ TEST_CASE("base64 goes back and forth for every byte and length", "[io][json][pr
         }
         const auto decoded = decodeBase64(encodeBase64(bytes));
         REQUIRE(decoded.has_value());
-        CHECK(*decoded == bytes);
+        CHECK(checked(decoded) == bytes);
     }
 }
 

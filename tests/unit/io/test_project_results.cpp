@@ -1,6 +1,7 @@
 // Feature 014 (T07): the results in the project file (REQ-014-02, 03, 07;
 // design §5.3). The beams are evaluated before and after, in bits.
 
+#include "checked.hpp"
 #include "frame_document.hpp"
 #include "json_codec.hpp"
 #include "project_results.hpp"
@@ -41,6 +42,8 @@ namespace core = fem::core;
 namespace setup = fem::setup;
 namespace ft = fem::setup::test;
 using Eigen::Vector3d;
+
+using fem::io::test::checked;
 
 namespace {
 
@@ -209,8 +212,7 @@ setup::AnalysisResult run(const LoadedFrame& p, setup::ItemId item)
 {
     const setup::CaseOutcome outcome =
         setup::runCase(p.setup.document, p.frame.drawing, p.mesh, item, {});
-    REQUIRE(outcome.result.has_value());
-    return *outcome.result;
+    return checked(outcome.result);
 }
 
 // A quarter-circle Line3 beam fixed at one end, with span loads, analysed

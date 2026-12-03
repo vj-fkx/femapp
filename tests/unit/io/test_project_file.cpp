@@ -3,6 +3,7 @@
 // AC-12).
 
 #include "binary_format.hpp"
+#include "checked.hpp"
 #include "crc32.hpp"
 #include "frame_document.hpp"
 #include "text_format.hpp"
@@ -47,6 +48,8 @@ namespace setup = fem::setup;
 namespace ft = fem::setup::test;
 using Json = nlohmann::json;
 
+using fem::io::test::checked;
+
 namespace {
 
 // The 2 x 2 frame of 010 meshed, with a current static result and an
@@ -80,10 +83,11 @@ Project frameProject()
     project.meshGeneration = 7;
     project.meshCurrent = true;
     project.results.push_back(
-        {.result = std::make_shared<fem::setup::AnalysisResult>(*buckling.result),
+        {.result = std::make_shared<fem::setup::AnalysisResult>(checked(buckling.result)),
          .current = false});
     project.results.push_back(
-        {.result = std::make_shared<fem::setup::AnalysisResult>(*linear.result), .current = true});
+        {.result = std::make_shared<fem::setup::AnalysisResult>(checked(linear.result)),
+         .current = true});
     project.view = Json{{"camera", {{"yaw", 0.5}}}, {"grid", true}};
     return project;
 }
