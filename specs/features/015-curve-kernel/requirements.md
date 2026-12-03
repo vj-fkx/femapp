@@ -73,7 +73,7 @@ os tipos novos de curva.
 
 | ID | Requisito | História |
 |----|-----------|----------|
-| REQ-015-12 | Os snaps de extremidade, meio e interseção (REQ-005-19) DEVEM ler o desenho pelas curvas: as extremidades são as pontas e os vértices; o meio é o ponto no meio do comprimento de cada pedaço; e a interseção é a do REQ-015-04. Os pontos oferecidos DEVEM ser os de hoje. | US-1, US-2 |
+| REQ-015-12 | Os snaps de extremidade, meio e interseção (REQ-005-19) DEVEM ler o desenho pelas curvas: as extremidades são as pontas e os vértices; o meio é o ponto no meio do comprimento de cada pedaço; e a interseção é a do REQ-015-04. Os pontos oferecidos DEVEM ser os de hoje, dentro da tolerância do desenho (as extremidades e os meios das retas, bit a bit). | US-1, US-2 |
 | REQ-015-13 | A malha de linhas (009) DEVE ler o desenho pelas curvas e pelo índice: os nós em T, os cruzamentos e as sobreposições vêm do REQ-015-04, e as divisões vêm do REQ-015-05. A malha DEVE ser a de hoje: os mesmos nós (dentro da tolerância do desenho), elementos, IDs, grupos e relatório. | US-1, US-2 |
 | REQ-015-14 | O desenho na tela e a seleção de entidades DEVEM usar a aproximação do REQ-015-06, com os mesmos pontos de hoje nas retas. | US-1, US-2 |
 | REQ-015-15 | O mesmo resultado (pontos, interseções, malha) DEVE sair com o desenho transladado para longe da origem (coordenadas da ordem de 1e6) e escalado, com a tolerância relativa do desenho (`Drawing::tolerance()`). | US-2, US-3 |
@@ -160,3 +160,6 @@ desenho como implementação própria).
 - 2026-12-03: criado. O caminho híbrido (curvas próprias, OpenCASCADE para
   sólidos e STEP/IGES) foi aprovado pelo mantenedor antes da escrita.
 - 2026-12-03: requisitos aprovados pelo mantenedor.
+- 2026-12-03, no design: o REQ-015-12 aceita os pontos de interseção do snap
+  dentro da tolerância do desenho, por causa do `closestPoints` relativo da 009
+  (design §12). Aprovado pelo mantenedor.

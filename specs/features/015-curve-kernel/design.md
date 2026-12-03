@@ -1,6 +1,6 @@
 # Design — 015 curve-kernel
 
-Status: rascunho · Data: 2026-12-03
+Status: aprovado · Data: 2026-12-03
 Requisitos: [requirements.md](requirements.md)
 
 ## 1. Resumo da abordagem
@@ -427,7 +427,7 @@ com as derivadas exatas:
 Nenhuma. O oneTBB passa a ser também uma dependência privada do `geom`
 (ADR 0004).
 
-## 12. Ajustes na spec (para aprovação)
+## 12. Ajustes na spec (aprovados em 2026-12-03)
 
 1. REQ-015-12 diz "os pontos oferecidos DEVEM ser os de hoje". Com o
    `closestPoints` relativo da 009, o ponto de interseção oferecido pelo

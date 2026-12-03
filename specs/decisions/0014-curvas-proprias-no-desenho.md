@@ -1,6 +1,6 @@
 # ADR 0014 — Curvas próprias no desenho; OpenCASCADE para sólidos e CAD
 
-Status: proposta · Data: 2026-12-03
+Status: aceita · Data: 2026-12-03
 
 Altera em parte o [ADR 0001](0001-opencascade-como-nucleo-geometrico.md).
 
