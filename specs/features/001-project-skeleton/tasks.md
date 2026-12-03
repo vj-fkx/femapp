@@ -318,7 +318,7 @@ do git), T23 (roteiro manual da janela), T25 (repositório no GitHub).
      passaram.
   2. Commit `1243c9c` (variável local não usada em `version.cpp`): os quatro
      jobs de build falharam no passo "Build".
-- A branch `test/ci-negative-checks` continua no remoto; pode ser apagada.
+- A branch `test/ci-negative-checks` foi apagada em 2026-12-03, aqui e no remoto.
 - Tempos com cache (execução nº 4, T31): `windows` 2 min 41 s (configuração
   40 s), `macos` 1 min 52 s (configuração 18 s); Linux como na execução nº 2
   (1 min 36 s e 2 min 2 s). Todos dentro da meta de 5 min (NFR-001-01), e o

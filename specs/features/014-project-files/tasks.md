@@ -843,9 +843,26 @@ Regras:
 
 ## Fase 4 — Fechamento
 
-- [ ] **T90** Build e testes verdes nos presets das três plataformas (CI)
-- [ ] **T91** `clang-format` e `clang-tidy` sem pendências; `core`, `geom`,
+- [x] **T90** Build e testes verdes nos presets das três plataformas (CI)
+  *CI verde em `e0628ff` (run 47016743598): Windows, macOS, Linux gcc e
+  clang (com o clang-tidy 19), cobertura e formatação. Três correções antes:*
+  - *o clang recusou a constante sem uso `kBeamDataValues`, que agora confere
+    o tamanho do registro de uma viga num `static_assert`;*
+  - *no Linux, o exemplo da versão 1 difere do gerado no Windows em 2e−9 nos
+    resultados (o estado de referência e os modos da flambagem, que só
+    convergem ao resíduo do solver); os doubles sob `/results` são comparados
+    a 1e−6, a malha e o desenho seguem a 1e−9, e reescrever o arquivo ainda
+    dá os mesmos bytes;*
+  - *o clang-tidy 19 pediu os acessos a `optional` checados: a exportação VTU
+    lê o resultado da viga uma vez, e os testes de `io` usam `checked()`
+    (`tests/unit/io/checked.hpp`), porque ele não enxerga o `REQUIRE`.*
+- [x] **T91** `clang-format` e `clang-tidy` sem pendências; `core`, `geom`,
   `mesher`, `setup` e `io` sem headers do Qt (`check_no_qt_includes`)
+  *Conferido em 2026-12-03: `clang-format --dry-run -Werror` limpo nos 387
+  arquivos de `src` e `tests`; `clang-tidy` local sem avisos nos 49 `.cpp`
+  alterados pela 014, e o clang-tidy 19 do CI (linux-clang) verde;
+  `check_no_qt_includes` passa, e `core`, `geom`, `mesher`, `setup` e `io`
+  não incluem Qt.*
 - [ ] **T92** Conferir todos os critérios de aceite de `requirements.md`
 - [ ] **T93** Atualizar `specs/roadmap.md` (status) e documentação afetada
 
