@@ -9,8 +9,7 @@
 //   joints where the braces end on the columns). The bays are 6 wide and
 //   the storeys 3.5 high.
 
-#include "detail/segment_bvh.hpp"
-
+#include <fem/geom/box_tree.hpp>
 #include <fem/geom/drawing.hpp>
 #include <fem/mesher/line_mesher.hpp>
 
@@ -79,15 +78,16 @@ int run(int argc, char** argv)
 
     // The search alone (design §5.2): boxes, tree and pairs.
     start = Clock::now();
-    std::vector<fem::mesher::detail::Box3> boxes;
+    std::vector<fem::geom::Box> boxes;
     boxes.reserve(drawing.size());
     const double tolerance = drawing.tolerance();
     for (const fem::geom::Entity& entity : drawing.entities()) {
         for (const fem::geom::Segment& s : fem::geom::segmentsOf(entity)) {
-            boxes.push_back(fem::mesher::detail::segmentBox(s.a, s.b, tolerance));
+            boxes.push_back(
+                fem::geom::grown({.min = s.a.cwiseMin(s.b), .max = s.a.cwiseMax(s.b)}, tolerance));
         }
     }
-    const fem::mesher::detail::SegmentBvh bvh(boxes);
+    const fem::geom::BoxTree bvh(boxes);
     const double built = secondsSince(start);
     start = Clock::now();
     const auto pairs = bvh.pairs();

@@ -83,13 +83,12 @@ femapp_add_test(geom SOURCES
     test_commands.cpp
     test_drawing.cpp
     test_point_resolver.cpp
+    test_box_tree.cpp
     test_segment_contact.cpp)
 # 015: the private headers of geom (detail/) are tested directly.
 target_include_directories(test_geom PRIVATE "${PROJECT_SOURCE_DIR}/src/geom")
 femapp_add_test(mesher SOURCES
-    test_line_mesher.cpp
-    test_segment_bvh.cpp)
-target_include_directories(test_mesher PRIVATE "${PROJECT_SOURCE_DIR}/src/mesher")
+    test_line_mesher.cpp)
 # Feature 010: the model document.
 femapp_add_test(setup SOURCES
     test_actions.cpp
@@ -229,7 +228,6 @@ femapp_set_warnings(bench_setup)
 
 # NFR-009-01: line mesher benchmark, run by hand on a Release build.
 add_executable(bench_line_mesh perf/bench_line_mesh.cpp)
-target_include_directories(bench_line_mesh PRIVATE "${PROJECT_SOURCE_DIR}/src/mesher")
 target_link_libraries(bench_line_mesh PRIVATE fem::mesher)
 femapp_set_warnings(bench_line_mesh)
 

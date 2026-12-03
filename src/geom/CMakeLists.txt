@@ -1,5 +1,8 @@
 find_package(Eigen3 CONFIG REQUIRED)
 find_package(OpenCASCADE CONFIG REQUIRED)
+# ADR 0004: parallelism, private and linked dynamically (the pairs of the
+# BoxTree, 015).
+find_package(TBB CONFIG REQUIRED)
 
 # OpenCASCADE is a PRIVATE dependency: its headers must never leak out of this
 # module, and it must be a shared library (LGPL).
@@ -16,6 +19,7 @@ endforeach()
 
 femapp_add_module(geom
     SOURCES
+        box_tree.cpp
         command_input.cpp
         commands.cpp
         drawing.cpp
@@ -25,7 +29,8 @@ femapp_add_module(geom
     PUBLIC_DEPS
         Eigen3::Eigen
     PRIVATE_DEPS
-        ${FEMAPP_OCCT_LIBS})
+        ${FEMAPP_OCCT_LIBS}
+        TBB::tbb)
 
 target_include_directories(fem_geom SYSTEM PRIVATE "${OpenCASCADE_INCLUDE_DIR}")
 

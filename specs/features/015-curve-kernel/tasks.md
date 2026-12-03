@@ -64,7 +64,7 @@ Regras:
   header. As etiquetas dos testes movidos passam de `[mesher]` a `[geom]`,
   sem mudar o que verificam. O ctest passou inteiro, e o clang-tidy não
   acusou nada nos arquivos da T01 e da T02.
-- [ ] **T03** O índice espacial vai para o `geom`:
+- [x] **T03** O índice espacial vai para o `geom`:
   - a `SegmentBvh` vira `geom::BoxTree` (`box_tree.hpp/.cpp`) sobre a
     `geom::Box`, com `grown` e `overlaps`;
   - a busca nova `near(p, r)`;
@@ -77,6 +77,15 @@ Regras:
   Arquivos: `src/geom/include/fem/geom/box_tree.hpp`, `src/geom/box_tree.cpp`,
   `src/geom/include/fem/geom/drawing.hpp`, `src/geom/CMakeLists.txt`,
   `src/mesher/*`, `tests/unit/geom/test_box_tree.cpp`. Cobre: 11.
+
+  Feito em 2026-12-03: `grown` e `overlaps` são funções livres em
+  `box_tree.hpp`, como na interface do design §4, e a `drawing.hpp` não
+  muda. O `segmentBox` da 009 virou um auxiliar local do `meshLines` sobre
+  o `grown`, com as mesmas contas. O oneTBB saiu do `mesher`, que não tem
+  mais `detail/`, e entrou no `geom`. O `near` foi conferido contra a força
+  bruta em 300 buscas sobre 10 mil caixas. Os pares com 1, 2 e todas as
+  threads já eram conferidos no teste movido. O ctest passou inteiro, e o
+  clang-tidy não acusou nada.
 - [ ] **T04** [P] A divisão graduada vai para o `geom`:
   - `fractionsOf` vira `geom::gradedFractions(n, ratio, grading)`, e o
     `geom::Grading` passa a ser o tipo usado pelo `mesher` (com um `using`

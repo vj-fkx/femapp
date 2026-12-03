@@ -1,7 +1,7 @@
-#include "detail/segment_bvh.hpp"
 #include "detail/segment_contact.hpp"
 
 #include <fem/core/mesh_builder.hpp>
+#include <fem/geom/box_tree.hpp>
 #include <fem/mesher/line_mesher.hpp>
 
 #include <algorithm>
@@ -19,6 +19,12 @@ namespace fem::mesher {
 namespace {
 
 using geom::Vec3;
+
+// The box of the segment a-b grown by `margin` on every side.
+geom::Box segmentBox(const Vec3& a, const Vec3& b, double margin)
+{
+    return geom::grown({.min = a.cwiseMin(b), .max = a.cwiseMax(b)}, margin);
+}
 
 // A straight piece of an entity (design §5.1).
 struct Piece
@@ -408,14 +414,14 @@ tl::expected<LineMeshResult, LineMeshError> meshLines(const geom::Drawing& drawi
     LineMeshError overlaps{.kind = LineMeshError::Kind::Overlaps, .overlaps = {}, .items = {}};
     {
         std::vector<std::size_t> live; // the pieces that are not ignored
-        std::vector<detail::Box3> boxes;
+        std::vector<geom::Box> boxes;
         for (std::size_t p = 0; p < pieces.size(); ++p) {
             if (!pieces[p].ignored) {
                 live.push_back(p);
-                boxes.push_back(detail::segmentBox(pieces[p].a, pieces[p].b, tolerance));
+                boxes.push_back(segmentBox(pieces[p].a, pieces[p].b, tolerance));
             }
         }
-        const detail::SegmentBvh bvh(boxes);
+        const geom::BoxTree bvh(boxes);
         for (const auto& [i, j] : bvh.pairs(options.threads)) {
             const std::size_t pi = live[static_cast<std::size_t>(i)];
             const std::size_t pj = live[static_cast<std::size_t>(j)];
@@ -472,7 +478,7 @@ tl::expected<LineMeshResult, LineMeshError> meshLines(const geom::Drawing& drawi
                 continue;
             }
             const Vec3& p = candidates[static_cast<std::size_t>(c)].position;
-            bvh.query(detail::segmentBox(p, p, tolerance), found);
+            bvh.query(segmentBox(p, p, tolerance), found);
             for (const std::int32_t k : found) {
                 const std::size_t pk = live[static_cast<std::size_t>(k)];
                 if (const auto s =

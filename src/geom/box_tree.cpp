@@ -1,4 +1,4 @@
-#include "detail/segment_bvh.hpp"
+#include <fem/geom/box_tree.hpp>
 
 #include <tbb/blocked_range.h>
 #include <tbb/parallel_for.h>
@@ -7,27 +7,32 @@
 #include <algorithm>
 #include <cstddef>
 
-namespace fem::mesher::detail {
+namespace fem::geom {
 
 namespace {
 
 // Boxes per leaf.
 constexpr std::int32_t kLeafSize = 4;
 
-geom::Vec3 centre(const Box3& box)
+Vec3 centre(const Box& box)
 {
     return 0.5 * (box.min + box.max);
 }
 
 } // namespace
 
-Box3 segmentBox(const geom::Vec3& a, const geom::Vec3& b, double margin)
+Box grown(const Box& box, double margin)
 {
-    const geom::Vec3 grow = geom::Vec3::Constant(margin);
-    return {.min = a.cwiseMin(b) - grow, .max = a.cwiseMax(b) + grow};
+    const Vec3 grow = Vec3::Constant(margin);
+    return {.min = box.min - grow, .max = box.max + grow};
 }
 
-SegmentBvh::SegmentBvh(std::span<const Box3> boxes)
+bool overlaps(const Box& a, const Box& b)
+{
+    return (a.min.array() <= b.max.array()).all() && (b.min.array() <= a.max.array()).all();
+}
+
+BoxTree::BoxTree(std::span<const Box> boxes)
     : m_boxes(boxes.begin(), boxes.end())
 {
     const auto count = static_cast<std::int32_t>(m_boxes.size());
@@ -41,14 +46,14 @@ SegmentBvh::SegmentBvh(std::span<const Box3> boxes)
     }
 }
 
-std::int32_t SegmentBvh::build(std::int32_t first, std::int32_t count)
+std::int32_t BoxTree::build(std::int32_t first, std::int32_t count)
 {
     const auto begin = m_order.begin() + first;
     const auto end = begin + count;
-    Box3 box = m_boxes[static_cast<std::size_t>(*begin)];
-    Box3 centres{.min = centre(box), .max = centre(box)};
+    Box box = m_boxes[static_cast<std::size_t>(*begin)];
+    Box centres{.min = centre(box), .max = centre(box)};
     for (auto it = begin; it != end; ++it) {
-        const Box3& b = m_boxes[static_cast<std::size_t>(*it)];
+        const Box& b = m_boxes[static_cast<std::size_t>(*it)];
         box.min = box.min.cwiseMin(b.min);
         box.max = box.max.cwiseMax(b.max);
         centres.min = centres.min.cwiseMin(centre(b));
@@ -78,7 +83,7 @@ std::int32_t SegmentBvh::build(std::int32_t first, std::int32_t count)
     return index;
 }
 
-void SegmentBvh::query(const Box3& box, std::vector<std::int32_t>& out) const
+void BoxTree::query(const Box& box, std::vector<std::int32_t>& out) const
 {
     out.clear();
     if (m_nodes.empty()) {
@@ -88,13 +93,13 @@ void SegmentBvh::query(const Box3& box, std::vector<std::int32_t>& out) const
     while (!stack.empty()) {
         const Node& node = m_nodes[static_cast<std::size_t>(stack.back())];
         stack.pop_back();
-        if (!node.box.overlaps(box)) {
+        if (!overlaps(node.box, box)) {
             continue;
         }
         if (node.count > 0) {
             for (std::int32_t k = node.first; k < node.first + node.count; ++k) {
                 const std::int32_t i = m_order[static_cast<std::size_t>(k)];
-                if (m_boxes[static_cast<std::size_t>(i)].overlaps(box)) {
+                if (overlaps(m_boxes[static_cast<std::size_t>(i)], box)) {
                     out.push_back(i);
                 }
             }
@@ -106,7 +111,19 @@ void SegmentBvh::query(const Box3& box, std::vector<std::int32_t>& out) const
     std::ranges::sort(out);
 }
 
-std::vector<std::pair<std::int32_t, std::int32_t>> SegmentBvh::pairs(int threads) const
+void BoxTree::near(const Vec3& p, double radius, std::vector<std::int32_t>& out) const
+{
+    query(grown(Box{.min = p, .max = p}, radius), out);
+    // The box of p grown by the radius also holds boxes near its corners
+    // that are farther than the radius: the distance to the closest point
+    // of each box decides.
+    std::erase_if(out, [&](std::int32_t i) {
+        const Box& box = m_boxes[static_cast<std::size_t>(i)];
+        return (p.cwiseMax(box.min).cwiseMin(box.max) - p).squaredNorm() > radius * radius;
+    });
+}
+
+std::vector<std::pair<std::int32_t, std::int32_t>> BoxTree::pairs(int threads) const
 {
     // REQ-009-08: each box keeps its own list, joined in order afterwards,
     // so that the result does not depend on the threads.
@@ -137,4 +154,4 @@ std::vector<std::pair<std::int32_t, std::int32_t>> SegmentBvh::pairs(int threads
     return out;
 }
 
-} // namespace fem::mesher::detail
+} // namespace fem::geom
