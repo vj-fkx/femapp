@@ -212,8 +212,8 @@ public:
   fica com o fim) e o t local t − ⌊t⌋. A caixa é a dos vértices.
 - `piece(a, b)` de uma reta é uma reta. A de uma polilinha é uma polilinha
   com os pontos em a e em b e os vértices entre eles. Pelo REQ-015-07, ela
-  mantém os parâmetros: o pedaço guarda um deslocamento, e seu domínio é
-  [a, b].
+  mantém os parâmetros: o pedaço guarda o parâmetro de cada vértice, e seu
+  domínio é [a, b] (§13).
 - O `kind()` permite os caminhos rápidos sem `dynamic_cast` em laço quente.
 
 ### 5.2 O caminho rápido das retas
@@ -434,3 +434,26 @@ Nenhuma. O oneTBB passa a ser também uma dependência privada do `geom`
    snap pode mudar nos últimos bits. Proposta: "os de hoje, dentro da
    tolerância do desenho", como o REQ-015-13 já diz para a malha. As
    extremidades e os meios das retas continuam bit a bit.
+
+## 13. Ajuste na T05 (aprovado em 2026-12-03)
+
+O §5.1 diz que o pedaço de uma polilinha "guarda um deslocamento" para
+manter os parâmetros da curva original. Isso só funciona quando a e b são
+inteiros. Com a = 0,5, o pedaço começa em P(0,5) e o vértice seguinte está
+em t = 1, a meia unidade dele, e não a uma unidade. O mesmo vale para a
+reta: o §4 fixa o domínio da `LineCurve` em [0, 1], mas o pedaço [a, b] de
+uma reta precisa do domínio [a, b].
+
+Proposta:
+- A `LineCurve` ganha um domínio opcional:
+  `LineCurve(start, end, Interval domain = {0, 1})`, com
+  `point(t) = start + (t − t0)/(t1 − t0) · (end − start)`.
+- A `PolylineCurve` guarda o parâmetro de cada vértice. Por padrão, o
+  vértice k fica em t = k. O pedaço [a, b] tem os vértices P(a), os
+  vértices entre a e b e P(b), com os parâmetros a, os inteiros entre eles
+  e b.
+- O `locate(t)` continua dando o trecho e o t local em [0, 1].
+- O `pieceAt(k)` continua dando o trecho k como uma reta de domínio [0, 1],
+  para o caminho rápido.
+- As entidades de hoje (`curveOf`) usam os parâmetros padrão, então nada
+  muda para a reta e a polilinha do desenho.

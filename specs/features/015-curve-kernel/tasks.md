@@ -107,7 +107,7 @@ Regras:
 
 ## Fase 2 — As curvas e os algoritmos
 
-- [ ] **T05** A curva, com os testes primeiro:
+- [x] **T05** A curva, com os testes primeiro:
   - `Curve`, `CurveDerivatives`, `Interval`, `CurveKind`;
   - `LineCurve` e `PolylineCurve` (`pieceAt`, `locate`, `vertices`);
   - `piece(a, b)`, que mantém os parâmetros;
@@ -126,6 +126,14 @@ Regras:
   Arquivos: `src/geom/include/fem/geom/curve.hpp`, `src/geom/curve.cpp`,
   `tests/unit/geom/test_curves.hpp`, `tests/unit/geom/test_curve.cpp`.
   Cobre: 01, 07, 08, 09, N03.
+
+  Feito em 2026-12-03, com o ajuste do design §13 (aprovado): a `LineCurve`
+  tem um domínio opcional, e a `PolylineCurve` guarda o parâmetro de cada
+  vértice, para que os pedaços mantenham os parâmetros. Como o
+  `segmentsOf`, uma polilinha fechada de dois vértices não fecha. O pedaço
+  de uma polilinha é aberto. A `parameters()` da polilinha foi acrescentada
+  para os testes e os algoritmos. O ctest passou inteiro, e o clang-tidy
+  não acusou nada.
 - [ ] **T06** Comprimento e parâmetro por comprimento:
   - o caminho rápido das retas e das polilinhas;
   - Gauss–Kronrod 7-15 adaptativo entre os `breaks`;
