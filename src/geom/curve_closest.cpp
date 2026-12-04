@@ -15,6 +15,9 @@ namespace fem::geom {
 namespace {
 
 constexpr int kMaxNewtonSteps = 50;
+// Newton has converged when its step moves the point by less than this part
+// of the tolerance.
+constexpr double kConvergedMove = 1e-2;
 // Design §5.3: the sag of the approximation, as a part of the diagonal of the
 // box of the curve.
 constexpr double kRelativeSag = 1e-3;
@@ -77,43 +80,49 @@ CurveProjection polylineClosest(const PolylineCurve& polyline, const Vec3& p, do
     return candidates.best(tolerance);
 }
 
-// Design §5.3, step 3: Newton on f(t) = C'(t) . (C(t) - p), kept in the step;
-// the best t seen is kept. A t at an end of the step where the distance still
-// falls outside it is no minimum: the next step (or the break) has it, and it
-// would only blur the tie of REQ-015-03.
+// Design §5.3, step 3: Newton on f(t) = C'(t) . (C(t) - p), kept in the step.
+// It has converged when its last step moves the point by less than the
+// tolerance: the distance is flat at a minimum, so far from the origin its
+// rounding hides the last steps, and only the iterate is precise. Otherwise
+// the best t seen is kept (design §7). A t at an end of the step where the
+// distance still falls outside it is no minimum: the next step (or the
+// break) has it, and it would only blur the tie of REQ-015-03.
 void newtonInStep(const Curve& curve, const Vec3& p, double ta, double tb, double start,
-                  Candidates& candidates)
+                  double tolerance, Candidates& candidates)
 {
     double t = start;
     double bestT = t;
     double bestDistance = std::numeric_limits<double>::infinity();
-    Vec3 bestPoint = Vec3::Zero();
-    for (int step = 0; step < kMaxNewtonSteps; ++step) {
+    bool converged = false;
+    for (int step = 0; step < kMaxNewtonSteps && !converged; ++step) {
         const CurveDerivatives d = curve.derivatives(t);
         const Vec3 r = d.point - p;
         const double distance = r.norm();
         if (distance < bestDistance) {
             bestDistance = distance;
             bestT = t;
-            bestPoint = d.point;
         }
         const double f = d.first.dot(r);
         const double slope = d.second.dot(r) + d.first.squaredNorm();
-        if (f == 0.0 || slope <= 0.0) {
+        if (f == 0.0) {
+            converged = true;
+            break;
+        }
+        if (slope <= 0.0) {
             break;
         }
         const double next = std::clamp(t - f / slope, ta, tb);
-        if (std::abs(next - t) <= 4.0 * std::numeric_limits<double>::epsilon() *
-                                      std::max({std::abs(t), std::abs(ta), std::abs(tb)})) {
-            break;
-        }
+        const double move = std::abs(next - t) * d.first.norm();
         t = next;
+        converged = move <= kConvergedMove * tolerance;
     }
-    const double f = curve.derivatives(bestT).first.dot(bestPoint - p);
-    if ((bestT == ta && f > 0.0) || (bestT == tb && f < 0.0)) {
+    const double found = converged ? t : bestT;
+    const CurveDerivatives d = curve.derivatives(found);
+    const double f = d.first.dot(d.point - p);
+    if ((found == ta && f > 0.0) || (found == tb && f < 0.0)) {
         return;
     }
-    candidates.add(bestT, bestPoint, p);
+    candidates.add(found, d.point, p);
 }
 
 CurveProjection generalClosest(const Curve& curve, const Vec3& p, double tolerance)
@@ -148,7 +157,8 @@ CurveProjection generalClosest(const Curve& curve, const Vec3& p, double toleran
     // Step 3: Newton in the steps whose chord is near enough.
     for (std::size_t k = 0; k + 1 < t.size(); ++k) {
         if (chord[k] <= bound + 2.0 * sag) {
-            newtonInStep(curve, p, t[k], t[k + 1], t[k] + u[k] * (t[k + 1] - t[k]), candidates);
+            newtonInStep(curve, p, t[k], t[k + 1], t[k] + u[k] * (t[k + 1] - t[k]), tolerance,
+                         candidates);
         }
     }
     return candidates.best(tolerance);

@@ -43,6 +43,34 @@ struct CurveProjection
 };
 [[nodiscard]] CurveProjection closestPoint(const Curve& curve, const Vec3& p, double tolerance);
 
+// REQ-015-04: where two curves meet, within `tolerance`.
+struct CurveCrossing
+{
+    double first = 0.0;  // the parameter on the first curve
+    double second = 0.0; // the parameter on the second
+    Vec3 point = Vec3::Zero();
+    // Within `tolerance`, along the curve, of an end of its domain.
+    bool firstAtEnd = false;
+    bool secondAtEnd = false;
+};
+// A stretch that the curves share, longer than the tolerance: the
+// parameters on each, in order (the second may run the other way).
+struct CurveOverlap
+{
+    Interval first;
+    Interval second;
+};
+struct CurveIntersection
+{
+    std::vector<CurveCrossing> crossings; // by the parameter on the first curve
+    std::vector<CurveOverlap> overlaps;   // likewise
+};
+// REQ-015-04: the points where a and b meet, one for the points within
+// `tolerance` of each other (the smallest parameter on a), and the stretches
+// they share; no point inside a shared stretch. Two lines are classified as
+// in 009 (design §5.2); a polyline piece by piece, its parameters kept.
+[[nodiscard]] CurveIntersection intersect(const Curve& a, const Curve& b, double tolerance);
+
 // REQ-015-06: the parameters, in order from t0 to t1, of points on the curve
 // whose chords stay within `sag` of it: a line gives its two ends, a polyline
 // its vertices. Elsewhere each interval between breaks starts in 4 steps,

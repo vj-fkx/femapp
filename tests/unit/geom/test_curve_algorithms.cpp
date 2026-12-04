@@ -3,6 +3,8 @@
 #include <fem/geom/curve_algorithms.hpp>
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
+#include <catch2/generators/catch_generators_range.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -394,7 +396,8 @@ void checkClosest(const Curve& curve, const Placement& place, const Vec3& p, con
 // T08: REQ-015-03, 15 — the lines: the projection, clamped to the ends.
 TEST_CASE("the closest point of the lines", "[geom][curve][closest]")
 {
-    for (const Placement& place : placements()) {
+    {
+        const Placement place = GENERATE(from_range(placements()));
         INFO("offset " << place.offset.transpose() << ", scale " << place.scale);
         const double tolerance = toleranceOf(place.scale * 10.0);
         const LineCurve line(place.map(Vec3(0.0, 0.0, 0.0)), place.map(Vec3(4.0, 0.0, 0.0)),
@@ -429,7 +432,8 @@ TEST_CASE("the closest point of the test curves", "[geom][curve][closest]")
     using fem::geom::test::Parabola;
     constexpr double kPi = std::numbers::pi;
 
-    for (const Placement& place : placements()) {
+    {
+        const Placement place = GENERATE(from_range(placements()));
         INFO("offset " << place.offset.transpose() << ", scale " << place.scale);
         const auto moved = [&](std::shared_ptr<const Curve> inner) {
             return Moved(std::move(inner), place.offset, place.scale);
@@ -444,7 +448,9 @@ TEST_CASE("the closest point of the test curves", "[geom][curve][closest]")
             const auto at = [&](double t, double rho, double h) -> Vec3 {
                 return c + Vec3(rho * std::cos(t), rho * std::sin(t), h);
             };
-            for (const double theta : {0.0, 0.7, 2.0, kPi, 4.4, 2.0 * kPi - 1e-3}) {
+            // Far enough from t = 0 that the end is no tie at the scale 1e-3, where
+            // the tolerance is 1e-6 of the circle.
+            for (const double theta : {0.0, 0.7, 2.0, kPi, 4.4, 2.0 * kPi - 0.1}) {
                 INFO("theta " << theta);
                 // Inside, outside, above and on the circle.
                 checkClosest(circle, place, at(theta, 0.5, 0.0), at(theta, r, 0.0), tolerance);
@@ -495,6 +501,195 @@ TEST_CASE("the closest point of the test curves", "[geom][curve][closest]")
                          Vec3(1.0, 1.0, 0.0), tolerance);
             // Beyond the end, along its tangent.
             checkClosest(parabola, place, Vec3(3.5, 11.25, 0.0), Vec3(2.5, 6.25, 0.0), tolerance);
+        }
+    }
+}
+
+namespace {
+
+using fem::geom::CurveIntersection;
+using fem::geom::intersect;
+
+// A line of the scene, placed.
+LineCurve placedLine(const Placement& place, const Vec3& a, const Vec3& b, Interval domain = {})
+{
+    return {place.map(a), place.map(b), domain};
+}
+
+PolylineCurve placedPolyline(const Placement& place, std::vector<Vec3> vertices, bool closed)
+{
+    for (Vec3& v : vertices) {
+        v = place.map(v);
+    }
+    return {std::move(vertices), closed};
+}
+
+// One crossing, against its parameters and its point in the frame of the
+// scene; parameters as precise as the tolerance along a unit of length.
+void checkCrossing(const CurveIntersection& found, std::size_t k, const Placement& place,
+                   double first, double second, const Vec3& point, double tolerance)
+{
+    REQUIRE(found.crossings.size() > k);
+    const auto& c = found.crossings[k];
+    INFO("crossing " << k << ": " << c.first << ", " << c.second << ", " << c.point.transpose());
+    CHECK(std::abs(c.first - first) <= tolerance / place.scale);
+    CHECK(std::abs(c.second - second) <= tolerance / place.scale);
+    CHECK((c.point - place.map(point)).norm() <= tolerance);
+}
+
+} // namespace
+
+// T09: REQ-015-04, 15 — two lines, as the contacts of 009.
+TEST_CASE("the intersection of two lines", "[geom][curve][intersection]")
+{
+    {
+        const Placement place = GENERATE(from_range(placements()));
+        INFO("offset " << place.offset.transpose() << ", scale " << place.scale);
+        const double tolerance = toleranceOf(place.scale * 10.0);
+        const LineCurve base = placedLine(place, Vec3(0.0, 0.0, 0.0), Vec3(4.0, 0.0, 0.0));
+
+        SECTION("crossing")
+        {
+            const auto found = intersect(
+                base, placedLine(place, Vec3(1.0, -1.0, 0.0), Vec3(1.0, 3.0, 0.0)), tolerance);
+            CHECK(found.crossings.size() == 1);
+            CHECK(found.overlaps.empty());
+            checkCrossing(found, 0, place, 0.25, 0.25, Vec3(1.0, 0.0, 0.0), tolerance);
+            CHECK_FALSE(found.crossings[0].firstAtEnd);
+            CHECK_FALSE(found.crossings[0].secondAtEnd);
+        }
+        SECTION("crossing in 3D, with the domains of the lines")
+        {
+            const LineCurve first =
+                placedLine(place, Vec3(0.0, 0.0, 0.0), Vec3(2.0, 2.0, 2.0), {.t0 = 2.0, .t1 = 4.0});
+            const LineCurve second = placedLine(place, Vec3(0.0, 2.0, 1.0), Vec3(2.0, 0.0, 1.0),
+                                                {.t0 = -1.0, .t1 = 1.0});
+            const auto found = intersect(first, second, tolerance);
+            CHECK(found.crossings.size() == 1);
+            checkCrossing(found, 0, place, 3.0, 0.0, Vec3(1.0, 1.0, 1.0), tolerance);
+        }
+        SECTION("T")
+        {
+            const auto found = intersect(
+                base, placedLine(place, Vec3(2.0, 0.0, 0.0), Vec3(2.0, 3.0, 0.0)), tolerance);
+            CHECK(found.crossings.size() == 1);
+            checkCrossing(found, 0, place, 0.5, 0.0, Vec3(2.0, 0.0, 0.0), tolerance);
+            CHECK_FALSE(found.crossings[0].firstAtEnd);
+            CHECK(found.crossings[0].secondAtEnd);
+            // The other way round.
+            const auto reversed = intersect(
+                placedLine(place, Vec3(2.0, 3.0, 0.0), Vec3(2.0, 0.0, 0.0)), base, tolerance);
+            checkCrossing(reversed, 0, place, 1.0, 0.5, Vec3(2.0, 0.0, 0.0), tolerance);
+            CHECK(reversed.crossings[0].firstAtEnd);
+            CHECK_FALSE(reversed.crossings[0].secondAtEnd);
+        }
+        SECTION("ends")
+        {
+            const auto found = intersect(
+                base, placedLine(place, Vec3(4.0, 0.0, 0.0), Vec3(4.0, 3.0, 0.0)), tolerance);
+            CHECK(found.crossings.size() == 1);
+            checkCrossing(found, 0, place, 1.0, 0.0, Vec3(4.0, 0.0, 0.0), tolerance);
+            CHECK(found.crossings[0].firstAtEnd);
+            CHECK(found.crossings[0].secondAtEnd);
+            // End to end in line.
+            const auto inLine = intersect(
+                base, placedLine(place, Vec3(6.0, 0.0, 0.0), Vec3(4.0, 0.0, 0.0)), tolerance);
+            CHECK(inLine.overlaps.empty());
+            CHECK(inLine.crossings.size() == 1);
+            checkCrossing(inLine, 0, place, 1.0, 1.0, Vec3(4.0, 0.0, 0.0), tolerance);
+        }
+        SECTION("parallel, and skew in 3D")
+        {
+            CHECK(intersect(base, placedLine(place, Vec3(0.0, 1.0, 0.0), Vec3(4.0, 1.0, 0.0)),
+                            tolerance)
+                      .crossings.empty());
+            const auto skew = intersect(
+                base, placedLine(place, Vec3(1.0, -1.0, 1.0), Vec3(1.0, 1.0, 1.0)), tolerance);
+            CHECK(skew.crossings.empty());
+            CHECK(skew.overlaps.empty());
+        }
+        SECTION("collinear, overlapping the other way")
+        {
+            const auto found = intersect(
+                base, placedLine(place, Vec3(6.0, 0.0, 0.0), Vec3(2.0, 0.0, 0.0)), tolerance);
+            CHECK(found.crossings.empty());
+            REQUIRE(found.overlaps.size() == 1);
+            const auto& o = found.overlaps[0];
+            CHECK(std::abs(o.first.t0 - 0.5) <= tolerance / place.scale);
+            CHECK(std::abs(o.first.t1 - 1.0) <= tolerance / place.scale);
+            CHECK(std::abs(o.second.t0 - 0.5) <= tolerance / place.scale);
+            CHECK(std::abs(o.second.t1 - 1.0) <= tolerance / place.scale);
+        }
+        SECTION("a line of no length on another")
+        {
+            const auto found = intersect(
+                placedLine(place, Vec3(1.0, 0.0, 0.0), Vec3(1.0, 0.0, 0.0)), base, tolerance);
+            CHECK(found.crossings.size() == 1);
+            checkCrossing(found, 0, place, 0.0, 0.25, Vec3(1.0, 0.0, 0.0), tolerance);
+        }
+    }
+}
+
+// T09: REQ-015-04, 15 — a polyline piece by piece, in its parameters.
+TEST_CASE("the intersection of polylines", "[geom][curve][intersection]")
+{
+    {
+        const Placement place = GENERATE(from_range(placements()));
+        INFO("offset " << place.offset.transpose() << ", scale " << place.scale);
+        const double tolerance = toleranceOf(place.scale * 10.0);
+        // An L from (0, 0) to (2, 0) to (2, 2).
+        const PolylineCurve corner = placedPolyline(
+            place, {Vec3(0.0, 0.0, 0.0), Vec3(2.0, 0.0, 0.0), Vec3(2.0, 2.0, 0.0)}, false);
+
+        SECTION("a line through a vertex: one point")
+        {
+            const auto found = intersect(
+                corner, placedLine(place, Vec3(3.0, -1.0, 0.0), Vec3(1.0, 1.0, 0.0)), tolerance);
+            CHECK(found.crossings.size() == 1);
+            checkCrossing(found, 0, place, 1.0, 0.5, Vec3(2.0, 0.0, 0.0), tolerance);
+            CHECK_FALSE(found.crossings[0].firstAtEnd);
+        }
+        SECTION("a line across both pieces")
+        {
+            const auto found = intersect(
+                corner, placedLine(place, Vec3(0.0, -1.0, 0.0), Vec3(3.0, 2.0, 0.0)), tolerance);
+            REQUIRE(found.crossings.size() == 2);
+            checkCrossing(found, 0, place, 0.5, 1.0 / 3.0, Vec3(1.0, 0.0, 0.0), tolerance);
+            checkCrossing(found, 1, place, 1.5, 2.0 / 3.0, Vec3(2.0, 1.0, 0.0), tolerance);
+        }
+        SECTION("an overlap across a vertex is one stretch")
+        {
+            const PolylineCurve straight = placedPolyline(
+                place, {Vec3(0.0, 0.0, 0.0), Vec3(2.0, 0.0, 0.0), Vec3(4.0, 0.0, 0.0)}, false);
+            const auto found = intersect(
+                straight, placedLine(place, Vec3(1.0, 0.0, 0.0), Vec3(3.0, 0.0, 0.0)), tolerance);
+            CHECK(found.crossings.empty());
+            REQUIRE(found.overlaps.size() == 1);
+            const auto& o = found.overlaps[0];
+            CHECK(std::abs(o.first.t0 - 0.5) <= tolerance / place.scale);
+            CHECK(std::abs(o.first.t1 - 1.5) <= tolerance / place.scale);
+            CHECK(std::abs(o.second.t0) <= tolerance / place.scale);
+            CHECK(std::abs(o.second.t1 - 1.0) <= tolerance / place.scale);
+        }
+        SECTION("two polylines, a closed one and a piece")
+        {
+            // A closed rectangle that the L crosses twice.
+            const PolylineCurve square = placedPolyline(place,
+                                                        {Vec3(1.5, -1.0, 0.0), Vec3(3.0, -1.0, 0.0),
+                                                         Vec3(3.0, 1.0, 0.0), Vec3(1.5, 1.0, 0.0)},
+                                                        true);
+            const auto found = intersect(corner, square, tolerance);
+            // (1.5, 0) on the last side, back to the first vertex; (2, 1) on
+            // the third, from (3, 1) to (1.5, 1).
+            REQUIRE(found.crossings.size() == 2);
+            checkCrossing(found, 0, place, 0.75, 3.5, Vec3(1.5, 0.0, 0.0), tolerance);
+            checkCrossing(found, 1, place, 1.5, 2.0 + 1.0 / 1.5, Vec3(2.0, 1.0, 0.0), tolerance);
+            // A piece of the L keeps the parameters.
+            const auto piece = corner.piece(0.25, 1.75);
+            const auto onPiece = intersect(*piece, square, tolerance);
+            REQUIRE(onPiece.crossings.size() == 2);
+            checkCrossing(onPiece, 0, place, 0.75, 3.5, Vec3(1.5, 0.0, 0.0), tolerance);
+            checkCrossing(onPiece, 1, place, 1.5, 2.0 + 1.0 / 1.5, Vec3(2.0, 1.0, 0.0), tolerance);
         }
     }
 }

@@ -25,6 +25,7 @@ femapp_add_module(geom
         curve.cpp
         curve_closest.cpp
         curve_division.cpp
+        curve_intersection.cpp
         curve_length.cpp
         drawing.cpp
         kernel_check.cpp

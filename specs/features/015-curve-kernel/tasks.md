@@ -187,12 +187,11 @@ Regras:
   concorre, para não decidir o empate. A curva de teste `Moved` (em
   `test_curves.hpp`) leva as curvas para 1e6 e as escala. O ctest passou
   inteiro, e o clang-tidy não acusou nada.
-- [ ] **T09** A interseção, o caminho rápido:
+- [x] **T09** A interseção, o caminho rápido:
   - reta × reta pelo `classify` da T02, convertido para o `CurveIntersection`
     pela tabela do design §5.2;
   - a polilinha trecho a trecho, com os parâmetros levados ao da polilinha e
-    os pontos repetidos no vértice juntados;
-  - `closestPoints` público em `curve_algorithms.hpp`.
+    os pontos repetidos no vértice juntados.
 
   Testes: cruzamento, T, pontas, paralelas, colineares com sobreposição e
   reversas em 3D; polilinha × reta num vértice (um ponto só); tudo também
@@ -200,6 +199,16 @@ Regras:
 
   Arquivos: `src/geom/curve_intersection.cpp`, `curve_algorithms.hpp`,
   `test_curve_algorithms.cpp`. Cobre: 04, 15.
+
+  Feito em 2026-12-03. As sobreposições de trechos vizinhos que se
+  continuam viram uma; um trecho até a tolerância é um ponto; as curvas
+  gerais lançam `std::logic_error` até a T10. Os testes passaram a usar
+  `GENERATE` para os posicionamentos: com `SECTION` dentro de um laço, o
+  Catch2 só rodava cada seção no primeiro. Isso mostrou um defeito da T08,
+  corrigido aqui: longe da origem, o "melhor t visto" pela distância perdia
+  a precisão, e agora vale a última iteração de Newton quando ela converge
+  (o melhor t visto fica para quando não converge, design §7). O ctest
+  passou inteiro, e o clang-tidy não acusou nada.
 - [ ] **T10** A interseção, o caminho geral e a autointerseção (design §5.3):
   - os passos da aproximação, o `BoxTree` dos pares e o Gauss-Newton;
   - as sobreposições, verificadas em 8 pontos;
@@ -244,6 +253,9 @@ Regras:
     trechos da aproximação e os meios por comprimento (0,5·(a + b) nas
     retas);
   - a interseção pelo `closestPoints` relativo;
+  - o `closestPoints` relativo entra, público, em `curve_algorithms.hpp`
+    (vindo da T09, aprovado em 2026-12-03: os dois têm a mesma assinatura e
+    não convivem);
   - o `closestPoints` absoluto de `point_resolver.hpp` sai, e os seus testes
     passam a usar o de `curve_algorithms.hpp`.
 
