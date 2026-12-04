@@ -1,3 +1,4 @@
+#include <fem/geom/curve_algorithms.hpp>
 #include <fem/geom/point_resolver.hpp>
 
 #include <catch2/catch_test_macros.hpp>
@@ -188,10 +189,68 @@ TEST_CASE("closest points of two segments", "[geom][snap]")
     const auto crossing =
         fem::geom::closestPoints(Vec3(0, 0, 0), Vec3(2, 0, 0), Vec3(1, -1, 1), Vec3(1, 1, 1));
     CHECK(std::abs(crossing.distance - 1.0) < kTolerance);
-    CHECK(near(crossing.onFirst, Vec3(1, 0, 0)));
-    CHECK(near(crossing.onSecond, Vec3(1, 0, 1)));
+    CHECK(near(crossing.first, Vec3(1, 0, 0)));
+    CHECK(near(crossing.second, Vec3(1, 0, 1)));
     // Parallel and apart.
     const auto parallel =
         fem::geom::closestPoints(Vec3(0, 0, 0), Vec3(1, 0, 0), Vec3(0, 2, 0), Vec3(1, 2, 0));
     CHECK(std::abs(parallel.distance - 2.0) < kTolerance);
+}
+
+// T13: REQ-015-12, 15 — far from the origin, the intersection offered is the
+// crossing within the tolerance of the drawing, and the endpoints and
+// midpoints of the lines are exact.
+TEST_CASE("snaps far from the origin", "[geom][snap]")
+{
+    const Vec3 offset(1e6, -1e6, 1e6);
+    // The view of topView, moved to the offset.
+    const auto viewAt = [&](double x, double y) {
+        ScreenView view = topView(x, y);
+        Eigen::Matrix4d move = Eigen::Matrix4d::Identity();
+        move.topRightCorner<3, 1>() = -offset;
+        view.viewProjection = view.viewProjection * move;
+        view.rayOrigin += offset;
+        return view;
+    };
+    Drawing drawing;
+    addLines(drawing, {{offset + Vec3(0, 0, 0), offset + Vec3(4, 4, 0)},
+                       {offset + Vec3(0, 2, 0), offset + Vec3(3, -1, 0)}});
+    const double tolerance = drawing.tolerance();
+
+    const auto crossing = resolved(drawing, viewAt(1.05, 1.05));
+    CHECK(crossing.snap == SnapMode::Intersection);
+    CHECK((crossing.point - (offset + Vec3(1, 1, 0))).norm() <= tolerance);
+
+    const auto end = resolved(drawing, viewAt(3.95, 3.95));
+    CHECK(end.snap == SnapMode::Endpoint);
+    CHECK(end.point == offset + Vec3(4, 4, 0));
+
+    const auto middle = resolved(drawing, viewAt(2.05, 1.95));
+    CHECK(middle.snap == SnapMode::Midpoint);
+    CHECK(middle.point == 0.5 * (offset + (offset + Vec3(4, 4, 0))));
+}
+
+// T13: REQ-015-12 — a closed polyline: its vertices, and the midpoint of each
+// piece, the closing one included.
+TEST_CASE("snaps on a closed polyline", "[geom][snap]")
+{
+    Drawing drawing;
+    fem::geom::DrawingEdit edit;
+    edit.added.push_back(
+        {.id = drawing.nextId(),
+         .shape = fem::geom::PolylineEntity{
+             .vertices = {Vec3(0, 0, 0), Vec3(4, 0, 0), Vec3(4, 3, 0), Vec3(0, 3, 0)},
+             .closed = true}});
+    drawing.apply(edit);
+
+    const auto corner = resolved(drawing, topView(3.95, 3.05));
+    CHECK(corner.snap == SnapMode::Endpoint);
+    CHECK(corner.point == Vec3(4, 3, 0));
+    const auto top = resolved(drawing, topView(2.05, 3.05));
+    CHECK(top.snap == SnapMode::Midpoint);
+    CHECK(top.point == Vec3(2, 3, 0));
+    // The closing piece, from (0, 3) back to the first vertex.
+    const auto closing = resolved(drawing, topView(0.05, 1.45));
+    CHECK(closing.snap == SnapMode::Midpoint);
+    CHECK(closing.point == Vec3(0, 1.5, 0));
 }

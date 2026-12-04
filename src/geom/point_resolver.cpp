@@ -1,9 +1,12 @@
+#include <fem/geom/curve.hpp>
+#include <fem/geom/curve_algorithms.hpp>
 #include <fem/geom/point_resolver.hpp>
 
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <limits>
+#include <memory>
 
 namespace fem::geom {
 
@@ -76,45 +79,6 @@ struct Best
 
 } // namespace
 
-ClosestPoints closestPoints(const Vec3& a, const Vec3& b, const Vec3& c, const Vec3& d)
-{
-    // Ericson, Real-Time Collision Detection, 5.1.9.
-    const Vec3 d1 = b - a;
-    const Vec3 d2 = d - c;
-    const Vec3 r = a - c;
-    const double aa = d1.squaredNorm();
-    const double ee = d2.squaredNorm();
-    const double f = d2.dot(r);
-    double s = 0.0;
-    double t = 0.0;
-    if (aa <= kTiny && ee <= kTiny) {
-        s = 0.0;
-        t = 0.0;
-    } else if (aa <= kTiny) {
-        t = std::clamp(f / ee, 0.0, 1.0);
-    } else {
-        const double cc = d1.dot(r);
-        if (ee <= kTiny) {
-            s = std::clamp(-cc / aa, 0.0, 1.0);
-        } else {
-            const double bb = d1.dot(d2);
-            const double denominator = aa * ee - bb * bb;
-            s = denominator > kTiny ? std::clamp((bb * f - cc * ee) / denominator, 0.0, 1.0) : 0.0;
-            t = (bb * s + f) / ee;
-            if (t < 0.0) {
-                t = 0.0;
-                s = std::clamp(-cc / aa, 0.0, 1.0);
-            } else if (t > 1.0) {
-                t = 1.0;
-                s = std::clamp((bb - cc) / aa, 0.0, 1.0);
-            }
-        }
-    }
-    const Vec3 p = a + s * d1;
-    const Vec3 q = c + t * d2;
-    return {.distance = (p - q).norm(), .onFirst = p, .onSecond = q};
-}
-
 void PointResolver::refresh(const Drawing& drawing) const
 {
     if (m_drawing == &drawing && m_revision == drawing.revision()) {
@@ -124,18 +88,79 @@ void PointResolver::refresh(const Drawing& drawing) const
     m_revision = drawing.revision();
     m_points.clear();
     m_segments.clear();
+    m_endpoints.clear();
+    m_midpoints.clear();
     for (const Entity& entity : drawing.entities()) {
         const auto base = static_cast<std::uint32_t>(m_points.size());
-        const auto vertices = verticesOf(entity);
-        m_points.insert(m_points.end(), vertices.begin(), vertices.end());
-        // Same pieces, in the same order, as segmentsOf.
-        const auto pieces = static_cast<std::uint32_t>(segmentsOf(entity).size());
-        const auto count = static_cast<std::uint32_t>(vertices.size());
-        for (std::uint32_t k = 0; k < pieces; ++k) {
-            m_segments.push_back({base + k, base + (k + 1) % count});
+        const std::vector<Segment> segments = segmentsOf(entity);
+        if (segments.empty()) {
+            // A point, or a polyline of fewer than two vertices.
+            for (const Vec3& p : verticesOf(entity)) {
+                m_endpoints.push_back(static_cast<std::uint32_t>(m_points.size()));
+                m_points.push_back(p);
+            }
+            continue;
         }
+        const std::unique_ptr<Curve> curve = curveOf(entity);
+        addCurve(*curve, segments, base);
     }
     m_tolerance = drawing.tolerance();
+}
+
+void PointResolver::addCurve(const Curve& curve, const std::vector<Segment>& segments,
+                             std::uint32_t base) const
+{
+    // The points of the approximation; a closed curve does not repeat its
+    // start, and its last piece goes back to it.
+    std::vector<Vec3> points{segments.front().a};
+    for (const Segment& s : segments) {
+        points.push_back(s.b);
+    }
+    if (curve.closed()) {
+        points.pop_back();
+    }
+    const auto count = static_cast<std::uint32_t>(points.size());
+    m_points.insert(m_points.end(), points.begin(), points.end());
+    const auto firstSegment = static_cast<std::uint32_t>(m_segments.size());
+    for (std::uint32_t k = 0; k < segments.size(); ++k) {
+        m_segments.push_back({base + k, base + (k + 1) % count});
+    }
+
+    // The breaks are among the points of the approximation, in order: the
+    // point at each one, found from the previous one on. The end of a closed
+    // curve is its start.
+    const std::vector<double> breaks = curve.breaks();
+    std::vector<std::uint32_t> at;
+    at.reserve(breaks.size());
+    std::uint32_t j = 0;
+    for (std::size_t k = 0; k < breaks.size(); ++k) {
+        if (curve.closed() && k + 1 == breaks.size()) {
+            at.push_back(count);
+            break;
+        }
+        const Vec3 p = curve.kind() == CurveKind::Other ? curve.point(breaks[k]) : points[j];
+        std::uint32_t found = j;
+        while (found < count && points[found] != p) {
+            ++found;
+        }
+        j = found < count ? found : j;
+        at.push_back(j);
+        m_endpoints.push_back(base + j);
+        j = std::min(j + 1, count - 1);
+    }
+
+    // The midpoint of each piece between breaks, by length (design §5.5); on
+    // a straight piece, the middle of its ends, as before.
+    for (std::size_t k = 0; k + 1 < at.size(); ++k) {
+        Midpoint mid{.first = firstSegment + at[k], .end = firstSegment + at[k + 1]};
+        if (curve.kind() == CurveKind::Other) {
+            const double half = 0.5 * length(curve, breaks[k], breaks[k + 1]);
+            mid.point = curve.point(parameterAtLength(curve, breaks[k], half));
+        } else {
+            mid.point = 0.5 * (points[at[k]] + points[at[k + 1] % count]);
+        }
+        m_midpoints.push_back(mid);
+    }
 }
 
 std::optional<ResolvedPoint> PointResolver::resolve(const Drawing& drawing, const ScreenView& view,
@@ -158,7 +183,7 @@ std::optional<ResolvedPoint> PointResolver::resolve(const Drawing& drawing, cons
 
         Best best;
         if (settings.isOn(SnapMode::Endpoint)) {
-            for (std::size_t k = 0; k < m_points.size(); ++k) {
+            for (const std::uint32_t k : m_endpoints) {
                 if (m_visible[k] != 0 && (m_screen[k] - view.cursor).norm() <= aperture) {
                     best.offer(view, m_points[k], SnapMode::Endpoint, aperture);
                 }
@@ -168,29 +193,35 @@ std::optional<ResolvedPoint> PointResolver::resolve(const Drawing& drawing, cons
         // Only the pieces passing under the cursor can have their midpoint or
         // an intersection there.
         std::vector<const std::array<std::uint32_t, 2>*> near;
-        for (const auto& segment : m_segments) {
-            const auto a = segment[0];
-            const auto b = segment[1];
+        m_near.assign(m_segments.size(), 0);
+        for (std::size_t k = 0; k < m_segments.size(); ++k) {
+            const auto a = m_segments[k][0];
+            const auto b = m_segments[k][1];
             if (m_visible[a] != 0 && m_visible[b] != 0 &&
                 distanceToSegment(view.cursor, m_screen[a], m_screen[b]) <= aperture) {
-                near.push_back(&segment);
+                near.push_back(&m_segments[k]);
+                m_near[k] = 1;
             }
         }
         if (settings.isOn(SnapMode::Midpoint)) {
-            for (const auto* segment : near) {
-                best.offer(view, 0.5 * (m_points[(*segment)[0]] + m_points[(*segment)[1]]),
-                           SnapMode::Midpoint, aperture);
+            for (const Midpoint& mid : m_midpoints) {
+                const auto first = m_near.begin() + mid.first;
+                if (std::find(first, m_near.begin() + mid.end, std::uint8_t{1}) !=
+                    m_near.begin() + mid.end) {
+                    best.offer(view, mid.point, SnapMode::Midpoint, aperture);
+                }
             }
         }
         if (settings.isOn(SnapMode::Intersection)) {
+            // REQ-015-12, 15: the closest points relative to the first piece.
             for (std::size_t i = 0; i < near.size(); ++i) {
                 for (std::size_t j = i + 1; j < near.size(); ++j) {
                     const auto& s = *near[i];
                     const auto& t = *near[j];
-                    const ClosestPoints closest = closestPoints(m_points[s[0]], m_points[s[1]],
-                                                                m_points[t[0]], m_points[t[1]]);
+                    const SegmentClosest closest = closestPoints(m_points[s[0]], m_points[s[1]],
+                                                                 m_points[t[0]], m_points[t[1]]);
                     if (closest.distance <= m_tolerance) {
-                        best.offer(view, 0.5 * (closest.onFirst + closest.onSecond),
+                        best.offer(view, 0.5 * (closest.first + closest.second),
                                    SnapMode::Intersection, aperture);
                     }
                 }

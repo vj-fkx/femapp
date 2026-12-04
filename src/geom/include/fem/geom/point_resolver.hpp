@@ -1,5 +1,6 @@
 #pragma once
 
+#include <fem/geom/curve.hpp>
 #include <fem/geom/drawing.hpp>
 
 #include <Eigen/Core>
@@ -61,28 +62,35 @@ public:
 
 private:
     void refresh(const Drawing& drawing) const;
+    // Adds a curve whose approximation has these pieces, its first point at
+    // `base` in m_points.
+    void addCurve(const Curve& curve, const std::vector<Segment>& segments,
+                  std::uint32_t base) const;
 
-    // Cached per drawing revision: the vertices of every entity, the straight
-    // pieces as pairs of vertex indices, and the tolerance. Each vertex is
-    // projected once per call (NFR-005-01).
+    // The midpoint of a piece of a curve between two breaks, and the pieces
+    // of the approximation along it: [first, end) in m_segments.
+    struct Midpoint
+    {
+        Vec3 point = Vec3::Zero();
+        std::uint32_t first = 0;
+        std::uint32_t end = 0;
+    };
+
+    // Cached per drawing revision (REQ-015-12): the points of the
+    // approximations of the curves, their pieces as pairs of point indices,
+    // the extremities (indices of the points at the breaks), the midpoints
+    // and the tolerance. Each point is projected once per call
+    // (NFR-005-01).
     mutable const Drawing* m_drawing = nullptr;
     mutable std::uint64_t m_revision = 0;
     mutable std::vector<Vec3> m_points;
     mutable std::vector<std::array<std::uint32_t, 2>> m_segments;
+    mutable std::vector<std::uint32_t> m_endpoints;
+    mutable std::vector<Midpoint> m_midpoints;
     mutable double m_tolerance = 0.0;
     mutable std::vector<Eigen::Vector2d> m_screen; // per call, reused
     mutable std::vector<std::uint8_t> m_visible;
+    mutable std::vector<std::uint8_t> m_near; // per piece, under the cursor
 };
-
-// Closest points of segments ab and cd; returns the distance between them and
-// the two points (parameters clamped to the segments).
-struct ClosestPoints
-{
-    double distance = 0.0;
-    Vec3 onFirst = Vec3::Zero();
-    Vec3 onSecond = Vec3::Zero();
-};
-[[nodiscard]] ClosestPoints closestPoints(const Vec3& a, const Vec3& b, const Vec3& c,
-                                          const Vec3& d);
 
 } // namespace fem::geom

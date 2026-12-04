@@ -270,7 +270,7 @@ Regras:
   a ponta de uma curva fechada. Uma polilinha com menos de dois vértices
   segue sem trechos. O ctest passou inteiro sem mudar nenhum teste, e o
   clang-tidy não acusou nada.
-- [ ] **T13** Os snaps pelas curvas (design §5.5):
+- [x] **T13** Os snaps pelas curvas (design §5.5):
   - o cache por revisão com as extremidades (as pontas e os `breaks`), os
     trechos da aproximação e os meios por comprimento (0,5·(a + b) nas
     retas);
@@ -288,6 +288,17 @@ Regras:
   Arquivos: `src/geom/point_resolver.cpp`,
   `src/geom/include/fem/geom/point_resolver.hpp`,
   `tests/unit/geom/test_point_resolver.cpp`. Cobre: 12, 15.
+
+  Feito em 2026-12-04. O `closestPoints` público é o da 009: o
+  `detail::ClosestPoints` virou um apelido do `SegmentClosest`. O cache
+  guarda os pontos da aproximação de cada curva, as extremidades (os pontos
+  nos `breaks`, achados em ordem entre eles) e, para cada pedaço entre
+  `breaks`, o meio e os trechos da aproximação ao longo dele. O meio é
+  oferecido quando um desses trechos passa sob o cursor; nas retas e
+  polilinhas, cada pedaço tem um trecho só, e o meio é 0,5·(a + b) como
+  antes. Entraram mais dois casos: a polilinha fechada (o meio do trecho que
+  fecha) e o desenho transladado, em que as extremidades e os meios saem
+  bit a bit. O ctest passou inteiro, e o clang-tidy não acusou nada.
 - [ ] **T14** A malha de linhas pelas curvas (design §5.5):
   - `curveOf` e os trechos `pieceAt`;
   - o `intersect` em vez do `classify`, com o resultado traduzido de volta;

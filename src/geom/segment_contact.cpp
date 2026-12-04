@@ -150,3 +150,12 @@ Contact classify(const Vec3& a1, const Vec3& b1, const Vec3& a2, const Vec3& b2,
 }
 
 } // namespace fem::geom::detail
+
+namespace fem::geom {
+
+SegmentClosest closestPoints(const Vec3& a1, const Vec3& b1, const Vec3& a2, const Vec3& b2)
+{
+    return detail::closestPoints(a1, b1, a2, b2);
+}
+
+} // namespace fem::geom

@@ -94,4 +94,20 @@ struct CurveIntersection
 // that is not finite and positive.
 [[nodiscard]] std::vector<double> tessellate(const Curve& curve, double sag);
 
+// The closest points of the segments a1-b1 and a2-b2: first = a1 + s (b1 -
+// a1) and second = a2 + t (b2 - a2), with s and t in [0, 1] (Ericson,
+// Real-Time Collision Detection, §5.1.9). Computed relative to a1, so the
+// precision does not depend on the distance to the origin (REQ-015-15); used
+// by the snaps and the tests.
+struct SegmentClosest
+{
+    double s = 0.0;
+    double t = 0.0;
+    Vec3 first = Vec3::Zero();
+    Vec3 second = Vec3::Zero();
+    double distance = 0.0;
+};
+[[nodiscard]] SegmentClosest closestPoints(const Vec3& a1, const Vec3& b1, const Vec3& a2,
+                                           const Vec3& b2);
+
 } // namespace fem::geom
