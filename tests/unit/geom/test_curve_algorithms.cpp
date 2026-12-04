@@ -4,6 +4,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <limits>
@@ -263,5 +264,83 @@ TEST_CASE("the length of the test curves", "[geom][curve][length]")
         CHECK(relativelyClose(length(gerono, 0.0, 0.5 * kPi), 0.25 * total, 1e-10));
         checkRoundTrip(gerono, 0.0, 1e-10);
         checkRoundTrip(gerono, 1.0, 1e-10);
+    }
+}
+
+namespace {
+
+using fem::geom::tessellate;
+
+// REQ-015-06: the parameters go from t0 to t1 in order, and the curve at 64
+// points of each step stays within `sag` of its chord.
+void checkSag(const Curve& curve, double sag)
+{
+    const std::vector<double> t = tessellate(curve, sag);
+    REQUIRE(t.size() >= 2);
+    CHECK(t.front() == curve.domain().t0);
+    CHECK(t.back() == curve.domain().t1);
+    double worst = 0.0;
+    for (std::size_t k = 0; k + 1 < t.size(); ++k) {
+        REQUIRE(t[k] < t[k + 1]);
+        const Vec3 a = curve.point(t[k]);
+        const Vec3 b = curve.point(t[k + 1]);
+        const Vec3 ab = b - a;
+        for (int j = 1; j < 64; ++j) {
+            const Vec3 p = curve.point(t[k] + (t[k + 1] - t[k]) * j / 64.0);
+            const double u = std::clamp((p - a).dot(ab) / ab.squaredNorm(), 0.0, 1.0);
+            worst = std::max(worst, (p - (a + u * ab)).norm());
+        }
+    }
+    INFO("sag " << sag << ", " << t.size() << " points, worst " << worst);
+    CHECK(worst <= sag);
+}
+
+} // namespace
+
+// T07: REQ-015-06 — a line gives its two ends, a polyline its vertices.
+TEST_CASE("the polygonal approximation of the lines", "[geom][curve][tessellation]")
+{
+    const LineCurve line(Vec3(0.0, 0.0, 0.0), Vec3(1.0, 2.0, 3.0), {.t0 = 2.0, .t1 = 5.0});
+    CHECK(tessellate(line, 1e-6) == std::vector<double>{2.0, 5.0});
+    const PolylineCurve open({Vec3(0.0, 0.0, 0.0), Vec3(1.0, 0.0, 0.0), Vec3(1.0, 1.0, 0.0)},
+                             false);
+    CHECK(tessellate(open, 1e-6) == std::vector<double>{0.0, 1.0, 2.0});
+    const PolylineCurve closed({Vec3(0.0, 0.0, 0.0), Vec3(1.0, 0.0, 0.0), Vec3(1.0, 1.0, 0.0)},
+                               true);
+    CHECK(tessellate(closed, 1e-6) == std::vector<double>{0.0, 1.0, 2.0, 3.0});
+    const auto piece = open.piece(0.5, 1.5);
+    CHECK(tessellate(*piece, 1e-6) == std::vector<double>{0.5, 1.0, 1.5});
+}
+
+// T07: REQ-015-06, NFR-015-03 — the sag holds on the test curves.
+TEST_CASE("the polygonal approximation of the test curves", "[geom][curve][tessellation]")
+{
+    using fem::geom::test::Circle;
+    using fem::geom::test::Gerono;
+    using fem::geom::test::Helix;
+    constexpr double kPi = std::numbers::pi;
+
+    const Circle circle(Vec3(1.0, 2.0, 3.0), 2.0);
+    const Helix helix(1.5, 0.4, {.t0 = -kPi, .t1 = 3.0 * kPi});
+    const Gerono gerono;
+    const auto arc = circle.piece(0.3, 2.0);
+    for (const double sag : {1e-2, 1e-4, 1e-6}) {
+        checkSag(circle, sag);
+        checkSag(helix, sag);
+        checkSag(gerono, sag);
+        checkSag(*arc, sag);
+    }
+    // A coarse sag still follows the turn of the tangent: at most 10 degrees
+    // a step, so at least 36 steps around the circle.
+    CHECK(tessellate(circle, 10.0).size() >= 37);
+}
+
+// T07: REQ-015-06 (design §7) — a sag that is not finite and positive.
+TEST_CASE("the polygonal approximation refuses an invalid sag", "[geom][curve][tessellation]")
+{
+    const LineCurve line(Vec3(0.0, 0.0, 0.0), Vec3(1.0, 0.0, 0.0));
+    for (const double sag : {0.0, -1.0, std::numeric_limits<double>::infinity(),
+                             std::numeric_limits<double>::quiet_NaN()}) {
+        CHECK_THROWS_AS(tessellate(line, sag), std::invalid_argument);
     }
 }

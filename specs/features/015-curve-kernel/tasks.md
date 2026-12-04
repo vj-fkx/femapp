@@ -153,7 +153,7 @@ Regras:
   fica parada (vértices repetidos de uma polilinha). A lemniscata, sem
   fórmula fechada, é conferida pela simetria. O ctest passou inteiro (697),
   e o clang-tidy não acusou nada.
-- [ ] **T07** [P] A aproximação poligonal:
+- [x] **T07** [P] A aproximação poligonal:
   - a reta dá as pontas, e a polilinha os vértices;
   - o caso geral parte de 4 passos por intervalo, que se dividem pela flecha
     em ¼, ½ e ¾ e pelo giro de 10°, até 2²⁰ passos.
@@ -163,6 +163,11 @@ Regras:
 
   Arquivos: `src/geom/curve_division.cpp`, `test_curve_algorithms.cpp`.
   Cobre: 06, N03.
+
+  Feito em 2026-12-03. Uma flecha que não é finita e positiva lança
+  `std::invalid_argument`. A pior flecha medida ficou abaixo da pedida em
+  todos os casos; a lemniscata é a mais justa (9,97e-7 para 1e-6). O ctest
+  passou inteiro, e o clang-tidy não acusou nada.
 - [ ] **T08** O ponto mais próximo:
   - a projeção limitada nas retas e nas polilinhas;
   - o caso geral (design §5.3): a cota pela aproximação, Newton nos passos

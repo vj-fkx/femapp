@@ -33,4 +33,13 @@ enum class Grading : std::uint8_t {
 // positive.
 [[nodiscard]] std::vector<double> gradedFractions(int n, double ratio, Grading grading);
 
+// REQ-015-06: the parameters, in order from t0 to t1, of points on the curve
+// whose chords stay within `sag` of it: a line gives its two ends, a polyline
+// its vertices. Elsewhere each interval between breaks starts in 4 steps,
+// halved while the curve at 1/4, 1/2 or 3/4 of a step is farther than `sag`
+// from its chord or the tangent turns more than 10 degrees in it, up to 2^20
+// steps per interval (design §5.3). Throws std::invalid_argument for a sag
+// that is not finite and positive.
+[[nodiscard]] std::vector<double> tessellate(const Curve& curve, double sag);
+
 } // namespace fem::geom
