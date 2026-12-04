@@ -50,7 +50,7 @@ int run(int argc, char** argv)
         const Vec3 c(position(random), position(random), 0.0);
         first.emplace_back(c, radius(random));
         second.emplace_back(c + Vec3(offset(random), offset(random), 0.0), radius(random));
-        probes.push_back(c + Vec3(offset(random), offset(random), offset(random)));
+        probes.emplace_back(c + Vec3(offset(random), offset(random), offset(random)));
     }
 
     double sum = 0.0; // keeps the results alive

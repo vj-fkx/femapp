@@ -90,7 +90,7 @@ os tipos novos de curva.
 
 ## 5. Critérios de aceite
 
-- [ ] **AC-1** (REQ-015-01, 02, 03, 07, NFR-015-03) Com um círculo, uma
+- [x] **AC-1** (REQ-015-01, 02, 03, 07, NFR-015-03) Com um círculo, uma
   hélice e uma parábola de teste:
   - o ponto e as derivadas batem com as fórmulas;
   - o comprimento total e o de um pedaço batem com o exato em 1e-10;
@@ -98,27 +98,27 @@ os tipos novos de curva.
   - o ponto mais próximo de pontos dentro, fora e no centro do círculo é o
     esperado (no centro, o de menor parâmetro);
   - o pedaço entre dois parâmetros tem os mesmos pontos.
-- [ ] **AC-2** (REQ-015-04, 15) Interseções de reta com reta (cruzamento,
+- [x] **AC-2** (REQ-015-04, 15) Interseções de reta com reta (cruzamento,
   em T, paralelas, colineares com sobreposição, reversas em 3D), de reta com
   círculo (dois pontos, tangente, nenhum) e de círculo com círculo
   (coincidentes: sobreposição), e a autointerseção da curva de teste. Pontos
   e intervalos dentro da tolerância, também com o desenho transladado para
   1e6 e escalado.
-- [ ] **AC-3** (REQ-015-05, 06) A divisão em n partes iguais e com
+- [x] **AC-3** (REQ-015-05, 06) A divisão em n partes iguais e com
   graduação (para uma ponta e simétrica) dá as razões pedidas, em reta e em
   círculo. A aproximação do círculo respeita a flecha pedida, e a de uma reta
   dá só as duas pontas.
-- [ ] **AC-4** (REQ-015-08, 09) Uma polilinha aberta e uma fechada lidas
+- [x] **AC-4** (REQ-015-08, 09) Uma polilinha aberta e uma fechada lidas
   como curvas: o parâmetro em cada vértice, o comprimento, a busca do pedaço
   de um parâmetro, a fechada é fechada e o ponto mais próximo num vértice.
-- [ ] **AC-5** (REQ-015-11) O índice responde às buscas por caixa e por
+- [x] **AC-5** (REQ-015-11) O índice responde às buscas por caixa e por
   ponto igual a uma busca por força bruta em desenhos aleatórios. Os pares
   saem na mesma ordem com 1 e com várias threads.
-- [ ] **AC-6** (REQ-015-12, 13, 14) Os testes atuais de snaps, de malha de
+- [x] **AC-6** (REQ-015-12, 13, 14) Os testes atuais de snaps, de malha de
   linhas, de desenho na tela e de seleção passam sem mudar o que verificam.
   Além disso, a malha dos desenhos de teste da 009 é a mesma de antes desta
   feature.
-- [ ] **AC-7** (REQ-015-10) Os exemplos da versão 1 abrem e, salvos de novo,
+- [x] **AC-7** (REQ-015-10) Os exemplos da versão 1 abrem e, salvos de novo,
   dão os mesmos bytes.
 - [ ] **AC-8** (REQ-015-16, NFR-015-01, 02, 04) Os benchmarks de snap e de
   malha dentro dos limites, com os números registrados em `tasks.md`.

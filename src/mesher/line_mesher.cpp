@@ -84,7 +84,9 @@ std::optional<double> interiorParameter(const Vec3& p, const Piece& piece, doubl
         return std::nullopt;
     }
     const double total = geom::length(piece.line);
-    if (!(found.t * total > tolerance && (1.0 - found.t) * total > tolerance)) {
+    // Farther than the tolerance from both ends along it.
+    const bool interior = found.t * total > tolerance && (1.0 - found.t) * total > tolerance;
+    if (!interior) {
         return std::nullopt;
     }
     return found.t;

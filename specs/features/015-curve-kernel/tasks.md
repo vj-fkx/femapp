@@ -410,9 +410,34 @@ Regras:
 ## Fase 4 — Fechamento
 
 - [ ] **T90** Build e testes verdes nos presets das três plataformas (CI)
-- [ ] **T91** `clang-format` e `clang-tidy` sem pendências; `core`, `geom`,
+- [x] **T91** `clang-format` e `clang-tidy` sem pendências; `core`, `geom`,
   `mesher`, `setup` e `io` sem headers do Qt (`check_no_qt_includes`)
+
+  Feito em 2026-12-04, nos 25 arquivos C++ que a feature mudou desde a base
+  50bdcb5. O clang-format não acusou nada. O clang-tidy achou dois pontos,
+  já corrigidos:
+  - uma negação no `interiorParameter` (`line_mesher.cpp`), agora com um
+    nome, sem mudar a regra;
+  - um `push_back` no `bench_curves`.
+
+  O `check_no_qt_includes` e o `check_no_occt_in_public_headers` passam no
+  ctest.
 - [ ] **T92** Conferir todos os critérios de aceite de `requirements.md`
+
+  Em 2026-12-04: os AC-1 a AC-7 foram conferidos contra os testes que os
+  cobrem, e a suíte passou inteira (713 testes):
+  - AC-1, `test_curve.cpp` e o comprimento e o ponto mais próximo das curvas
+    de teste;
+  - AC-2, as interseções de retas, polilinhas e curvas de teste e as
+    autointerseções, nas quatro posições;
+  - AC-3, a divisão e a aproximação;
+  - AC-4, as polilinhas aberta e fechada como curvas;
+  - AC-5, `test_box_tree.cpp`;
+  - AC-6, a suíte e "the meshes of 009 are unchanged";
+  - AC-7, os exemplos da versão 1 em `test_project_file.cpp`.
+
+  No AC-8, os benchmarks (T16) e os headers (T15) já foram conferidos. Faltam
+  a cobertura de `geom` ≥ 80% e o CI verde, que só saem depois do push.
 - [ ] **T93** Atualizar `specs/roadmap.md` (status) e documentação afetada
 
 ## Matriz de rastreabilidade
