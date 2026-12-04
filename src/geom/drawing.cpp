@@ -1,9 +1,14 @@
+#include <fem/geom/curve.hpp>
+#include <fem/geom/curve_algorithms.hpp>
 #include <fem/geom/drawing.hpp>
 
 #include <algorithm>
+#include <cmath>
 #include <cstddef>
+#include <memory>
 #include <type_traits>
 #include <utility>
+#include <variant>
 #include <vector>
 
 namespace fem::geom {
@@ -16,6 +21,83 @@ std::uint64_t key(EntityId id) noexcept
 }
 
 constexpr double kRelativeTolerance = 1e-9;
+
+// Design §5.3: the sag of the approximation of a general curve, as a part of
+// the diagonal of its box.
+constexpr double kRelativeSag = 1e-3;
+
+// The curve of an entity, or nullptr for a point and for a polyline of fewer
+// than two vertices (which has no pieces).
+std::unique_ptr<Curve> curveOfEntity(const Entity& entity)
+{
+    const auto* polyline = std::get_if<PolylineEntity>(&entity.shape);
+    if (polyline != nullptr && polyline->vertices.size() < 2) {
+        return nullptr;
+    }
+    return curveOf(entity);
+}
+
+// REQ-015-06, design §5.5: the points of the approximation of a curve, in
+// order. The straight curves give their vertices exactly (a closed polyline
+// back to the first), the points of tessellate.
+std::vector<Vec3> approximationOf(const Curve& curve)
+{
+    switch (curve.kind()) {
+    case CurveKind::Line: {
+        const auto& line = static_cast<const LineCurve&>(curve);
+        return {line.start(), line.end()};
+    }
+    case CurveKind::Polyline: {
+        const auto& polyline = static_cast<const PolylineCurve&>(curve);
+        std::vector<Vec3> points(polyline.vertices().begin(), polyline.vertices().end());
+        if (polyline.closed()) {
+            points.push_back(polyline.vertices().front());
+        }
+        return points;
+    }
+    case CurveKind::Other:
+        break;
+    }
+    const Interval d = curve.domain();
+    const Box box = curve.box();
+    const double sag = kRelativeSag * (box.max - box.min).norm();
+    if (!(sag > 0.0) || !std::isfinite(sag)) {
+        return {curve.point(d.t0), curve.point(d.t1)};
+    }
+    std::vector<Vec3> points;
+    for (const double t : tessellate(curve, sag)) {
+        points.push_back(curve.point(t));
+    }
+    return points;
+}
+
+// The extremities of a curve: the points at its breaks (its ends, and the
+// vertices of a polyline), without the end of a closed curve again.
+std::vector<Vec3> extremitiesOf(const Curve& curve)
+{
+    switch (curve.kind()) {
+    case CurveKind::Line: {
+        const auto& line = static_cast<const LineCurve&>(curve);
+        return {line.start(), line.end()};
+    }
+    case CurveKind::Polyline: {
+        const auto& polyline = static_cast<const PolylineCurve&>(curve);
+        return {polyline.vertices().begin(), polyline.vertices().end()};
+    }
+    case CurveKind::Other:
+        break;
+    }
+    std::vector<double> breaks = curve.breaks();
+    if (curve.closed() && breaks.size() > 1) {
+        breaks.pop_back();
+    }
+    std::vector<Vec3> points;
+    points.reserve(breaks.size());
+    for (const double t : breaks) {
+        points.push_back(curve.point(t));
+    }
+    return points;
+}
 
 } // namespace
 
@@ -155,42 +237,30 @@ void Drawing::erase(EntityId id)
 
 std::vector<Segment> segmentsOf(const Entity& entity)
 {
+    const std::unique_ptr<Curve> curve = curveOfEntity(entity);
+    if (curve == nullptr) {
+        return {};
+    }
+    const std::vector<Vec3> points = approximationOf(*curve);
     std::vector<Segment> segments;
-    std::visit(
-        [&](const auto& shape) {
-            using Shape = std::decay_t<decltype(shape)>;
-            if constexpr (std::is_same_v<Shape, LineEntity>) {
-                segments.push_back({.a = shape.start, .b = shape.end, .entity = entity.id});
-            } else if constexpr (std::is_same_v<Shape, PolylineEntity>) {
-                const std::size_t n = shape.vertices.size();
-                for (std::size_t i = 0; i + 1 < n; ++i) {
-                    segments.push_back(
-                        {.a = shape.vertices[i], .b = shape.vertices[i + 1], .entity = entity.id});
-                }
-                if (shape.closed && n > 2) {
-                    segments.push_back(
-                        {.a = shape.vertices[n - 1], .b = shape.vertices[0], .entity = entity.id});
-                }
-            }
-        },
-        entity.shape);
+    segments.reserve(points.size() - 1);
+    for (std::size_t i = 0; i + 1 < points.size(); ++i) {
+        segments.push_back({.a = points[i], .b = points[i + 1], .entity = entity.id});
+    }
     return segments;
 }
 
 std::vector<Vec3> verticesOf(const Entity& entity)
 {
-    return std::visit(
-        [](const auto& shape) -> std::vector<Vec3> {
-            using Shape = std::decay_t<decltype(shape)>;
-            if constexpr (std::is_same_v<Shape, PointEntity>) {
-                return {shape.position};
-            } else if constexpr (std::is_same_v<Shape, LineEntity>) {
-                return {shape.start, shape.end};
-            } else {
-                return shape.vertices;
-            }
-        },
-        entity.shape);
+    if (const auto* point = std::get_if<PointEntity>(&entity.shape)) {
+        return {point->position};
+    }
+    const std::unique_ptr<Curve> curve = curveOfEntity(entity);
+    if (curve == nullptr) {
+        // A polyline of fewer than two vertices.
+        return std::get<PolylineEntity>(entity.shape).vertices;
+    }
+    return extremitiesOf(*curve);
 }
 
 Entity translated(const Entity& entity, const Vec3& by, EntityId id)

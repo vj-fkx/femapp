@@ -252,7 +252,7 @@ Regras:
 
 ## Fase 3 — Os usuários
 
-- [ ] **T12** `segmentsOf` e `verticesOf` pelas curvas (design §5.5), com os
+- [x] **T12** `segmentsOf` e `verticesOf` pelas curvas (design §5.5), com os
   mesmos pontos e a mesma ordem de hoje nas retas.
 
   Testes:
@@ -262,6 +262,14 @@ Regras:
     `test_project_file.cpp`.
 
   Arquivos: `src/geom/drawing.cpp`. Cobre: 08, 10, 14.
+
+  Feito em 2026-12-04. As retas e as polilinhas dão os pontos exatos dos
+  vértices, que são os pontos do `tessellate` delas. Uma curva geral (ainda
+  nenhuma entidade dá uma) é aproximada com a flecha de 1e-3 da diagonal da
+  caixa, como na §5.3; seus vértices são os pontos dos `breaks`, sem repetir
+  a ponta de uma curva fechada. Uma polilinha com menos de dois vértices
+  segue sem trechos. O ctest passou inteiro sem mudar nenhum teste, e o
+  clang-tidy não acusou nada.
 - [ ] **T13** Os snaps pelas curvas (design §5.5):
   - o cache por revisão com as extremidades (as pontas e os `breaks`), os
     trechos da aproximação e os meios por comprimento (0,5·(a + b) nas
