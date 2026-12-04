@@ -110,17 +110,18 @@ LineIntersection intersectPieces(const Piece& p, const Piece& q, double toleranc
     case detail::ContactKind::None:
         return {};
     case detail::ContactKind::Crossing:
-        return {.crossing = crossingAt(p.at(*contact.splitFirst), q.at(*contact.splitSecond),
-                                       contact.position),
+        // classify sets both splits of a crossing, and one of a T joint.
+        return {.crossing = crossingAt(p.at(contact.splitFirst.value_or(0.5)),
+                                       q.at(contact.splitSecond.value_or(0.5)), contact.position),
                 .overlap = std::nullopt};
     case detail::ContactKind::TJoint:
-        if (contact.splitFirst) {
-            return {.crossing = crossingAt(p.at(*contact.splitFirst),
-                                           q.at(nearerEnd(q, contact.position)), contact.position),
+        if (const std::optional<double> split = contact.splitFirst) {
+            return {.crossing = crossingAt(p.at(*split), q.at(nearerEnd(q, contact.position)),
+                                           contact.position),
                     .overlap = std::nullopt};
         }
         return {.crossing = crossingAt(p.at(nearerEnd(p, contact.position)),
-                                       q.at(*contact.splitSecond), contact.position),
+                                       q.at(contact.splitSecond.value_or(0.5)), contact.position),
                 .overlap = std::nullopt};
     case detail::ContactKind::Ends: {
         // The pair of ends that touch: the nearest, the first pair in the
