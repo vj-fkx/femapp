@@ -5,6 +5,7 @@
 #include <fem/geom/curve.hpp>
 
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <vector>
 
@@ -84,6 +85,16 @@ struct CurveIntersection
 // first; the ends that neighbour pieces or steps share are no such points.
 // The overlaps are those of the pieces of a line or a polyline only.
 [[nodiscard]] CurveIntersection selfIntersections(const Curve& curve, double tolerance);
+// REQ-015-04, NFR-015-02: where two lines meet, as intersect gives it, without
+// allocating: at most one point or one shared stretch. Unlike intersect, it
+// does not first test the boxes of the lines (design §14).
+struct LineIntersection
+{
+    std::optional<CurveCrossing> crossing;
+    std::optional<CurveOverlap> overlap;
+};
+[[nodiscard]] LineIntersection intersectLines(const LineCurve& a, const LineCurve& b,
+                                              double tolerance);
 
 // REQ-015-06: the parameters, in order from t0 to t1, of points on the curve
 // whose chords stay within `sag` of it: a line gives its two ends, a polyline

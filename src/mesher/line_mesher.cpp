@@ -49,6 +49,10 @@ struct Piece
 // or a polyline of fewer than two vertices.
 std::vector<geom::LineCurve> linesOf(const geom::Entity& entity)
 {
+    // A line needs no curve to build (design §14, NFR-015-02).
+    if (const auto* line = std::get_if<geom::LineEntity>(&entity.shape)) {
+        return {geom::LineCurve(line->start, line->end)};
+    }
     const auto* polyline = std::get_if<geom::PolylineEntity>(&entity.shape);
     if (polyline != nullptr && polyline->vertices.size() < 2) {
         return {};
@@ -436,22 +440,22 @@ tl::expected<LineMeshResult, LineMeshError> meshLines(const geom::Drawing& drawi
             const std::size_t pj = live[static_cast<std::size_t>(j)];
             const Piece& first = pieces[pi];
             const Piece& second = pieces[pj];
-            // Design §5.5: the contact of 009 from the intersection of the
-            // two pieces. Two straight pieces meet at most once.
-            const geom::CurveIntersection meet =
-                geom::intersect(first.line, second.line, tolerance);
-            if (!meet.overlaps.empty()) {
-                const geom::Interval& on = meet.overlaps.front().first;
+            // Design §5.5, §14: the contact of 009 from the intersection of
+            // the two pieces, without allocating.
+            const geom::LineIntersection meet =
+                geom::intersectLines(first.line, second.line, tolerance);
+            if (meet.overlap) {
+                const geom::Interval& on = meet.overlap->first;
                 overlaps.overlaps.push_back({.first = (*entities)[first.entity]->id,
                                              .second = (*entities)[second.entity]->id,
                                              .from = first.at(on.t0),
                                              .to = first.at(on.t1)});
                 continue;
             }
-            if (meet.crossings.empty()) {
+            if (!meet.crossing) {
                 continue;
             }
-            const geom::CurveCrossing& crossing = meet.crossings.front();
+            const geom::CurveCrossing& crossing = *meet.crossing;
             if (!crossing.firstAtEnd && !crossing.secondAtEnd) {
                 // Interior to interior: a new node.
                 const auto c = static_cast<std::int32_t>(candidates.size());

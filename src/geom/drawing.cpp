@@ -255,6 +255,14 @@ std::vector<Vec3> verticesOf(const Entity& entity)
     if (const auto* point = std::get_if<PointEntity>(&entity.shape)) {
         return {point->position};
     }
+    // The extremities of a line and of a polyline are its points: no curve
+    // to build (design §14, NFR-015-02).
+    if (const auto* line = std::get_if<LineEntity>(&entity.shape)) {
+        return {line->start, line->end};
+    }
+    if (const auto* polyline = std::get_if<PolylineEntity>(&entity.shape)) {
+        return polyline->vertices;
+    }
     const std::unique_ptr<Curve> curve = curveOfEntity(entity);
     if (curve == nullptr) {
         // A polyline of fewer than two vertices.

@@ -12,6 +12,7 @@
 #include <limits>
 #include <memory>
 #include <numbers>
+#include <random>
 #include <stdexcept>
 #include <utility>
 #include <vector>
@@ -627,6 +628,69 @@ TEST_CASE("the intersection of two lines", "[geom][curve][intersection]")
                 placedLine(place, Vec3(1.0, 0.0, 0.0), Vec3(1.0, 0.0, 0.0)), base, tolerance);
             CHECK(found.crossings.size() == 1);
             checkCrossing(found, 0, place, 0.0, 0.25, Vec3(1.0, 0.0, 0.0), tolerance);
+        }
+    }
+}
+
+// T15a: REQ-015-04, NFR-015-02 — intersectLines gives what intersect gives,
+// bit for bit, on random pairs that cross, touch at their ends, make a T,
+// overlap, miss each other or are shorter than the tolerance.
+TEST_CASE("intersectLines is intersect for two lines", "[geom][curve][intersection]")
+{
+    const Placement place = GENERATE(from_range(placements()));
+    INFO("offset " << place.offset.transpose() << ", scale " << place.scale);
+    const double tolerance = toleranceOf(place.scale * 10.0);
+    std::mt19937 random(7);
+    std::uniform_real_distribution<double> coordinate(0.0, 4.0);
+    std::uniform_real_distribution<double> fraction(0.0, 1.0);
+    std::uniform_int_distribution<int> kind(0, 5);
+    const auto pointIn = [&] { return Vec3(coordinate(random), coordinate(random), 0.0); };
+    for (int k = 0; k < 2000; ++k) {
+        const Vec3 a = pointIn();
+        const Vec3 b = pointIn();
+        Vec3 c = pointIn();
+        Vec3 d = pointIn();
+        switch (kind(random)) {
+        case 0: // an end on an end
+            c = b;
+            break;
+        case 1: // an end on the interior: a T
+            c = a + fraction(random) * (b - a);
+            break;
+        case 2: // on the same line: an overlap or ends that touch
+            c = a + (fraction(random) * 1.5 - 0.25) * (b - a);
+            d = a + (fraction(random) * 1.5 - 0.25) * (b - a);
+            break;
+        case 3: // shorter than the tolerance
+            d = c + Vec3(0.1, 0.0, 0.0) * tolerance / place.scale;
+            break;
+        default: // anywhere: a crossing or nothing
+            break;
+        }
+        const Interval domain{.t0 = fraction(random), .t1 = 1.0 + fraction(random)};
+        const LineCurve first = placedLine(place, a, b, domain);
+        const LineCurve second = placedLine(place, c, d);
+        const CurveIntersection general = intersect(first, second, tolerance);
+        const auto lines = fem::geom::intersectLines(first, second, tolerance);
+        INFO("pair " << k);
+        REQUIRE(general.crossings.size() == (lines.crossing ? 1U : 0U));
+        REQUIRE(general.overlaps.size() == (lines.overlap ? 1U : 0U));
+        if (lines.crossing) {
+            const auto& g = general.crossings.front();
+            const auto& l = *lines.crossing;
+            CHECK(g.first == l.first);
+            CHECK(g.second == l.second);
+            CHECK(g.point == l.point);
+            CHECK(g.firstAtEnd == l.firstAtEnd);
+            CHECK(g.secondAtEnd == l.secondAtEnd);
+        }
+        if (lines.overlap) {
+            const auto& g = general.overlaps.front();
+            const auto& l = *lines.overlap;
+            CHECK(g.first.t0 == l.first.t0);
+            CHECK(g.first.t1 == l.first.t1);
+            CHECK(g.second.t0 == l.second.t0);
+            CHECK(g.second.t1 == l.second.t1);
         }
     }
 }

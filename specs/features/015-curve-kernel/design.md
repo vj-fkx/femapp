@@ -157,6 +157,15 @@ struct CurveIntersection
 };
 [[nodiscard]] CurveIntersection intersect(const Curve& a, const Curve& b, double tolerance);
 [[nodiscard]] CurveIntersection selfIntersections(const Curve& curve, double tolerance);
+// REQ-015-04, NFR-015-02 (§14): the meeting of two lines as intersect gives
+// it, without allocating: at most one point or one shared stretch.
+struct LineIntersection
+{
+    std::optional<CurveCrossing> crossing;
+    std::optional<CurveOverlap> overlap;
+};
+[[nodiscard]] LineIntersection intersectLines(const LineCurve& a, const LineCurve& b,
+                                              double tolerance);
 
 // REQ-015-05: the fractions of 009 (design 009 §5.5), now in geom.
 enum class Grading : std::uint8_t { TowardEnd, TowardBoth };
@@ -323,8 +332,8 @@ threads, pela ordenação final (design 009 §5.2).
   Uma polilinha dá um `Piece` por trecho, como hoje, com o `LineCurve` do
   trecho. O passo 2 troca:
   - a `SegmentBvh` pelo `BoxTree`;
-  - o `classify` pelo `intersect` dos dois trechos, cujo resultado se traduz
-    de volta para a tabela da §5.2;
+  - o `classify` pelo `intersectLines` dos dois trechos (§14), cujo
+    resultado se traduz de volta para a tabela da §5.2;
   - o `interiorParameter` dos pontos sobre linhas pelo `closestPoint`, com a
     mesma regra de interior.
 
@@ -457,3 +466,33 @@ Proposta:
   para o caminho rápido.
 - As entidades de hoje (`curveOf`) usam os parâmetros padrão, então nada
   muda para a reta e a polilinha do desenho.
+
+## 14. Ajuste após a T16 (aprovado em 2026-12-04)
+
+A primeira medição da T16 deu o `meshLines` em 1,295 s, contra 0,634 s antes
+da feature (+104%), e a NFR-015-02 aceita no máximo 10%. A causa é o
+`intersect` geral nos 2,49 milhões de pares de trechos: cada chamada monta
+dois vetores de pedaços e passa pelo `finish`, que aloca o resultado. Um
+experimento sem esses vetores, com o resultado montado direto, baixou para
+0,87 s.
+
+Ajuste:
+- O `geom` ganha `intersectLines(a, b, tolerance)` (§4), que não aloca e
+  devolve no máximo um ponto ou um trecho comum, com os mesmos valores do
+  `intersect` para duas retas, bit a bit.
+- O `intersect` das retas e das polilinhas usa a mesma conta, peça por peça.
+  O `intersectLines` não testa antes as caixas das duas retas, como o
+  `intersect` faz. Caixas separadas por mais que a tolerância já dão "sem
+  contato" na conta, e o `meshLines` só pergunta pelos pares cujas caixas se
+  encontram.
+- Nas pontas que se tocam, o caso de mais de um milhão de pares da malha de
+  teste, o par de pontas sai direto dos quatro pontos, e as marcas de ponta
+  saem sem calcular comprimentos.
+- O `verticesOf` e o `linesOf` da malha leem os pontos de uma reta e de uma
+  polilinha direto da entidade, sem montar a curva. O resultado é o mesmo.
+- O `meshLines` chama o `intersectLines` (§5.5).
+- O nome é outro, e não uma sobrecarga de `intersect`, porque as chamadas de
+  hoje com duas `LineCurve` passariam para a sobrecarga, que devolve outro
+  tipo.
+
+A tarefa nova é a T15a, antes da T16.

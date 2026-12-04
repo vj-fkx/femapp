@@ -217,6 +217,13 @@ add_executable(bench_drafting perf/bench_drafting.cpp)
 target_link_libraries(bench_drafting PRIVATE fem::geom)
 femapp_set_warnings(bench_drafting)
 
+# Feature 015 (T16): the curve algorithms on the test circles, for reference;
+# run by hand on a Release build.
+add_executable(bench_curves perf/bench_curves.cpp)
+target_include_directories(bench_curves PRIVATE unit/geom)
+target_link_libraries(bench_curves PRIVATE fem::geom)
+femapp_set_warnings(bench_curves)
+
 # NFR-006-01 to 03: kernel benchmark, run by hand on a Release build.
 add_executable(bench_kernel perf/bench_kernel.cpp)
 target_include_directories(bench_kernel PRIVATE unit/core)

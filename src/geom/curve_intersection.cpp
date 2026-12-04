@@ -4,6 +4,7 @@
 #include <fem/geom/curve_algorithms.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <limits>
@@ -40,12 +41,16 @@ struct Piece
     [[nodiscard]] Vec3 point(double u) const { return u == 1.0 ? b : a + u * (b - a); }
 };
 
+Piece pieceOfLine(const LineCurve& line)
+{
+    const Interval d = line.domain();
+    return {.a = line.start(), .b = line.end(), .t0 = d.t0, .t1 = d.t1};
+}
+
 std::vector<Piece> piecesOf(const Curve& curve)
 {
     if (curve.kind() == CurveKind::Line) {
-        const auto& line = static_cast<const LineCurve&>(curve);
-        const Interval d = line.domain();
-        return {{.a = line.start(), .b = line.end(), .t0 = d.t0, .t1 = d.t1}};
+        return {pieceOfLine(static_cast<const LineCurve&>(curve))};
     }
     const auto& polyline = static_cast<const PolylineCurve&>(curve);
     const std::span<const double> p = polyline.parameters();
@@ -63,26 +68,23 @@ Box boxOf(const Piece& piece, double tolerance)
     return grown({.min = piece.a.cwiseMin(piece.b), .max = piece.a.cwiseMax(piece.b)}, tolerance);
 }
 
-void addCrossing(std::vector<CurveCrossing>& out, double first, double second, const Vec3& point)
+CurveCrossing crossingAt(double first, double second, const Vec3& point)
 {
-    out.push_back({.first = first, .second = second, .point = point});
+    return {.first = first, .second = second, .point = point};
 }
 
 // A piece no longer than the tolerance is a point (design §7).
-void intersectPoint(const Piece& point, const Piece& other, bool pointFirst, double tolerance,
-                    std::vector<CurveCrossing>& out)
+std::optional<CurveCrossing> intersectPoint(const Piece& point, const Piece& other, bool pointFirst,
+                                            double tolerance)
 {
     const double u = other.project(point.a);
     const Vec3 on = other.point(u);
     if ((on - point.a).norm() > tolerance) {
-        return;
+        return std::nullopt;
     }
     const Vec3 middle = 0.5 * (point.a + on);
-    if (pointFirst) {
-        addCrossing(out, point.t0, other.at(u), middle);
-    } else {
-        addCrossing(out, other.at(u), point.t0, middle);
-    }
+    return pointFirst ? crossingAt(point.t0, other.at(u), middle)
+                      : crossingAt(other.at(u), point.t0, middle);
 }
 
 // The parameter (0 or 1) of the end of the piece nearer to p.
@@ -91,45 +93,47 @@ double nearerEnd(const Piece& piece, const Vec3& p)
     return (p - piece.a).squaredNorm() <= (p - piece.b).squaredNorm() ? 0.0 : 1.0;
 }
 
-// Design §5.2: the contact of 009 as crossings and overlaps.
-void intersectPieces(const Piece& p, const Piece& q, double tolerance,
-                     std::vector<CurveCrossing>& crossings, std::vector<CurveOverlap>& overlaps)
+// Design §5.2: the contact of 009 as a crossing or an overlap, the ends not
+// yet marked.
+LineIntersection intersectPieces(const Piece& p, const Piece& q, double tolerance)
 {
     const bool pShort = (p.b - p.a).norm() <= tolerance;
     const bool qShort = (q.b - q.a).norm() <= tolerance;
     if (pShort) {
-        intersectPoint(p, q, true, tolerance, crossings);
-        return;
+        return {.crossing = intersectPoint(p, q, true, tolerance), .overlap = std::nullopt};
     }
     if (qShort) {
-        intersectPoint(q, p, false, tolerance, crossings);
-        return;
+        return {.crossing = intersectPoint(q, p, false, tolerance), .overlap = std::nullopt};
     }
     const detail::Contact contact = detail::classify(p.a, p.b, q.a, q.b, tolerance);
     switch (contact.kind) {
     case detail::ContactKind::None:
-        return;
+        return {};
     case detail::ContactKind::Crossing:
-        addCrossing(crossings, p.at(*contact.splitFirst), q.at(*contact.splitSecond),
-                    contact.position);
-        return;
+        return {.crossing = crossingAt(p.at(*contact.splitFirst), q.at(*contact.splitSecond),
+                                       contact.position),
+                .overlap = std::nullopt};
     case detail::ContactKind::TJoint:
         if (contact.splitFirst) {
-            addCrossing(crossings, p.at(*contact.splitFirst), q.at(nearerEnd(q, contact.position)),
-                        contact.position);
-        } else {
-            addCrossing(crossings, p.at(nearerEnd(p, contact.position)), q.at(*contact.splitSecond),
-                        contact.position);
+            return {.crossing = crossingAt(p.at(*contact.splitFirst),
+                                           q.at(nearerEnd(q, contact.position)), contact.position),
+                    .overlap = std::nullopt};
         }
-        return;
+        return {.crossing = crossingAt(p.at(nearerEnd(p, contact.position)),
+                                       q.at(*contact.splitSecond), contact.position),
+                .overlap = std::nullopt};
     case detail::ContactKind::Ends: {
-        // The pair of ends that touch.
-        double bu = 0.0;
-        double bv = 0.0;
-        double least = (p.a - q.a).norm();
-        for (const double u : {0.0, 1.0}) {
-            for (const double v : {0.0, 1.0}) {
-                const double distance = (p.point(u) - q.point(v)).norm();
+        // The pair of ends that touch: the nearest, the first pair in the
+        // order a-a, a-b, b-a, b-b on a tie. Straight on the ends, for the
+        // mesher's many joints (design §14).
+        const std::array<const Vec3*, 2> pEnds{&p.a, &p.b};
+        const std::array<const Vec3*, 2> qEnds{&q.a, &q.b};
+        std::size_t bu = 0;
+        std::size_t bv = 0;
+        double least = (p.a - q.a).squaredNorm();
+        for (std::size_t u = 0; u < 2; ++u) {
+            for (std::size_t v = 0; v < 2; ++v) {
+                const double distance = (*pEnds[u] - *qEnds[v]).squaredNorm();
                 if (distance < least) {
                     least = distance;
                     bu = u;
@@ -137,19 +141,34 @@ void intersectPieces(const Piece& p, const Piece& q, double tolerance,
                 }
             }
         }
-        addCrossing(crossings, p.at(bu), q.at(bv), 0.5 * (p.point(bu) + q.point(bv)));
-        return;
+        return {.crossing = crossingAt(bu == 0 ? p.t0 : p.t1, bv == 0 ? q.t0 : q.t1,
+                                       0.5 * (*pEnds[bu] + *qEnds[bv])),
+                .overlap = std::nullopt};
     }
     case detail::ContactKind::Overlap: {
         const double pFrom = p.project(contact.from);
         const double pTo = p.project(contact.to);
         const double qFrom = q.project(contact.from);
         const double qTo = q.project(contact.to);
-        overlaps.push_back(
-            {.first = {.t0 = p.at(std::min(pFrom, pTo)), .t1 = p.at(std::max(pFrom, pTo))},
-             .second = {.t0 = q.at(std::min(qFrom, qTo)), .t1 = q.at(std::max(qFrom, qTo))}});
-        return;
+        return {
+            .crossing = std::nullopt,
+            .overlap = CurveOverlap{
+                .first = {.t0 = p.at(std::min(pFrom, pTo)), .t1 = p.at(std::max(pFrom, pTo))},
+                .second = {.t0 = q.at(std::min(qFrom, qTo)), .t1 = q.at(std::max(qFrom, qTo))}}};
     }
+    }
+    return {};
+}
+
+// Appends what intersectPieces found.
+void collect(const LineIntersection& found, std::vector<CurveCrossing>& crossings,
+             std::vector<CurveOverlap>& overlaps)
+{
+    if (found.crossing) {
+        crossings.push_back(*found.crossing);
+    }
+    if (found.overlap) {
+        overlaps.push_back(*found.overlap);
     }
 }
 
@@ -194,6 +213,10 @@ bool onOverlap(const Curve& a, const CurveCrossing& c, const CurveOverlap& o, do
 bool atEnd(const Curve& curve, double t, double tolerance)
 {
     const Interval d = curve.domain();
+    // An end itself needs no length (it would be 0).
+    if (t <= d.t0 || d.t1 <= t) {
+        return true;
+    }
     return length(curve, d.t0, t) <= tolerance || length(curve, t, d.t1) <= tolerance;
 }
 
@@ -507,7 +530,7 @@ CurveIntersection straightSelfIntersections(const Curve& curve, double tolerance
                 continue;
             }
             std::vector<CurveCrossing> found;
-            intersectPieces(pieces[i], pieces[j], tolerance, found, shared);
+            collect(intersectPieces(pieces[i], pieces[j], tolerance), found, shared);
             const bool next = neighbours(i, j, n, curve.closed());
             // The end that neighbours share is no crossing (design §5.3).
             const Vec3& common = j == i + 1 ? pieces[i].b : pieces[i].a;
@@ -572,11 +595,31 @@ CurveIntersection intersect(const Curve& a, const Curve& b, double tolerance)
         const Box box = boxOf(p, tolerance);
         for (const Piece& q : second) {
             if (overlaps(box, boxOf(q, 0.0))) {
-                intersectPieces(p, q, tolerance, crossings, shared);
+                collect(intersectPieces(p, q, tolerance), crossings, shared);
             }
         }
     }
     return finish(a, b, std::move(crossings), std::move(shared), tolerance);
+}
+
+// Design §14: what intersect gives for two lines (finish with one crossing
+// or one overlap), without allocating.
+LineIntersection intersectLines(const LineCurve& a, const LineCurve& b, double tolerance)
+{
+    // No test of the boxes, unlike intersect: pieces whose boxes are apart
+    // are farther apart than the tolerance, which the contact finds anyway,
+    // and the mesher only asks for pairs whose boxes meet.
+    const Piece p = pieceOfLine(a);
+    const Piece q = pieceOfLine(b);
+    LineIntersection found = intersectPieces(p, q, tolerance);
+    if (found.crossing) {
+        // atEnd, the ends themselves (most of the mesher's contacts) without
+        // its virtual calls.
+        CurveCrossing& c = *found.crossing;
+        c.firstAtEnd = c.first == p.t0 || c.first == p.t1 || atEnd(a, c.first, tolerance);
+        c.secondAtEnd = c.second == q.t0 || c.second == q.t1 || atEnd(b, c.second, tolerance);
+    }
+    return found;
 }
 
 CurveIntersection selfIntersections(const Curve& curve, double tolerance)

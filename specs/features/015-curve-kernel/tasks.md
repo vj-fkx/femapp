@@ -332,7 +332,30 @@ Regras:
   Feito em 2026-12-04: o teste `check_no_occt_in_public_headers` recusa um
   `#include` de `*.hxx` ou de `opencascade/...`; passa nos 8 headers de hoje e
   acusou as duas linhas de um header de mentira, fora do repositório.
-- [ ] **T16** As medições:
+- [x] **T15a** O `intersectLines` (design §14): a interseção de duas retas sem
+  alocar, com o mesmo resultado do `intersect`; o `intersect` das retas e das
+  polilinhas usa a mesma conta, e o `meshLines` passa a chamá-lo. Teste: o
+  `intersectLines` igual ao `intersect`, bit a bit, em pares de retas
+  aleatórios que se cruzam, se tocam nas pontas, em T e se sobrepõem, com as
+  posições de teste. As impressões digitais da 009 continuam iguais.
+
+  Arquivos: `src/geom/include/fem/geom/curve_algorithms.hpp`,
+  `src/geom/curve_intersection.cpp`, `src/mesher/line_mesher.cpp`,
+  `tests/unit/geom/test_curve_algorithms.cpp`. Cobre: 04, 13, N02.
+
+  Feito em 2026-12-04, conforme o design §14:
+  - o `intersectLines` não testa antes as caixas;
+  - nas pontas que se tocam, o par sai direto dos quatro pontos, e as marcas
+    de ponta saem sem calcular comprimentos;
+  - o `verticesOf` e o `linesOf` leem direto a reta e a polilinha.
+
+  O teste compara os dois em 2.000 pares aleatórios por posição, e eles
+  batem bit a bit. As impressões digitais continuam iguais.
+
+  Medição por commit (`bench_line_mesh`): a T12 custava uns 30 ms, e a T14
+  uns 650 ms, quase todos no laço dos 2,49 milhões de pares, que tem 1,06
+  milhão de pontas que se tocam. O `meshLines` foi de 1,295 s para 0,682 s.
+- [x] **T16** As medições:
   - `bench_drafting` e `bench_line_mesh` em Release, o melhor de três, na
     mesma sessão que repete a medição de antes (T01);
   - `bench_curves` (novo, fora do ctest): comprimento, ponto mais próximo e
@@ -342,6 +365,24 @@ Regras:
 
   Arquivos: `tests/perf/bench_curves.cpp`, `tests/CMakeLists.txt`.
   Cobre: N01, N02.
+
+  Feito em 2026-12-04: Release, MSVC, Windows 11, o melhor de três. As duas
+  versões rodaram alternadas na mesma sessão: a base 50bdcb5, numa worktree
+  em `build/before`, e esta.
+
+  | Benchmark | Medida | Antes | Depois |
+  |-----------|--------|-------|--------|
+  | `bench_drafting` (100 mil trechos) | snap por movimento do mouse | 2,59 ms | 2,94 ms (limite: 5 ms) |
+  | | primeira busca (monta o cache) | 23,1 ms | 54,4 ms |
+  | `bench_line_mesh` (101.817 trechos) | `meshLines` | 0,629 s | 0,682 s (+8,4%; limite: +10% e 2 s) |
+  | | árvore / pares | 0,059 s / 0,087 s | 0,068 s / 0,085 s |
+  | `bench_curves` (10 mil pares de círculos) | comprimento | — | 1,01 µs cada |
+  | | ponto mais próximo | — | 13,7 µs cada |
+  | | interseção (13.890 pontos) | — | 80,7 µs cada |
+
+  A primeira medição, antes da T15a, deu a malha em 1,295 s (+104%), e
+  isso levou ao design §14. A primeira busca do snap ficou mais lenta, mas
+  nenhuma NFR cobre esse tempo: ela só acontece quando o desenho muda.
 - [ ] **T17** [P] A cobertura de `geom` no CI: o passo "Coverage of geom", com
   o mínimo de 80% de linhas, como o do `mesher`.
 
@@ -368,7 +409,7 @@ Regras:
 | REQ-015-01 | T05 | `test_curve.cpp` |
 | REQ-015-02 | T06 | `test_curve_algorithms.cpp` (comprimento) |
 | REQ-015-03 | T08 | `test_curve_algorithms.cpp` (ponto mais próximo) |
-| REQ-015-04 | T02, T09, T10 | `test_segment_contact.cpp`, `test_curve_algorithms.cpp` (interseção) |
+| REQ-015-04 | T02, T09, T10, T15a | `test_segment_contact.cpp`, `test_curve_algorithms.cpp` (interseção) |
 | REQ-015-05 | T04, T11 | `test_curve_algorithms.cpp` (frações, divisão) |
 | REQ-015-06 | T07 | `test_curve_algorithms.cpp` (aproximação) |
 | REQ-015-07 | T05 | `test_curve.cpp` (pedaço) |
@@ -382,6 +423,6 @@ Regras:
 | REQ-015-15 | T02, T08, T09, T10, T13, T14 | `test_curve_algorithms.cpp`, `test_point_resolver.cpp`, `test_segment_contact.cpp` |
 | REQ-015-16 | T15, T18 | `check_no_occt_in_public_headers`, `check_no_qt_includes` |
 | NFR-015-01 | T01, T16 | `bench_drafting` |
-| NFR-015-02 | T01, T16 | `bench_line_mesh` |
+| NFR-015-02 | T01, T15a, T16 | `bench_line_mesh` |
 | NFR-015-03 | T05 a T11 | `test_curves.hpp`, `test_curve_algorithms.cpp` |
 | NFR-015-04 | T17 | CI, passo "Coverage of geom" |
