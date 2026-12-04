@@ -134,7 +134,7 @@ Regras:
   de uma polilinha é aberto. A `parameters()` da polilinha foi acrescentada
   para os testes e os algoritmos. O ctest passou inteiro, e o clang-tidy
   não acusou nada.
-- [ ] **T06** Comprimento e parâmetro por comprimento:
+- [x] **T06** Comprimento e parâmetro por comprimento:
   - o caminho rápido das retas e das polilinhas;
   - Gauss–Kronrod 7-15 adaptativo entre os `breaks`;
   - Newton com bissecção no parâmetro por comprimento.
@@ -147,6 +147,12 @@ Regras:
 
   Arquivos: `src/geom/curve_length.cpp`, `curve_algorithms.hpp`,
   `test_curve_algorithms.cpp`. Cobre: 02, N03.
+
+  Feito em 2026-12-03. Os parâmetros são limitados ao domínio, [b, a] tem o
+  comprimento de [a, b], e o `parameterAtLength` dá o menor t quando a curva
+  fica parada (vértices repetidos de uma polilinha). A lemniscata, sem
+  fórmula fechada, é conferida pela simetria. O ctest passou inteiro (697),
+  e o clang-tidy não acusou nada.
 - [ ] **T07** [P] A aproximação poligonal:
   - a reta dá as pontas, e a polilinha os vértices;
   - o caso geral parte de 4 passos por intervalo, que se dividem pela flecha

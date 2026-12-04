@@ -24,6 +24,7 @@ femapp_add_module(geom
         commands.cpp
         curve.cpp
         curve_division.cpp
+        curve_length.cpp
         drawing.cpp
         kernel_check.cpp
         point_resolver.cpp

@@ -1,3 +1,5 @@
+#include "test_curves.hpp"
+
 #include <fem/geom/curve_algorithms.hpp>
 
 #include <catch2/catch_test_macros.hpp>
@@ -5,6 +7,7 @@
 #include <cmath>
 #include <cstddef>
 #include <limits>
+#include <numbers>
 #include <stdexcept>
 #include <vector>
 
@@ -103,5 +106,162 @@ TEST_CASE("graded fractions refuse invalid divisions", "[geom][curve][division]"
     for (const double ratio : {0.0, -1.0, std::numeric_limits<double>::infinity(),
                                std::numeric_limits<double>::quiet_NaN()}) {
         CHECK_THROWS_AS(gradedFractions(3, ratio, Grading::TowardBoth), std::invalid_argument);
+    }
+}
+
+namespace {
+
+using fem::geom::Curve;
+using fem::geom::Interval;
+using fem::geom::length;
+using fem::geom::LineCurve;
+using fem::geom::parameterAtLength;
+using fem::geom::PolylineCurve;
+using fem::geom::Vec3;
+
+bool relativelyClose(double value, double exact, double tolerance)
+{
+    return std::abs(value - exact) <= tolerance * std::abs(exact);
+}
+
+// The arc length of the parabola (t, t^2) from 0 to x.
+double parabolaArc(double x)
+{
+    return 0.5 * x * std::sqrt(1.0 + 4.0 * x * x) + 0.25 * std::asinh(2.0 * x);
+}
+
+// REQ-015-02: the parameter at a length and back, from a, for a few lengths.
+void checkRoundTrip(const Curve& curve, double a, double tolerance)
+{
+    const double total = length(curve, a, curve.domain().t1);
+    for (const double f : {0.0, 0.1, 0.25, 0.5, 0.7, 0.9, 1.0}) {
+        const double s = f * total;
+        const double t = parameterAtLength(curve, a, s);
+        INFO("fraction " << f << ", t " << t);
+        CHECK(std::abs(length(curve, a, t) - s) <= tolerance * total);
+    }
+}
+
+} // namespace
+
+// T06: REQ-015-02 — the lines are exact.
+TEST_CASE("the length of a line", "[geom][curve][length]")
+{
+    const LineCurve line(Vec3(1.0, -2.0, 0.5), Vec3(4.0, 2.0, 12.5), {.t0 = 2.0, .t1 = 5.0});
+    const double full = 13.0; // 3, 4, 12
+    CHECK(length(line) == full);
+    CHECK(relativelyClose(length(line, 2.6, 4.1), full * 0.5, 1e-15));
+    CHECK(relativelyClose(length(line, 4.1, 2.6), full * 0.5, 1e-15));
+    // Clamped to the domain.
+    CHECK(length(line, -10.0, 10.0) == full);
+    CHECK(length(line, 3.0, 3.0) == 0.0);
+
+    CHECK(parameterAtLength(line, 2.0, 0.0) == 2.0);
+    CHECK(parameterAtLength(line, 2.0, full) == 5.0);
+    CHECK(parameterAtLength(line, 2.0, 2.0 * full) == 5.0);
+    CHECK(parameterAtLength(line, 3.5, -1.0) == 3.5);
+    CHECK(relativelyClose(parameterAtLength(line, 2.0, full / 3.0), 3.0, 1e-15));
+    CHECK(relativelyClose(parameterAtLength(line, 3.5, full / 6.0), 4.0, 1e-15));
+    checkRoundTrip(line, 2.3, 1e-15);
+
+    // A line of no length.
+    const LineCurve point(Vec3(1.0, 1.0, 1.0), Vec3(1.0, 1.0, 1.0));
+    CHECK(length(point) == 0.0);
+    CHECK(parameterAtLength(point, 0.25, 1.0) == 0.25);
+}
+
+// T06: REQ-015-02 — a polyline is the sum of the distances of its pieces.
+TEST_CASE("the length of a polyline", "[geom][curve][length]")
+{
+    // Pieces of 5, 1 (zero length in between) and 13.
+    const std::vector<Vec3> vertices{Vec3(0.0, 0.0, 0.0), Vec3(3.0, 4.0, 0.0), Vec3(3.0, 4.0, 0.0),
+                                     Vec3(3.0, 4.0, 1.0), Vec3(6.0, 8.0, 13.0)};
+    const PolylineCurve open(vertices, false);
+    CHECK(length(open) == 19.0);
+    CHECK(relativelyClose(length(open, 0.5, 3.5), 2.5 + 1.0 + 6.5, 1e-15));
+    CHECK(relativelyClose(length(open, 1.0, 3.0), 1.0, 1e-15));
+    // The vertices at their lengths; where a piece has no length, the
+    // smallest parameter.
+    CHECK(parameterAtLength(open, 0.0, 5.0) == 1.0);
+    CHECK(parameterAtLength(open, 0.0, 6.0) == 3.0);
+    CHECK(relativelyClose(parameterAtLength(open, 0.0, 2.5), 0.5, 1e-15));
+    CHECK(relativelyClose(parameterAtLength(open, 0.5, 4.0), 3.0 + 0.5 / 13.0, 1e-15));
+    CHECK(parameterAtLength(open, 0.0, 100.0) == 4.0);
+    checkRoundTrip(open, 0.0, 1e-15);
+    checkRoundTrip(open, 1.7, 1e-15);
+
+    // Closed: the last piece back to the first vertex.
+    const PolylineCurve square(
+        {Vec3(0.0, 0.0, 0.0), Vec3(2.0, 0.0, 0.0), Vec3(2.0, 2.0, 0.0), Vec3(0.0, 2.0, 0.0)}, true);
+    CHECK(length(square) == 8.0);
+    CHECK(relativelyClose(length(square, 3.5, 4.0), 1.0, 1e-15));
+    CHECK(relativelyClose(parameterAtLength(square, 1.0, 5.0), 3.5, 1e-15));
+
+    // A piece keeps the parameters and the lengths of the original.
+    const auto piece = open.piece(0.5, 3.5);
+    CHECK(relativelyClose(length(*piece), 10.0, 1e-15));
+    CHECK(relativelyClose(length(*piece, 1.0, 3.5), length(open, 1.0, 3.5), 1e-15));
+    CHECK(relativelyClose(parameterAtLength(*piece, 0.5, 4.0), parameterAtLength(open, 0.5, 4.0),
+                          1e-15));
+}
+
+// T06: REQ-015-02, NFR-015-03 — the general path against the exact lengths.
+TEST_CASE("the length of the test curves", "[geom][curve][length]")
+{
+    using fem::geom::test::Circle;
+    using fem::geom::test::Gerono;
+    using fem::geom::test::Helix;
+    using fem::geom::test::Parabola;
+    constexpr double kPi = std::numbers::pi;
+
+    SECTION("circle")
+    {
+        const Circle circle(Vec3(3.0, -1.0, 2.0), 2.5);
+        CHECK(relativelyClose(length(circle), 2.0 * kPi * 2.5, 1e-10));
+        CHECK(relativelyClose(length(circle, 0.3, 2.1), 2.5 * 1.8, 1e-10));
+        const auto piece = circle.piece(1.0, 5.0);
+        CHECK(relativelyClose(length(*piece), 2.5 * 4.0, 1e-10));
+        CHECK(relativelyClose(length(*piece, 0.0, 2.0), 2.5 * 1.0, 1e-10));
+        // The parameter at a length is a + s / r.
+        CHECK(std::abs(parameterAtLength(circle, 0.5, 2.5 * 3.0) - 3.5) <= 1e-10);
+        CHECK(std::abs(parameterAtLength(*piece, 2.0, 2.5 * 2.5) - 4.5) <= 1e-10);
+        checkRoundTrip(circle, 0.0, 1e-10);
+        checkRoundTrip(*piece, 1.5, 1e-10);
+    }
+    SECTION("helix")
+    {
+        const double r = 1.5;
+        const double c = 0.4;
+        const Helix helix(r, c, {.t0 = -kPi, .t1 = 3.0 * kPi});
+        const double perTurn = 2.0 * kPi * std::sqrt(r * r + c * c);
+        CHECK(relativelyClose(length(helix), 2.0 * perTurn, 1e-10));
+        CHECK(relativelyClose(length(helix, 0.0, 2.0 * kPi), perTurn, 1e-10));
+        const auto piece = helix.piece(0.2, 1.3);
+        CHECK(relativelyClose(length(*piece), 1.1 * std::sqrt(r * r + c * c), 1e-10));
+        checkRoundTrip(helix, -kPi, 1e-10);
+        checkRoundTrip(*piece, 0.4, 1e-10);
+    }
+    SECTION("parabola")
+    {
+        const Parabola parabola({.t0 = -1.0, .t1 = 2.0});
+        CHECK(relativelyClose(length(parabola), parabolaArc(2.0) - parabolaArc(-1.0), 1e-10));
+        CHECK(relativelyClose(length(parabola, -0.5, 1.5), parabolaArc(1.5) - parabolaArc(-0.5),
+                              1e-10));
+        const auto piece = parabola.piece(0.25, 1.75);
+        CHECK(relativelyClose(length(*piece), parabolaArc(1.75) - parabolaArc(0.25), 1e-10));
+        // The t at the length to x = 1 from x = 0 is 1.
+        CHECK(std::abs(parameterAtLength(parabola, 0.0, parabolaArc(1.0)) - 1.0) <= 1e-10);
+        checkRoundTrip(parabola, -1.0, 1e-10);
+        checkRoundTrip(*piece, 0.25, 1e-10);
+    }
+    SECTION("lemniscate")
+    {
+        // No closed form: the symmetry halves it, and it crosses itself.
+        const Gerono gerono;
+        const double total = length(gerono);
+        CHECK(relativelyClose(length(gerono, 0.0, kPi), 0.5 * total, 1e-10));
+        CHECK(relativelyClose(length(gerono, 0.0, 0.5 * kPi), 0.25 * total, 1e-10));
+        checkRoundTrip(gerono, 0.0, 1e-10);
+        checkRoundTrip(gerono, 1.0, 1e-10);
     }
 }

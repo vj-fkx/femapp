@@ -2,10 +2,23 @@
 
 // Feature 015 (design §4, §5.3): the algorithms on the curves of a drawing.
 
+#include <fem/geom/curve.hpp>
+
 #include <cstdint>
 #include <vector>
 
 namespace fem::geom {
+
+// REQ-015-02: the length of the curve over its domain, and over [a, b]. The
+// parameters are clamped to the domain, and [b, a] has the length of [a, b].
+// Exact on the lines and the polylines (the distances between the points);
+// within 1e-10 relative elsewhere (design §5.3).
+[[nodiscard]] double length(const Curve& curve);
+[[nodiscard]] double length(const Curve& curve, double a, double b);
+// REQ-015-02: the t with length(curve, a, t) = s, a clamped to the domain and
+// s to [0, length(curve, a, domain.t1)]; the smallest such t where the curve
+// stays put.
+[[nodiscard]] double parameterAtLength(const Curve& curve, double a, double s);
 
 // REQ-015-05 (REQ-009-06): where a geometric grading makes the divisions
 // grow.
