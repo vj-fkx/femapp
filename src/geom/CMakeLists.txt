@@ -23,6 +23,7 @@ femapp_add_module(geom
         command_input.cpp
         commands.cpp
         curve.cpp
+        curve_closest.cpp
         curve_division.cpp
         curve_length.cpp
         drawing.cpp

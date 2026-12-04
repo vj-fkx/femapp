@@ -13,6 +13,7 @@
 #include <numbers>
 #include <stdexcept>
 #include <utility>
+#include <vector>
 
 namespace fem::geom::test {
 
@@ -155,6 +156,45 @@ public:
     {
         return {.min = Vec3(-1.0, -0.5, 0.0), .max = Vec3(1.0, 0.5, 0.0)};
     }
+};
+
+// Another curve moved and scaled: offset + scale C(t), scale > 0, for the
+// curves far from the origin and at other scales (REQ-015-15).
+class Moved final : public Curve
+{
+public:
+    Moved(std::shared_ptr<const Curve> inner, Vec3 offset, double scale)
+        : m_inner(std::move(inner))
+        , m_offset(std::move(offset))
+        , m_scale(scale)
+    {}
+    [[nodiscard]] Vec3 map(const Vec3& x) const { return m_offset + m_scale * x; }
+
+    [[nodiscard]] CurveKind kind() const noexcept override { return CurveKind::Other; }
+    [[nodiscard]] Interval domain() const noexcept override { return m_inner->domain(); }
+    [[nodiscard]] bool closed() const noexcept override { return m_inner->closed(); }
+    [[nodiscard]] Vec3 point(double t) const override { return map(m_inner->point(t)); }
+    [[nodiscard]] CurveDerivatives derivatives(double t) const override
+    {
+        const CurveDerivatives d = m_inner->derivatives(t);
+        return {.point = map(d.point), .first = m_scale * d.first, .second = m_scale * d.second};
+    }
+    [[nodiscard]] Box box() const override
+    {
+        const Box b = m_inner->box();
+        return {.min = map(b.min), .max = map(b.max)};
+    }
+    [[nodiscard]] std::vector<double> breaks() const override { return m_inner->breaks(); }
+    [[nodiscard]] std::unique_ptr<Curve> piece(double a, double b) const override
+    {
+        return std::make_unique<Moved>(std::shared_ptr<const Curve>(m_inner->piece(a, b)), m_offset,
+                                       m_scale);
+    }
+
+private:
+    std::shared_ptr<const Curve> m_inner;
+    Vec3 m_offset;
+    double m_scale;
 };
 
 } // namespace fem::geom::test

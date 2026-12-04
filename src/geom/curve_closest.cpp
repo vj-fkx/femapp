@@ -1,0 +1,172 @@
+#include <fem/geom/curve_algorithms.hpp>
+
+#include <algorithm>
+#include <cmath>
+#include <cstddef>
+#include <limits>
+#include <span>
+#include <vector>
+
+// Feature 015 (design §5.2, §5.3): the point of a curve closest to a point
+// (REQ-015-03).
+
+namespace fem::geom {
+
+namespace {
+
+constexpr int kMaxNewtonSteps = 50;
+// Design §5.3: the sag of the approximation, as a part of the diagonal of the
+// box of the curve.
+constexpr double kRelativeSag = 1e-3;
+
+// The projection of p on the segment from a to b, relative to a: u in [0, 1].
+double segmentParameter(const Vec3& p, const Vec3& a, const Vec3& b)
+{
+    const Vec3 d = b - a;
+    const double squared = d.squaredNorm();
+    return squared > 0.0 ? std::clamp((p - a).dot(d) / squared, 0.0, 1.0) : 0.0;
+}
+
+// Keeps the candidates and gives the smallest t among those within the
+// tolerance of the least distance.
+class Candidates
+{
+public:
+    void add(double t, const Vec3& point, const Vec3& p)
+    {
+        m_all.push_back({.t = t, .point = point, .distance = (point - p).norm()});
+    }
+
+    // There is always a candidate: an end of the curve or of a piece.
+    [[nodiscard]] CurveProjection best(double tolerance) const
+    {
+        const auto least = std::ranges::min_element(m_all, {}, &CurveProjection::distance);
+        CurveProjection best = *least;
+        for (const CurveProjection& c : m_all) {
+            if (c.distance <= least->distance + tolerance && c.t < best.t) {
+                best = c;
+            }
+        }
+        return best;
+    }
+
+private:
+    std::vector<CurveProjection> m_all;
+};
+
+CurveProjection lineClosest(const LineCurve& line, const Vec3& p)
+{
+    const Interval d = line.domain();
+    const double u = segmentParameter(p, line.start(), line.end());
+    const Vec3 point = u == 1.0 ? line.end() : line.start() + u * (line.end() - line.start());
+    return {.t = d.t0 + u * (d.t1 - d.t0), .point = point, .distance = (point - p).norm()};
+}
+
+CurveProjection polylineClosest(const PolylineCurve& polyline, const Vec3& p, double tolerance)
+{
+    const std::span<const double> parameters = polyline.parameters();
+    Candidates candidates;
+    for (std::size_t k = 0; k < polyline.pieceCount(); ++k) {
+        const CurveProjection local = lineClosest(polyline.pieceAt(k), p);
+        const double t0 = parameters[k];
+        const double t1 = parameters[k + 1];
+        // The ends of the piece keep the parameters of the vertices exactly.
+        const double t = local.t == 1.0 ? t1 : t0 + local.t * (t1 - t0);
+        candidates.add(t, local.point, p);
+    }
+    return candidates.best(tolerance);
+}
+
+// Design §5.3, step 3: Newton on f(t) = C'(t) . (C(t) - p), kept in the step;
+// the best t seen is kept. A t at an end of the step where the distance still
+// falls outside it is no minimum: the next step (or the break) has it, and it
+// would only blur the tie of REQ-015-03.
+void newtonInStep(const Curve& curve, const Vec3& p, double ta, double tb, double start,
+                  Candidates& candidates)
+{
+    double t = start;
+    double bestT = t;
+    double bestDistance = std::numeric_limits<double>::infinity();
+    Vec3 bestPoint = Vec3::Zero();
+    for (int step = 0; step < kMaxNewtonSteps; ++step) {
+        const CurveDerivatives d = curve.derivatives(t);
+        const Vec3 r = d.point - p;
+        const double distance = r.norm();
+        if (distance < bestDistance) {
+            bestDistance = distance;
+            bestT = t;
+            bestPoint = d.point;
+        }
+        const double f = d.first.dot(r);
+        const double slope = d.second.dot(r) + d.first.squaredNorm();
+        if (f == 0.0 || slope <= 0.0) {
+            break;
+        }
+        const double next = std::clamp(t - f / slope, ta, tb);
+        if (std::abs(next - t) <= 4.0 * std::numeric_limits<double>::epsilon() *
+                                      std::max({std::abs(t), std::abs(ta), std::abs(tb)})) {
+            break;
+        }
+        t = next;
+    }
+    const double f = curve.derivatives(bestT).first.dot(bestPoint - p);
+    if ((bestT == ta && f > 0.0) || (bestT == tb && f < 0.0)) {
+        return;
+    }
+    candidates.add(bestT, bestPoint, p);
+}
+
+CurveProjection generalClosest(const Curve& curve, const Vec3& p, double tolerance)
+{
+    Candidates candidates;
+    // Design §5.3, step 4: the ends of the curve, and its breaks, where the
+    // tangent may jump and Newton gives up at the end of a step.
+    for (const double t : curve.breaks()) {
+        candidates.add(t, curve.point(t), p);
+    }
+
+    const Box box = curve.box();
+    const double sag = kRelativeSag * (box.max - box.min).norm();
+    if (!(sag > 0.0) || !std::isfinite(sag)) {
+        return candidates.best(tolerance);
+    }
+    // Steps 1 and 2: the approximation and the bound by its chords.
+    const std::vector<double> t = tessellate(curve, sag);
+    std::vector<Vec3> points;
+    points.reserve(t.size());
+    for (const double tk : t) {
+        points.push_back(curve.point(tk));
+    }
+    std::vector<double> u(t.size() - 1);
+    std::vector<double> chord(t.size() - 1);
+    double bound = std::numeric_limits<double>::infinity();
+    for (std::size_t k = 0; k + 1 < t.size(); ++k) {
+        u[k] = segmentParameter(p, points[k], points[k + 1]);
+        chord[k] = (points[k] + u[k] * (points[k + 1] - points[k]) - p).norm();
+        bound = std::min(bound, chord[k]);
+    }
+    // Step 3: Newton in the steps whose chord is near enough.
+    for (std::size_t k = 0; k + 1 < t.size(); ++k) {
+        if (chord[k] <= bound + 2.0 * sag) {
+            newtonInStep(curve, p, t[k], t[k + 1], t[k] + u[k] * (t[k + 1] - t[k]), candidates);
+        }
+    }
+    return candidates.best(tolerance);
+}
+
+} // namespace
+
+CurveProjection closestPoint(const Curve& curve, const Vec3& p, double tolerance)
+{
+    switch (curve.kind()) {
+    case CurveKind::Line:
+        return lineClosest(static_cast<const LineCurve&>(curve), p);
+    case CurveKind::Polyline:
+        return polylineClosest(static_cast<const PolylineCurve&>(curve), p, tolerance);
+    case CurveKind::Other:
+        break;
+    }
+    return generalClosest(curve, p, tolerance);
+}
+
+} // namespace fem::geom

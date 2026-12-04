@@ -168,7 +168,7 @@ Regras:
   `std::invalid_argument`. A pior flecha medida ficou abaixo da pedida em
   todos os casos; a lemniscata é a mais justa (9,97e-7 para 1e-6). O ctest
   passou inteiro, e o clang-tidy não acusou nada.
-- [ ] **T08** O ponto mais próximo:
+- [x] **T08** O ponto mais próximo:
   - a projeção limitada nas retas e nas polilinhas;
   - o caso geral (design §5.3): a cota pela aproximação, Newton nos passos
     candidatos e as pontas;
@@ -181,6 +181,12 @@ Regras:
 
   Arquivos: `src/geom/curve_closest.cpp`, `test_curve_algorithms.cpp`.
   Cobre: 03, 15, N03.
+
+  Feito em 2026-12-03. Além das pontas, os `breaks` concorrem; um Newton
+  que para na borda do passo com a distância ainda caindo para fora não
+  concorre, para não decidir o empate. A curva de teste `Moved` (em
+  `test_curves.hpp`) leva as curvas para 1e6 e as escala. O ctest passou
+  inteiro, e o clang-tidy não acusou nada.
 - [ ] **T09** A interseção, o caminho rápido:
   - reta × reta pelo `classify` da T02, convertido para o `CurveIntersection`
     pela tabela do design §5.2;

@@ -8,6 +8,7 @@
 #include <cmath>
 #include <cstddef>
 #include <limits>
+#include <memory>
 #include <numbers>
 #include <stdexcept>
 #include <vector>
@@ -342,5 +343,158 @@ TEST_CASE("the polygonal approximation refuses an invalid sag", "[geom][curve][t
     for (const double sag : {0.0, -1.0, std::numeric_limits<double>::infinity(),
                              std::numeric_limits<double>::quiet_NaN()}) {
         CHECK_THROWS_AS(tessellate(line, sag), std::invalid_argument);
+    }
+}
+
+namespace {
+
+using fem::geom::closestPoint;
+using fem::geom::CurveProjection;
+
+// REQ-015-15: where the test scene goes, far from the origin and scaled.
+struct Placement
+{
+    Vec3 offset = Vec3::Zero();
+    double scale = 1.0;
+
+    [[nodiscard]] Vec3 map(const Vec3& x) const { return offset + scale * x; }
+};
+
+std::vector<Placement> placements()
+{
+    const Vec3 far(1e6, -1e6, 1e6);
+    return {{},
+            {.offset = far, .scale = 1.0},
+            {.offset = far, .scale = 1e3},
+            {.offset = far, .scale = 1e-3}};
+}
+
+// The tolerance of a drawing whose box has this diagonal (Drawing::tolerance).
+double toleranceOf(double diagonal)
+{
+    return 1e-9 * std::max(1.0, diagonal);
+}
+
+// The projection of p (in the frame of the scene) on the curve, against the
+// point and the distance expected in that frame.
+void checkClosest(const Curve& curve, const Placement& place, const Vec3& p, const Vec3& expected,
+                  double tolerance)
+{
+    const Vec3 q = place.map(p);
+    const CurveProjection found = closestPoint(curve, q, tolerance);
+    const Vec3 exact = place.map(expected);
+    INFO("p " << p.transpose() << ", t " << found.t << ", point " << found.point.transpose());
+    CHECK((found.point - exact).norm() <= tolerance);
+    CHECK(std::abs(found.distance - (q - exact).norm()) <= tolerance);
+    CHECK((curve.point(found.t) - found.point).norm() <= tolerance);
+}
+
+} // namespace
+
+// T08: REQ-015-03, 15 — the lines: the projection, clamped to the ends.
+TEST_CASE("the closest point of the lines", "[geom][curve][closest]")
+{
+    for (const Placement& place : placements()) {
+        INFO("offset " << place.offset.transpose() << ", scale " << place.scale);
+        const double tolerance = toleranceOf(place.scale * 10.0);
+        const LineCurve line(place.map(Vec3(0.0, 0.0, 0.0)), place.map(Vec3(4.0, 0.0, 0.0)),
+                             {.t0 = 1.0, .t1 = 3.0});
+        checkClosest(line, place, Vec3(1.0, 2.0, 0.0), Vec3(1.0, 0.0, 0.0), tolerance);
+        checkClosest(line, place, Vec3(-3.0, 1.0, 1.0), Vec3(0.0, 0.0, 0.0), tolerance);
+        checkClosest(line, place, Vec3(7.0, -1.0, 0.0), Vec3(4.0, 0.0, 0.0), tolerance);
+        CHECK(closestPoint(line, place.map(Vec3(-3.0, 1.0, 1.0)), tolerance).t == 1.0);
+        CHECK(closestPoint(line, place.map(Vec3(7.0, -1.0, 0.0)), tolerance).t == 3.0);
+
+        // An L: the vertex, and a tie between the two pieces that gives the
+        // smaller t.
+        const PolylineCurve corner({place.map(Vec3(0.0, 0.0, 0.0)), place.map(Vec3(2.0, 0.0, 0.0)),
+                                    place.map(Vec3(2.0, 2.0, 0.0))},
+                                   false);
+        checkClosest(corner, place, Vec3(3.0, -1.0, 0.0), Vec3(2.0, 0.0, 0.0), tolerance);
+        CHECK(closestPoint(corner, place.map(Vec3(3.0, -1.0, 0.0)), tolerance).t == 1.0);
+        checkClosest(corner, place, Vec3(1.0, 1.0, 0.0), Vec3(1.0, 0.0, 0.0), tolerance);
+        // The parameter, as precise as the tolerance along a piece.
+        CHECK(std::abs(closestPoint(corner, place.map(Vec3(1.0, 1.0, 0.0)), tolerance).t - 0.5) <=
+              tolerance / place.scale);
+        checkClosest(corner, place, Vec3(2.5, 1.5, 0.0), Vec3(2.0, 1.5, 0.0), tolerance);
+    }
+}
+
+// T08: REQ-015-03, 15, NFR-015-03 — the general path on the test curves.
+TEST_CASE("the closest point of the test curves", "[geom][curve][closest]")
+{
+    using fem::geom::test::Circle;
+    using fem::geom::test::Helix;
+    using fem::geom::test::Moved;
+    using fem::geom::test::Parabola;
+    constexpr double kPi = std::numbers::pi;
+
+    for (const Placement& place : placements()) {
+        INFO("offset " << place.offset.transpose() << ", scale " << place.scale);
+        const auto moved = [&](std::shared_ptr<const Curve> inner) {
+            return Moved(std::move(inner), place.offset, place.scale);
+        };
+        const double tolerance = toleranceOf(place.scale * 20.0);
+
+        SECTION("circle")
+        {
+            const Vec3 c(1.0, -2.0, 0.5);
+            const double r = 2.0;
+            const Moved circle = moved(std::make_shared<Circle>(c, r));
+            const auto at = [&](double t, double rho, double h) -> Vec3 {
+                return c + Vec3(rho * std::cos(t), rho * std::sin(t), h);
+            };
+            for (const double theta : {0.0, 0.7, 2.0, kPi, 4.4, 2.0 * kPi - 1e-3}) {
+                INFO("theta " << theta);
+                // Inside, outside, above and on the circle.
+                checkClosest(circle, place, at(theta, 0.5, 0.0), at(theta, r, 0.0), tolerance);
+                checkClosest(circle, place, at(theta, 3.5, 0.0), at(theta, r, 0.0), tolerance);
+                checkClosest(circle, place, at(theta, 1.2, 0.8), at(theta, r, 0.0), tolerance);
+                checkClosest(circle, place, at(theta, r, 0.0), at(theta, r, 0.0), tolerance);
+            }
+            // The centre is at the same distance from every point: t = 0.
+            const CurveProjection centre = closestPoint(circle, place.map(c), tolerance);
+            CHECK(centre.t == 0.0);
+            CHECK(std::abs(centre.distance - place.scale * r) <= tolerance);
+            // On an arc, the nearest end.
+            const auto arc = circle.piece(0.5, 2.0);
+            checkClosest(*arc, place, at(3.0, 1.0, 0.0), at(2.0, r, 0.0), tolerance);
+            checkClosest(*arc, place, at(1.1, 1.0, 0.3), at(1.1, r, 0.0), tolerance);
+        }
+        SECTION("helix")
+        {
+            const double r = 1.5;
+            const double c = 0.4;
+            const Moved helix =
+                moved(std::make_shared<Helix>(r, c, Interval{.t0 = -kPi, .t1 = 3.0 * kPi}));
+            const auto on = [&](double t, double rho) {
+                return Vec3(rho * std::cos(t), rho * std::sin(t), c * t);
+            };
+            for (const double theta : {-2.0, 0.3, 1.9, 4.0, 7.5}) {
+                INFO("theta " << theta);
+                checkClosest(helix, place, on(theta, 2.5), on(theta, r), tolerance);
+                checkClosest(helix, place, on(theta, 0.7), on(theta, r), tolerance);
+                checkClosest(helix, place, on(theta, r), on(theta, r), tolerance);
+            }
+            // On the axis, the point of the helix at the same height.
+            checkClosest(helix, place, Vec3(0.0, 0.0, c * 2.2), on(2.2, r), tolerance);
+            // Beyond the ends.
+            checkClosest(helix, place, Vec3(0.0, 0.0, -5.0), on(-kPi, r), tolerance);
+        }
+        SECTION("parabola")
+        {
+            const Moved parabola =
+                moved(std::make_shared<Parabola>(Interval{.t0 = -2.0, .t1 = 2.5}));
+            // (0, 1) is at the same distance from t = -1/sqrt(2) and
+            // t = 1/sqrt(2): the smaller t.
+            const double t = 0.5 * std::numbers::sqrt2;
+            checkClosest(parabola, place, Vec3(0.0, 1.0, 0.0), Vec3(-t, t * t, 0.0), tolerance);
+            // Below the vertex, the vertex; a point on the normal at t = 1.
+            checkClosest(parabola, place, Vec3(0.0, -1.0, 0.3), Vec3(0.0, 0.0, 0.0), tolerance);
+            checkClosest(parabola, place, Vec3(1.0, 1.0, 0.0) + 0.3 * Vec3(-2.0, 1.0, 0.0),
+                         Vec3(1.0, 1.0, 0.0), tolerance);
+            // Beyond the end, along its tangent.
+            checkClosest(parabola, place, Vec3(3.5, 11.25, 0.0), Vec3(2.5, 6.25, 0.0), tolerance);
+        }
     }
 }

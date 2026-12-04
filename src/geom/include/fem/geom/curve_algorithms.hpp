@@ -33,6 +33,16 @@ enum class Grading : std::uint8_t {
 // positive.
 [[nodiscard]] std::vector<double> gradedFractions(int n, double ratio, Grading grading);
 
+// REQ-015-03: the point of a curve closest to p. Among distances within
+// `tolerance` of the least, the smallest t wins (design §5.3).
+struct CurveProjection
+{
+    double t = 0.0;
+    Vec3 point = Vec3::Zero();
+    double distance = 0.0;
+};
+[[nodiscard]] CurveProjection closestPoint(const Curve& curve, const Vec3& p, double tolerance);
+
 // REQ-015-06: the parameters, in order from t0 to t1, of points on the curve
 // whose chords stay within `sag` of it: a line gives its two ends, a polyline
 // its vertices. Elsewhere each interval between breaks starts in 4 steps,
