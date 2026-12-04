@@ -13,6 +13,7 @@
 #include <memory>
 #include <numbers>
 #include <stdexcept>
+#include <utility>
 #include <vector>
 
 // Feature 015 (design §8): the algorithms on the curves, against exact
@@ -847,5 +848,118 @@ TEST_CASE("the self-intersections", "[geom][curve][intersection]")
         CHECK(selfIntersections(square, tolerance).crossings.empty());
         CHECK(selfIntersections(placedLine(place, Vec3::Zero(), Vec3(1.0, 1.0, 1.0)), tolerance)
                   .crossings.empty());
+    }
+}
+
+namespace {
+
+using fem::geom::divide;
+
+// REQ-015-05: the parameters of the division of [a, b]: the ends exact, and
+// each part the fraction asked of the length, within `tolerance`.
+void checkDivision(const Curve& curve, double a, double b, const std::vector<double>& fractions,
+                   double tolerance)
+{
+    const std::vector<double> t = divide(curve, a, b, fractions);
+    REQUIRE(t.size() == fractions.size());
+    CHECK(t.front() == a);
+    CHECK(t.back() == b);
+    const double total = length(curve, a, b);
+    for (std::size_t k = 0; k + 1 < t.size(); ++k) {
+        INFO("part " << k << ", from " << t[k] << " to " << t[k + 1]);
+        CHECK(t[k] <= t[k + 1]);
+        const double part = length(curve, t[k], t[k + 1]) / total;
+        CHECK(std::abs(part - (fractions[k + 1] - fractions[k])) <= tolerance);
+    }
+}
+
+// The divisions of the tests: uniform, toward the end and symmetric.
+std::vector<std::vector<double>> divisions()
+{
+    return {
+        gradedFractions(7, 1.0, Grading::TowardEnd),  gradedFractions(6, 5.0, Grading::TowardEnd),
+        gradedFractions(5, 0.2, Grading::TowardEnd),  gradedFractions(7, 3.0, Grading::TowardBoth),
+        gradedFractions(8, 4.0, Grading::TowardBoth), gradedFractions(1, 1.0, Grading::TowardEnd)};
+}
+
+} // namespace
+
+// T11: REQ-015-05 — on a line the fraction is the parameter, ends exact.
+TEST_CASE("the division of a line", "[geom][curve][division]")
+{
+    const LineCurve line(Vec3(1.0, 2.0, 3.0), Vec3(-4.0, 0.5, 7.0), {.t0 = -2.0, .t1 = 3.0});
+    for (const std::vector<double>& fractions : divisions()) {
+        for (const auto& [a, b] : {std::pair{-2.0, 3.0}, std::pair{-1.3, 0.7}}) {
+            const std::vector<double> t = divide(line, a, b, fractions);
+            REQUIRE(t.size() == fractions.size());
+            CHECK(t.front() == a);
+            CHECK(t.back() == b);
+            for (std::size_t k = 1; k + 1 < t.size(); ++k) {
+                CHECK(t[k] == a + fractions[k] * (b - a));
+            }
+            checkDivision(line, a, b, fractions, 1e-12);
+        }
+    }
+    // The ends clamped to the domain and put in order, as in length.
+    const std::vector<double> half{0.0, 0.5, 1.0};
+    CHECK(divide(line, 3.0, -2.0, half) == std::vector<double>{-2.0, 0.5, 3.0});
+    CHECK(divide(line, -5.0, 9.0, half) == std::vector<double>{-2.0, 0.5, 3.0});
+    // A stretch of length zero.
+    CHECK(divide(line, 1.0, 1.0, half) == std::vector<double>{1.0, 1.0, 1.0});
+}
+
+// T11: REQ-015-05 — a polyline by its length, across the vertices.
+TEST_CASE("the division of a polyline", "[geom][curve][division]")
+{
+    const PolylineCurve open(
+        {Vec3(0.0, 0.0, 0.0), Vec3(3.0, 0.0, 0.0), Vec3(3.0, 1.0, 0.0), Vec3(-2.0, 1.0, 4.0)},
+        false);
+    const PolylineCurve closed({Vec3(0.0, 0.0, 0.0), Vec3(2.0, 0.0, 0.0), Vec3(2.0, 5.0, 0.0)},
+                               true);
+    for (const std::vector<double>& fractions : divisions()) {
+        checkDivision(open, 0.0, 3.0, fractions, 1e-12);
+        checkDivision(open, 0.4, 2.5, fractions, 1e-12);
+        checkDivision(closed, 0.0, 3.0, fractions, 1e-12);
+    }
+    // A square in quarters: each fraction falls on a vertex.
+    const PolylineCurve square(
+        {Vec3(0.0, 0.0, 0.0), Vec3(1.0, 0.0, 0.0), Vec3(1.0, 1.0, 0.0), Vec3(0.0, 1.0, 0.0)}, true);
+    const std::vector<double> quarters = gradedFractions(4, 1.0, Grading::TowardEnd);
+    const std::vector<double> t = divide(square, 0.0, 4.0, quarters);
+    REQUIRE(t.size() == 5);
+    for (std::size_t k = 0; k < t.size(); ++k) {
+        CHECK(std::abs(t[k] - static_cast<double>(k)) <= 1e-12);
+    }
+}
+
+// T11: REQ-015-05, NFR-015-03 — the general path: the circle, whose length
+// is r times the angle, and the helix, also far from the origin and scaled.
+TEST_CASE("the division of the test curves", "[geom][curve][division]")
+{
+    using fem::geom::test::Circle;
+    using fem::geom::test::Helix;
+    using fem::geom::test::Moved;
+    using fem::geom::test::Parabola;
+    constexpr double kPi = std::numbers::pi;
+
+    const Placement place = GENERATE(from_range(placements()));
+    INFO("offset " << place.offset.transpose() << ", scale " << place.scale);
+    const auto moved = [&](std::shared_ptr<const Curve> inner) {
+        return Moved(std::move(inner), place.offset, place.scale);
+    };
+    const Moved circle = moved(std::make_shared<Circle>(Vec3(3.0, -1.0, 2.0), 2.5));
+    const Moved helix =
+        moved(std::make_shared<Helix>(1.5, 0.4, Interval{.t0 = -kPi, .t1 = 3.0 * kPi}));
+    const Moved parabola = moved(std::make_shared<Parabola>(Interval{.t0 = -1.0, .t1 = 2.0}));
+    for (const std::vector<double>& fractions : divisions()) {
+        checkDivision(circle, 0.0, 2.0 * kPi, fractions, 1e-10);
+        checkDivision(circle, 0.3, 5.0, fractions, 1e-10);
+        checkDivision(helix, -kPi, 3.0 * kPi, fractions, 1e-10);
+        checkDivision(parabola, -1.0, 2.0, fractions, 1e-10);
+        // On the circle the parameters are those of the fractions.
+        const std::vector<double> t = divide(circle, 0.3, 5.0, fractions);
+        for (std::size_t k = 0; k < t.size(); ++k) {
+            CHECK(std::abs(t[k] - (0.3 + fractions[k] * 4.7)) <= 1e-10);
+        }
     }
 }

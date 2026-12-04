@@ -232,7 +232,7 @@ Regras:
   (também nas retas). Uma curva geral não tem sobreposição consigo mesma;
   a polilinha tem, trecho a trecho. O ctest passou inteiro, e o clang-tidy
   não acusou nada.
-- [ ] **T11** [P] A divisão de uma curva:
+- [x] **T11** [P] A divisão de uma curva:
   - `divide(curve, a, b, fractions)`, com as frações em parâmetros pelo
     comprimento;
   - as pontas exatas;
@@ -243,6 +243,12 @@ Regras:
 
   Arquivos: `src/geom/curve_division.cpp`, `test_curve_algorithms.cpp`.
   Cobre: 05, N03.
+
+  Feito em 2026-12-04. Como no `length`, a e b são limitados ao domínio e
+  postos em ordem. Num trecho de comprimento zero, a fração vira o
+  parâmetro, como na reta. A polilinha e a parábola também entraram nos
+  testes, com o círculo e a hélice transladados e escalados. O ctest passou
+  inteiro, e o clang-tidy não acusou nada.
 
 ## Fase 3 — Os usuários
 

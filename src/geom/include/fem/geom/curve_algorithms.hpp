@@ -5,6 +5,7 @@
 #include <fem/geom/curve.hpp>
 
 #include <cstdint>
+#include <span>
 #include <vector>
 
 namespace fem::geom {
@@ -32,6 +33,14 @@ enum class Grading : std::uint8_t {
 // Throws std::invalid_argument for n < 1 or a ratio that is not finite and
 // positive.
 [[nodiscard]] std::vector<double> gradedFractions(int n, double ratio, Grading grading);
+
+// REQ-015-05: the parameters at the fractions of the length of [a, b] (a and b
+// clamped to the domain and put in order, as in length), one per fraction;
+// the fractions are in order in [0, 1], 0 gives a and 1 gives b exactly. On
+// a line, and on a stretch of length zero, the fraction is the parameter:
+// a + f (b - a).
+[[nodiscard]] std::vector<double> divide(const Curve& curve, double a, double b,
+                                         std::span<const double> fractions);
 
 // REQ-015-03: the point of a curve closest to p. Among distances within
 // `tolerance` of the least, the smallest t wins (design §5.3).

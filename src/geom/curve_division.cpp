@@ -7,6 +7,7 @@
 #include <numbers>
 #include <span>
 #include <stdexcept>
+#include <utility>
 #include <vector>
 
 namespace fem::geom {
@@ -111,6 +112,35 @@ std::vector<double> gradedFractions(int n, double ratio, Grading grading)
     }
     fractions.push_back(1.0); // the end exactly
     return fractions;
+}
+
+// Design §5.3: each fraction f is the parameter at f times the length of
+// [a, b], from a.
+std::vector<double> divide(const Curve& curve, double a, double b,
+                           std::span<const double> fractions)
+{
+    const Interval d = curve.domain();
+    a = std::clamp(a, d.t0, d.t1);
+    b = std::clamp(b, d.t0, d.t1);
+    if (b < a) {
+        std::swap(a, b);
+    }
+    const double total = length(curve, a, b);
+    const bool byParameter = curve.kind() == CurveKind::Line || total == 0.0;
+    std::vector<double> out;
+    out.reserve(fractions.size());
+    for (const double f : fractions) {
+        if (f <= 0.0) {
+            out.push_back(a);
+        } else if (f >= 1.0) {
+            out.push_back(b);
+        } else if (byParameter) {
+            out.push_back(std::min(a + f * (b - a), b));
+        } else {
+            out.push_back(std::min(parameterAtLength(curve, a, f * total), b));
+        }
+    }
+    return out;
 }
 
 std::vector<double> tessellate(const Curve& curve, double sag)
