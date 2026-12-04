@@ -9,6 +9,7 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <iomanip>
 #include <limits>
 #include <memory>
 #include <optional>
@@ -1002,10 +1003,13 @@ TEST_CASE("the mesh does not depend on the place or the scale", "[mesher][line][
 
 namespace {
 
-// A digest of a mesh and its report, for the meshes recorded before 015:
-// the counts, then a hash of the ids, the element types and nodes, the
-// groups and the coordinates (node and split positions) rounded to the
-// tolerance of the drawing.
+// A digest of a mesh and its report, for the meshes recorded before 015
+// (design §8): the counts; a hash of the ids, the element types and nodes,
+// the groups and the report; and the sum of the coordinates (node and split
+// positions) in units of the tolerance of the drawing, equal within one
+// tolerance. The sum, not each coordinate rounded: a coordinate a bit away
+// from the edge of its rounding would change the hash from one compiler to
+// another.
 struct Fingerprint
 {
     std::int64_t nodes = 0;
@@ -1013,14 +1017,20 @@ struct Fingerprint
     std::int64_t groups = 0;
     std::int64_t splits = 0;
     std::uint64_t hash = 0;
+    double sum = 0.0; // in tolerances
 
-    bool operator==(const Fingerprint&) const = default;
+    bool operator==(const Fingerprint& other) const
+    {
+        return nodes == other.nodes && elements == other.elements && groups == other.groups &&
+               splits == other.splits && hash == other.hash && std::abs(sum - other.sum) <= 1.0;
+    }
 };
 
 std::ostream& operator<<(std::ostream& out, const Fingerprint& f)
 {
     return out << "Fingerprint{" << f.nodes << ", " << f.elements << ", " << f.groups << ", "
-               << f.splits << ", 0x" << std::hex << std::uppercase << f.hash << std::dec << "ULL}";
+               << f.splits << ", 0x" << std::hex << std::uppercase << f.hash << std::dec << "ULL, "
+               << std::setprecision(17) << f.sum << "}";
 }
 
 class Digest
@@ -1033,12 +1043,6 @@ public:
             m_hash ^= bits & 0xFFU;
             m_hash *= 0x100000001B3ULL; // FNV-1a
             bits >>= 8U;
-        }
-    }
-    void add(const Vec3& p, double tolerance)
-    {
-        for (int i = 0; i < 3; ++i) {
-            add(std::llround(p[i] / tolerance));
         }
     }
     [[nodiscard]] std::uint64_t value() const { return m_hash; }
@@ -1054,9 +1058,10 @@ Fingerprint fingerprintOf(const Drawing& drawing, const fem::mesher::LineMeshOpt
     const fem::core::Mesh& mesh = result->mesh;
     const double tolerance = drawing.tolerance();
     Digest digest;
+    double sum = 0.0;
     for (fem::core::NodeIndex n = 0; n < mesh.nodeCount(); ++n) {
         digest.add(mesh.nodeId(n));
-        digest.add(mesh.nodeCoordinates(n), tolerance);
+        sum += mesh.nodeCoordinates(n).sum();
     }
     for (fem::core::ElementIndex e = 0; e < mesh.elementCount(); ++e) {
         digest.add(mesh.elementId(e));
@@ -1076,7 +1081,7 @@ Fingerprint fingerprintOf(const Drawing& drawing, const fem::mesher::LineMeshOpt
     }
     for (const fem::mesher::Split& split : result->report.splits) {
         digest.add(static_cast<std::int64_t>(split.kind));
-        digest.add(split.position, tolerance);
+        sum += split.position.sum();
         for (const EntityId id : split.entities) {
             digest.add(static_cast<std::int64_t>(id));
         }
@@ -1090,14 +1095,18 @@ Fingerprint fingerprintOf(const Drawing& drawing, const fem::mesher::LineMeshOpt
             .elements = mesh.elementCount(),
             .groups = static_cast<std::int64_t>(mesh.groups().size()),
             .splits = static_cast<std::int64_t>(result->report.splits.size()),
-            .hash = digest.value()};
+            .hash = digest.value(),
+            .sum = sum / tolerance};
 }
 
 } // namespace
 
 // 015 T01: REQ-015-13 — the meshes of the drawings of 009, recorded with
 // the code before the curves of 015; moving the code to the curves must
-// not change them.
+// not change them. The hashes and sums were recorded again at 015 T92,
+// with MSVC, when the first digests (each coordinate rounded) were still
+// those of before the feature; clang gave the crossing lines another hash
+// with the same counts.
 TEST_CASE("the meshes of 009 are unchanged", "[mesher][line][verify]")
 {
 
@@ -1105,13 +1114,15 @@ TEST_CASE("the meshes of 009 are unchanged", "[mesher][line][verify]")
     {
         Frame f;
         drawFrame(f);
-        CHECK(fingerprintOf(f.drawing) == Fingerprint{9, 10, 10, 0, 0x61AC78717A77F336ULL});
+        CHECK(fingerprintOf(f.drawing) ==
+              Fingerprint{9, 10, 10, 0, 0xFC625E5B964EB311ULL, 6300000000.1000004});
     }
     SECTION("the exact frame with its points")
     {
         ExactFrame f;
         drawExactFrame(f);
-        CHECK(fingerprintOf(f.drawing) == Fingerprint{9, 14, 14, 0, 0xFCA65CF81DA60F17ULL});
+        CHECK(fingerprintOf(f.drawing) ==
+              Fingerprint{9, 14, 14, 0, 0x43474AA20D7EFAB0ULL, 6300000000.0});
     }
     SECTION("polylines, open and closed, and a point")
     {
@@ -1119,20 +1130,22 @@ TEST_CASE("the meshes of 009 are unchanged", "[mesher][line][verify]")
         addPolyline(drawing, {Vec3(0, 0, 0), Vec3(1, 0, 0), Vec3(1, 1, 0)}, false);
         addPolyline(drawing, {Vec3(3, 0, 0), Vec3(4, 0, 0), Vec3(4, 1, 0), Vec3(3, 1, 0)}, true);
         addPoint(drawing, Vec3(5, 5, 5));
-        CHECK(fingerprintOf(drawing) == Fingerprint{8, 7, 3, 0, 0x1C1F5FA9830BA7FFULL});
+        CHECK(fingerprintOf(drawing) ==
+              Fingerprint{8, 7, 3, 0, 0x7F011549A4DA19CCULL, 3925981830.4894547});
     }
     SECTION("300 crossing lines")
     {
         Drawing drawing;
         drawCrossingLines(drawing, 300);
         CHECK(fingerprintOf(drawing) ==
-              Fingerprint{10743, 20586, 300, 10143, 0xF675680F988EEFEBULL});
+              Fingerprint{10743, 20586, 300, 10143, 0x8B0FD9860B5071B6ULL, 14910849846909.15});
     }
     SECTION("every connection, moved far and scaled")
     {
         Drawing drawing;
         drawConnected(drawing, 1e3, Vec3(1e6, -1e6, 1e6));
-        CHECK(fingerprintOf(drawing) == Fingerprint{8, 10, 5, 3, 0x4FC9FB076DDFACF6ULL});
+        CHECK(fingerprintOf(drawing) ==
+              Fingerprint{8, 10, 5, 3, 0xBF2F30EB4A0AABE9ULL, 1532497967121.2517});
     }
     SECTION("a polyline in space through a vertex, and a line through it")
     {
@@ -1140,7 +1153,8 @@ TEST_CASE("the meshes of 009 are unchanged", "[mesher][line][verify]")
         addPolyline(drawing, {Vec3(0, 0, 0), Vec3(2, 0, 1), Vec3(2, 3, 1), Vec3(-1, 3, 2)}, false);
         addLine(drawing, Vec3(1, -1, 1), Vec3(3, 1, 1));
         addLine(drawing, Vec3(0, 2, 1), Vec3(3, 2, 1));
-        CHECK(fingerprintOf(drawing) == Fingerprint{9, 8, 3, 2, 0xFF55559F32876A16ULL});
+        CHECK(fingerprintOf(drawing) ==
+              Fingerprint{9, 8, 3, 2, 0x51DE39E5D24FC76AULL, 6833333333.3333321});
     }
     SECTION("graded, per entity, through a T")
     {
@@ -1152,7 +1166,8 @@ TEST_CASE("the meshes of 009 are unchanged", "[mesher][line][verify]")
         options.defaults.ratio = 3.0;
         options.defaults.grading = Grading::TowardBoth;
         options.sizing[static_cast<std::uint64_t>(beam)] = {.divisions = 5, .ratio = 2.0};
-        CHECK(fingerprintOf(drawing, options) == Fingerprint{19, 18, 2, 1, 0x87BDD7FD8E17F1D6ULL});
+        CHECK(fingerprintOf(drawing, options) ==
+              Fingerprint{19, 18, 2, 1, 0x788B5454CD226DAULL, 10574841480.381804});
     }
     SECTION("quadratic, with a piece shorter than the tolerance")
     {
@@ -1162,6 +1177,7 @@ TEST_CASE("the meshes of 009 are unchanged", "[mesher][line][verify]")
         LineMeshOptions options;
         options.defaults.divisions = 3;
         options.defaults.quadratic = true;
-        CHECK(fingerprintOf(drawing, options) == Fingerprint{13, 6, 2, 0, 0x96BF2AC66EA506D6ULL});
+        CHECK(fingerprintOf(drawing, options) ==
+              Fingerprint{13, 6, 2, 0, 0x730CDB9C7D288925ULL, 9538747555.0007496});
     }
 }

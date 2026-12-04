@@ -438,6 +438,19 @@ Regras:
 
   No AC-8, os benchmarks (T16) e os headers (T15) já foram conferidos. Faltam
   a cobertura de `geom` ≥ 80% e o CI verde, que só saem depois do push.
+
+  O primeiro CI (c74fa3d) passou no Windows e no Linux com gcc. Com o clang
+  (Linux e macOS), "the meshes of 009 are unchanged" falhou só no desenho
+  das 300 retas: as contagens batiam, mas o hash não. O teste da T01 punha no
+  hash cada coordenada arredondada à tolerância, e não a soma, como pede o
+  design §8. Uma coordenada perto da fronteira do arredondamento muda o hash
+  de um compilador para outro.
+
+  O teste agora segue o design: o hash fica só com os inteiros (IDs, tipos,
+  conectividade, grupos e relatório), e a soma das coordenadas, em
+  tolerâncias, é comparada dentro de uma tolerância. Os valores foram
+  gravados de novo com o MSVC, onde as impressões antigas ainda eram as de
+  antes da feature.
 - [ ] **T93** Atualizar `specs/roadmap.md` (status) e documentação afetada
 
 ## Matriz de rastreabilidade
