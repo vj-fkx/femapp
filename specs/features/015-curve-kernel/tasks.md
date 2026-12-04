@@ -383,10 +383,15 @@ Regras:
   A primeira medição, antes da T15a, deu a malha em 1,295 s (+104%), e
   isso levou ao design §14. A primeira busca do snap ficou mais lenta, mas
   nenhuma NFR cobre esse tempo: ela só acontece quando o desenho muda.
-- [ ] **T17** [P] A cobertura de `geom` no CI: o passo "Coverage of geom", com
+- [x] **T17** [P] A cobertura de `geom` no CI: o passo "Coverage of geom", com
   o mínimo de 80% de linhas, como o do `mesher`.
 
   Arquivos: `.github/workflows/ci.yml`. Cobre: N04.
+
+  Feito em 2026-12-04: o passo "Coverage of geom" veio logo depois do de
+  `setup`, no job `coverage`, com o mesmo `gcovr`. A porcentagem só sai no
+  CI, porque o gcovr não roda com o MSVC daqui. Fica para conferir no
+  primeiro push.
 - [ ] **T18** A documentação:
   - em `architecture.md` (§3, `geom`), a biblioteca de curvas, o `BoxTree` no
     `geom` e o OpenCASCADE restrito a sólidos e STEP/IGES (ADR 0014);

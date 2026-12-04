@@ -193,6 +193,12 @@ jobs:
         run: |
           gcovr --root . --filter 'src/setup/' --gcov-ignore-parse-errors=all --print-summary --fail-under-line 80 build/${{ matrix.preset }}
 
+      # NFR-015-04: line coverage of geom, at least 80% as for core.
+      - name: Coverage of geom
+        if: matrix.coverage
+        run: |
+          gcovr --root . --filter 'src/geom/' --gcov-ignore-parse-errors=all --print-summary --fail-under-line 80 build/${{ matrix.preset }}
+
   format:
     name: format
     runs-on: ubuntu-24.04
