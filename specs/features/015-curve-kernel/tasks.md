@@ -451,6 +451,14 @@ Regras:
   tolerâncias, é comparada dentro de uma tolerância. Os valores foram
   gravados de novo com o MSVC, onde as impressões antigas ainda eram as de
   antes da feature.
+
+  Com isso, o clang ainda deu outro hash de inteiros nas 300 retas, com as
+  mesmas contagens e a mesma soma. Um branch temporário com o código de
+  antes da 015 (572741d) e o teste corrigido rodou no CI (run 47418523859).
+  O clang (Linux e macOS) deu o mesmo hash `0x43C2…` que dá agora, então a
+  diferença vem da 009, e a 015 não muda a malha em nenhum compilador. O
+  teste grava os dois valores, conforme o compilador. A cobertura de `geom`
+  passou no CI (b78e96c).
 - [ ] **T93** Atualizar `specs/roadmap.md` (status) e documentação afetada
 
 ## Matriz de rastreabilidade

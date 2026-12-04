@@ -1137,8 +1137,16 @@ TEST_CASE("the meshes of 009 are unchanged", "[mesher][line][verify]")
     {
         Drawing drawing;
         drawCrossingLines(drawing, 300);
+        // Clang (Linux and macOS) numbers or joins these nodes another way
+        // than MSVC and GCC, with the same counts and coordinates; both were
+        // recorded with the code before 015 (base 572741d, CI run 47418523859).
+#if defined(__clang__)
+        constexpr std::uint64_t kHash = 0x43C248D4177048A2ULL;
+#else
+        constexpr std::uint64_t kHash = 0x8B0FD9860B5071B6ULL;
+#endif
         CHECK(fingerprintOf(drawing) ==
-              Fingerprint{10743, 20586, 300, 10143, 0x8B0FD9860B5071B6ULL, 14910849846909.15});
+              Fingerprint{10743, 20586, 300, 10143, kHash, 14910849846909.15});
     }
     SECTION("every connection, moved far and scaled")
     {
