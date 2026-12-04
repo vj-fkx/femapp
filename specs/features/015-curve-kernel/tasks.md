@@ -392,12 +392,20 @@ Regras:
   `setup`, no job `coverage`, com o mesmo `gcovr`. A porcentagem só sai no
   CI, porque o gcovr não roda com o MSVC daqui. Fica para conferir no
   primeiro push.
-- [ ] **T18** A documentação:
+- [x] **T18** A documentação:
   - em `architecture.md` (§3, `geom`), a biblioteca de curvas, o `BoxTree` no
     `geom` e o OpenCASCADE restrito a sólidos e STEP/IGES (ADR 0014);
   - na tabela de módulos, o oneTBB no `geom`.
 
   Arquivos: `specs/architecture.md`. Cobre: 16.
+
+  Feito em 2026-12-04:
+  - a stack: o OCCT agora aparece como núcleo B-rep, e as curvas são próprias;
+  - a tabela de módulos: o oneTBB entrou no `geom`;
+  - o §3a ganhou a camada de curvas (`Curve`, os algoritmos,
+    `intersectLines` e `BoxTree`), e o OCCT ficou restrito ao B-rep, com o
+    teste que confere os headers;
+  - o §3b descreve a malha pelas curvas, com o tempo novo.
 
 ## Fase 4 — Fechamento
 

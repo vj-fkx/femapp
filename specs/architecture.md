@@ -14,9 +14,9 @@
 | GPU | Qt RHI (`QRhiWidget`) | Um código de render → D3D11/12, Metal, Vulkan, OpenGL |
 | Shaders | GLSL 440 → `qsb` (`qt_add_shaders`) | Compilação cruzada automática para HLSL/MSL/SPIR-V |
 | Álgebra linear | Eigen 3.4 | Header-only, esparsa + solvers, MPL-2.0 |
-| Núcleo geométrico | OpenCASCADE (OCCT) ≥ 7.8, link dinâmico | B-rep, booleanas, STEP/IGES; LGPL 2.1 com exceção (ver ADR-0001) |
+| Núcleo geométrico | OpenCASCADE (OCCT) ≥ 7.8, link dinâmico | B-rep: regiões, sólidos, booleanas e STEP/IGES; as curvas do desenho são próprias (ADR 0014); LGPL 2.1 com exceção (ver ADR-0001) |
 | Autovalores | Spectra | Header-only sobre Eigen, Lanczos com shift-invert, MPL-2.0 |
-| Paralelismo | oneTBB | Montagem e geração de malha multithread, Apache-2.0 |
+| Paralelismo | oneTBB | Montagem, geração de malha e índice espacial multithread, Apache-2.0 |
 | Predicados geométricos | Predicados exatos de Shewchuk (domínio público) | Robustez do Delaunay |
 | Testes | Catch2 v3 + CTest | Leve, bom suporte a comparações de ponto flutuante |
 | Logging | spdlog | Rápido, sinks customizáveis (console da UI) |
@@ -68,7 +68,7 @@ app ──► render ──────────► core
 | Módulo | Tipo | Pode depender de |
 |--------|------|------------------|
 | `core` | lib estática | STL, Eigen, `tl-expected`, Spectra, oneTBB, spdlog |
-| `geom` | lib estática | STL, Eigen, OpenCASCADE |
+| `geom` | lib estática | STL, Eigen, OpenCASCADE, oneTBB (privado: os pares do `BoxTree`; ADR 0004, feature 015) |
 | `mesher` | lib estática | `core` (apenas `Mesh`), `geom`, oneTBB |
 | `setup` | lib estática | `core`, `geom`, `mesher` (o documento do modelo e a montagem do `core::Model`; ADR 0010, feature 010) |
 | `io` | lib estática | `core`, `geom`, `mesher`, `setup`, nlohmann/json (o arquivo de projeto e o `.vtu`; ADR 0012, feature 014) |
@@ -282,15 +282,37 @@ Duas camadas (ADR-0001):
   independente de Qt e testável sem interface.
 - `CommandParser` — nomes e atalhos, coordenadas absolutas, relativas e polares.
 
-**Núcleo geométrico (OpenCASCADE)** — encapsulado, nunca exposto fora de `geom`:
+**Curvas do desenho (próprias, ADR 0014)** — C++ puro, com a tolerância do
+desenho (`1e-9 × diagonal`):
 
-- Curvas e superfícies exatas, interseções, offset, fillet/chamfer.
-- Regiões, sólidos, extrusão, revolução, operações booleanas.
-- Leitura/escrita STEP e IGES; reparo de geometria importada.
-- Parametrização de curvas e superfícies consumida pelo `mesher`.
+- `Curve` (`curve.hpp`): a interface de toda curva paramétrica, com domínio,
+  ponto e derivadas, caixa, `breaks` e `piece(a, b)`. `LineCurve` e
+  `PolylineCurve` são as de hoje, e `curveOf` dá a curva de uma entidade.
+  Arcos, círculos, elipses e splines entram da 016 em diante.
+- Os algoritmos (`curve_algorithms.hpp`): comprimento e parâmetro por
+  comprimento, ponto mais próximo, interseção e autointerseção, divisão por
+  frações graduadas e aproximação poligonal por flecha. As retas e as
+  polilinhas têm caminhos exatos. As outras curvas usam a aproximação e
+  Gauss-Newton, verificados contra curvas analíticas de teste.
+  `intersectLines` é a interseção de duas retas sem alocação, para a malha.
+- `BoxTree` (`box_tree.hpp`): o índice espacial de caixas, com os pares em
+  paralelo (oneTBB) e a busca por raio. É usado pela malha de linhas.
+- `segmentsOf`, `verticesOf`, os snaps e a malha de linhas passam pelas
+  curvas (feature 015). O offset, o trim, o extend, o fillet e o chanfro
+  vêm a partir da 017.
+
+**Núcleo geométrico (OpenCASCADE)** — restrito ao B-rep (ADR 0014),
+encapsulado e nunca exposto fora de `geom`:
+
+- Regiões, sólidos, extrusão, revolução e operações booleanas (019).
+- Leitura e escrita de STEP e IGES, com o reparo da geometria importada (020).
+- As superfícies das faces que o `SurfaceMesher` vai malhar.
+- A ponte com as curvas próprias: elas viram arestas do OCCT, e as arestas
+  importadas viram curvas nossas (019, 020).
 
 Os headers públicos de `geom` não incluem headers do OCCT (padrão pimpl), para
-manter os tempos de compilação e permitir trocar o núcleo no futuro.
+manter os tempos de compilação e permitir trocar o núcleo no futuro. O teste
+`check_no_occt_in_public_headers` confere isso.
 
 **Já implementado (feature 005):** `Drawing` com pontos, linhas e polilinhas
 retas em `double` e IDs estáveis; `DrawingEdit` (entidades que saem e que
@@ -300,8 +322,8 @@ como separador decimal em qualquer locale); `PointResolver` (snaps de
 extremidade, meio e interseção 3D por força bruta, grade e ortogonal, a partir
 de uma projeção de tela passada como matriz); `CommandSession` (POINT, LINE,
 PLINE, MOVE, COPY, ERASE, um `DrawingEdit` por comando). Os pedidos e as
-mensagens saem como IDs e são traduzidos no `app`. O OCCT ainda não é usado
-pelo desenho (feature 015).
+mensagens saem como IDs e são traduzidos no `app`. O desenho não usa o OCCT
+(ADR 0014).
 
 ## 3b. Geração de malha (`mesher`)
 
@@ -325,10 +347,11 @@ risco técnico do projeto.
 linhas e polilinhas retas do desenho em `Line2` ou `Line3`, e os pontos viram
 `Point1`. Ele:
 
-- acha os contatos por uma BVH das caixas dos trechos (`detail/segment_bvh`,
-  pares em paralelo e ordenados);
-- classifica cada contato pela distância entre segmentos 3D em coordenadas
-  relativas (`detail/segment_geometry`): cruzamento, nó em T, ponta com
+- lê cada entidade pelas suas curvas (`curveOf`), um trecho por reta;
+- acha os contatos pelo `geom::BoxTree` das caixas dos trechos (pares em
+  paralelo e ordenados);
+- classifica cada contato pelo `geom::intersectLines`, a distância entre
+  segmentos 3D em coordenadas relativas: cruzamento, nó em T, ponta com
   ponta ou sobreposição, que é recusada;
 - divide os trechos nos contatos e nos pontos;
 - funde os nós a menos da tolerância do desenho (grade de hash e
@@ -346,7 +369,7 @@ relatório. Os erros saem como dados, e o `app` os escreve. O comando `MESH`
 - o `line_mesh_text` tem os textos, em inglês por ora.
 
 Ainda não há progresso nem cancelamento: a geração de 100 mil trechos leva
-0,64 s.
+0,68 s (0,64 s antes da 015).
 
 Erros: `std::expected`-like (`tl::expected` enquanto C++23 não for o piso) para
 falhas esperadas (arquivo inválido, modelo singular); exceções apenas para bugs.
