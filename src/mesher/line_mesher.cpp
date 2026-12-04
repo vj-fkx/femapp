@@ -1,7 +1,7 @@
-#include "detail/segment_contact.hpp"
-
 #include <fem/core/mesh_builder.hpp>
 #include <fem/geom/box_tree.hpp>
+#include <fem/geom/curve.hpp>
+#include <fem/geom/curve_algorithms.hpp>
 #include <fem/mesher/line_mesher.hpp>
 
 #include <algorithm>
@@ -9,6 +9,8 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
+#include <optional>
 #include <span>
 #include <stdexcept>
 #include <unordered_map>
@@ -26,17 +28,63 @@ geom::Box segmentBox(const Vec3& a, const Vec3& b, double margin)
     return geom::grown({.min = a.cwiseMin(b), .max = a.cwiseMax(b)}, margin);
 }
 
-// A straight piece of an entity (design §5.1).
+// A straight piece of an entity (design §5.1, §5.5): the line of a line
+// entity, or a piece of a polyline (pieceAt), over [0, 1].
 struct Piece
 {
     std::size_t entity = 0; // index in the list of entities meshed
     int segment = 0;        // index in geom::segmentsOf
-    Vec3 a = Vec3::Zero();
-    Vec3 b = Vec3::Zero();
+    geom::LineCurve line{Vec3::Zero(), Vec3::UnitX()};
     std::int32_t startCandidate = 0;
     std::int32_t endCandidate = 0;
     bool ignored = false;
+
+    [[nodiscard]] const Vec3& a() const { return line.start(); }
+    [[nodiscard]] const Vec3& b() const { return line.end(); }
+    // The point at t in [0, 1], the end exact.
+    [[nodiscard]] Vec3 at(double t) const { return t >= 1.0 ? b() : line.point(t); }
 };
+
+// The straight pieces of an entity, as lines (design §5.5): none for a point
+// or a polyline of fewer than two vertices.
+std::vector<geom::LineCurve> linesOf(const geom::Entity& entity)
+{
+    const auto* polyline = std::get_if<geom::PolylineEntity>(&entity.shape);
+    if (polyline != nullptr && polyline->vertices.size() < 2) {
+        return {};
+    }
+    const std::unique_ptr<geom::Curve> curve = geom::curveOf(entity);
+    if (curve == nullptr) {
+        return {};
+    }
+    if (curve->kind() == geom::CurveKind::Line) {
+        const auto& line = static_cast<const geom::LineCurve&>(*curve);
+        return {geom::LineCurve(line.start(), line.end())};
+    }
+    const auto& pieces = static_cast<const geom::PolylineCurve&>(*curve);
+    std::vector<geom::LineCurve> lines;
+    lines.reserve(pieces.pieceCount());
+    for (std::size_t k = 0; k < pieces.pieceCount(); ++k) {
+        lines.push_back(pieces.pieceAt(k));
+    }
+    return lines;
+}
+
+// REQ-009-03 (design 009 §5.3): the parameter of a point on the interior of
+// a piece, farther than the tolerance from both ends along it, through
+// closestPoint (design §5.5).
+std::optional<double> interiorParameter(const Vec3& p, const Piece& piece, double tolerance)
+{
+    const geom::CurveProjection found = geom::closestPoint(piece.line, p, tolerance);
+    if (found.distance > tolerance) {
+        return std::nullopt;
+    }
+    const double total = geom::length(piece.line);
+    if (!(found.t * total > tolerance && (1.0 - found.t) * total > tolerance)) {
+        return std::nullopt;
+    }
+    return found.t;
+}
 
 // A node candidate (design §5.4): an end, a vertex, a point or a split.
 struct Candidate
@@ -346,16 +394,15 @@ tl::expected<LineMeshResult, LineMeshError> meshLines(const geom::Drawing& drawi
             continue;
         }
         const auto count = static_cast<std::int32_t>(vertices.size());
-        const std::vector<geom::Segment> segments = geom::segmentsOf(entity);
-        for (std::size_t s = 0; s < segments.size(); ++s) {
+        const std::vector<geom::LineCurve> lines = linesOf(entity);
+        for (std::size_t s = 0; s < lines.size(); ++s) {
             const auto k = static_cast<std::int32_t>(s);
             const Piece piece{.entity = e,
                               .segment = k,
-                              .a = segments[s].a,
-                              .b = segments[s].b,
+                              .line = lines[s],
                               .startCandidate = first + k,
                               .endCandidate = first + (k + 1) % count,
-                              .ignored = (segments[s].b - segments[s].a).norm() <= tolerance};
+                              .ignored = (lines[s].end() - lines[s].start()).norm() <= tolerance};
             if (piece.ignored) {
                 result.report.ignored.emplace_back(entity.id, k);
             } else {
@@ -380,7 +427,7 @@ tl::expected<LineMeshResult, LineMeshError> meshLines(const geom::Drawing& drawi
         for (std::size_t p = 0; p < pieces.size(); ++p) {
             if (!pieces[p].ignored) {
                 live.push_back(p);
-                boxes.push_back(segmentBox(pieces[p].a, pieces[p].b, tolerance));
+                boxes.push_back(segmentBox(pieces[p].a(), pieces[p].b(), tolerance));
             }
         }
         const geom::BoxTree bvh(boxes);
@@ -389,48 +436,49 @@ tl::expected<LineMeshResult, LineMeshError> meshLines(const geom::Drawing& drawi
             const std::size_t pj = live[static_cast<std::size_t>(j)];
             const Piece& first = pieces[pi];
             const Piece& second = pieces[pj];
-            const geom::detail::Contact contact =
-                geom::detail::classify(first.a, first.b, second.a, second.b, tolerance);
-            switch (contact.kind) {
-            case geom::detail::ContactKind::Overlap:
+            // Design §5.5: the contact of 009 from the intersection of the
+            // two pieces. Two straight pieces meet at most once.
+            const geom::CurveIntersection meet =
+                geom::intersect(first.line, second.line, tolerance);
+            if (!meet.overlaps.empty()) {
+                const geom::Interval& on = meet.overlaps.front().first;
                 overlaps.overlaps.push_back({.first = (*entities)[first.entity]->id,
                                              .second = (*entities)[second.entity]->id,
-                                             .from = contact.from,
-                                             .to = contact.to});
-                break;
-            case geom::detail::ContactKind::Crossing: {
+                                             .from = first.at(on.t0),
+                                             .to = first.at(on.t1)});
+                continue;
+            }
+            if (meet.crossings.empty()) {
+                continue;
+            }
+            const geom::CurveCrossing& crossing = meet.crossings.front();
+            if (!crossing.firstAtEnd && !crossing.secondAtEnd) {
+                // Interior to interior: a new node.
                 const auto c = static_cast<std::int32_t>(candidates.size());
                 candidates.push_back(
-                    {.position = contact.position, .entity = first.entity, .vertex = -1});
-                splitsOf[pi].emplace_back(contact.splitFirst.value_or(0.5), c);
-                splitsOf[pj].emplace_back(contact.splitSecond.value_or(0.5), c);
+                    {.position = crossing.point, .entity = first.entity, .vertex = -1});
+                splitsOf[pi].emplace_back(crossing.first, c);
+                splitsOf[pj].emplace_back(crossing.second, c);
                 events.push_back({.kind = SplitKind::Crossing,
                                   .candidate = c,
                                   .split = {first.entity, second.entity},
                                   .cause = {}});
-                break;
-            }
-            case geom::detail::ContactKind::TJoint: {
-                // The node is the end of the piece that lands on the other.
-                const bool firstSplit = contact.splitFirst.has_value();
+            } else if (crossing.firstAtEnd != crossing.secondAtEnd) {
+                // A T joint: the node is the end of the piece that lands on
+                // the other.
+                const bool firstSplit = crossing.secondAtEnd;
                 const Piece& hit = firstSplit ? first : second;
                 const Piece& end = firstSplit ? second : first;
-                const std::int32_t c =
-                    (contact.position - end.a).norm() <= (contact.position - end.b).norm()
-                        ? end.startCandidate
-                        : end.endCandidate;
+                const double at = firstSplit ? crossing.second : crossing.first;
+                const std::int32_t c = at < 0.5 ? end.startCandidate : end.endCandidate;
                 splitsOf[firstSplit ? pi : pj].emplace_back(
-                    firstSplit ? *contact.splitFirst : contact.splitSecond.value_or(0.5), c);
+                    firstSplit ? crossing.first : crossing.second, c);
                 events.push_back({.kind = SplitKind::TJoint,
                                   .candidate = c,
                                   .split = {hit.entity},
                                   .cause = {end.entity}});
-                break;
             }
-            case geom::detail::ContactKind::None:
-            case geom::detail::ContactKind::Ends:
-                break;
-            }
+            // End to end: the merge of the nodes joins them.
         }
         // REQ-009-03: points on the interior of a piece.
         std::vector<std::int32_t> found;
@@ -443,8 +491,7 @@ tl::expected<LineMeshResult, LineMeshError> meshLines(const geom::Drawing& drawi
             bvh.query(segmentBox(p, p, tolerance), found);
             for (const std::int32_t k : found) {
                 const std::size_t pk = live[static_cast<std::size_t>(k)];
-                if (const auto s =
-                        geom::detail::interiorParameter(p, pieces[pk].a, pieces[pk].b, tolerance)) {
+                if (const auto s = interiorParameter(p, pieces[pk], tolerance)) {
                     splitsOf[pk].emplace_back(*s, c);
                     events.push_back({.kind = SplitKind::PointOnLine,
                                       .candidate = c,

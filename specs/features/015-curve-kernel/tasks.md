@@ -299,7 +299,7 @@ Regras:
   antes. Entraram mais dois casos: a polilinha fechada (o meio do trecho que
   fecha) e o desenho transladado, em que as extremidades e os meios saem
   bit a bit. O ctest passou inteiro, e o clang-tidy não acusou nada.
-- [ ] **T14** A malha de linhas pelas curvas (design §5.5):
+- [x] **T14** A malha de linhas pelas curvas (design §5.5):
   - `curveOf` e os trechos `pieceAt`;
   - o `intersect` em vez do `classify`, com o resultado traduzido de volta;
   - o `closestPoint`, com a regra de interior da 009, nos pontos sobre linhas;
@@ -310,6 +310,18 @@ Regras:
   T01 iguais.
 
   Arquivos: `src/mesher/line_mesher.cpp`. Cobre: 13, 15.
+
+  Feito em 2026-12-04. Cada trecho guarda o `LineCurve` dele, sobre [0, 1].
+  A tradução do `intersect` é: uma sobreposição vira o erro de antes, com
+  as pontas no primeiro trecho; um ponto com nenhuma ponta marcada é um
+  cruzamento; um ponto com uma ponta marcada é um T, cujo nó é a ponta (0
+  ou 1) do trecho que chega; e um ponto com as duas pontas marcadas é um
+  encontro de pontas, que a fusão resolve. Nos pontos sobre linhas, o
+  interior segue a regra da 009 (mais longe que a tolerância das duas
+  pontas, pelo comprimento). O `meshLines` não usa mais o
+  `detail::classify` diretamente. Os testes da malha e as oito impressões
+  digitais passaram sem mudança, o ctest passou inteiro, e o clang-tidy não
+  acusou nada. O tempo fica para a T16.
 - [ ] **T15** [P] Os headers públicos de `geom` sem o OpenCASCADE: um teste do
   ctest, como o `check_no_qt_includes`, recusa um `#include` de `*.hxx` em
   `src/geom/include`.
