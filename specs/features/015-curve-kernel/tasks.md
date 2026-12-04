@@ -209,7 +209,7 @@ Regras:
   a precisão, e agora vale a última iteração de Newton quando ela converge
   (o melhor t visto fica para quando não converge, design §7). O ctest
   passou inteiro, e o clang-tidy não acusou nada.
-- [ ] **T10** A interseção, o caminho geral e a autointerseção (design §5.3):
+- [x] **T10** A interseção, o caminho geral e a autointerseção (design §5.3):
   - os passos da aproximação, o `BoxTree` dos pares e o Gauss-Newton;
   - as sobreposições, verificadas em 8 pontos;
   - a junção dos pontos próximos;
@@ -224,6 +224,14 @@ Regras:
 
   Arquivos: `src/geom/curve_intersection.cpp`, `test_curve_algorithms.cpp`.
   Cobre: 04, 15, N03.
+
+  Feito em 2026-12-03. O Gauss-Newton é amortecido (1e-12 do traço), para
+  as tangências. A ponta de uma sobreposição dentro de um passo é achada por
+  bissecção, e uma sobreposição que volta ao início de uma curva fechada é a
+  curva toda. Os pontos na sobreposição, as pontas incluídas, saem da lista
+  (também nas retas). Uma curva geral não tem sobreposição consigo mesma;
+  a polilinha tem, trecho a trecho. O ctest passou inteiro, e o clang-tidy
+  não acusou nada.
 - [ ] **T11** [P] A divisão de uma curva:
   - `divide(curve, a, b, fractions)`, com as frações em parâmetros pelo
     comprimento;

@@ -693,3 +693,159 @@ TEST_CASE("the intersection of polylines", "[geom][curve][intersection]")
         }
     }
 }
+
+namespace {
+
+using fem::geom::selfIntersections;
+
+void checkOverlap(const CurveIntersection& found, std::size_t k, const Placement& place,
+                  Interval first, Interval second, double tolerance)
+{
+    REQUIRE(found.overlaps.size() > k);
+    const auto& o = found.overlaps[k];
+    INFO("overlap " << k << ": [" << o.first.t0 << ", " << o.first.t1 << "], [" << o.second.t0
+                    << ", " << o.second.t1 << "]");
+    // The ends of an overlap are found by halving where the curves part,
+    // which they do slowly: as precise as the tolerance along a unit of
+    // length, to a factor.
+    const double slack = 10.0 * tolerance / place.scale;
+    CHECK(std::abs(o.first.t0 - first.t0) <= slack);
+    CHECK(std::abs(o.first.t1 - first.t1) <= slack);
+    CHECK(std::abs(o.second.t0 - second.t0) <= slack);
+    CHECK(std::abs(o.second.t1 - second.t1) <= slack);
+}
+
+} // namespace
+
+// T10: REQ-015-04, 15, NFR-015-03 — the general path: a line and a circle,
+// two circles.
+TEST_CASE("the intersection of the test curves", "[geom][curve][intersection]")
+{
+    using fem::geom::test::Circle;
+    using fem::geom::test::Moved;
+    constexpr double kPi = std::numbers::pi;
+
+    const Placement place = GENERATE(from_range(placements()));
+    INFO("offset " << place.offset.transpose() << ", scale " << place.scale);
+    const double tolerance = toleranceOf(place.scale * 10.0);
+    const auto moved = [&](std::shared_ptr<const Curve> inner) {
+        return Moved(std::move(inner), place.offset, place.scale);
+    };
+    // The unit circle around the origin.
+    const Moved circle = moved(std::make_shared<Circle>(Vec3::Zero(), 1.0));
+
+    SECTION("a line across the circle")
+    {
+        const LineCurve line = placedLine(place, Vec3(-2.0, 0.5, 0.0), Vec3(2.0, 0.5, 0.0));
+        const double x = std::sqrt(0.75);
+        const auto found = intersect(line, circle, tolerance);
+        CHECK(found.overlaps.empty());
+        REQUIRE(found.crossings.size() == 2);
+        checkCrossing(found, 0, place, (2.0 - x) / 4.0, 5.0 * kPi / 6.0, Vec3(-x, 0.5, 0.0),
+                      tolerance);
+        checkCrossing(found, 1, place, (2.0 + x) / 4.0, kPi / 6.0, Vec3(x, 0.5, 0.0), tolerance);
+        // The other way round, by the parameter on the circle.
+        const auto reversed = intersect(circle, line, tolerance);
+        REQUIRE(reversed.crossings.size() == 2);
+        checkCrossing(reversed, 0, place, kPi / 6.0, (2.0 + x) / 4.0, Vec3(x, 0.5, 0.0), tolerance);
+    }
+    SECTION("a line tangent to the circle, and one that misses it")
+    {
+        const auto tangent = intersect(placedLine(place, Vec3(-2.0, 1.0, 0.0), Vec3(2.0, 1.0, 0.0)),
+                                       circle, tolerance);
+        REQUIRE(tangent.crossings.size() == 1);
+        CHECK((tangent.crossings[0].point - place.map(Vec3(0.0, 1.0, 0.0))).norm() <=
+              std::sqrt(tolerance * place.scale));
+        CHECK(intersect(placedLine(place, Vec3(-2.0, 1.5, 0.0), Vec3(2.0, 1.5, 0.0)), circle,
+                        tolerance)
+                  .crossings.empty());
+        // Above the plane of the circle.
+        CHECK(intersect(placedLine(place, Vec3(-2.0, 0.0, 0.1), Vec3(2.0, 0.0, 0.1)), circle,
+                        tolerance)
+                  .crossings.empty());
+    }
+    SECTION("two circles in two points")
+    {
+        const Moved other = moved(std::make_shared<Circle>(Vec3(1.0, 0.0, 0.0), 1.0));
+        const double y = std::sqrt(0.75);
+        const auto found = intersect(circle, other, tolerance);
+        CHECK(found.overlaps.empty());
+        REQUIRE(found.crossings.size() == 2);
+        checkCrossing(found, 0, place, kPi / 3.0, 2.0 * kPi / 3.0, Vec3(0.5, y, 0.0), tolerance);
+        checkCrossing(found, 1, place, 5.0 * kPi / 3.0, 4.0 * kPi / 3.0, Vec3(0.5, -y, 0.0),
+                      tolerance);
+        CHECK_FALSE(found.crossings[0].firstAtEnd);
+    }
+    SECTION("two tangent circles")
+    {
+        const Moved other = moved(std::make_shared<Circle>(Vec3(2.0, 0.0, 0.0), 1.0));
+        const auto found = intersect(circle, other, tolerance);
+        REQUIRE(found.crossings.size() == 1);
+        CHECK((found.crossings[0].point - place.map(Vec3(1.0, 0.0, 0.0))).norm() <=
+              std::sqrt(tolerance * place.scale));
+    }
+    SECTION("a circle and an arc of it, and the circle twice")
+    {
+        const auto arc = circle.piece(0.3, 2.0);
+        const auto found = intersect(circle, *arc, tolerance);
+        CHECK(found.crossings.empty());
+        REQUIRE(found.overlaps.size() == 1);
+        checkOverlap(found, 0, place, {.t0 = 0.3, .t1 = 2.0}, {.t0 = 0.3, .t1 = 2.0}, tolerance);
+        const auto reversed = intersect(*arc, circle, tolerance);
+        CHECK(reversed.crossings.empty());
+        REQUIRE(reversed.overlaps.size() == 1);
+        checkOverlap(reversed, 0, place, {.t0 = 0.3, .t1 = 2.0}, {.t0 = 0.3, .t1 = 2.0}, tolerance);
+
+        const Moved same = moved(std::make_shared<Circle>(Vec3::Zero(), 1.0));
+        const auto twice = intersect(circle, same, tolerance);
+        CHECK(twice.crossings.empty());
+        REQUIRE(twice.overlaps.size() == 1);
+        checkOverlap(twice, 0, place, {.t0 = 0.0, .t1 = 2.0 * kPi}, {.t0 = 0.0, .t1 = 2.0 * kPi},
+                     tolerance);
+    }
+}
+
+// T10: REQ-015-04, 15, NFR-015-03 — where a curve meets itself.
+TEST_CASE("the self-intersections", "[geom][curve][intersection]")
+{
+    using fem::geom::test::Circle;
+    using fem::geom::test::Gerono;
+    using fem::geom::test::Moved;
+    constexpr double kPi = std::numbers::pi;
+
+    const Placement place = GENERATE(from_range(placements()));
+    INFO("offset " << place.offset.transpose() << ", scale " << place.scale);
+    const double tolerance = toleranceOf(place.scale * 10.0);
+
+    SECTION("the lemniscate crosses itself at the origin")
+    {
+        const Moved gerono(std::make_shared<Gerono>(), place.offset, place.scale);
+        const auto found = selfIntersections(gerono, tolerance);
+        CHECK(found.overlaps.empty());
+        REQUIRE(found.crossings.size() == 1);
+        checkCrossing(found, 0, place, kPi / 2.0, 3.0 * kPi / 2.0, Vec3::Zero(), tolerance);
+        // A circle does not, even across its closing point.
+        const Moved circle(std::make_shared<Circle>(Vec3::Zero(), 1.0), place.offset, place.scale);
+        CHECK(selfIntersections(circle, tolerance).crossings.empty());
+    }
+    SECTION("a polyline in a loop")
+    {
+        const PolylineCurve loop =
+            placedPolyline(place,
+                           {Vec3(0.0, 0.0, 0.0), Vec3(2.0, 0.0, 0.0), Vec3(2.0, 2.0, 0.0),
+                            Vec3(1.0, 2.0, 0.0), Vec3(1.0, -1.0, 0.0)},
+                           false);
+        const auto found = selfIntersections(loop, tolerance);
+        CHECK(found.overlaps.empty());
+        REQUIRE(found.crossings.size() == 1);
+        checkCrossing(found, 0, place, 0.5, 3.0 + 2.0 / 3.0, Vec3(1.0, 0.0, 0.0), tolerance);
+        // A closed square only meets itself at its vertices.
+        const PolylineCurve square = placedPolyline(
+            place,
+            {Vec3(0.0, 0.0, 0.0), Vec3(1.0, 0.0, 0.0), Vec3(1.0, 1.0, 0.0), Vec3(0.0, 1.0, 0.0)},
+            true);
+        CHECK(selfIntersections(square, tolerance).crossings.empty());
+        CHECK(selfIntersections(placedLine(place, Vec3::Zero(), Vec3(1.0, 1.0, 1.0)), tolerance)
+                  .crossings.empty());
+    }
+}
