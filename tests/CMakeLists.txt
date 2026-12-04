@@ -145,6 +145,11 @@ add_test(NAME check_no_qt_includes
     COMMAND "${CMAKE_COMMAND}" "-DFEMAPP_SOURCE_DIR=${PROJECT_SOURCE_DIR}"
             -P "${PROJECT_SOURCE_DIR}/cmake/CheckNoQtIncludes.cmake")
 
+# REQ-015-16: the public headers of geom must not include OpenCASCADE.
+add_test(NAME check_no_occt_in_public_headers
+    COMMAND "${CMAKE_COMMAND}" "-DFEMAPP_SOURCE_DIR=${PROJECT_SOURCE_DIR}"
+            -P "${PROJECT_SOURCE_DIR}/cmake/CheckNoOcctInPublicHeaders.cmake")
+
 # REQ-001-14, REQ-001-16: --version prints the project version without a window.
 string(REPLACE "." "\\." _femapp_version_regex "${PROJECT_VERSION}")
 add_test(NAME femapp_version COMMAND femapp --version)

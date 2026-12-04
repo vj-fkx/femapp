@@ -322,12 +322,16 @@ Regras:
   `detail::classify` diretamente. Os testes da malha e as oito impressões
   digitais passaram sem mudança, o ctest passou inteiro, e o clang-tidy não
   acusou nada. O tempo fica para a T16.
-- [ ] **T15** [P] Os headers públicos de `geom` sem o OpenCASCADE: um teste do
+- [x] **T15** [P] Os headers públicos de `geom` sem o OpenCASCADE: um teste do
   ctest, como o `check_no_qt_includes`, recusa um `#include` de `*.hxx` em
   `src/geom/include`.
 
   Arquivos: `cmake/CheckNoOcctInPublicHeaders.cmake`, `tests/CMakeLists.txt`.
   Cobre: 16.
+
+  Feito em 2026-12-04: o teste `check_no_occt_in_public_headers` recusa um
+  `#include` de `*.hxx` ou de `opencascade/...`; passa nos 8 headers de hoje e
+  acusou as duas linhas de um header de mentira, fora do repositório.
 - [ ] **T16** As medições:
   - `bench_drafting` e `bench_line_mesh` em Release, o melhor de três, na
     mesma sessão que repete a medição de antes (T01);
