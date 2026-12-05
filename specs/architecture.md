@@ -642,6 +642,9 @@ Qt) guarda o que o usuário prepara sobre o desenho e a malha, e monta dele o
     o tipo no `subtype`). A versão do formato (`kProjectFormatVersion`)
     vai no arquivo; uma versão antiga passa pelas migrações ao abrir, e
     uma mais nova é recusada.
+  - **Versão 2** (feature 016): as curvas (círculo, arco, elipse, spline e
+    a polilinha com arcos), as camadas com a atual, e a camada e a cor de
+    cada entidade. A migração da versão 1 põe tudo na camada "0".
   - **Dois formatos da mesma árvore**, reconhecidos pelo conteúdo
     (`projectFormatOf`), não pela extensão:
     - **binário** (`.femapp`, o padrão): assinatura `89 FEMAPP 1A`,

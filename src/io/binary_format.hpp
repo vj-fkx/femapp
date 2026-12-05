@@ -17,7 +17,7 @@
 namespace fem::io::detail {
 
 // The version this code writes and the newest it reads (REQ-014-09).
-inline constexpr std::uint32_t kBinaryFormatVersion = 1;
+inline constexpr std::uint32_t kBinaryFormatVersion = 2;
 // The deepest tree read back: the root is at depth 1.
 inline constexpr std::size_t kBinaryMaxDepth = 64;
 // 0x89 catches 7-bit transfers and 0x1A stops DOS's `type`; no JSON text

@@ -1,6 +1,7 @@
 // Feature 014 (T12, T13): the whole project file in both formats, and the
 // files on disk (REQ-014-02, 03, 04, 07, 08, 09, 19, 20; AC-1, AC-3, AC-4,
-// AC-12).
+// AC-12). Feature 016 (T06): the version 2, with the curves and the layers,
+// and the migration of the version 1 (REQ-016-35, 36; AC-8).
 
 #include "binary_format.hpp"
 #include "checked.hpp"
@@ -8,6 +9,7 @@
 #include "frame_document.hpp"
 #include "text_format.hpp"
 
+#include <fem/geom/drawing.hpp>
 #include <fem/io/project.hpp>
 #include <fem/setup/analysis.hpp>
 #include <fem/setup/editing.hpp>
@@ -27,9 +29,11 @@
 #include <iomanip>
 #include <iterator>
 #include <memory>
+#include <numbers>
 #include <optional>
 #include <sstream>
 #include <string>
+#include <type_traits>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -44,6 +48,7 @@ using fem::io::saveProject;
 using fem::io::writeProject;
 namespace core = fem::core;
 namespace detail = fem::io::detail;
+namespace geom = fem::geom;
 namespace setup = fem::setup;
 namespace ft = fem::setup::test;
 using Json = nlohmann::json;
@@ -89,6 +94,76 @@ Project frameProject()
         {.result = std::make_shared<fem::setup::AnalysisResult>(checked(linear.result)),
          .current = true});
     project.view = Json{{"camera", {{"yaw", 0.5}}}, {"grid", true}};
+    return project;
+}
+
+// Feature 016: the frame with every new shape and three layers: "Curves"
+// (red, current), "Splines" (locked) and "Hidden" (hidden), and an entity
+// with its own color.
+Project v2Project()
+{
+    Project project = frameProject();
+    geom::Drawing& drawing = project.drawing;
+    const auto layer = [&drawing](const char* name, geom::Color color) {
+        const auto edit = geom::addLayer(drawing, name, color);
+        REQUIRE(edit.has_value());
+        drawing.apply(*edit);
+        return edit->layersAdded.front().id;
+    };
+    const geom::LayerId curves = layer("Curves", {.r = 255, .g = 0, .b = 0});
+    const geom::LayerId splines = layer("Splines", {.r = 0, .g = 128, .b = 255});
+    const geom::LayerId hidden = layer("Hidden", {.r = 10, .g = 20, .b = 30});
+    const geom::Vec3 tilted = geom::Vec3(0.0, -1.0, 1.0).normalized();
+    const std::vector<geom::Entity> entities{
+        {.id = drawing.nextId(),
+         .shape = geom::CircleEntity{.center = {1.0, 2.0, 0.0}, .radius = 0.5},
+         .layer = curves},
+        {.id = drawing.nextId(),
+         .shape = geom::ArcEntity{.center = {0.0, 0.0, 3.0},
+                                  .radius = 2.0,
+                                  .normal = tilted,
+                                  .startAngle = 0.25,
+                                  .endAngle = 2.5},
+         .layer = curves,
+         .color = geom::Color{.r = 0, .g = 255, .b = 0}},
+        {.id = drawing.nextId(),
+         .shape = geom::EllipseEntity{.center = {4.0, 0.0, 0.0},
+                                      .majorAxis = {2.0, 1.0, 0.0},
+                                      .ratio = 0.4,
+                                      .normal = geom::Vec3::UnitZ(),
+                                      .startParameter = 0.5,
+                                      .endParameter = 4.0},
+         .layer = curves},
+        {.id = drawing.nextId(),
+         .shape = geom::SplineEntity{.degree = 3,
+                                     .controlPoints = {{0, 0, 0}, {1, 2, 0}, {3, 2, 0}, {4, 0, 0}},
+                                     .knots = {0, 0, 0, 0, 1, 1, 1, 1},
+                                     .weights = {},
+                                     .fitPoints = {{0, 0, 0}, {2, 1.5, 0}, {4, 0, 0}},
+                                     .closed = false},
+         .layer = splines},
+        {.id = drawing.nextId(),
+         .shape = geom::SplineEntity{.degree = 2,
+                                     .controlPoints = {{0, 5, 0}, {1, 6, 0}, {2, 5, 0}},
+                                     .knots = {0, 0, 0, 1, 1, 1},
+                                     .weights = {1.0, std::numbers::sqrt2 / 2.0, 1.0},
+                                     .fitPoints = {},
+                                     .closed = false},
+         .layer = splines},
+        {.id = drawing.nextId(),
+         .shape = geom::PolylineEntity{.vertices = {{0, -2, 0}, {2, -2, 0}, {2, -4, 0}},
+                                       .closed = true,
+                                       .bulges = {0.0, 0.5, -0.25},
+                                       .normal = geom::Vec3::UnitZ()},
+         .layer = hidden}};
+    drawing.apply(geom::DrawingEdit{.removed = {}, .added = entities});
+    drawing.apply(*geom::setCurrentLayer(drawing, curves));
+    geom::Layer locked = *drawing.findLayer(splines);
+    locked.locked = true;
+    drawing.apply(*geom::changeLayer(drawing, locked));
+    geom::Layer off = *drawing.findLayer(hidden);
+    off.visible = false;
+    drawing.apply(*geom::changeLayer(drawing, off));
     return project;
 }
 
@@ -297,7 +372,7 @@ TEST_CASE("a project is written, read and written again to the same file", "[io]
     CHECK(root.at("results").at(0).at("item") < root.at("results").at(1).at("item"));
     if (format == ProjectFormat::Text) {
         CHECK(root.at("format") == "femapp-project");
-        CHECK(root.at("formatVersion") == 1);
+        CHECK(root.at("formatVersion") == fem::io::kProjectFormatVersion);
         CHECK(root.at("writtenBy") == "femapp 0.2.0");
     } else {
         CHECK_FALSE(root.contains("format"));
@@ -398,17 +473,17 @@ TEST_CASE("a bad project file says what and where", "[io][project]")
     SECTION("a newer text format")
     {
         Json root = treeOf(writeProject(Project{}, "0.2.0", ProjectFormat::Text));
-        root["formatVersion"] = 2;
+        root["formatVersion"] = 3;
         const ProjectError error = readError(detail::writeText(root));
         CHECK(error.kind == ProjectError::Kind::NewerFormat);
-        CHECK(error.version == 2);
+        CHECK(error.version == 3);
     }
     SECTION("a newer binary format")
     {
         const ProjectError error =
-            readError(withBinaryVersion(writeProject(Project{}, "0.2.0"), 2));
+            readError(withBinaryVersion(writeProject(Project{}, "0.2.0"), 3));
         CHECK(error.kind == ProjectError::Kind::NewerFormat);
-        CHECK(error.version == 2);
+        CHECK(error.version == 3);
     }
 }
 
@@ -455,17 +530,30 @@ TEST_CASE("a bad project content has the same pointer in both formats", "[io][pr
     }
 }
 
-// T13: writes the files of tests/data/project. Run once by hand, with
+// Feature 016 (T06): writes the examples of the version 2 in
+// tests/data/project. Run once by hand, with
 // `test_io "[generate-project-data]"`; the files are kept in the repository
-// and must keep opening as they are (REQ-014-09).
+// and must keep opening as they are (REQ-014-09). The frame_v1 files were
+// written by the version 1 and cannot be written again.
 TEST_CASE("generate the project test files", "[.][generate-project-data]")
+{
+    std::filesystem::create_directories(kDataDir);
+    const Project project = v2Project();
+    writeBytes(kDataDir / "frame_v2.femapp", writeProject(project, kDataVersion));
+    writeBytes(kDataDir / "frame_v2.femapp.json",
+               writeProject(project, kDataVersion, ProjectFormat::Text));
+}
+
+// T13: writes the damaged files of tests/data/project, from the frame of
+// the current version (they were written with the version 1; written again
+// they change, and so do the bytes and lines in the test below). Run by
+// hand, with `test_io "[generate-project-defects]"`.
+TEST_CASE("generate the damaged project test files", "[.][generate-project-defects]")
 {
     std::filesystem::create_directories(kDataDir);
     const Project project = frameProject();
     const std::string binary = writeProject(project, kDataVersion);
     const std::string text = writeProject(project, kDataVersion, ProjectFormat::Text);
-    writeBytes(kDataDir / "frame_v1.femapp", binary);
-    writeBytes(kDataDir / "frame_v1.femapp.json", text);
 
     // The defects of one format.
     writeBytes(kDataDir / "bad_truncated.femapp", binary.substr(0, binary.size() / 2));
@@ -529,9 +617,40 @@ TEST_CASE("generate the project test files", "[.][generate-project-data]")
     }
 }
 
-TEST_CASE("the version 1 examples open as the project built here", "[io][project]")
+TEST_CASE("the version 1 examples open migrated, as the project built here", "[io][project]")
 {
     const std::string name = GENERATE("frame_v1.femapp", "frame_v1.femapp.json");
+    INFO(name);
+    const bool binary = !name.ends_with(".json");
+
+    const auto loaded = loadProject(kDataDir / name);
+    REQUIRE(loaded.has_value());
+    CHECK(loaded->format == (binary ? ProjectFormat::Binary : ProjectFormat::Text));
+    // REQ-016-36: only the layer "0", current, with every entity on it.
+    const geom::Drawing& drawing = loaded->project.drawing;
+    REQUIRE(drawing.layers().size() == 1);
+    CHECK(drawing.layers().front() == geom::Layer{});
+    CHECK(drawing.currentLayer() == geom::LayerId{});
+    CHECK_FALSE(drawing.empty());
+    for (const geom::Entity& entity : drawing.entities()) {
+        CHECK(entity.layer == geom::LayerId{});
+        CHECK_FALSE(entity.color.has_value());
+    }
+
+    // Written back, it is a version 2 file holding the project built here:
+    // every count, id and flag equal, and the doubles equal but for the last
+    // bits of another compiler.
+    const std::string written = writeProject(loaded->project, kDataVersion, loaded->format);
+    const Json built = treeOf(writeProject(frameProject(), kDataVersion, loaded->format));
+    CHECK(firstDifference(treeOf(written), built, "") == "");
+    if (!binary) {
+        CHECK(treeOf(written).at("formatVersion") == 2);
+    }
+}
+
+TEST_CASE("the version 2 examples open as the project built here", "[io][project]")
+{
+    const std::string name = GENERATE("frame_v2.femapp", "frame_v2.femapp.json");
     INFO(name);
     const bool binary = !name.ends_with(".json");
     const std::string file = fileBytes(kDataDir / name);
@@ -539,13 +658,167 @@ TEST_CASE("the version 1 examples open as the project built here", "[io][project
     const auto loaded = loadProject(kDataDir / name);
     REQUIRE(loaded.has_value());
     CHECK(loaded->format == (binary ? ProjectFormat::Binary : ProjectFormat::Text));
-    // Written back, the same file: the version 1 format has not changed.
+    // REQ-016-35: written back, the same file.
     CHECK(writeProject(loaded->project, kDataVersion, loaded->format) == file);
 
-    // What it holds is the project built here: every count, id and flag
-    // equal, and the doubles equal but for the last bits of another compiler.
-    const Json built = treeOf(writeProject(frameProject(), kDataVersion, loaded->format));
+    const Json built = treeOf(writeProject(v2Project(), kDataVersion, loaded->format));
     CHECK(firstDifference(treeOf(file), built, "") == "");
+
+    const geom::Drawing& drawing = loaded->project.drawing;
+    REQUIRE(drawing.layers().size() == 4);
+    CHECK(drawing.findLayer("curves")->id == drawing.currentLayer());
+    CHECK(drawing.findLayer("Splines")->locked);
+    CHECK_FALSE(drawing.findLayer("Hidden")->visible);
+    const auto count = [&drawing](const auto& shape) {
+        using Shape = std::decay_t<decltype(shape)>;
+        return std::ranges::count_if(drawing.entities(), [](const geom::Entity& entity) {
+            return std::holds_alternative<Shape>(entity.shape);
+        });
+    };
+    CHECK(count(geom::CircleEntity{}) == 1);
+    CHECK(count(geom::ArcEntity{}) == 1);
+    CHECK(count(geom::EllipseEntity{}) == 1);
+    CHECK(count(geom::SplineEntity{}) == 2);
+    CHECK(std::ranges::count_if(drawing.entities(), [](const geom::Entity& entity) {
+              return entity.color.has_value();
+          }) == 1);
+}
+
+TEST_CASE("the new shapes and the layers come back equal", "[io][project]")
+{
+    const ProjectFormat format = GENERATE(ProjectFormat::Binary, ProjectFormat::Text);
+    INFO(nameOf(format));
+    const Project project = v2Project();
+    const auto read = readProject(writeProject(project, "0.2.0", format));
+    REQUIRE(read.has_value());
+    const geom::Drawing& before = project.drawing;
+    const geom::Drawing& after = read->drawing;
+    CHECK(std::ranges::equal(after.layers(), before.layers()));
+    CHECK(after.currentLayer() == before.currentLayer());
+    REQUIRE(after.size() == before.size());
+    for (const geom::Entity& entity : before.entities()) {
+        const geom::Entity* other = after.find(entity.id);
+        REQUIRE(other != nullptr);
+        CHECK(other->layer == entity.layer);
+        CHECK(other->color == entity.color);
+        CHECK(other->shape.index() == entity.shape.index());
+    }
+    // The same shapes: written again, the same file.
+    CHECK(writeProject(*read, "0.2.0", format) == writeProject(project, "0.2.0", format));
+    // A polyline without arcs is written as in version 1.
+    const Json root = treeOf(writeProject(project, "0.2.0", format));
+    for (const Json& entity : root.at("drawing").at("entities")) {
+        if (entity.contains("polyline")) {
+            const Json& polyline = entity.at("polyline");
+            CHECK(polyline.contains("bulges") == polyline.contains("normal"));
+        }
+    }
+}
+
+TEST_CASE("a bad drawing of version 2 has the same pointer in both formats", "[io][project]")
+{
+    const ProjectFormat format = GENERATE(ProjectFormat::Binary, ProjectFormat::Text);
+    INFO(nameOf(format));
+    Json root = treeOf(writeProject(v2Project(), "0.2.0", format));
+    Json& drawing = root["drawing"];
+    Json& entities = drawing["entities"];
+    // The index of the first entity of a kind.
+    const auto first = [&entities](const char* kind) {
+        std::size_t k = 0;
+        while (k < entities.size() && !entities[k].contains(kind)) {
+            ++k;
+        }
+        REQUIRE(k < entities.size());
+        return k;
+    };
+    const auto check = [&](const std::string& where) {
+        const ProjectError error = readError(fileOf(root, format));
+        INFO(error.detail);
+        CHECK(error.kind == ProjectError::Kind::Inconsistent);
+        CHECK(error.where == where);
+    };
+
+    SECTION("an entity on a layer that does not exist")
+    {
+        entities[3]["layer"] = 40;
+        check("/drawing/entities/3/layer");
+    }
+    SECTION("two layers with one id")
+    {
+        drawing["layers"][2]["id"] = drawing["layers"][1]["id"];
+        check("/drawing/layers/2/id");
+    }
+    SECTION("two layers with one name, capitals aside")
+    {
+        drawing["layers"][2]["name"] = "CURVES";
+        check("/drawing/layers/2/name");
+    }
+    SECTION("no layer 0")
+    {
+        drawing["layers"].erase(0);
+        check("/drawing/layers");
+    }
+    SECTION("a current layer that does not exist")
+    {
+        drawing["currentLayer"] = 77;
+        check("/drawing/currentLayer");
+    }
+    SECTION("a hidden current layer")
+    {
+        drawing["currentLayer"] = 3;
+        check("/drawing/currentLayer");
+    }
+    SECTION("a spline with a knot too many")
+    {
+        const std::size_t k = first("spline");
+        entities[k]["spline"]["knots"].push_back(1.0);
+        check("/drawing/entities/" + std::to_string(k) + "/spline/knots");
+    }
+    SECTION("a spline with knots out of order")
+    {
+        const std::size_t k = first("spline");
+        entities[k]["spline"]["knots"][4] = -1.0;
+        check("/drawing/entities/" + std::to_string(k) + "/spline/knots");
+    }
+    SECTION("a spline with a weight too few")
+    {
+        const std::size_t k = first("spline") + 1;
+        entities[k]["spline"]["weights"].erase(0);
+        check("/drawing/entities/" + std::to_string(k) + "/spline/weights");
+    }
+    SECTION("a spline of degree 6")
+    {
+        const std::size_t k = first("spline");
+        entities[k]["spline"]["degree"] = 6;
+        check("/drawing/entities/" + std::to_string(k) + "/spline/degree");
+    }
+    SECTION("a polyline with a bulge too few")
+    {
+        std::size_t k = 0;
+        while (!(entities[k].contains("polyline") && entities[k]["polyline"].contains("bulges"))) {
+            ++k;
+        }
+        entities[k]["polyline"]["bulges"].erase(0);
+        check("/drawing/entities/" + std::to_string(k) + "/polyline/bulges");
+    }
+    SECTION("a circle without radius")
+    {
+        const std::size_t k = first("circle");
+        entities[k]["circle"]["radius"] = 0.0;
+        check("/drawing/entities/" + std::to_string(k) + "/circle/radius");
+    }
+    SECTION("an ellipse with a ratio above 1")
+    {
+        const std::size_t k = first("ellipse");
+        entities[k]["ellipse"]["ratio"] = 1.5;
+        check("/drawing/entities/" + std::to_string(k) + "/ellipse/ratio");
+    }
+    SECTION("an arc with a zero normal")
+    {
+        const std::size_t k = first("arc");
+        entities[k]["arc"]["normal"] = Json::array({0.0, 0.0, 0.0});
+        check("/drawing/entities/" + std::to_string(k) + "/arc/normal");
+    }
 }
 
 TEST_CASE("each damaged file says what and where", "[io][project]")

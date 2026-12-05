@@ -7,7 +7,8 @@ estático atual e um de flambagem desatualizado, gravado pela versão
 
 | Arquivo | Conteúdo |
 |---------|----------|
-| `frame_v1.femapp`, `frame_v1.femapp.json` | O projeto na versão 1 do formato, binário e texto. Precisam continuar abrindo como estão (REQ-014-09) |
+| `frame_v1.femapp`, `frame_v1.femapp.json` | O projeto na versão 1 do formato, binário e texto. Precisam continuar abrindo como estão (REQ-014-09); desde a feature 016 abrem migrados para a versão 2, com a camada "0" (REQ-016-36) |
+| `frame_v2.femapp`, `frame_v2.femapp.json` | Feature 016: o mesmo projeto na versão 2, com um círculo, um arco, um arco de elipse, duas splines (uma racional), uma polilinha com arcos e uma entidade com cor própria, em três camadas além da "0": "Curves" (atual), "Splines" (bloqueada) e "Hidden" (invisível). Regravados, dão os mesmos bytes (REQ-016-35) |
 | `bad_truncated.femapp` | O binário cortado na metade |
 | `bad_crc.femapp` | O binário com um bit trocado na parte dos blocos |
 | `bad_syntax.femapp.json` | O texto com uma palavra solta, que não é JSON |
@@ -17,14 +18,20 @@ estático atual e um de flambagem desatualizado, gravado pela versão
 | `bad_mesh_index.*` | O primeiro nó do primeiro elemento fora da malha |
 | `bad_version_99.*` | A versão 99 do formato |
 
+Os `bad_*` foram gravados na versão 1 e continuam assim: abrem migrados e
+falham no mesmo ponto.
+
 ## Como regenerar
 
-Os arquivos são gerados por um teste oculto e depois versionados:
+Os arquivos são gerados por testes ocultos e depois versionados:
 
 ```
 build/dev/bin/test_io "[generate-project-data]"
+build/dev/bin/test_io "[generate-project-defects]"
 ```
 
-Os `frame_v1` só devem ser regenerados por quem souber que o formato da
-versão 1 não mudou: um arquivo antigo que deixa de abrir pede uma versão
-nova do formato e o passo dela em `project_migration.cpp`.
+O primeiro grava os `frame_v2`; o segundo, os `bad_*` (na versão atual, o
+que muda os bytes e as linhas esperados no teste). Os `frame_v1` não podem
+mais ser gravados. Os `frame_v2` só devem ser regenerados por quem souber
+que o formato da versão 2 não mudou: um arquivo antigo que deixa de abrir
+pede uma versão nova do formato e o passo dela em `project_migration.cpp`.

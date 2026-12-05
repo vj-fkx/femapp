@@ -12,12 +12,14 @@
 #include <fem/setup/units.hpp>
 
 #include <Eigen/Core>
+#include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <initializer_list>
 #include <optional>
 #include <set>
-#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <type_traits>
@@ -162,7 +164,29 @@ Decoded<std::optional<Eigen::Matrix<double, N, 1>>> optionalVectorAt(const JsonR
     return std::optional<Vector>{vector};
 }
 
+Json writeNumbers(const std::vector<double>& numbers)
+{
+    Json array = Json::array();
+    for (const double number : numbers) {
+        array.push_back(writeNumber(number));
+    }
+    return array;
+}
+
+Decoded<std::vector<double>> readNumbers(const JsonReader& value)
+{
+    FEM_IO_ASSIGN(elements, value.elements());
+    std::vector<double> numbers;
+    numbers.reserve(elements.size());
+    for (const JsonReader& element : elements) {
+        FEM_IO_ASSIGN(number, element.number());
+        numbers.push_back(number);
+    }
+    return numbers;
+}
+
 // An object of the form {"id": n, "<kind>": {...}}: the id and the kind.
+// `extra` are the other keys it may have (the layer and color of an entity).
 struct Tagged
 {
     std::uint64_t id = 0;
@@ -170,18 +194,21 @@ struct Tagged
     JsonReader body;
 };
 
-Decoded<Tagged> readTagged(const JsonReader& value)
+Decoded<Tagged> readTagged(const JsonReader& value,
+                           std::initializer_list<std::string_view> extra = {})
 {
     FEM_IO_ASSIGN(id, integerAt<std::uint64_t>(value, "id"));
     if (id == 0) {
         return tl::unexpected(value.errorAt("id", Kind::Inconsistent, "id 0 is not used"));
     }
-    if (value.value().size() != 2) {
+    const auto present = static_cast<std::size_t>(
+        std::ranges::count_if(extra, [&value](std::string_view key) { return value.has(key); }));
+    if (value.value().size() != 2 + present) {
         return tl::unexpected(
             value.error(Kind::WrongType, "expected an id and a single kind of object"));
     }
     for (auto entry = value.value().begin(); entry != value.value().end(); ++entry) {
-        if (entry.key() != "id") {
+        if (entry.key() != "id" && std::ranges::find(extra, entry.key()) == extra.end()) {
             FEM_IO_ASSIGN(body, value.at(entry.key()));
             return Tagged{.id = id, .kind = entry.key(), .body = body};
         }
@@ -207,16 +234,146 @@ Json writeShape(const geom::EntityShape& shape)
                                                     {"end", writeVector<3>(line.end)}});
                    },
                    [](const geom::PolylineEntity& polyline) {
-                       return writeVariant("polyline",
-                                           {{"vertices", writeVectors<3>(polyline.vertices)},
-                                            {"closed", polyline.closed}});
+                       Json body{{"vertices", writeVectors<3>(polyline.vertices)},
+                                 {"closed", polyline.closed}};
+                       // Design 016 §5.9: only with an arc, so that a straight
+                       // polyline is written as in version 1.
+                       if (std::ranges::any_of(polyline.bulges,
+                                               [](double bulge) { return bulge != 0.0; })) {
+                           body["bulges"] = writeNumbers(polyline.bulges);
+                           body["normal"] = writeVector<3>(polyline.normal);
+                       }
+                       return writeVariant("polyline", std::move(body));
                    },
-                   // Feature 016: the curves go into the file with version 2
-                   // of the format (T06); no command makes them before.
-                   [](const auto& /*curve*/) -> Json {
-                       throw std::logic_error("the curves of feature 016 are saved from T06 on");
+                   [](const geom::CircleEntity& circle) {
+                       return writeVariant("circle", {{"center", writeVector<3>(circle.center)},
+                                                      {"radius", writeNumber(circle.radius)},
+                                                      {"normal", writeVector<3>(circle.normal)}});
+                   },
+                   [](const geom::ArcEntity& arc) {
+                       return writeVariant("arc", {{"center", writeVector<3>(arc.center)},
+                                                   {"radius", writeNumber(arc.radius)},
+                                                   {"normal", writeVector<3>(arc.normal)},
+                                                   {"startAngle", writeNumber(arc.startAngle)},
+                                                   {"endAngle", writeNumber(arc.endAngle)}});
+                   },
+                   [](const geom::EllipseEntity& ellipse) {
+                       return writeVariant("ellipse",
+                                           {{"center", writeVector<3>(ellipse.center)},
+                                            {"majorAxis", writeVector<3>(ellipse.majorAxis)},
+                                            {"ratio", writeNumber(ellipse.ratio)},
+                                            {"normal", writeVector<3>(ellipse.normal)},
+                                            {"startParameter", writeNumber(ellipse.startParameter)},
+                                            {"endParameter", writeNumber(ellipse.endParameter)}});
+                   },
+                   [](const geom::SplineEntity& spline) {
+                       return writeVariant(
+                           "spline", {{"degree", spline.degree},
+                                      {"controlPoints", writeVectors<3>(spline.controlPoints)},
+                                      {"knots", writeNumbers(spline.knots)},
+                                      {"weights", writeNumbers(spline.weights)},
+                                      {"fitPoints", writeVectors<3>(spline.fitPoints)},
+                                      {"closed", spline.closed}});
                    }},
         shape);
+}
+
+// A normal of a plane: not zero, finite.
+Decoded<geom::Vec3> normalAt(const JsonReader& body)
+{
+    FEM_IO_ASSIGN(normal, vectorAt<3>(body, "normal"));
+    if (!(normal.norm() > 0.0) || !normal.allFinite()) {
+        return tl::unexpected(body.errorAt("normal", Kind::Inconsistent,
+                                           "a normal must be a finite non-zero vector"));
+    }
+    return normal;
+}
+
+Decoded<double> radiusAt(const JsonReader& body)
+{
+    FEM_IO_ASSIGN(radius, numberAt(body, "radius"));
+    if (!(radius > 0.0) || !std::isfinite(radius)) {
+        return tl::unexpected(
+            body.errorAt("radius", Kind::Inconsistent, "a radius must be finite and positive"));
+    }
+    return radius;
+}
+
+Decoded<geom::EntityShape> readPolyline(const JsonReader& body)
+{
+    FEM_IO_ASSIGN(verticesValue, body.at("vertices"));
+    FEM_IO_ASSIGN(vertices, readVectors<3>(verticesValue));
+    if (vertices.size() < 2) {
+        return tl::unexpected(
+            verticesValue.error(Kind::Inconsistent, "a polyline needs two vertices"));
+    }
+    FEM_IO_ASSIGN(closed, booleanAt(body, "closed"));
+    geom::PolylineEntity polyline{.vertices = std::move(vertices), .closed = closed};
+    if (body.has("bulges") || body.has("normal")) {
+        FEM_IO_ASSIGN(bulgesValue, body.at("bulges"));
+        FEM_IO_ASSIGN(bulges, readNumbers(bulgesValue));
+        const std::size_t pieces = polyline.vertices.size() - (closed ? 0 : 1);
+        if (bulges.size() != pieces) {
+            return tl::unexpected(
+                bulgesValue.error(Kind::Inconsistent, "expected one bulge for each piece"));
+        }
+        if (!std::ranges::all_of(bulges, [](double bulge) { return std::isfinite(bulge); })) {
+            return tl::unexpected(bulgesValue.error(Kind::Inconsistent, "a bulge must be finite"));
+        }
+        FEM_IO_ASSIGN(normal, normalAt(body));
+        polyline.bulges = std::move(bulges);
+        polyline.normal = normal;
+    }
+    return polyline;
+}
+
+// Design 016 §5.9: the knots, weights and points must fit the degree.
+Decoded<geom::EntityShape> readSpline(const JsonReader& body)
+{
+    FEM_IO_ASSIGN(degree, integerAt<int>(body, "degree"));
+    if (degree < 1 || degree > 5) {
+        return tl::unexpected(
+            body.errorAt("degree", Kind::Inconsistent, "the degree must be from 1 to 5"));
+    }
+    FEM_IO_ASSIGN(pointsValue, body.at("controlPoints"));
+    FEM_IO_ASSIGN(controlPoints, readVectors<3>(pointsValue));
+    const auto order = static_cast<std::size_t>(degree) + 1;
+    if (controlPoints.size() < order) {
+        return tl::unexpected(pointsValue.error(
+            Kind::Inconsistent, "a spline needs more control points than its degree"));
+    }
+    FEM_IO_ASSIGN(knotsValue, body.at("knots"));
+    FEM_IO_ASSIGN(knots, readNumbers(knotsValue));
+    if (knots.size() != controlPoints.size() + order) {
+        return tl::unexpected(knotsValue.error(
+            Kind::Inconsistent, "expected as many knots as the control points plus the degree "
+                                "plus one"));
+    }
+    if (!std::ranges::all_of(knots, [](double knot) { return std::isfinite(knot); }) ||
+        !std::ranges::is_sorted(knots) || !(knots[order - 1] < knots[knots.size() - order])) {
+        return tl::unexpected(knotsValue.error(
+            Kind::Inconsistent, "the knots must be finite, in order and span the curve"));
+    }
+    FEM_IO_ASSIGN(weightsValue, body.at("weights"));
+    FEM_IO_ASSIGN(weights, readNumbers(weightsValue));
+    if (!weights.empty() && weights.size() != controlPoints.size()) {
+        return tl::unexpected(weightsValue.error(
+            Kind::Inconsistent, "expected no weights or one for each control point"));
+    }
+    if (!std::ranges::all_of(weights,
+                             [](double weight) { return weight > 0.0 && std::isfinite(weight); })) {
+        return tl::unexpected(
+            weightsValue.error(Kind::Inconsistent, "a weight must be finite and positive"));
+    }
+    FEM_IO_ASSIGN(fitValue, body.at("fitPoints"));
+    FEM_IO_ASSIGN(fitPoints, readVectors<3>(fitValue));
+    FEM_IO_ASSIGN(closed, booleanAt(body, "closed"));
+    return geom::SplineEntity{.degree = degree,
+                              .controlPoints = std::move(controlPoints),
+                              .knots = std::move(knots),
+                              .weights = std::move(weights),
+                              .fitPoints = std::move(fitPoints),
+                              .closed = closed};
 }
 
 Decoded<geom::EntityShape> readShape(const std::string& kind, const JsonReader& body,
@@ -232,14 +389,51 @@ Decoded<geom::EntityShape> readShape(const std::string& kind, const JsonReader& 
         return geom::LineEntity{.start = start, .end = end};
     }
     if (kind == "polyline") {
-        FEM_IO_ASSIGN(verticesValue, body.at("vertices"));
-        FEM_IO_ASSIGN(vertices, readVectors<3>(verticesValue));
-        if (vertices.size() < 2) {
-            return tl::unexpected(
-                verticesValue.error(Kind::Inconsistent, "a polyline needs two vertices"));
+        return readPolyline(body);
+    }
+    if (kind == "circle") {
+        FEM_IO_ASSIGN(center, vectorAt<3>(body, "center"));
+        FEM_IO_ASSIGN(radius, radiusAt(body));
+        FEM_IO_ASSIGN(normal, normalAt(body));
+        return geom::CircleEntity{.center = center, .radius = radius, .normal = normal};
+    }
+    if (kind == "arc") {
+        FEM_IO_ASSIGN(center, vectorAt<3>(body, "center"));
+        FEM_IO_ASSIGN(radius, radiusAt(body));
+        FEM_IO_ASSIGN(normal, normalAt(body));
+        FEM_IO_ASSIGN(startAngle, numberAt(body, "startAngle"));
+        FEM_IO_ASSIGN(endAngle, numberAt(body, "endAngle"));
+        return geom::ArcEntity{.center = center,
+                               .radius = radius,
+                               .normal = normal,
+                               .startAngle = startAngle,
+                               .endAngle = endAngle};
+    }
+    if (kind == "ellipse") {
+        FEM_IO_ASSIGN(center, vectorAt<3>(body, "center"));
+        FEM_IO_ASSIGN(majorAxis, vectorAt<3>(body, "majorAxis"));
+        if (!(majorAxis.norm() > 0.0) || !majorAxis.allFinite()) {
+            return tl::unexpected(body.errorAt("majorAxis", Kind::Inconsistent,
+                                               "the major axis must be finite and non-zero"));
         }
-        FEM_IO_ASSIGN(closed, booleanAt(body, "closed"));
-        return geom::PolylineEntity{.vertices = std::move(vertices), .closed = closed};
+        FEM_IO_ASSIGN(ratio, numberAt(body, "ratio"));
+        const bool inRange = ratio > 0.0 && ratio <= 1.0; // false for NaN
+        if (!inRange) {
+            return tl::unexpected(
+                body.errorAt("ratio", Kind::Inconsistent, "the ratio must be in (0, 1]"));
+        }
+        FEM_IO_ASSIGN(normal, normalAt(body));
+        FEM_IO_ASSIGN(startParameter, numberAt(body, "startParameter"));
+        FEM_IO_ASSIGN(endParameter, numberAt(body, "endParameter"));
+        return geom::EllipseEntity{.center = center,
+                                   .majorAxis = majorAxis,
+                                   .ratio = ratio,
+                                   .normal = normal,
+                                   .startParameter = startParameter,
+                                   .endParameter = endParameter};
+    }
+    if (kind == "spline") {
+        return readSpline(body);
     }
     return tl::unexpected(unknownKind(entity, kind));
 }
@@ -977,6 +1171,71 @@ Decoded<setup::Item> readItem(const JsonReader& value)
     return tl::unexpected(unknownKind(value, kind));
 }
 
+Json writeColor(const geom::Color& color)
+{
+    return Json::array({color.r, color.g, color.b});
+}
+
+Decoded<geom::Color> readColor(const JsonReader& value)
+{
+    FEM_IO_ASSIGN(count, value.size());
+    if (count != 3) {
+        return tl::unexpected(value.error(Kind::WrongType, "expected red, green and blue"));
+    }
+    std::array<std::uint8_t, 3> rgb{};
+    for (std::size_t k = 0; k < 3; ++k) {
+        FEM_IO_ASSIGN(element, value.at(k));
+        FEM_IO_ASSIGN(channel, element.integer<std::uint8_t>());
+        rgb[k] = channel;
+    }
+    return geom::Color{.r = rgb[0], .g = rgb[1], .b = rgb[2]};
+}
+
+bool sameName(std::string_view a, std::string_view b)
+{
+    const auto lower = [](char c) {
+        return (c >= 'A' && c <= 'Z') ? static_cast<char>(c - 'A' + 'a') : c;
+    };
+    return std::ranges::equal(a, b, {}, lower, lower);
+}
+
+// REQ-016-35: the layers, with distinct ids and names (capitals aside) and
+// the layer "0" among them.
+Decoded<std::vector<geom::Layer>> readLayers(const JsonReader& drawing)
+{
+    FEM_IO_ASSIGN(layersValue, drawing.at("layers"));
+    FEM_IO_ASSIGN(elements, layersValue.elements());
+    std::vector<geom::Layer> layers;
+    layers.reserve(elements.size());
+    for (const JsonReader& element : elements) {
+        FEM_IO_ASSIGN(id, integerAt<std::uint32_t>(element, "id"));
+        FEM_IO_ASSIGN(name, stringAt(element, "name"));
+        FEM_IO_ASSIGN(colorValue, element.at("color"));
+        FEM_IO_ASSIGN(color, readColor(colorValue));
+        FEM_IO_ASSIGN(visible, booleanAt(element, "visible"));
+        FEM_IO_ASSIGN(locked, booleanAt(element, "locked"));
+        if (std::ranges::find(layers, geom::LayerId{id}, &geom::Layer::id) != layers.end()) {
+            return tl::unexpected(element.errorAt("id", Kind::Inconsistent, "repeated id"));
+        }
+        if (name.empty() || (id == 0) != (name == "0") ||
+            std::ranges::any_of(
+                layers, [&name](const geom::Layer& layer) { return sameName(layer.name, name); })) {
+            return tl::unexpected(element.errorAt(
+                "name", Kind::Inconsistent,
+                "a layer name must be filled and distinct, and \"0\" is the layer 0"));
+        }
+        layers.push_back({.id = geom::LayerId{id},
+                          .name = std::move(name),
+                          .color = color,
+                          .visible = visible,
+                          .locked = locked});
+    }
+    if (std::ranges::find(layers, geom::LayerId{}, &geom::Layer::id) == layers.end()) {
+        return tl::unexpected(layersValue.error(Kind::Inconsistent, "the layer 0 is missing"));
+    }
+    return layers;
+}
+
 } // namespace
 
 Json writeAnalysisSettings(const setup::AnalysisSettings& settings)
@@ -1003,29 +1262,75 @@ Json writeDrawing(const geom::Drawing& drawing)
     for (const geom::Entity& entity : drawing.entities()) {
         Json object = writeShape(entity.shape);
         object["id"] = static_cast<std::uint64_t>(entity.id);
+        object["layer"] = static_cast<std::uint32_t>(entity.layer);
+        if (entity.color) {
+            object["color"] = writeColor(*entity.color);
+        }
         entities.push_back(std::move(object));
     }
-    return {{"lastId", drawing.lastId()}, {"entities", std::move(entities)}};
+    Json layers = Json::array();
+    for (const geom::Layer& layer : drawing.layers()) {
+        layers.push_back({{"id", static_cast<std::uint32_t>(layer.id)},
+                          {"name", layer.name},
+                          {"color", writeColor(layer.color)},
+                          {"visible", layer.visible},
+                          {"locked", layer.locked}});
+    }
+    return {{"lastId", drawing.lastId()},
+            {"entities", std::move(entities)},
+            {"layers", std::move(layers)},
+            {"currentLayer", static_cast<std::uint32_t>(drawing.currentLayer())}};
 }
 
 Decoded<geom::Drawing> readDrawing(const JsonReader& value)
 {
     FEM_IO_ASSIGN(lastId, integerAt<std::uint64_t>(value, "lastId"));
+    FEM_IO_ASSIGN(layers, readLayers(value));
+    const auto known = [&layers](geom::LayerId id) {
+        return std::ranges::find(layers, id, &geom::Layer::id) != layers.end();
+    };
+    FEM_IO_ASSIGN(currentValue, value.at("currentLayer"));
+    FEM_IO_ASSIGN(current, currentValue.integer<std::uint32_t>());
+    const auto* currentLayer = [&]() -> const geom::Layer* {
+        const auto found = std::ranges::find(layers, geom::LayerId{current}, &geom::Layer::id);
+        return found == layers.end() ? nullptr : &*found;
+    }();
+    if (currentLayer == nullptr) {
+        return tl::unexpected(currentValue.error(Kind::Inconsistent, "no layer with this id"));
+    }
+    if (!currentLayer->visible || currentLayer->locked) {
+        return tl::unexpected(currentValue.error(Kind::Inconsistent,
+                                                 "the current layer must be visible and unlocked"));
+    }
     FEM_IO_ASSIGN(entitiesValue, value.at("entities"));
     FEM_IO_ASSIGN(elements, entitiesValue.elements());
     std::vector<geom::Entity> entities;
     entities.reserve(elements.size());
     std::set<std::uint64_t> ids;
     for (const JsonReader& element : elements) {
-        FEM_IO_ASSIGN(tagged, readTagged(element));
+        FEM_IO_ASSIGN(tagged, readTagged(element, {"layer", "color"}));
         if (!ids.insert(tagged.id).second) {
             return tl::unexpected(element.errorAt("id", Kind::Inconsistent, "repeated id"));
         }
         FEM_IO_ASSIGN(shape, readShape(tagged.kind, tagged.body, element));
-        entities.push_back({.id = geom::EntityId{tagged.id}, .shape = std::move(shape)});
+        FEM_IO_ASSIGN(layer, integerAt<std::uint32_t>(element, "layer"));
+        if (!known(geom::LayerId{layer})) {
+            return tl::unexpected(
+                element.errorAt("layer", Kind::Inconsistent, "no layer with this id"));
+        }
+        std::optional<geom::Color> color;
+        if (element.has("color")) {
+            FEM_IO_ASSIGN(colorValue, element.at("color"));
+            FEM_IO_ASSIGN(own, readColor(colorValue));
+            color = own;
+        }
+        entities.push_back({.id = geom::EntityId{tagged.id},
+                            .shape = std::move(shape),
+                            .layer = geom::LayerId{layer},
+                            .color = color});
     }
     geom::Drawing drawing;
-    drawing.restore(std::move(entities), lastId);
+    drawing.restore(std::move(entities), std::move(layers), geom::LayerId{current}, lastId);
     return drawing;
 }
 

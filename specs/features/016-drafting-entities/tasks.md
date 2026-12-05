@@ -141,9 +141,10 @@ Regras:
     apagada e desfeita volta ao seu lugar. `Layer{}` é a camada "0".
   - Os nomes perdem os brancos das pontas, e um nome só de brancos é
     `EmptyName`. A comparação ignora maiúsculas só no ASCII.
-  - Lacuna do design, a confirmar: tornar atual uma camada invisível ou
-    bloqueada a mostra e desbloqueia no mesmo passo do desfazer, já que a
-    atual nunca fica escondida nem bloqueada (REQ-016-24).
+  - Lacuna do design, decidida pelo mantenedor em 2026-12-05: tornar atual
+    uma camada invisível ou bloqueada a mostra e desbloqueia no mesmo passo
+    do desfazer, já que a atual nunca fica escondida nem bloqueada
+    (REQ-016-24).
   - O `restore` antigo, sem camadas, continua para quem o usa hoje e dá só a
     camada "0"; o `io` passa ao novo na T06.
   - O `geom` passa a usar o `tl-expected`, que já está no projeto, como pede
@@ -151,7 +152,7 @@ Regras:
     atualizada.
   - Os 10 testes de `test_layers.cpp` passam. O clang-tidy, o clang-format e
     o g++ 13 com `-Werror` não acusam nada.
-- [ ] **T06** O arquivo de projeto na versão 2 (design §5.9):
+- [x] **T06** O arquivo de projeto na versão 2 (design §5.9):
   - as formas novas, os `bulges` e o `normal` só com arcos;
   - as camadas, a camada atual, e a `layer` e a `color` das entidades;
   - as recusas (camada inexistente, ids e nomes repetidos, NURBS
@@ -169,6 +170,26 @@ Regras:
   `src/io/include/fem/io/project.hpp`, `src/io/binary_format.hpp`,
   `tests/unit/io/test_project_*.cpp`, `tests/data/project/`.
   Cobre: 35, 36.
+
+  Feito em 2026-12-05:
+  - A entidade é `{id, layer, color?, <forma>: {...}}`; o `readTagged`
+    passou a aceitar as chaves extras que cada leitor pede. As camadas são
+    `{id, name, color: [r, g, b], visible, locked}`, e o desenho ganha
+    `currentLayer`.
+  - Além das recusas da §5.9, a leitura recusa: a falta da camada 0 (ou um
+    nome "0" fora dela), um nome vazio, uma camada atual escondida ou
+    bloqueada (o `geom` supõe a atual visível e desbloqueada), um raio, uma
+    razão, um eixo ou uma normal inválidos, e `bulges` em número diferente
+    dos pedaços. A NURBS confere o grau (1 a 5), os pontos, o número e a
+    ordem dos nós e os pesos (nenhum ou um por ponto, positivos).
+  - `frame_v2.femapp` e `.femapp.json` são o pórtico com um círculo, um
+    arco, um arco de elipse, duas splines (uma racional), uma polilinha com
+    arcos e uma entidade com cor própria, nas camadas "Curves" (atual),
+    "Splines" (bloqueada) e "Hidden" (invisível). O gerador oculto dos
+    `bad_*` ficou à parte (`[generate-project-defects]`), e eles seguem na
+    versão 1, abrindo migrados e falhando no mesmo ponto.
+  - Os testes da 014 que supunham a versão 1 passam a usar a constante, e o
+    exemplo de "circle" como forma desconhecida virou "torus".
 
 ## Fase 3 — As curvas
 

@@ -319,11 +319,12 @@ TEST_CASE("a bad drawing names the place of the fault", "[io][project]")
     CHECK(read.error().where == "/entities/0/id");
 
     Json unknown = good;
-    unknown["entities"][1] = {{"id", 4}, {"circle", Json::object()}};
+    // Feature 016 made "circle" known.
+    unknown["entities"][1] = {{"id", 4}, {"layer", 0}, {"torus", Json::object()}};
     read = readDrawing(JsonReader(unknown));
     REQUIRE_FALSE(read.has_value());
     CHECK(read.error().kind == CodecError::Kind::WrongType);
-    CHECK(read.error().where == "/entities/1/circle");
+    CHECK(read.error().where == "/entities/1/torus");
 
     Json single = good;
     single["entities"][2]["polyline"]["vertices"] = Json::array({Json::array({0, 0, 0})});

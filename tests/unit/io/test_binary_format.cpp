@@ -27,6 +27,7 @@ using fem::io::detail::decodeBinary;
 using fem::io::detail::encodeBinary;
 using fem::io::detail::hasBinarySignature;
 using fem::io::detail::Json;
+using fem::io::detail::kBinaryFormatVersion;
 using fem::io::detail::kBinaryMaxDepth;
 using fem::io::detail::writeBlob;
 
@@ -143,7 +144,7 @@ TEST_CASE("binary: a tree with every tag comes back equal and gives the same byt
     CHECK(file.size() % 8 == 0);
     CHECK(headerSizeOf(file) % 8 == 0);
     CHECK(blobsAtOf(file) % 8 == 0);
-    CHECK(load(file, kVersionAt, 4) == 1);
+    CHECK(load(file, kVersionAt, 4) == kBinaryFormatVersion);
 
     const auto decoded = decodeBinary(file);
     REQUIRE(decoded.has_value());
@@ -331,11 +332,11 @@ TEST_CASE("binary: a malformed tree with the right CRC is refused at its byte", 
 TEST_CASE("binary: a newer version with the right CRC is a newer format", "[io][binary]")
 {
     std::string file = encodeBinary(everyTag(), "femapp 9.0");
-    store(file, kVersionAt, 2, 4);
+    store(file, kVersionAt, kBinaryFormatVersion + 1, 4);
     refreshCrcs(file);
     const BinaryError error = errorOf(file);
     CHECK(error.kind == BinaryError::Kind::NewerFormat);
-    CHECK(error.version == 2);
+    CHECK(error.version == kBinaryFormatVersion + 1);
 
     store(file, kVersionAt, 0, 4);
     refreshCrcs(file);
