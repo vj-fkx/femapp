@@ -81,7 +81,10 @@ struct CurveIntersection
 // `tolerance` of each other (the smallest parameter on a), and the stretches
 // they share; no point on a shared stretch, its ends included. Two lines are classified as
 // in 009 (design §5.2); a polyline piece by piece, its parameters kept;
-// other curves by their approximations and Gauss-Newton (design §5.3).
+// an arc with a line, a polyline or another arc exactly (design 016 §5.3:
+// a stretch of one circle across the seam of a closed curve gives two
+// overlaps, and a touch near a tangency one point); other curves by their approximations and
+// Gauss-Newton (design §5.3).
 [[nodiscard]] CurveIntersection intersect(const Curve& a, const Curve& b, double tolerance);
 // REQ-015-04: the points where a curve meets itself, the smaller parameter
 // first; the ends that neighbour pieces or steps share are no such points.

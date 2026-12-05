@@ -3,18 +3,22 @@
 #include <fem/geom/box_tree.hpp>
 #include <fem/geom/curve_algorithms.hpp>
 
+#include <Eigen/Geometry>
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <limits>
+#include <numbers>
 #include <optional>
 #include <span>
 #include <utility>
 #include <vector>
 
 // Feature 015 (design §5.2, §5.3): where two curves meet, and where a curve
-// meets itself (REQ-015-04).
+// meets itself (REQ-015-04). Feature 016 (design §5.3): exact for the arcs
+// with the lines, the polylines and other arcs.
 
 namespace fem::geom {
 
@@ -184,10 +188,14 @@ std::vector<CurveOverlap> joinOverlaps(const Curve& a, const Curve& b,
             CurveOverlap& last = joined.back();
             const bool firstTouches =
                 (a.point(last.first.t1) - a.point(o.first.t0)).norm() <= tolerance;
+            // On b by the parameters: the two stretches of an overlap across
+            // the seam of a closed b meet there in space, but are not one
+            // interval of b (feature 016, design §5.3).
             bool secondTouches = false;
             for (const double s : {last.second.t0, last.second.t1}) {
                 for (const double t : {o.second.t0, o.second.t1}) {
-                    secondTouches = secondTouches || (b.point(s) - b.point(t)).norm() <= tolerance;
+                    secondTouches =
+                        secondTouches || length(b, std::min(s, t), std::max(s, t)) <= tolerance;
                 }
             }
             if (firstTouches && secondTouches) {
@@ -581,10 +589,416 @@ CurveIntersection generalSelfIntersections(const Curve& curve, double tolerance)
     return finish(curve, curve, std::move(crossings), {}, tolerance);
 }
 
+// ---- The exact paths of the arcs (feature 016, design §5.3) ----
+
+constexpr double kTwoPi = 2.0 * std::numbers::pi;
+
+// The angle in [0, 2 pi) from `from` to `angle`, counterclockwise.
+double turn(double angle, double from)
+{
+    const double u = std::fmod(angle - from, kTwoPi);
+    return u < 0.0 ? u + kTwoPi : u;
+}
+
+// The parameter of the arc at the angle `angle` of its circle; an angle
+// within `tolerance` (along the circle) before the start or past the end
+// gives that end, the start first (so the seam of a circle is its start);
+// nullopt off the arc.
+std::optional<double> arcParameter(const ArcCurve& arc, double angle, double tolerance)
+{
+    const Interval d = arc.domain();
+    const double u = turn(angle, d.t0);
+    const double slack = tolerance / arc.radius();
+    if (kTwoPi - u <= slack) {
+        return d.t0;
+    }
+    if (u <= arc.sweep()) {
+        return std::min(d.t0 + u, d.t1);
+    }
+    if (u - arc.sweep() <= slack) {
+        return d.t1;
+    }
+    return std::nullopt;
+}
+
+// The angle of v (relative to the center) in the axes of the arc.
+double angleOf(const ArcCurve& arc, const Vec3& v)
+{
+    return std::atan2(v.dot(arc.frame().y), v.dot(arc.frame().x));
+}
+
+// The point of the circle of an arc at t, relative to its center, and the
+// tangent there.
+struct Local
+{
+    Vec3 point;
+    Vec3 tangent;
+};
+
+Local arcLocal(const ArcCurve& arc, double t)
+{
+    const PlaneFrame& f = arc.frame();
+    const double c = std::cos(t);
+    const double s = std::sin(t);
+    return {.point = arc.radius() * (c * f.x + s * f.y),
+            .tangent = arc.radius() * (-s * f.x + c * f.y)};
+}
+
+// The polish of a point found by a formula: Gauss-Newton on |A(s) - B(t)|^2
+// over the domains, from (s, t), with the curves given relative to one
+// origin. Rounding far from the origin moves the point of the formula, by
+// more than the tolerance where the curves meet at a shallow angle; this
+// brings it back. It stops at the first pair within the tolerance (the
+// formula's own, when it is): near a tangency the curves stay that close
+// along a stretch, and the steps would drift along it. Otherwise keeps the
+// pair of the least distance.
+constexpr int kPolishSteps = 8;
+
+struct Polished
+{
+    double s = 0.0;
+    double t = 0.0;
+    double distance = 0.0;
+};
+
+template <typename CurveA, typename CurveB>
+Polished polish(const CurveA& a, Interval da, const CurveB& b, Interval db, double s, double t,
+                double tolerance)
+{
+    Polished best{.s = s, .t = t, .distance = std::numeric_limits<double>::infinity()};
+    for (int step = 0; step <= kPolishSteps; ++step) {
+        const Local la = a(s);
+        const Local lb = b(t);
+        const Vec3 r = la.point - lb.point;
+        const double d = r.norm();
+        if (d < best.distance) {
+            best = {.s = s, .t = t, .distance = d};
+        }
+        if (d <= tolerance || step == kPolishSteps) {
+            break;
+        }
+        const Vec3& u = la.tangent;
+        const Vec3 v = -lb.tangent;
+        const double a11 = u.squaredNorm();
+        const double a12 = u.dot(v);
+        const double a22 = v.squaredNorm();
+        const double mu = kDamping * (a11 + a22);
+        const double det = (a11 + mu) * (a22 + mu) - a12 * a12;
+        if (!(det > 0.0)) {
+            break;
+        }
+        const double g1 = u.dot(r);
+        const double g2 = v.dot(r);
+        s = std::clamp(s - ((a22 + mu) * g1 - a12 * g2) / det, da.t0, da.t1);
+        t = std::clamp(t - ((a11 + mu) * g2 - a12 * g1) / det, db.t0, db.t1);
+    }
+    return best;
+}
+
+// The crossing near the piece at u and the arc at the angle, polished, when
+// the two points are within the tolerance.
+void addPieceArc(const Piece& piece, double u, const ArcCurve& arc, double angle, double tolerance,
+                 std::vector<CurveCrossing>& out)
+{
+    const std::optional<double> t = arcParameter(arc, angle, tolerance);
+    if (!t) {
+        return;
+    }
+    const Vec3 a = piece.a - arc.center();
+    const Vec3 d = piece.b - piece.a;
+    const auto onPiece = [&](double w) { return Local{.point = a + w * d, .tangent = d}; };
+    const auto onArc = [&](double w) { return arcLocal(arc, w); };
+    const Polished p = polish(onPiece, Interval{.t0 = 0.0, .t1 = 1.0}, onArc, arc.domain(),
+                              std::clamp(u, 0.0, 1.0), *t, tolerance);
+    if (p.distance <= tolerance) {
+        out.push_back(crossingAt(piece.at(p.s), p.t, 0.5 * (piece.point(p.s) + arc.point(p.t))));
+    }
+}
+
+// Design 016 §5.3: a straight piece and an arc, relative to the center. In
+// the plane, |a + s d - c|^2 = r^2 (one point, the foot of the
+// perpendicular, when the line is within the tolerance of tangent); across
+// it, the point where the piece meets the plane. A piece close to the plane
+// at a shallow angle may come within the tolerance of the circle at the
+// roots of the plane as well, so they are tried in both cases. Each point
+// is polished and kept when on the piece and on the arc, within the
+// tolerance.
+void intersectPieceArc(const Piece& piece, const ArcCurve& arc, double tolerance,
+                       std::vector<CurveCrossing>& out)
+{
+    const PlaneFrame& f = arc.frame();
+    const Vec3 a = piece.a - arc.center();
+    const Vec3 d = piece.b - piece.a;
+    if (d.norm() <= tolerance) {
+        // A piece no longer than the tolerance is a point (design 015 §7).
+        const CurveProjection c = closestPoint(arc, piece.a, tolerance);
+        if (c.distance <= tolerance) {
+            out.push_back(crossingAt(piece.t0, c.t, 0.5 * (piece.a + c.point)));
+        }
+        return;
+    }
+    const double an = a.dot(f.z);
+    const double bn = (a + d).dot(f.z);
+    const bool inPlane = std::abs(an) <= tolerance && std::abs(bn) <= tolerance;
+    if (!inPlane && an != bn) {
+        const double s = an / (an - bn);
+        addPieceArc(piece, s, arc, angleOf(arc, a + std::clamp(s, 0.0, 1.0) * d), tolerance, out);
+    }
+    const Eigen::Vector2d ap(a.dot(f.x), a.dot(f.y));
+    const Eigen::Vector2d dp(d.dot(f.x), d.dot(f.y));
+    const double squared = dp.squaredNorm();
+    if (!(squared > 0.0)) {
+        return;
+    }
+    // The foot of the perpendicular from the center, in the plane, and its
+    // distance.
+    const double foot = -ap.dot(dp) / squared;
+    const Eigen::Vector2d near = ap + foot * dp;
+    const double distance = near.norm();
+    const double r = arc.radius();
+    if (distance > r + tolerance) {
+        return;
+    }
+    if (distance >= r - tolerance) {
+        addPieceArc(piece, foot, arc, std::atan2(near.y(), near.x()), tolerance, out);
+        return;
+    }
+    const double half = std::sqrt((r - distance) * (r + distance) / squared);
+    for (const double s : {foot - half, foot + half}) {
+        const Eigen::Vector2d q = ap + s * dp;
+        addPieceArc(piece, s, arc, std::atan2(q.y(), q.x()), tolerance, out);
+    }
+}
+
+// The crossing near the arcs at the angles of their circles, polished, when
+// the two points are within the tolerance.
+void addArcArc(const ArcCurve& a, double angleA, const ArcCurve& b, double angleB, double tolerance,
+               std::vector<CurveCrossing>& out)
+{
+    const std::optional<double> s = arcParameter(a, angleA, tolerance);
+    const std::optional<double> t = arcParameter(b, angleB, tolerance);
+    if (!s || !t) {
+        return;
+    }
+    const Vec3 delta = b.center() - a.center();
+    const auto onA = [&](double w) { return arcLocal(a, w); };
+    const auto onB = [&](double w) {
+        const Local l = arcLocal(b, w);
+        return Local{.point = delta + l.point, .tangent = l.tangent};
+    };
+    const Polished p = polish(onA, a.domain(), onB, b.domain(), *s, *t, tolerance);
+    if (p.distance <= tolerance) {
+        out.push_back(crossingAt(p.s, p.t, 0.5 * (a.point(p.s) + b.point(p.t))));
+    }
+}
+
+// The point of a's circle at `offset` (in a's plane, from its center) as a
+// crossing with b.
+void addArcPoint(const ArcCurve& a, const Eigen::Vector2d& offset, const ArcCurve& b,
+                 double tolerance, std::vector<CurveCrossing>& out)
+{
+    const PlaneFrame& f = a.frame();
+    const Vec3 fromB = offset.x() * f.x + offset.y() * f.y - (b.center() - a.center());
+    addArcArc(a, std::atan2(offset.y(), offset.x()), b, angleOf(b, fromB), tolerance, out);
+}
+
+// Design 016 §5.3: the stretches of one circle that two arcs share, as
+// overlaps, and the ends where they only touch, as crossings. The angles of
+// b are turned into those of a: alpha = phi + sigma theta, sigma the sign of
+// the normals.
+void sameCircle(const ArcCurve& a, const ArcCurve& b, double tolerance,
+                std::vector<CurveCrossing>& crossings, std::vector<CurveOverlap>& overlaps)
+{
+    const PlaneFrame& fa = a.frame();
+    const PlaneFrame& fb = b.frame();
+    const double sigma = fa.z.dot(fb.z) > 0.0 ? 1.0 : -1.0;
+    const double phi = std::atan2(fb.x.dot(fa.y), fb.x.dot(fa.x));
+    const Interval da = a.domain();
+    const Interval db = b.domain();
+    const double r = a.radius();
+    const double slack = tolerance / r;
+    // b on a's circle, counterclockwise about a's normal, from a's start.
+    const double low = sigma > 0.0 ? phi + db.t0 : phi - db.t1;
+    const double u = turn(low, da.t0);
+    // The parameter of b at the angle alpha of a (an angle just short of a
+    // whole turn from b's start is its start).
+    const auto onB = [&](double alpha) {
+        const double m = turn(sigma * (alpha - phi), db.t0);
+        return db.t0 + (m > kTwoPi - slack ? 0.0 : m);
+    };
+    for (const double shift : {0.0, -kTwoPi}) {
+        const double from = std::max(0.0, u + shift);
+        const double to = std::min(a.sweep(), u + shift + b.sweep());
+        if ((to - from) * r < -tolerance) {
+            continue;
+        }
+        if ((to - from) * r <= tolerance) {
+            const double alpha = da.t0 + std::clamp(0.5 * (from + to), 0.0, a.sweep());
+            addArcArc(a, alpha, b, sigma * (alpha - phi), tolerance, crossings);
+            continue;
+        }
+        const double s0 = da.t0 + from;
+        const double s1 = std::min(da.t0 + to, da.t1);
+        const double length = s1 - s0;
+        // The start on b of the stretch: at s0, or at s1 when b runs the
+        // other way.
+        const double t0 = onB(sigma > 0.0 ? s0 : s1);
+        const double past = t0 + length - db.t1;
+        if (past <= slack) {
+            overlaps.push_back({.first = {.t0 = s0, .t1 = s1},
+                                .second = {.t0 = t0, .t1 = std::min(t0 + length, db.t1)}});
+            continue;
+        }
+        // Across the seam of a closed b: two stretches, [t0, end] and
+        // [start, start + past] on b.
+        const double split = sigma > 0.0 ? s1 - past : s0 + past;
+        const Interval nearSeam =
+            sigma > 0.0 ? Interval{.t0 = s0, .t1 = split} : Interval{.t0 = split, .t1 = s1};
+        const Interval afterSeam =
+            sigma > 0.0 ? Interval{.t0 = split, .t1 = s1} : Interval{.t0 = s0, .t1 = split};
+        overlaps.push_back({.first = nearSeam, .second = {.t0 = t0, .t1 = db.t1}});
+        overlaps.push_back({.first = afterSeam, .second = {.t0 = db.t0, .t1 = db.t0 + past}});
+    }
+}
+
+// Design 016 §5.3: two arcs. In one plane (the normals parallel within the
+// tolerance over the radius, the centers within the tolerance of it): the
+// common chord of the circles, or the shared stretches of one circle.
+// Otherwise the points where a's circle meets b's plane, kept when on b.
+void intersectArcs(const ArcCurve& a, const ArcCurve& b, double tolerance,
+                   std::vector<CurveCrossing>& crossings, std::vector<CurveOverlap>& overlaps)
+{
+    const PlaneFrame& fa = a.frame();
+    const PlaneFrame& fb = b.frame();
+    const Vec3 delta = b.center() - a.center();
+    const double r1 = a.radius();
+    const double r2 = b.radius();
+    if (fa.z.cross(fb.z).norm() * std::max(r1, r2) <= tolerance) {
+        if (std::abs(delta.dot(fa.z)) > tolerance) {
+            return; // parallel planes
+        }
+        const Eigen::Vector2d c(delta.dot(fa.x), delta.dot(fa.y));
+        const double distance = c.norm();
+        if (distance <= tolerance) {
+            if (std::abs(r1 - r2) <= tolerance) {
+                sameCircle(a, b, tolerance, crossings, overlaps);
+            }
+            return; // concentric, of other radii
+        }
+        if (distance > r1 + r2 + tolerance || distance < std::abs(r1 - r2) - tolerance) {
+            return;
+        }
+        const Eigen::Vector2d e = c / distance;
+        const Eigen::Vector2d normal(-e.y(), e.x());
+        if (std::abs(distance - (r1 + r2)) <= tolerance) {
+            addArcPoint(a, r1 * e, b, tolerance, crossings);
+            return;
+        }
+        if (std::abs(distance - std::abs(r1 - r2)) <= tolerance) {
+            addArcPoint(a, (r1 > r2 ? r1 : -r1) * e, b, tolerance, crossings);
+            return;
+        }
+        const double x = (distance * distance + (r1 - r2) * (r1 + r2)) / (2.0 * distance);
+        const double h = std::sqrt(std::max(0.0, (r1 - x) * (r1 + x)));
+        addArcPoint(a, x * e - h * normal, b, tolerance, crossings);
+        addArcPoint(a, x * e + h * normal, b, tolerance, crossings);
+        return;
+    }
+    // a's circle at theta is e + R cos(theta - psi) from b's plane.
+    const double e = -delta.dot(fb.z);
+    const double x = fa.x.dot(fb.z);
+    const double y = fa.y.dot(fb.z);
+    const double big = r1 * std::hypot(x, y);
+    const double psi = std::atan2(y, x);
+    const double c = -e / big;
+    const double slack = tolerance / big;
+    if (c > 1.0 + slack || c < -1.0 - slack) {
+        return;
+    }
+    const double opening = std::acos(std::clamp(c, -1.0, 1.0));
+    for (const double theta : {psi - opening, psi + opening}) {
+        addArcPoint(a, r1 * Eigen::Vector2d(std::cos(theta), std::sin(theta)), b, tolerance,
+                    crossings);
+        if (opening == 0.0) {
+            break;
+        }
+    }
+}
+
+// Each piece of a straight curve against an arc; the crossings with the
+// piece first.
+void intersectStraightArc(const Curve& straightCurve, const ArcCurve& arc, double tolerance,
+                          std::vector<CurveCrossing>& crossings)
+{
+    const Box arcBox = grown(arc.box(), tolerance);
+    for (const Piece& p : piecesOf(straightCurve)) {
+        if (overlaps(arcBox, boxOf(p, 0.0))) {
+            intersectPieceArc(p, arc, tolerance, crossings);
+        }
+    }
+}
+
+// Two crossings near a tangency may lie further apart than the tolerance
+// while the curves stay within it all the way between them: one touch, so
+// one point (design 016 §5.3). The later of two such crossings on a is left
+// out when the curves are within the tolerance at points spread between
+// them (one point alone may meet by chance: a square around a circle).
+constexpr int kTouchChecks = 8;
+
+void mergeTouches(const Curve& a, const Curve& b, std::vector<CurveCrossing>& crossings,
+                  double tolerance)
+{
+    std::ranges::stable_sort(crossings, {}, &CurveCrossing::first);
+    std::vector<CurveCrossing> kept;
+    kept.reserve(crossings.size());
+    for (const CurveCrossing& c : crossings) {
+        const bool touch = std::ranges::any_of(kept, [&](const CurveCrossing& k) {
+            for (int i = 1; i < kTouchChecks; ++i) {
+                const double w = static_cast<double>(i) / kTouchChecks;
+                const Vec3 pa = a.point(k.first + w * (c.first - k.first));
+                const Vec3 pb = b.point(k.second + w * (c.second - k.second));
+                if ((pa - pb).norm() > tolerance) {
+                    return false;
+                }
+            }
+            return true;
+        });
+        if (!touch) {
+            kept.push_back(c);
+        }
+    }
+    crossings = std::move(kept);
+}
+
 } // namespace
 
 CurveIntersection intersect(const Curve& a, const Curve& b, double tolerance)
 {
+    const bool arcA = a.kind() == CurveKind::Arc;
+    const bool arcB = b.kind() == CurveKind::Arc;
+    if (arcA && arcB) {
+        std::vector<CurveCrossing> crossings;
+        std::vector<CurveOverlap> shared;
+        if (overlaps(grown(a.box(), tolerance), b.box())) {
+            intersectArcs(static_cast<const ArcCurve&>(a), static_cast<const ArcCurve&>(b),
+                          tolerance, crossings, shared);
+        }
+        mergeTouches(a, b, crossings, tolerance);
+        return finish(a, b, std::move(crossings), std::move(shared), tolerance);
+    }
+    if ((arcA && straight(b)) || (straight(a) && arcB)) {
+        std::vector<CurveCrossing> crossings;
+        if (arcB) {
+            intersectStraightArc(a, static_cast<const ArcCurve&>(b), tolerance, crossings);
+        } else {
+            intersectStraightArc(b, static_cast<const ArcCurve&>(a), tolerance, crossings);
+            for (CurveCrossing& c : crossings) {
+                std::swap(c.first, c.second);
+            }
+        }
+        mergeTouches(a, b, crossings, tolerance);
+        return finish(a, b, std::move(crossings), {}, tolerance);
+    }
     if (!straight(a) || !straight(b)) {
         return generalIntersect(a, b, tolerance);
     }
@@ -625,6 +1039,9 @@ LineIntersection intersectLines(const LineCurve& a, const LineCurve& b, double t
 
 CurveIntersection selfIntersections(const Curve& curve, double tolerance)
 {
+    if (curve.kind() == CurveKind::Arc) {
+        return {}; // an arc never meets itself, and a circle only at its seam
+    }
     if (straight(curve)) {
         return straightSelfIntersections(curve, tolerance);
     }

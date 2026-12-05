@@ -243,7 +243,7 @@ Regras:
   - Os testes comparam com as fórmulas e com o caminho geral da 015 (o arco
     embrulhado num `Moved`, que é `CurveKind::Other`). Longe da origem, a
     tolerância do ângulo leva em conta o arredondamento das coordenadas.
-- [ ] **T09** As interseções exatas dos arcos (design §5.3):
+- [x] **T09** As interseções exatas dos arcos (design §5.3):
   - reta × arco, no plano e fora dele, com a tangência;
   - arco × arco, coplanares, concêntricos sobrepostos (com a volta em 2π) e
     em planos diferentes;
@@ -254,6 +254,31 @@ Regras:
 
   Arquivos: `src/geom/curve_intersection.cpp`,
   `tests/unit/geom/test_curve_algorithms.cpp`. Cobre: 05, N03.
+
+  Feito em 2026-12-05:
+  - Reta × arco: as raízes da quadrática no plano (o pé da perpendicular
+    quando a reta está a menos da tolerância da tangência) e, fora do plano,
+    o ponto onde o trecho fura o plano. Uma reta quase no plano pode chegar
+    ao círculo nos dois, então os dois são tentados. Tudo relativo ao centro.
+  - Arco × arco: coplanares (círculo × círculo, tangentes, concêntricos) e em
+    planos que se cruzam (o círculo de a encontra o plano de b em
+    ψ ± acos(c)). O mesmo círculo dá trechos compartilhados pelos ângulos;
+    um trecho que passa pela emenda de um b fechado vira duas sobreposições.
+  - Cada ponto candidato é polido por Gauss-Newton (até 8 passos) e para no
+    primeiro par dentro da tolerância; perto da tangência o polimento não
+    converge e andaria ao longo dela.
+  - Perto da tangência, dois pontos podem ficar a mais que a tolerância um do
+    outro com as curvas dentro dela no caminho todo: um toque, um ponto só
+    (o de menor parâmetro em a), quando as curvas estão dentro da tolerância
+    em sete pontos espalhados entre os dois. Um ponto só, o do meio, não
+    basta: num quadrado em volta de um círculo, os meios de dois toques
+    opostos coincidem por acaso. É a regra da tangência do design §5.3 estendida para
+    fora do plano; o caminho geral já dava um ponto ali.
+  - A segunda ponta de uma sobreposição de b fechado passou a ser julgada
+    pelo comprimento entre os parâmetros, e não pela distância dos pontos.
+  - Os testes comparam o exato com o geral (o arco embrulhado num `Moved`) em
+    2000 pares aleatórios por caso, nas quatro colocações: mesma contagem,
+    pontos a menos de 1e3·tolerância, mesmas marcas de ponta.
 - [ ] **T10** A polilinha com arcos:
   - os pedaços em arco no `PolylineCurve` (`straight`, `arcAt`);
   - a caixa;

@@ -6,6 +6,7 @@
 #include <catch2/generators/catch_generators.hpp>
 #include <catch2/generators/catch_generators_range.hpp>
 
+#include <Eigen/Geometry>
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
@@ -1026,4 +1027,340 @@ TEST_CASE("the division of the test curves", "[geom][curve][division]")
             CHECK(std::abs(t[k] - (0.3 + fractions[k] * 4.7)) <= 1e-10);
         }
     }
+}
+
+// ---- Feature 016, T09 (design §5.3; REQ-016-05, NFR-016-03): the exact
+// intersections of the arcs ----
+
+namespace {
+
+using fem::geom::ArcCurve;
+using fem::geom::CurveKind;
+
+constexpr double kPi = std::numbers::pi;
+
+// An arc of the scene, placed.
+ArcCurve placedArc(const Placement& place, const Vec3& center, double radius, const Vec3& normal,
+                   double start, double sweep)
+{
+    return {place.map(center), place.scale * radius, normal, start, sweep};
+}
+
+// The same curve through the general paths of the 015.
+fem::geom::test::Moved general(const ArcCurve& arc)
+{
+    return {std::make_shared<ArcCurve>(arc), Vec3::Zero(), 1.0};
+}
+
+} // namespace
+
+TEST_CASE("the intersection of a line and an arc", "[geom][curve][intersection][arc]")
+{
+    const Placement place = GENERATE(from_range(placements()));
+    INFO("offset " << place.offset.transpose() << ", scale " << place.scale);
+    const double tolerance = toleranceOf(place.scale * 10.0);
+    const ArcCurve circle = placedArc(place, Vec3::Zero(), 1.0, Vec3::UnitZ(), 0.0, 2.0 * kPi);
+    const ArcCurve quarter = placedArc(place, Vec3::Zero(), 1.0, Vec3::UnitZ(), 0.0, kPi / 2);
+    const double h = std::sqrt(0.75);
+
+    SECTION("in the plane, two points")
+    {
+        const auto found =
+            intersect(placedLine(place, Vec3(-2, 0.5, 0), Vec3(2, 0.5, 0)), circle, tolerance);
+        REQUIRE(found.crossings.size() == 2);
+        CHECK(found.overlaps.empty());
+        checkCrossing(found, 0, place, (2.0 - h) / 4.0, 5.0 * kPi / 6.0, Vec3(-h, 0.5, 0),
+                      tolerance);
+        checkCrossing(found, 1, place, (2.0 + h) / 4.0, kPi / 6.0, Vec3(h, 0.5, 0), tolerance);
+        CHECK_FALSE(found.crossings[0].firstAtEnd);
+        CHECK_FALSE(found.crossings[0].secondAtEnd);
+    }
+    SECTION("the arc first: the parameters swap")
+    {
+        const auto found =
+            intersect(circle, placedLine(place, Vec3(-2, 0.5, 0), Vec3(2, 0.5, 0)), tolerance);
+        REQUIRE(found.crossings.size() == 2);
+        checkCrossing(found, 0, place, kPi / 6.0, (2.0 + h) / 4.0, Vec3(h, 0.5, 0), tolerance);
+        checkCrossing(found, 1, place, 5.0 * kPi / 6.0, (2.0 - h) / 4.0, Vec3(-h, 0.5, 0),
+                      tolerance);
+    }
+    SECTION("tangent, and tangent within the tolerance: one point")
+    {
+        for (const double gap : {0.0, 0.5, -0.5}) {
+            const double y = 1.0 + gap * tolerance / place.scale;
+            const auto found =
+                intersect(placedLine(place, Vec3(-2, y, 0), Vec3(2, y, 0)), circle, tolerance);
+            INFO("gap " << gap);
+            REQUIRE(found.crossings.size() == 1);
+            CHECK(std::abs(found.crossings[0].second - kPi / 2) <= 1e-6);
+            CHECK((found.crossings[0].point - place.map(Vec3(0, 1, 0))).norm() <= tolerance);
+        }
+        const double y = 1.0 + 3.0 * tolerance / place.scale;
+        CHECK(intersect(placedLine(place, Vec3(-2, y, 0), Vec3(2, y, 0)), circle, tolerance)
+                  .crossings.empty());
+    }
+    SECTION("across the plane")
+    {
+        const auto found =
+            intersect(placedLine(place, Vec3(0, 1, -1), Vec3(0, 1, 3)), quarter, tolerance);
+        REQUIRE(found.crossings.size() == 1);
+        checkCrossing(found, 0, place, 0.25, kPi / 2, Vec3(0, 1, 0), tolerance);
+        CHECK(found.crossings[0].secondAtEnd);
+        CHECK(intersect(placedLine(place, Vec3(0, 0.9, -1), Vec3(0, 0.9, 1)), quarter, tolerance)
+                  .crossings.empty());
+        CHECK(intersect(placedLine(place, Vec3(0, 1, 0.5), Vec3(0, 1, 3)), quarter, tolerance)
+                  .crossings.empty());
+    }
+    SECTION("outside the angle of the arc, and past its end within the tolerance")
+    {
+        CHECK(intersect(placedLine(place, Vec3(-2, -0.5, 0), Vec3(2, -0.5, 0)), quarter, tolerance)
+                  .crossings.empty());
+        // Through the circle just before the start of the quarter.
+        const double angle = -0.5 * tolerance / place.scale;
+        const Vec3 p(std::cos(angle), std::sin(angle), 0.0);
+        const auto found =
+            intersect(placedLine(place, p - Vec3(1, 1, 0), p + Vec3(1, 1, 0)), quarter, tolerance);
+        REQUIRE(found.crossings.size() == 1);
+        CHECK(found.crossings[0].second == 0.0);
+        CHECK(found.crossings[0].secondAtEnd);
+        CHECK_FALSE(found.crossings[0].firstAtEnd);
+    }
+    SECTION("a polyline around a circle touches it four times")
+    {
+        const auto found = intersect(
+            placedPolyline(place, {Vec3(-1, -1, 0), Vec3(1, -1, 0), Vec3(1, 1, 0), Vec3(-1, 1, 0)},
+                           true),
+            circle, tolerance);
+        REQUIRE(found.crossings.size() == 4);
+        checkCrossing(found, 0, place, 0.5, 3.0 * kPi / 2, Vec3(0, -1, 0), tolerance);
+        checkCrossing(found, 1, place, 1.5, 0.0, Vec3(1, 0, 0), tolerance);
+        checkCrossing(found, 2, place, 2.5, kPi / 2, Vec3(0, 1, 0), tolerance);
+        checkCrossing(found, 3, place, 3.5, kPi, Vec3(-1, 0, 0), tolerance);
+    }
+    CHECK(selfIntersections(circle, tolerance).crossings.empty());
+}
+
+TEST_CASE("the intersection of two arcs", "[geom][curve][intersection][arc]")
+{
+    const Placement place = GENERATE(from_range(placements()));
+    INFO("offset " << place.offset.transpose() << ", scale " << place.scale);
+    const double tolerance = toleranceOf(place.scale * 10.0);
+    const Vec3 z = Vec3::UnitZ();
+    const ArcCurve circle = placedArc(place, Vec3::Zero(), 1.0, z, 0.0, 2.0 * kPi);
+    const double h = std::sqrt(0.75);
+
+    SECTION("in one plane, two points")
+    {
+        const auto found =
+            intersect(circle, placedArc(place, Vec3(1, 0, 0), 1.0, z, 0.0, 2.0 * kPi), tolerance);
+        REQUIRE(found.crossings.size() == 2);
+        checkCrossing(found, 0, place, kPi / 3, 2.0 * kPi / 3, Vec3(0.5, h, 0), tolerance);
+        checkCrossing(found, 1, place, 5.0 * kPi / 3, 4.0 * kPi / 3, Vec3(0.5, -h, 0), tolerance);
+    }
+    SECTION("tangent outside and inside: one point")
+    {
+        const auto outside =
+            intersect(circle, placedArc(place, Vec3(2, 0, 0), 1.0, z, 0.0, 2.0 * kPi), tolerance);
+        REQUIRE(outside.crossings.size() == 1);
+        checkCrossing(outside, 0, place, 0.0, kPi, Vec3(1, 0, 0), tolerance);
+        const auto inside =
+            intersect(placedArc(place, Vec3::Zero(), 2.0, z, 0.0, 2.0 * kPi),
+                      placedArc(place, Vec3(1, 0, 0), 1.0, z, 0.0, 2.0 * kPi), tolerance);
+        REQUIRE(inside.crossings.size() == 1);
+        checkCrossing(inside, 0, place, 0.0, 0.0, Vec3(2, 0, 0), tolerance);
+    }
+    SECTION("concentric of other radii, apart, and in parallel planes: nothing")
+    {
+        CHECK(intersect(circle, placedArc(place, Vec3::Zero(), 0.5, z, 0.0, 2.0 * kPi), tolerance)
+                  .crossings.empty());
+        CHECK(intersect(circle, placedArc(place, Vec3(3, 0, 0), 1.0, z, 0.0, 2.0 * kPi), tolerance)
+                  .crossings.empty());
+        CHECK(intersect(circle, placedArc(place, Vec3(0, 0, 1), 1.0, z, 0.0, 2.0 * kPi), tolerance)
+                  .crossings.empty());
+    }
+    SECTION("on one circle: the shared stretch")
+    {
+        const auto found =
+            intersect(placedArc(place, Vec3::Zero(), 1.0, z, 0.0, kPi),
+                      placedArc(place, Vec3::Zero(), 1.0, z, kPi / 2, kPi), tolerance);
+        CHECK(found.crossings.empty());
+        REQUIRE(found.overlaps.size() == 1);
+        checkOverlap(found, 0, place, {.t0 = kPi / 2, .t1 = kPi}, {.t0 = kPi / 2, .t1 = kPi},
+                     tolerance);
+    }
+    SECTION("on one circle the other way round")
+    {
+        // About -Z, the angle theta is pi - theta about +Z.
+        const auto found =
+            intersect(placedArc(place, Vec3::Zero(), 1.0, z, 0.0, 3.0 * kPi / 4),
+                      placedArc(place, Vec3::Zero(), 1.0, -z, 0.0, kPi / 2), tolerance);
+        REQUIRE(found.overlaps.size() == 1);
+        checkOverlap(found, 0, place, {.t0 = kPi / 2, .t1 = 3.0 * kPi / 4},
+                     {.t0 = kPi / 4, .t1 = kPi / 2}, tolerance);
+    }
+    SECTION("on one circle across the seam of the first")
+    {
+        const auto found = intersect(
+            circle, placedArc(place, Vec3::Zero(), 1.0, z, 3.0 * kPi / 2, kPi), tolerance);
+        REQUIRE(found.overlaps.size() == 2);
+        checkOverlap(found, 0, place, {.t0 = 0.0, .t1 = kPi / 2},
+                     {.t0 = 2.0 * kPi, .t1 = 5.0 * kPi / 2}, tolerance);
+        checkOverlap(found, 1, place, {.t0 = 3.0 * kPi / 2, .t1 = 2.0 * kPi},
+                     {.t0 = 3.0 * kPi / 2, .t1 = 2.0 * kPi}, tolerance);
+    }
+    SECTION("on one circle across the seam of the second")
+    {
+        // The seam of the circle about -Z is at the angle pi about +Z.
+        const auto found =
+            intersect(placedArc(place, Vec3::Zero(), 1.0, z, 3.0 * kPi / 4, kPi / 2),
+                      placedArc(place, Vec3::Zero(), 1.0, -z, 0.0, 2.0 * kPi), tolerance);
+        REQUIRE(found.overlaps.size() == 2);
+        checkOverlap(found, 0, place, {.t0 = 3.0 * kPi / 4, .t1 = kPi}, {.t0 = 0.0, .t1 = kPi / 4},
+                     tolerance);
+        checkOverlap(found, 1, place, {.t0 = kPi, .t1 = 5.0 * kPi / 4},
+                     {.t0 = 7.0 * kPi / 4, .t1 = 2.0 * kPi}, tolerance);
+    }
+    SECTION("on one circle end to end: a point")
+    {
+        const auto found =
+            intersect(placedArc(place, Vec3::Zero(), 1.0, z, 0.0, kPi / 2),
+                      placedArc(place, Vec3::Zero(), 1.0, z, kPi / 2, kPi / 2), tolerance);
+        CHECK(found.overlaps.empty());
+        REQUIRE(found.crossings.size() == 1);
+        checkCrossing(found, 0, place, kPi / 2, kPi / 2, Vec3(0, 1, 0), tolerance);
+        CHECK(found.crossings[0].firstAtEnd);
+        CHECK(found.crossings[0].secondAtEnd);
+    }
+    SECTION("in planes that cross")
+    {
+        const auto found = intersect(
+            circle,
+            placedArc(place, Vec3(0, 0, 0.5), std::sqrt(1.25), Vec3::UnitY(), 0.0, 2.0 * kPi),
+            tolerance);
+        REQUIRE(found.crossings.size() == 2);
+        CHECK(std::abs(found.crossings[0].first) <= 1e-9);
+        CHECK(std::abs(found.crossings[1].first - kPi) <= 1e-9);
+        CHECK((found.crossings[0].point - place.map(Vec3(1, 0, 0))).norm() <= tolerance);
+        CHECK((found.crossings[1].point - place.map(Vec3(-1, 0, 0))).norm() <= tolerance);
+    }
+    SECTION("in planes that cross, touching at one point")
+    {
+        const auto found = intersect(
+            circle, placedArc(place, Vec3(2, 0, 0), 1.0, Vec3::UnitY(), 0.0, 2.0 * kPi), tolerance);
+        REQUIRE(found.crossings.size() == 1);
+        CHECK((found.crossings[0].point - place.map(Vec3(1, 0, 0))).norm() <= tolerance);
+    }
+}
+
+namespace {
+
+// The exact path against the general one on a pair: the same points, to the
+// convergence of the general path. Counts the pairs that differ.
+void compare(const Curve& a, const Curve& b, const Curve& generalA, const Curve& generalB,
+             double tolerance, int& pairs, int& differ, int& crossings)
+{
+    const auto exact = intersect(a, b, tolerance);
+    const auto other = intersect(generalA, generalB, tolerance);
+    ++pairs;
+    crossings += static_cast<int>(exact.crossings.size());
+    bool same = exact.crossings.size() == other.crossings.size() &&
+                exact.overlaps.size() == other.overlaps.size();
+    for (std::size_t k = 0; same && k < exact.crossings.size(); ++k) {
+        same = (exact.crossings[k].point - other.crossings[k].point).norm() <= 1e3 * tolerance &&
+               exact.crossings[k].firstAtEnd == other.crossings[k].firstAtEnd &&
+               exact.crossings[k].secondAtEnd == other.crossings[k].secondAtEnd;
+    }
+    if (!same) {
+        ++differ;
+        UNSCOPED_INFO("pair " << pairs << ": " << exact.crossings.size() << " exact, "
+                              << other.crossings.size() << " general");
+    }
+}
+
+// A random unit vector.
+Vec3 randomDirection(std::mt19937& random)
+{
+    std::normal_distribution<double> normal;
+    const Vec3 v(normal(random), normal(random), normal(random));
+    return v.normalized();
+}
+
+} // namespace
+
+TEST_CASE("the exact intersections of the arcs agree with the general path",
+          "[geom][curve][intersection][arc]")
+{
+    const Placement place = GENERATE(from_range(placements()));
+    INFO("offset " << place.offset.transpose() << ", scale " << place.scale);
+    const double tolerance = toleranceOf(place.scale * 10.0);
+    std::mt19937 random(2016);
+    std::uniform_real_distribution<double> unit(-1.0, 1.0);
+    std::uniform_real_distribution<double> radius(0.3, 1.5);
+    std::uniform_real_distribution<double> angle(-kPi, kPi);
+    std::uniform_real_distribution<double> sweep(0.2, 2.0 * kPi);
+    const auto randomArc = [&](const Vec3& normal) {
+        const Vec3 center(unit(random), unit(random), 0.0);
+        return placedArc(
+            place,
+            std::abs(normal.z()) == 1.0 ? center : Vec3(unit(random), unit(random), unit(random)),
+            radius(random), normal, angle(random), sweep(random));
+    };
+    // A point of the circle of an arc, in the scene.
+    const auto onCircle = [&](const ArcCurve& arc) {
+        const double t = angle(random);
+        const auto& f = arc.frame();
+        return Vec3((arc.center() - place.offset) / place.scale +
+                    arc.radius() / place.scale * (std::cos(t) * f.x + std::sin(t) * f.y));
+    };
+    int pairs = 0;
+    int differ = 0;
+    int crossings = 0;
+
+    SECTION("a line and an arc in one plane")
+    {
+        for (int k = 0; k < 2000; ++k) {
+            const ArcCurve arc = randomArc(Vec3::UnitZ());
+            const LineCurve line = placedLine(place, Vec3(2 * unit(random), 2 * unit(random), 0),
+                                              Vec3(2 * unit(random), 2 * unit(random), 0));
+            compare(line, arc, line, general(arc), tolerance, pairs, differ, crossings);
+        }
+    }
+    SECTION("a line across the plane of an arc")
+    {
+        for (int k = 0; k < 2000; ++k) {
+            const ArcCurve arc = randomArc(randomDirection(random));
+            // Half of them through a point of the circle.
+            const Vec3 through = k % 2 == 0 ? onCircle(arc) : Vec3(unit(random), unit(random), 0);
+            const Vec3 d = randomDirection(random);
+            const double s = 0.5 + 0.4 * unit(random);
+            const LineCurve line =
+                placedLine(place, through - 2.0 * s * d, through + 2.0 * (1 - s) * d);
+            compare(line, arc, line, general(arc), tolerance, pairs, differ, crossings);
+        }
+    }
+    SECTION("two arcs in one plane")
+    {
+        for (int k = 0; k < 2000; ++k) {
+            const ArcCurve a = randomArc(Vec3::UnitZ());
+            const ArcCurve b = randomArc(k % 2 == 0 ? Vec3(Vec3::UnitZ()) : Vec3(-Vec3::UnitZ()));
+            compare(a, b, general(a), general(b), tolerance, pairs, differ, crossings);
+        }
+    }
+    SECTION("two arcs in planes that cross")
+    {
+        for (int k = 0; k < 2000; ++k) {
+            const ArcCurve a = randomArc(randomDirection(random));
+            // b through a point of a's circle (half of them), in another plane.
+            const Vec3 nb = randomDirection(random);
+            const Vec3 u = nb.cross(randomDirection(random)).normalized();
+            const double r = radius(random);
+            const Vec3 p =
+                k % 2 == 0 ? onCircle(a) : Vec3(unit(random), unit(random), unit(random));
+            const ArcCurve b = placedArc(place, p - r * u, r, nb, angle(random), sweep(random));
+            compare(a, b, general(a), general(b), tolerance, pairs, differ, crossings);
+        }
+    }
+    INFO(pairs << " pairs, " << crossings << " crossings");
+    CHECK(differ == 0);            // first, so that it reports the pairs
+    CHECK(crossings > pairs / 10); // a sanity floor: most random pairs do not meet
 }
