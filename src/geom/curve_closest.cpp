@@ -70,14 +70,31 @@ CurveProjection lineClosest(const LineCurve& line, const Vec3& p)
     return {.t = d.t0 + u * (d.t1 - d.t0), .point = point, .distance = (point - p).norm()};
 }
 
+CurveProjection arcClosest(const ArcCurve& arc, const Vec3& p, double tolerance);
+
+// Each piece by its own path, the arc pieces by the arc's (design 016 §5.2).
 CurveProjection polylineClosest(const PolylineCurve& polyline, const Vec3& p, double tolerance)
 {
     const std::span<const double> parameters = polyline.parameters();
     Candidates candidates;
     for (std::size_t k = 0; k < polyline.pieceCount(); ++k) {
-        const CurveProjection local = lineClosest(polyline.pieceAt(k), p);
         const double t0 = parameters[k];
         const double t1 = parameters[k + 1];
+        if (!polyline.straight(k)) {
+            const ArcCurve& arc = polyline.arcAt(k);
+            const CurveProjection local = arcClosest(arc, p, tolerance);
+            const double u = (local.t - arc.start()) / arc.sweep();
+            // The ends of the piece: its vertices and their parameters.
+            if (local.t <= arc.domain().t0) {
+                candidates.add(t0, polyline.point(t0), p);
+            } else if (local.t >= arc.domain().t1) {
+                candidates.add(t1, polyline.point(t1), p);
+            } else {
+                candidates.add(std::min(t0 + u * (t1 - t0), t1), local.point, local.distance);
+            }
+            continue;
+        }
+        const CurveProjection local = lineClosest(polyline.pieceAt(k), p);
         // The ends of the piece keep the parameters of the vertices exactly.
         const double t = local.t == 1.0 ? t1 : t0 + local.t * (t1 - t0);
         candidates.add(t, local.point, p);

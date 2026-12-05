@@ -181,8 +181,25 @@ std::vector<double> tessellate(const Curve& curve, double sag)
         return {d.t0, d.t1};
     }
     case CurveKind::Polyline: {
-        const std::span<const double> p = static_cast<const PolylineCurve&>(curve).parameters();
-        return {p.begin(), p.end()};
+        const auto& polyline = static_cast<const PolylineCurve&>(curve);
+        const std::span<const double> p = polyline.parameters();
+        if (!polyline.hasArcs()) {
+            return {p.begin(), p.end()};
+        }
+        // The arc pieces by their equal angular steps, mapped on the piece.
+        std::vector<double> out{p.front()};
+        for (std::size_t k = 0; k < polyline.pieceCount(); ++k) {
+            if (!polyline.straight(k)) {
+                const ArcCurve& arc = polyline.arcAt(k);
+                const std::vector<double> steps = arcSteps(arc, sag);
+                for (std::size_t i = 1; i + 1 < steps.size(); ++i) {
+                    const double u = (steps[i] - arc.start()) / arc.sweep();
+                    out.push_back(p[k] + u * (p[k + 1] - p[k]));
+                }
+            }
+            out.push_back(p[k + 1]); // the vertex exactly
+        }
+        return out;
     }
     case CurveKind::Arc:
         return arcSteps(static_cast<const ArcCurve&>(curve), sag);

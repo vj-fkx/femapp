@@ -51,20 +51,56 @@ Piece pieceOfLine(const LineCurve& line)
     return {.a = line.start(), .b = line.end(), .t0 = d.t0, .t1 = d.t1};
 }
 
-std::vector<Piece> piecesOf(const Curve& curve)
+// A piece of a line, a polyline or an arc: straight, or an arc whose angle
+// maps linearly on [t0, t1] of the curve (design 016 §5.2). `piece` has the
+// ends and their parameters in both cases.
+struct Element
+{
+    Piece piece;
+    const ArcCurve* arc = nullptr;
+    bool identity = false; // the arc is the curve itself: t is the angle
+
+    // The parameter of the curve at an angle of the arc, the ends exact.
+    [[nodiscard]] double at(double angle) const
+    {
+        if (identity) {
+            return angle;
+        }
+        const Interval d = arc->domain();
+        if (angle <= d.t0) {
+            return piece.t0;
+        }
+        if (angle >= d.t1) {
+            return piece.t1;
+        }
+        return std::min(piece.t0 + (angle - d.t0) / arc->sweep() * (piece.t1 - piece.t0), piece.t1);
+    }
+};
+
+// The elements of a line, a polyline or an arc, in order.
+std::vector<Element> elementsOf(const Curve& curve)
 {
     if (curve.kind() == CurveKind::Line) {
-        return {pieceOfLine(static_cast<const LineCurve&>(curve))};
+        return {{.piece = pieceOfLine(static_cast<const LineCurve&>(curve))}};
+    }
+    if (curve.kind() == CurveKind::Arc) {
+        const auto& arc = static_cast<const ArcCurve&>(curve);
+        const Interval d = arc.domain();
+        return {{.piece = {.a = arc.point(d.t0), .b = arc.point(d.t1), .t0 = d.t0, .t1 = d.t1},
+                 .arc = &arc,
+                 .identity = true}};
     }
     const auto& polyline = static_cast<const PolylineCurve&>(curve);
     const std::span<const double> p = polyline.parameters();
-    std::vector<Piece> pieces;
-    pieces.reserve(polyline.pieceCount());
+    std::vector<Element> elements;
+    elements.reserve(polyline.pieceCount());
     for (std::size_t k = 0; k < polyline.pieceCount(); ++k) {
         const LineCurve line = polyline.pieceAt(k);
-        pieces.push_back({.a = line.start(), .b = line.end(), .t0 = p[k], .t1 = p[k + 1]});
+        elements.push_back(
+            {.piece = {.a = line.start(), .b = line.end(), .t0 = p[k], .t1 = p[k + 1]},
+             .arc = polyline.straight(k) ? nullptr : &polyline.arcAt(k)});
     }
-    return pieces;
+    return elements;
 }
 
 Box boxOf(const Piece& piece, double tolerance)
@@ -254,9 +290,18 @@ CurveIntersection finish(const Curve& a, const Curve& b, std::vector<CurveCrossi
     return out;
 }
 
-bool straight(const Curve& curve)
+// The curves of the exact paths: lines, polylines (with arcs or not) and
+// arcs.
+bool exact(const Curve& curve)
 {
-    return curve.kind() == CurveKind::Line || curve.kind() == CurveKind::Polyline;
+    return curve.kind() != CurveKind::Other;
+}
+
+// Whether a curve of the exact paths has an arc.
+bool hasArc(const Curve& curve)
+{
+    return curve.kind() == CurveKind::Arc || (curve.kind() == CurveKind::Polyline &&
+                                              static_cast<const PolylineCurve&>(curve).hasArcs());
 }
 
 // Whether the pieces (or steps) i < j of a curve of n of them share an end.
@@ -524,33 +569,6 @@ CurveCrossing ordered(CurveCrossing c)
         std::swap(c.first, c.second);
     }
     return c;
-}
-
-CurveIntersection straightSelfIntersections(const Curve& curve, double tolerance)
-{
-    const std::vector<Piece> pieces = piecesOf(curve);
-    const std::size_t n = pieces.size();
-    std::vector<CurveCrossing> crossings;
-    std::vector<CurveOverlap> shared;
-    for (std::size_t i = 0; i < n; ++i) {
-        const Box box = boxOf(pieces[i], tolerance);
-        for (std::size_t j = i + 1; j < n; ++j) {
-            if (!overlaps(box, boxOf(pieces[j], 0.0))) {
-                continue;
-            }
-            std::vector<CurveCrossing> found;
-            collect(intersectPieces(pieces[i], pieces[j], tolerance), found, shared);
-            const bool next = neighbours(i, j, n, curve.closed());
-            // The end that neighbours share is no crossing (design §5.3).
-            const Vec3& common = j == i + 1 ? pieces[i].b : pieces[i].a;
-            for (const CurveCrossing& c : found) {
-                if (!next || (c.point - common).norm() > tolerance) {
-                    crossings.push_back(ordered(c));
-                }
-            }
-        }
-    }
-    return finish(curve, curve, std::move(crossings), std::move(shared), tolerance);
 }
 
 // Design §5.3: the same process on the steps of the curve itself, without
@@ -925,19 +943,6 @@ void intersectArcs(const ArcCurve& a, const ArcCurve& b, double tolerance,
     }
 }
 
-// Each piece of a straight curve against an arc; the crossings with the
-// piece first.
-void intersectStraightArc(const Curve& straightCurve, const ArcCurve& arc, double tolerance,
-                          std::vector<CurveCrossing>& crossings)
-{
-    const Box arcBox = grown(arc.box(), tolerance);
-    for (const Piece& p : piecesOf(straightCurve)) {
-        if (overlaps(arcBox, boxOf(p, 0.0))) {
-            intersectPieceArc(p, arc, tolerance, crossings);
-        }
-    }
-}
-
 // Two crossings near a tangency may lie further apart than the tolerance
 // while the curves stay within it all the way between them: one touch, so
 // one point (design 016 §5.3). The later of two such crossings on a is left
@@ -970,51 +975,108 @@ void mergeTouches(const Curve& a, const Curve& b, std::vector<CurveCrossing>& cr
     crossings = std::move(kept);
 }
 
+Box boxOf(const Element& e, double tolerance)
+{
+    return e.arc != nullptr ? grown(e.arc->box(), tolerance) : boxOf(e.piece, tolerance);
+}
+
+// The crossings and shared stretches of two elements, in the parameters of
+// their curves: each pair by its exact path.
+void intersectElements(const Element& p, const Element& q, double tolerance,
+                       std::vector<CurveCrossing>& crossings, std::vector<CurveOverlap>& shared)
+{
+    if (p.arc == nullptr && q.arc == nullptr) {
+        collect(intersectPieces(p.piece, q.piece, tolerance), crossings, shared);
+        return;
+    }
+    std::vector<CurveCrossing> found;
+    if (p.arc != nullptr && q.arc != nullptr) {
+        std::vector<CurveOverlap> overlaps;
+        intersectArcs(*p.arc, *q.arc, tolerance, found, overlaps);
+        for (const CurveOverlap& o : overlaps) {
+            shared.push_back({.first = {.t0 = p.at(o.first.t0), .t1 = p.at(o.first.t1)},
+                              .second = {.t0 = q.at(o.second.t0), .t1 = q.at(o.second.t1)}});
+        }
+        for (CurveCrossing& c : found) {
+            c.first = p.at(c.first);
+            c.second = q.at(c.second);
+        }
+    } else if (q.arc != nullptr) {
+        intersectPieceArc(p.piece, *q.arc, tolerance, found);
+        for (CurveCrossing& c : found) {
+            c.second = q.at(c.second);
+        }
+    } else {
+        intersectPieceArc(q.piece, *p.arc, tolerance, found);
+        for (CurveCrossing& c : found) {
+            std::swap(c.first, c.second);
+            c.first = p.at(c.first);
+        }
+    }
+    crossings.insert(crossings.end(), found.begin(), found.end());
+}
+
+// The pieces of a line, a polyline or an arc against those of another, by
+// their exact paths.
+CurveIntersection exactIntersect(const Curve& a, const Curve& b, double tolerance)
+{
+    const std::vector<Element> first = elementsOf(a);
+    const std::vector<Element> second = elementsOf(b);
+    std::vector<CurveCrossing> crossings;
+    std::vector<CurveOverlap> shared;
+    for (const Element& p : first) {
+        const Box box = boxOf(p, tolerance);
+        for (const Element& q : second) {
+            if (overlaps(box, boxOf(q, 0.0))) {
+                intersectElements(p, q, tolerance, crossings, shared);
+            }
+        }
+    }
+    if (hasArc(a) || hasArc(b)) {
+        mergeTouches(a, b, crossings, tolerance);
+    }
+    return finish(a, b, std::move(crossings), std::move(shared), tolerance);
+}
+
+// The pieces of a polyline against each other. The end that neighbours share
+// is no crossing (design §5.3).
+CurveIntersection exactSelfIntersections(const Curve& curve, double tolerance)
+{
+    const std::vector<Element> elements = elementsOf(curve);
+    const std::size_t n = elements.size();
+    std::vector<CurveCrossing> crossings;
+    std::vector<CurveOverlap> shared;
+    for (std::size_t i = 0; i < n; ++i) {
+        const Box box = boxOf(elements[i], tolerance);
+        for (std::size_t j = i + 1; j < n; ++j) {
+            if (!overlaps(box, boxOf(elements[j], 0.0))) {
+                continue;
+            }
+            std::vector<CurveCrossing> found;
+            intersectElements(elements[i], elements[j], tolerance, found, shared);
+            const bool next = neighbours(i, j, n, curve.closed());
+            const Vec3& common = j == i + 1 ? elements[i].piece.b : elements[i].piece.a;
+            for (const CurveCrossing& c : found) {
+                if (!next || (c.point - common).norm() > tolerance) {
+                    crossings.push_back(ordered(c));
+                }
+            }
+        }
+    }
+    if (hasArc(curve)) {
+        mergeTouches(curve, curve, crossings, tolerance);
+    }
+    return finish(curve, curve, std::move(crossings), std::move(shared), tolerance);
+}
+
 } // namespace
 
 CurveIntersection intersect(const Curve& a, const Curve& b, double tolerance)
 {
-    const bool arcA = a.kind() == CurveKind::Arc;
-    const bool arcB = b.kind() == CurveKind::Arc;
-    if (arcA && arcB) {
-        std::vector<CurveCrossing> crossings;
-        std::vector<CurveOverlap> shared;
-        if (overlaps(grown(a.box(), tolerance), b.box())) {
-            intersectArcs(static_cast<const ArcCurve&>(a), static_cast<const ArcCurve&>(b),
-                          tolerance, crossings, shared);
-        }
-        mergeTouches(a, b, crossings, tolerance);
-        return finish(a, b, std::move(crossings), std::move(shared), tolerance);
+    if (exact(a) && exact(b)) {
+        return exactIntersect(a, b, tolerance);
     }
-    if ((arcA && straight(b)) || (straight(a) && arcB)) {
-        std::vector<CurveCrossing> crossings;
-        if (arcB) {
-            intersectStraightArc(a, static_cast<const ArcCurve&>(b), tolerance, crossings);
-        } else {
-            intersectStraightArc(b, static_cast<const ArcCurve&>(a), tolerance, crossings);
-            for (CurveCrossing& c : crossings) {
-                std::swap(c.first, c.second);
-            }
-        }
-        mergeTouches(a, b, crossings, tolerance);
-        return finish(a, b, std::move(crossings), {}, tolerance);
-    }
-    if (!straight(a) || !straight(b)) {
-        return generalIntersect(a, b, tolerance);
-    }
-    const std::vector<Piece> first = piecesOf(a);
-    const std::vector<Piece> second = piecesOf(b);
-    std::vector<CurveCrossing> crossings;
-    std::vector<CurveOverlap> shared;
-    for (const Piece& p : first) {
-        const Box box = boxOf(p, tolerance);
-        for (const Piece& q : second) {
-            if (overlaps(box, boxOf(q, 0.0))) {
-                collect(intersectPieces(p, q, tolerance), crossings, shared);
-            }
-        }
-    }
-    return finish(a, b, std::move(crossings), std::move(shared), tolerance);
+    return generalIntersect(a, b, tolerance);
 }
 
 // Design §14: what intersect gives for two lines (finish with one crossing
@@ -1042,8 +1104,8 @@ CurveIntersection selfIntersections(const Curve& curve, double tolerance)
     if (curve.kind() == CurveKind::Arc) {
         return {}; // an arc never meets itself, and a circle only at its seam
     }
-    if (straight(curve)) {
-        return straightSelfIntersections(curve, tolerance);
+    if (exact(curve)) {
+        return exactSelfIntersections(curve, tolerance);
     }
     return generalSelfIntersections(curve, tolerance);
 }

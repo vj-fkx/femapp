@@ -279,7 +279,7 @@ Regras:
   - Os testes comparam o exato com o geral (o arco embrulhado num `Moved`) em
     2000 pares aleatórios por caso, nas quatro colocações: mesma contagem,
     pontos a menos de 1e3·tolerância, mesmas marcas de ponta.
-- [ ] **T10** A polilinha com arcos:
+- [x] **T10** A polilinha com arcos:
   - os pedaços em arco no `PolylineCurve` (`straight`, `arcAt`);
   - a caixa;
   - os algoritmos por pedaço, com o caminho da reta ou do arco em cada
@@ -291,6 +291,40 @@ Regras:
 
   Arquivos: `src/geom/include/fem/geom/curve.hpp`, `src/geom/curve.cpp`, os
   algoritmos, `tests/unit/geom/test_polyline_bulge.cpp`. Cobre: 04, 05.
+
+  Feito em 2026-12-05:
+  - O arco de cada pedaço é feito uma vez, no construtor, a partir do
+    bulge: varredura 4·atan|b|, raio |corda|/(2·sen(varredura/2)), centro a
+    r·cos(varredura/2) à esquerda da corda, em torno de n (ou de −n se b < 0,
+    e o arco vai no sentido anti-horário em torno dessa normal). A corda é
+    projetada no plano da normal. Um pedaço sem extensão fica reto.
+  - Nas pontas de um pedaço em arco, `point` devolve os vértices exatos. As
+    derivadas são as do arco vezes a varredura por unidade de t.
+  - Bulges todos zero valem como nenhum: a polilinha é a da 015, pelo mesmo
+    código. Uma polilinha fechada de dois vértices (que não fecha) ignora o
+    segundo bulge, como o arquivo o grava.
+  - `arcAt` devolve uma referência ao arco guardado (o design dizia por
+    valor). Entraram também `hasArcs`, `bulges` e `normal`, para os
+    algoritmos e o `piece`. Um pedaço de um pedaço em arco é o arco da mesma
+    parte da varredura.
+  - Comprimento r·varredura por pedaço; o parâmetro por comprimento continua
+    linear em cada pedaço, então a divisão não mudou. Ponto mais próximo pelo
+    caminho do arco em cada pedaço em arco. A aproximação usa os passos
+    angulares do arco nesses pedaços, com os vértices exatos.
+  - As interseções viraram uma lista de elementos (pedaço reto ou em arco,
+    com o ângulo levado ao parâmetro da curva) para retas, polilinhas e
+    arcos. Cada par usa o seu caminho exato da T09. A polilinha sem arcos
+    passa pelo mesmo laço de antes; a junção dos toques perto da tangência só
+    entra quando há arco. As auto-interseções da polilinha com arcos seguem
+    a mesma regra dos vizinhos.
+  - O `approximationOf` (os segmentos da tela) e o snap tratam a polilinha
+    com arcos como curva. A malha das linhas a deixa de fora até a T28, como
+    já faz com os círculos.
+  - Os testes usam quatro colocações (z = 0 e inclinada, em 1e6, escalas
+    1e3 e 1e-3). Longe da origem os vértices são arredondados, então os
+    comprimentos e os parâmetros esperados têm a folga desse arredondamento.
+    As interseções são comparadas com o caminho geral em 600 pares
+    aleatórios por colocação.
 - [ ] **T11** [P] `EllipseCurve` e o `curveOf` da elipse e do arco de
   elipse. Testes:
   - o comprimento contra a série de Gauss-Kummer;

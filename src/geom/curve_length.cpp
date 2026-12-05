@@ -130,9 +130,15 @@ Vec3 piecePoint(const PolylineCurve& polyline, std::size_t k, double x)
     return piece.point((x - p[k]) / (p[k + 1] - p[k]));
 }
 
-// The length of the piece k of a polyline over [lo, hi] within it.
+// The length of the piece k of a polyline over [lo, hi] within it; on an
+// arc piece r times the part of the sweep (design 016 §5.2, §5.3).
 double pieceLength(const PolylineCurve& polyline, std::size_t k, double lo, double hi)
 {
+    if (!polyline.straight(k)) {
+        const std::span<const double> p = polyline.parameters();
+        const ArcCurve& arc = polyline.arcAt(k);
+        return arc.radius() * arc.sweep() * ((hi - lo) / (p[k + 1] - p[k]));
+    }
     return (piecePoint(polyline, k, hi) - piecePoint(polyline, k, lo)).norm();
 }
 

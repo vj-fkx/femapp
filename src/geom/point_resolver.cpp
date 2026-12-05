@@ -111,7 +111,9 @@ void PointResolver::addCurve(const Curve& curve, const std::vector<Segment>& seg
                              std::uint32_t base) const
 {
     // The breaks of a straight curve are points of its approximation.
-    const bool straight = curve.kind() == CurveKind::Line || curve.kind() == CurveKind::Polyline;
+    const bool straight =
+        curve.kind() == CurveKind::Line || (curve.kind() == CurveKind::Polyline &&
+                                            !static_cast<const PolylineCurve&>(curve).hasArcs());
     // The points of the approximation; a closed curve does not repeat its
     // start, and its last piece goes back to it.
     std::vector<Vec3> points{segments.front().a};

@@ -70,6 +70,9 @@ std::vector<geom::LineCurve> linesOf(const geom::Entity& entity)
         return {};
     }
     const auto& pieces = static_cast<const geom::PolylineCurve&>(*curve);
+    if (pieces.hasArcs()) {
+        return {}; // the polylines with arcs too (T28)
+    }
     std::vector<geom::LineCurve> lines;
     lines.reserve(pieces.pieceCount());
     for (std::size_t k = 0; k < pieces.pieceCount(); ++k) {

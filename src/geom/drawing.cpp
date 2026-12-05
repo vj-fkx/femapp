@@ -83,6 +83,9 @@ std::vector<Vec3> approximationOf(const Curve& curve)
     }
     case CurveKind::Polyline: {
         const auto& polyline = static_cast<const PolylineCurve&>(curve);
+        if (polyline.hasArcs()) {
+            break; // the arc pieces by tessellate
+        }
         std::vector<Vec3> points(polyline.vertices().begin(), polyline.vertices().end());
         if (polyline.closed()) {
             points.push_back(polyline.vertices().front());

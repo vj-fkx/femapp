@@ -88,6 +88,7 @@ femapp_add_test(geom SOURCES
     test_layers.cpp
     test_plane_frame.cpp
     test_point_resolver.cpp
+    test_polyline_bulge.cpp
     test_box_tree.cpp
     test_segment_contact.cpp)
 # 015: the private headers of geom (detail/) are tested directly.
