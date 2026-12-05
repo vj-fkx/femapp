@@ -65,6 +65,10 @@ std::vector<geom::LineCurve> linesOf(const geom::Entity& entity)
         const auto& line = static_cast<const geom::LineCurve&>(*curve);
         return {geom::LineCurve(line.start(), line.end())};
     }
+    if (curve->kind() != geom::CurveKind::Polyline) {
+        // The curves of feature 016 are meshed from its task T28 on.
+        return {};
+    }
     const auto& pieces = static_cast<const geom::PolylineCurve&>(*curve);
     std::vector<geom::LineCurve> lines;
     lines.reserve(pieces.pieceCount());

@@ -248,7 +248,7 @@ CurveIntersection finish(const Curve& a, const Curve& b, std::vector<CurveCrossi
 
 bool straight(const Curve& curve)
 {
-    return curve.kind() != CurveKind::Other;
+    return curve.kind() == CurveKind::Line || curve.kind() == CurveKind::Polyline;
 }
 
 // Whether the pieces (or steps) i < j of a curve of n of them share an end.

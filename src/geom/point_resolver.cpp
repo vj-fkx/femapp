@@ -110,6 +110,8 @@ void PointResolver::refresh(const Drawing& drawing) const
 void PointResolver::addCurve(const Curve& curve, const std::vector<Segment>& segments,
                              std::uint32_t base) const
 {
+    // The breaks of a straight curve are points of its approximation.
+    const bool straight = curve.kind() == CurveKind::Line || curve.kind() == CurveKind::Polyline;
     // The points of the approximation; a closed curve does not repeat its
     // start, and its last piece goes back to it.
     std::vector<Vec3> points{segments.front().a};
@@ -138,7 +140,7 @@ void PointResolver::addCurve(const Curve& curve, const std::vector<Segment>& seg
             at.push_back(count);
             break;
         }
-        const Vec3 p = curve.kind() == CurveKind::Other ? curve.point(breaks[k]) : points[j];
+        const Vec3 p = straight ? points[j] : curve.point(breaks[k]);
         std::uint32_t found = j;
         while (found < count && points[found] != p) {
             ++found;
@@ -153,7 +155,7 @@ void PointResolver::addCurve(const Curve& curve, const std::vector<Segment>& seg
     // a straight piece, the middle of its ends, as before.
     for (std::size_t k = 0; k + 1 < at.size(); ++k) {
         Midpoint mid{.first = firstSegment + at[k], .end = firstSegment + at[k + 1]};
-        if (curve.kind() == CurveKind::Other) {
+        if (!straight) {
             const double half = 0.5 * length(curve, breaks[k], breaks[k + 1]);
             mid.point = curve.point(parameterAtLength(curve, breaks[k], half));
         } else {

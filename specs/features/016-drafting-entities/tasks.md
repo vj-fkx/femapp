@@ -193,7 +193,7 @@ Regras:
 
 ## Fase 3 — As curvas
 
-- [ ] **T07** `ArcCurve` e o `curveOf` do círculo e do arco:
+- [x] **T07** `ArcCurve` e o `curveOf` do círculo e do arco:
   - ponto, derivadas, domínio, fechada, caixa (com os extremos do círculo),
     `breaks` e `piece`;
   - o `CurveKind::Arc`.
@@ -204,6 +204,22 @@ Regras:
   Arquivos: `src/geom/include/fem/geom/curve.hpp`, `src/geom/arc_curve.cpp`,
   `src/geom/curve.cpp`, `tests/unit/geom/test_arc_curve.cpp`.
   Cobre: 01, 05, N03.
+
+  Feito em 2026-12-05:
+  - O arco da entidade vai de `startAngle` com a varredura `arcSweep`, em
+    (0, 2π]; ângulos iguais dão o círculo inteiro (o arquivo pode trazê-los;
+    os comandos os recusam). O fim de um círculo é exatamente o seu início.
+  - A caixa é a mais justa: as pontas e os extremos do círculo em x, y e z
+    que caem no arco, calculados relativos ao centro.
+  - Com o `CurveKind::Arc`, os testes de "reta" que diziam `!= Other` passam
+    a nomear `Line` e `Polyline` (`curve_intersection.cpp`,
+    `point_resolver.cpp`), e os `switch` mandam o arco ao caminho geral até
+    a T08. A malha das linhas deixa de fora as curvas que não são retas nem
+    polilinhas até a T28 (antes, a conversão para polilinha seria errada).
+  - Os círculos e arcos passam a ter `segmentsOf` e `verticesOf` pela curva
+    (a ponta do ângulo 0 no círculo); a T13 revisa os dois.
+  - O desenho misto dos benchmarks (T01) foi completado: as mesmas retas
+    nos três quartos, depois círculos e arcos alternados com a semente 42.
 - [ ] **T08** Os caminhos exatos dos arcos sobre uma curva só (design §5.3):
   - o comprimento e o parâmetro por comprimento;
   - o ponto mais próximo, com o caso do eixo (vence o início);

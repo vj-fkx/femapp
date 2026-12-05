@@ -89,6 +89,7 @@ std::vector<Vec3> approximationOf(const Curve& curve)
         }
         return points;
     }
+    case CurveKind::Arc:
     case CurveKind::Other:
         break;
     }
@@ -118,6 +119,7 @@ std::vector<Vec3> extremitiesOf(const Curve& curve)
         const auto& polyline = static_cast<const PolylineCurve&>(curve);
         return {polyline.vertices().begin(), polyline.vertices().end()};
     }
+    case CurveKind::Arc:
     case CurveKind::Other:
         break;
     }
@@ -389,7 +391,7 @@ std::vector<Vec3> verticesOf(const Entity& entity)
     }
     const std::unique_ptr<Curve> curve = curveOfEntity(entity);
     if (curve == nullptr) {
-        // The curves of feature 016 before their own (T07 to T13).
+        // The curves of feature 016 before their own (T10 to T13).
         return {};
     }
     return extremitiesOf(*curve);

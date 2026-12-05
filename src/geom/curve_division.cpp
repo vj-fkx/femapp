@@ -157,6 +157,7 @@ std::vector<double> tessellate(const Curve& curve, double sag)
         const std::span<const double> p = static_cast<const PolylineCurve&>(curve).parameters();
         return {p.begin(), p.end()};
     }
+    case CurveKind::Arc: // the exact paths of the arcs come with T08 (design 016 §5.3)
     case CurveKind::Other:
         break;
     }

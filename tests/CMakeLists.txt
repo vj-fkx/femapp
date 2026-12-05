@@ -79,6 +79,7 @@ catch_discover_tests(test_allocations DISCOVERY_MODE PRE_TEST)
 
 femapp_add_test(geom SOURCES
     test_geom.cpp
+    test_arc_curve.cpp
     test_command_input.cpp
     test_commands.cpp
     test_curve.cpp

@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <iterator>
+#include <numbers>
 #include <stdexcept>
 #include <type_traits>
 #include <utility>
@@ -164,6 +165,13 @@ std::unique_ptr<Curve> curveOf(const Entity& entity)
                 return std::make_unique<LineCurve>(shape.start, shape.end);
             } else if constexpr (std::is_same_v<Shape, PolylineEntity>) {
                 return std::make_unique<PolylineCurve>(shape.vertices, shape.closed);
+            } else if constexpr (std::is_same_v<Shape, CircleEntity>) {
+                return std::make_unique<ArcCurve>(shape.center, shape.radius, shape.normal, 0.0,
+                                                  2.0 * std::numbers::pi);
+            } else if constexpr (std::is_same_v<Shape, ArcEntity>) {
+                return std::make_unique<ArcCurve>(shape.center, shape.radius, shape.normal,
+                                                  shape.startAngle,
+                                                  arcSweep(shape.startAngle, shape.endAngle));
             } else {
                 return nullptr;
             }

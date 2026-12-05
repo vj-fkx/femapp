@@ -21,6 +21,7 @@ endforeach()
 
 femapp_add_module(geom
     SOURCES
+        arc_curve.cpp
         box_tree.cpp
         command_input.cpp
         commands.cpp

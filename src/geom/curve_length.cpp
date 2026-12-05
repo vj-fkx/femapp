@@ -232,6 +232,7 @@ double length(const Curve& curve, double a, double b)
         return lineLength(static_cast<const LineCurve&>(curve), a, b);
     case CurveKind::Polyline:
         return polylineLength(static_cast<const PolylineCurve&>(curve), a, b);
+    case CurveKind::Arc: // the exact paths of the arcs come with T08 (design 016 §5.3)
     case CurveKind::Other:
         break;
     }
@@ -254,6 +255,7 @@ double parameterAtLength(const Curve& curve, double a, double s)
         return lineParameterAtLength(static_cast<const LineCurve&>(curve), a, s);
     case CurveKind::Polyline:
         return polylineParameterAtLength(static_cast<const PolylineCurve&>(curve), a, s);
+    case CurveKind::Arc: // the exact paths of the arcs come with T08 (design 016 §5.3)
     case CurveKind::Other:
         break;
     }

@@ -4,6 +4,7 @@
 // parameter t over a domain [t0, t1] mapped to a point in space.
 
 #include <fem/geom/drawing.hpp>
+#include <fem/geom/plane_frame.hpp>
 
 #include <cstddef>
 #include <cstdint>
@@ -26,9 +27,9 @@ struct CurveDerivatives
     Vec3 second = Vec3::Zero(); // d2C/dt2
 };
 
-// Lets the algorithms take the fast paths of the straight curves without a
-// dynamic_cast in their loops.
-enum class CurveKind : std::uint8_t { Line, Polyline, Other };
+// Lets the algorithms take the fast paths of the straight curves (and, from
+// feature 016, of the arcs) without a dynamic_cast in their loops.
+enum class CurveKind : std::uint8_t { Line, Polyline, Arc, Other };
 
 // REQ-015-01
 class Curve
@@ -136,7 +137,53 @@ private:
     bool m_closed = false;
 };
 
-// REQ-015-08, 09: the curve of a line or a polyline; nullptr for a point.
+// REQ-016-01, 05 (design 016 §4, §5.2): a circle or a circular arc. t is the
+// angle in radians in the axes of planeFrame(normal), on [start, start +
+// sweep], counterclockwise about the normal: C(t) = center + radius (cos t x
+// + sin t y). A sweep of 2 pi is a whole circle, and closed. Everything is
+// computed relative to the center.
+class ArcCurve final : public Curve
+{
+public:
+    // radius > 0, 0 < sweep <= 2 pi, normal not zero; throws
+    // std::invalid_argument otherwise.
+    ArcCurve(Vec3 center, double radius, const Vec3& normal, double start, double sweep);
+
+    [[nodiscard]] const Vec3& center() const noexcept { return m_center; }
+    [[nodiscard]] double radius() const noexcept { return m_radius; }
+    [[nodiscard]] const PlaneFrame& frame() const noexcept { return m_frame; }
+    [[nodiscard]] double start() const noexcept { return m_start; }
+    [[nodiscard]] double sweep() const noexcept { return m_sweep; }
+
+    [[nodiscard]] CurveKind kind() const noexcept override { return CurveKind::Arc; }
+    [[nodiscard]] Interval domain() const noexcept override;
+    [[nodiscard]] bool closed() const noexcept override;
+    [[nodiscard]] Vec3 point(double t) const override;
+    [[nodiscard]] CurveDerivatives derivatives(double t) const override;
+    // The ends, and the extremes of the circle along x, y and z that fall
+    // on the arc: the tightest box.
+    [[nodiscard]] Box box() const override;
+    [[nodiscard]] std::unique_ptr<Curve> piece(double a, double b) const override;
+
+private:
+    // The point minus the center, at an angle not clamped.
+    [[nodiscard]] Vec3 offsetAt(double angle) const;
+
+    Vec3 m_center;
+    double m_radius;
+    Vec3 m_normal; // as given, for the pieces
+    PlaneFrame m_frame;
+    double m_start;
+    double m_sweep;
+};
+
+// The sweep of the DXF arc from `startAngle` to `endAngle`, counterclockwise:
+// in (0, 2 pi]; equal angles give the whole circle.
+[[nodiscard]] double arcSweep(double startAngle, double endAngle);
+
+// REQ-015-08, 09, 016-05: the curve of a line, a polyline, a circle or an
+// arc; nullptr for a point (and, until their tasks, the other shapes of
+// feature 016).
 [[nodiscard]] std::unique_ptr<Curve> curveOf(const Entity& entity);
 
 } // namespace fem::geom
