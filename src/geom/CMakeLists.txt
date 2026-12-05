@@ -35,6 +35,7 @@ femapp_add_module(geom
         ellipse_curve.cpp
         kernel_check.cpp
         layers.cpp
+        nurbs_curve.cpp
         plane_frame.cpp
         point_resolver.cpp
         segment_contact.cpp

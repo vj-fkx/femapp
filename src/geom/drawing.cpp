@@ -94,6 +94,7 @@ std::vector<Vec3> approximationOf(const Curve& curve)
     }
     case CurveKind::Arc:
     case CurveKind::Ellipse: // design 016 §5.3: the general path
+    case CurveKind::Spline:
     case CurveKind::Other:
         break;
     }
@@ -125,6 +126,7 @@ std::vector<Vec3> extremitiesOf(const Curve& curve)
     }
     case CurveKind::Arc:
     case CurveKind::Ellipse: // design 016 §5.3: the general path
+    case CurveKind::Spline:
     case CurveKind::Other:
         break;
     }

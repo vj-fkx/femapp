@@ -30,7 +30,7 @@ struct CurveDerivatives
 
 // Lets the algorithms take the fast paths of the straight curves (and, from
 // feature 016, of the arcs) without a dynamic_cast in their loops.
-enum class CurveKind : std::uint8_t { Line, Polyline, Arc, Ellipse, Other };
+enum class CurveKind : std::uint8_t { Line, Polyline, Arc, Ellipse, Spline, Other };
 
 // REQ-015-01
 class Curve
@@ -180,6 +180,52 @@ private:
 // angle (within pi of it).
 [[nodiscard]] double eccentricAnomaly(double angle, double ratio);
 
+// REQ-016-03, 05 (design 016 §4, §5.2): a NURBS of degree p (1 to 5)
+// over its knot vector u_0 <= ... <= u_m, m = points + p, with positive
+// weights (none: all 1). The domain is [u_p, u_{m - p}]: the whole curve
+// when the knots are clamped (open), the periodic part when it is closed
+// (the first p points repeated at the end). The points come from de Boor in
+// homogeneous coordinates, the derivatives from those of the basis (Piegl
+// and Tiller A2.3, A4.2), all relative to the first control point. The
+// breaks are the ends and the knots of multiplicity >= p inside, where the
+// tangent may turn; the box is that of the control points (the convex
+// hull).
+class NurbsCurve final : public Curve
+{
+public:
+    // 1 <= degree <= 5, at least degree + 1 points, points + degree + 1
+    // knots, finite and in order, the domain not empty, the weights empty or
+    // one for each point, finite and positive; throws std::invalid_argument
+    // otherwise.
+    NurbsCurve(int degree, std::vector<Vec3> points, std::vector<double> knots,
+               std::vector<double> weights, bool closed);
+
+    [[nodiscard]] int degree() const noexcept { return m_degree; }
+    [[nodiscard]] std::span<const double> knots() const noexcept { return m_knots; }
+
+    [[nodiscard]] CurveKind kind() const noexcept override { return CurveKind::Spline; }
+    [[nodiscard]] Interval domain() const noexcept override { return m_domain; }
+    [[nodiscard]] bool closed() const noexcept override { return m_closed; }
+    [[nodiscard]] Vec3 point(double t) const override;
+    [[nodiscard]] CurveDerivatives derivatives(double t) const override;
+    [[nodiscard]] Box box() const override;
+    [[nodiscard]] std::vector<double> breaks() const override;
+    // The same curve over [a, b], its parameters kept, and open.
+    [[nodiscard]] std::unique_ptr<Curve> piece(double a, double b) const override;
+
+private:
+    // The span k of t: u_k <= t < u_{k+1}, within p <= k < m - p; the last
+    // nonempty one at the end of the domain.
+    [[nodiscard]] std::size_t span(double t) const;
+
+    int m_degree = 3;
+    Vec3 m_origin;                              // the first control point
+    std::vector<Eigen::Vector4d> m_homogeneous; // (w (P - origin), w)
+    std::vector<double> m_knots;
+    Interval m_domain;
+    bool m_closed = false;
+};
+
 // REQ-015-08, 09: pieces through the vertices. The vertex k is at t = k; a
 // closed polyline of n > 2 vertices has n pieces, the last back to the
 // first vertex, and the domain [0, n]; otherwise n - 1 pieces and the domain
@@ -270,7 +316,7 @@ private:
 [[nodiscard]] double arcSweep(double startAngle, double endAngle);
 
 // REQ-015-08, 09, 016-05: the curve of a line, a polyline, a circle, an
-// arc or an ellipse; nullptr for a point (and, until its task, the spline).
+// arc, an ellipse or a spline; nullptr for a point.
 [[nodiscard]] std::unique_ptr<Curve> curveOf(const Entity& entity);
 
 } // namespace fem::geom

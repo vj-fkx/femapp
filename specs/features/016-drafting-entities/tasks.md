@@ -355,7 +355,7 @@ Regras:
     1e3 e 1e-3): o comprimento contra Gauss-Kummer a 1e-10 relativo, para
     razões de 1 a 0,05; o ponto mais próximo contra uma busca densa refinada
     por seção áurea; a caixa contra 100 mil pontos.
-- [ ] **T12** [P] `NurbsCurve` e o `curveOf` da spline (design §5.2):
+- [x] **T12** [P] `NurbsCurve` e o `curveOf` da spline (design §5.2):
   - de Boor homogêneo e as derivadas racionais;
   - a periódica fechada;
   - os `breaks` nos nós múltiplos.
@@ -368,6 +368,30 @@ Regras:
 
   Arquivos: `src/geom/nurbs_curve.cpp`, `tests/unit/geom/test_nurbs_curve.cpp`.
   Cobre: 03, 05, N03.
+
+  Feito em 2026-12-05:
+  - `NurbsCurve(degree, points, knots, weights, closed)`: grau de 1 a 5,
+    pontos + grau + 1 nós em ordem, pesos vazios ou positivos, um por ponto;
+    o resto é recusado com `std::invalid_argument`. O domínio é [u_p,
+    u_{m−p}], o que serve às duas: a aberta presa e a periódica fechada.
+  - O ponto vem de de Boor nas coordenadas homogêneas (w·(P − P0), w), em
+    relação ao primeiro ponto de controle. As derivadas vêm das derivadas
+    das bases (Piegl e Tiller A2.3) e da regra do quociente (A4.2), até a
+    segunda; acima do grau, as das bases são zero.
+  - Na fechada, o fim é exatamente o início. Um pedaço é a mesma curva com
+    outro domínio, aberta; assim o teste da emenda compara o fim do pedaço
+    inteiro com o início.
+  - Os `breaks` são as pontas e os nós internos de multiplicidade ≥ grau (no
+    grau 1, todos). A caixa é a dos pontos de controle dos vãos do domínio.
+  - Entrou o `CurveKind::Spline`, que vai ao caminho geral como a elipse. O
+    `curveOf` cobre agora todas as formas (só o ponto dá `nullptr`).
+  - Uma spline aberta cujas pontas se encontram não é fechada: o
+    `verticesOf` dá um vértice em cada break (a T13 revisa).
+  - Os testes usam quatro colocações e curvas aleatórias de grau 1 a 5 com
+    nós internos repetidos: a soma das bases de Cox-de Boor a 1e-12 do
+    tamanho, as derivadas contra diferenças centrais, o círculo racional
+    (pesos √2/2) a 1e-12 do raio e de comprimento 2πr, e a periódica cúbica
+    com ponto, tangente e curvatura iguais na emenda.
 - [ ] **T13** O desenho pelas curvas novas:
   - `segmentsOf(entity, sag)`;
   - `centersOf`;

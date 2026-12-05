@@ -290,6 +290,9 @@ std::unique_ptr<Curve> curveOf(const Entity& entity)
                 return std::make_unique<EllipseCurve>(
                     shape.center, shape.majorAxis, shape.ratio, shape.normal, shape.startParameter,
                     arcSweep(shape.startParameter, shape.endParameter));
+            } else if constexpr (std::is_same_v<Shape, SplineEntity>) {
+                return std::make_unique<NurbsCurve>(shape.degree, shape.controlPoints, shape.knots,
+                                                    shape.weights, shape.closed);
             } else {
                 return nullptr;
             }
