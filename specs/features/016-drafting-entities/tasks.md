@@ -1,0 +1,517 @@
+# Tarefas — 016 drafting-entities
+
+Status: aprovado
+Design: [design.md](design.md) · Requisitos: [requirements.md](requirements.md)
+
+Regras:
+- Uma tarefa = uma mudança pequena, compilável e testável.
+- Testes vêm antes ou junto da implementação que verificam.
+- `[P]` marca tarefas que podem ser feitas em paralelo com a anterior.
+- `[M]` marca roteiros manuais na interface.
+- Marque `[x]` somente com build e testes passando.
+- Os IDs abaixo omitem o prefixo: `01` significa `REQ-016-01`; `N01`
+  significa `NFR-016-01`.
+- Em toda tarefa, as suítes da 001 a 015 continuam passando sem mudar o que
+  verificam. Isso vale também para as impressões digitais da malha da 009 e
+  da 015 (`test_line_mesher.cpp`), salvo onde a tarefa disser o contrário.
+- Antes de cada push: o g++ 13 com `-Wall -Wextra -Wpedantic -Werror -O2` e o
+  clang-tidy nos arquivos alterados. O clang-tidy 19 do Linux é mais estrito
+  com `optional`: use `value_or` ou um local checado.
+
+## Fase 1 — Preparação
+
+- [ ] **T01** O desenho misto e as referências de antes:
+  - `bench_drafting` e `bench_line_mesh` ganham a opção `--mixed`: 75 mil
+    retas e 25 mil círculos e arcos, gerados com semente fixa. Os círculos e
+    arcos só ficam disponíveis depois da T07; até lá, a opção falha com uma
+    mensagem.
+  - Os números de hoje (só retas) em Release, o melhor de três, registrados
+    aqui.
+
+  Arquivos: `tests/perf/bench_drafting.cpp`, `tests/perf/bench_line_mesh.cpp`.
+  Cobre: N01, N02.
+- [ ] **T02** A refatoração do `CommandSession` (design §5.5):
+  - a interface `DraftCommand` e o `Context` em `geom/detail`;
+  - POINT, LINE, PLINE, MOVE, COPY e ERASE viram uma classe cada, com o
+    mesmo comportamento;
+  - `takeUndoRequest` vira `takeApplicationRequest`, e o `app` acompanha;
+  - `inputKind()` por pedido.
+
+  Os testes de comandos da 005 passam sem alteração.
+
+  Arquivos: `src/geom/include/fem/geom/commands.hpp`, `src/geom/commands.cpp`,
+  `src/geom/edit_commands.cpp`, `src/geom/detail/draft_command.hpp`,
+  `src/app/drafting_controller.cpp`. Cobre: 37.
+
+## Fase 2 — Dados: entidades, camadas e arquivo
+
+- [ ] **T03** `planeFrame` (o *arbitrary axis* do DXF). Testes: as normais
+  ±Z, ±X e ±Y, as inclinadas e as perto do limiar de 1/64, com uma base
+  ortonormal e destra; com +Z, x é +X.
+
+  Arquivos: `src/geom/include/fem/geom/plane_frame.hpp`,
+  `src/geom/plane_frame.cpp`, `tests/unit/geom/test_plane_frame.cpp`.
+  Cobre: 01, 02.
+- [ ] **T04** As formas novas e os campos da entidade (design §4):
+  - `CircleEntity`, `ArcEntity`, `EllipseEntity` e `SplineEntity`;
+  - `bulges` e `normal` na `PolylineEntity`;
+  - `layer` e `color` na `Entity`;
+  - o `translated` para todas as formas, mantendo a camada e a cor.
+
+  Os `std::visit` fora do `geom` passam a compilar com os tipos novos.
+  Até a T07, `curveOf` devolve `nullptr` para eles e quem lê o desenho os
+  ignora. Testes: o `translated` de cada forma e a cópia da camada e da cor.
+
+  Arquivos: `src/geom/include/fem/geom/drawing.hpp`, `src/geom/drawing.cpp`,
+  os `std::visit` de `io`, `render` e `app`, e
+  `tests/unit/geom/test_drawing.cpp`. Cobre: 01 a 04, 23, 29.
+- [ ] **T05** As camadas no `Drawing` (design §4, §5.10):
+  - a tabela com a camada "0", a camada atual, `nextLayerId`, `findLayer`
+    por id e por nome (sem diferenciar maiúsculas), `colorOf`, `visible` e
+    `editable`;
+  - os campos de camada do `DrawingEdit`, com `apply`, `revert`, `append` e
+    `empty`;
+  - o `restore` com as camadas;
+  - as funções `addLayer`, `renameLayer`, `deleteLayer`, `changeLayer`,
+    `setCurrentLayer`, `assignLayer` e `assignColor`, com as recusas do
+    design §7.
+
+  Testes em `test_layers.cpp`: cada função, cada recusa, e `apply` e
+  `revert` de volta à mesma revisão e aos mesmos ids.
+
+  Arquivos: `src/geom/include/fem/geom/drawing.hpp`, `src/geom/drawing.cpp`,
+  `src/geom/layers.cpp`, `tests/unit/geom/test_layers.cpp`.
+  Cobre: 22 a 24, 27.
+- [ ] **T06** O arquivo de projeto na versão 2 (design §5.9):
+  - as formas novas, os `bulges` e o `normal` só com arcos;
+  - as camadas, a camada atual, e a `layer` e a `color` das entidades;
+  - as recusas (camada inexistente, ids e nomes repetidos, NURBS
+    inconsistente);
+  - `kProjectFormatVersion` e `kBinaryFormatVersion` em 2, e
+    `fromVersion1` na migração;
+  - os exemplos `*_v2` em `tests/data/project`, com todas as formas e três
+    camadas.
+
+  Testes: os v2 regravados dão os mesmos bytes nos dois formatos; os v1
+  abrem migrados, com a camada "0" e o mesmo conteúdo; as recusas. O teste
+  do REQ-015-10 passa aos v2 (design §12).
+
+  Arquivos: `src/io/project_model.cpp`, `src/io/project_migration.cpp`,
+  `src/io/include/fem/io/project.hpp`, `src/io/binary_format.hpp`,
+  `tests/unit/io/test_project_*.cpp`, `tests/data/project/`.
+  Cobre: 35, 36.
+
+## Fase 3 — As curvas
+
+- [ ] **T07** `ArcCurve` e o `curveOf` do círculo e do arco:
+  - ponto, derivadas, domínio, fechada, caixa (com os extremos do círculo),
+    `breaks` e `piece`;
+  - o `CurveKind::Arc`.
+
+  Testes contra as fórmulas, com normais +Z e inclinadas, e transladados
+  para 1e6 e escalados.
+
+  Arquivos: `src/geom/include/fem/geom/curve.hpp`, `src/geom/arc_curve.cpp`,
+  `src/geom/curve.cpp`, `tests/unit/geom/test_arc_curve.cpp`.
+  Cobre: 01, 05, N03.
+- [ ] **T08** Os caminhos exatos dos arcos sobre uma curva só (design §5.3):
+  - o comprimento e o parâmetro por comprimento;
+  - o ponto mais próximo, com o caso do eixo (vence o início);
+  - a divisão e a aproximação pelo passo angular.
+
+  Testes contra as fórmulas e contra o caminho geral da 015.
+
+  Arquivos: `src/geom/curve_length.cpp`, `src/geom/curve_closest.cpp`,
+  `src/geom/curve_division.cpp`, `tests/unit/geom/test_arc_curve.cpp`.
+  Cobre: 05, N03.
+- [ ] **T09** As interseções exatas dos arcos (design §5.3):
+  - reta × arco, no plano e fora dele, com a tangência;
+  - arco × arco, coplanares, concêntricos sobrepostos (com a volta em 2π) e
+    em planos diferentes;
+  - os `…AtEnd` com a folga.
+
+  Testes com os casos de cada um, e o exato contra o geral em 2000 pares
+  aleatórios por caso, também transladados e escalados.
+
+  Arquivos: `src/geom/curve_intersection.cpp`,
+  `tests/unit/geom/test_curve_algorithms.cpp`. Cobre: 05, N03.
+- [ ] **T10** A polilinha com arcos:
+  - os pedaços em arco no `PolylineCurve` (`straight`, `arcAt`);
+  - a caixa;
+  - os algoritmos por pedaço, com o caminho da reta ou do arco em cada
+    um;
+  - o `curveOf` com os `bulges`.
+
+  Testes: comprimento, divisão, ponto mais próximo e interseção com arcos,
+  e a polilinha sem `bulges` igual, bit a bit, à de hoje.
+
+  Arquivos: `src/geom/include/fem/geom/curve.hpp`, `src/geom/curve.cpp`, os
+  algoritmos, `tests/unit/geom/test_polyline_bulge.cpp`. Cobre: 04, 05.
+- [ ] **T11** [P] `EllipseCurve` e o `curveOf` da elipse e do arco de
+  elipse. Testes:
+  - o comprimento contra a série de Gauss-Kummer;
+  - o ponto mais próximo contra uma busca densa;
+  - a caixa exata;
+  - a conversão do ângulo do comando em anomalia excêntrica.
+
+  Arquivos: `src/geom/ellipse_curve.cpp`,
+  `tests/unit/geom/test_ellipse_curve.cpp`. Cobre: 02, 05, N03.
+- [ ] **T12** [P] `NurbsCurve` e o `curveOf` da spline (design §5.2):
+  - de Boor homogêneo e as derivadas racionais;
+  - a periódica fechada;
+  - os `breaks` nos nós múltiplos.
+
+  Testes:
+  - contra a soma das bases de Cox-de Boor;
+  - as derivadas contra diferenças finitas;
+  - o círculo racional contra o círculo;
+  - C² na emenda da fechada.
+
+  Arquivos: `src/geom/nurbs_curve.cpp`, `tests/unit/geom/test_nurbs_curve.cpp`.
+  Cobre: 03, 05, N03.
+- [ ] **T13** O desenho pelas curvas novas:
+  - `segmentsOf(entity, sag)`;
+  - `centersOf`;
+  - o `verticesOf` das curvas novas (as extremidades);
+  - o `bounds` do desenho com elas.
+
+  Testes: a flecha respeitada por forma, os centros e as extremidades de
+  cada forma.
+
+  Arquivos: `src/geom/include/fem/geom/drawing.hpp`, `src/geom/drawing.cpp`,
+  `src/geom/include/fem/geom/curve.hpp`, `tests/unit/geom/test_drawing.cpp`.
+  Cobre: 05, 28, 30.
+
+## Fase 4 — Construções e comandos
+
+- [ ] **T14** As construções de círculo e de arco (design §5.4):
+  - círculo: centro e raio, 2P e 3P;
+  - arco: três pontos; início, centro e fim, ângulo ou corda; e pelos dois
+    pontos com raio (±), ângulo ou direção;
+  - as recusas.
+
+  Testes em `test_construction.cpp`, com o sentido e a normal de cada
+  caso.
+
+  Arquivos: `src/geom/include/fem/geom/construction.hpp`,
+  `src/geom/construction.cpp`, `tests/unit/geom/test_construction.cpp`.
+  Cobre: 06, 07, 08.
+- [ ] **T15** As construções de elipse, retângulo, polígono e bulge:
+  - a elipse pelas pontas do eixo e pelo centro, com a troca dos eixos, e o
+    arco de elipse;
+  - o retângulo;
+  - o polígono pelo centro (inscrito e circunscrito) e por lado;
+  - `tangentBulge` e `threePointBulge`, com o `OutOfPlane`.
+
+  Testes e recusas em `test_construction.cpp`.
+
+  Arquivos: `src/geom/construction.cpp`, `tests/unit/geom/test_construction.cpp`.
+  Cobre: 06, 09, 11, 12, 13.
+- [ ] **T16** As construções das splines:
+  - por pontos de passagem, aberta (Piegl e Tiller 9.2.1, o grau min(3,
+    n − 1)) e fechada (periódica);
+  - por pontos de controle, de grau 1 a 5, aberta e fechada;
+  - as recusas.
+
+  Testes: a curva passa pelos pontos a 1e-10 relativo; os nós e o grau.
+
+  Arquivos: `src/geom/construction.cpp`, `tests/unit/geom/test_construction.cpp`.
+  Cobre: 03, 06, 10.
+- [ ] **T17** Os comandos CIRCLE e ARC sobre a `DraftCommand`:
+  - cada forma e opção da tabela do design §5.5;
+  - os números e os pontos nos pedidos de número;
+  - a pré-visualização;
+  - as mensagens das recusas;
+  - um passo de desfazer.
+
+  Testes em `test_draw_commands.cpp`.
+
+  Arquivos: `src/geom/draw_commands.cpp`, `src/geom/include/fem/geom/commands.hpp`,
+  `tests/unit/geom/test_draw_commands.cpp`. Cobre: 06, 07, 08, 14.
+- [ ] **T18** Os comandos ELLIPSE, RECTANG e POLYGON, com as mesmas
+  verificações da T17.
+
+  Arquivos: `src/geom/draw_commands.cpp`, `tests/unit/geom/test_draw_commands.cpp`.
+  Cobre: 06, 09, 11, 12, 14.
+- [ ] **T19** O comando SPLINE: Method (Fit e CV), Degree, Undo, Close e
+  Enter, com as mesmas verificações da T17.
+
+  Arquivos: `src/geom/draw_commands.cpp`, `tests/unit/geom/test_draw_commands.cpp`.
+  Cobre: 06, 10, 14.
+- [ ] **T20** O modo arco da PLINE:
+  - Arc, Line e Second pt;
+  - Undo e Close no modo arco;
+  - o primeiro trecho pela direção do cursor;
+  - a recusa fora do plano;
+  - a pré-visualização do arco.
+
+  Os testes da PLINE da 005 continuam iguais.
+
+  Arquivos: `src/geom/edit_commands.cpp` (ou `pline_command.cpp`),
+  `tests/unit/geom/test_draw_commands.cpp`. Cobre: 04, 13, 14.
+- [ ] **T21** As camadas nos comandos:
+  - as entidades novas na camada atual;
+  - MOVE, COPY e ERASE em todas as formas, com a camada e a cor;
+  - as camadas bloqueadas e invisíveis fora das edições, com `LockedSkipped`;
+  - o pedido LAYER ao `app`.
+
+  Testes em `test_draw_commands.cpp` e `test_layers.cpp`.
+
+  Arquivos: `src/geom/commands.cpp`, `src/geom/edit_commands.cpp`, os testes.
+  Cobre: 22, 25, 29.
+- [ ] **T22** [P] A entrada pela linha de comando:
+  - os nomes e os atalhos novos e o Tab;
+  - o `#` como coordenada absoluta.
+
+  Testes em `test_command_input.cpp`.
+
+  Arquivos: `src/geom/include/fem/geom/command_input.hpp`,
+  `src/geom/command_input.cpp`, `tests/unit/geom/test_command_input.cpp`.
+  Cobre: 07 a 13, 21.
+
+## Fase 5 — Precisão
+
+- [ ] **T23** O `PointResolver` com as curvas novas:
+  - só as entidades visíveis;
+  - as extremidades, os meios e as interseções de todas as curvas;
+  - o pré-filtro pela esfera envolvente (design §5.6);
+  - os sete modos na `DraftingSettings`, com os padrões.
+
+  Testes em `test_point_resolver.cpp`.
+
+  Arquivos: `src/geom/include/fem/geom/point_resolver.hpp`,
+  `src/geom/point_resolver.cpp`, `tests/unit/geom/test_point_resolver.cpp`.
+  Cobre: 15, 17, 25, N01.
+- [ ] **T24** Os snaps de centro e de mais próximo, com o mais próximo só
+  sem outro snap. Os testes conferem os pontos exatos e a abertura.
+
+  Arquivos: `src/geom/point_resolver.cpp`, `tests/unit/geom/test_point_resolver.cpp`.
+  Cobre: 16, 17.
+- [ ] **T25** Os snaps de perpendicular e de tangente:
+  - perpendicular por Newton;
+  - tangente exata nos arcos e por Newton na elipse;
+  - os dois só com o ponto anterior.
+
+  Os testes conferem os pontos exatos e os casos sem solução.
+
+  Arquivos: `src/geom/point_resolver.cpp`, `tests/unit/geom/test_point_resolver.cpp`.
+  Cobre: 16, 17.
+- [ ] **T26** O rastreamento polar:
+  - a captura pela abertura e o ângulo e a distância no `ResolvedPoint`;
+  - o snap a objetos antes dele, e a grade ignorada;
+  - `setOrtho` e `setPolar` exclusivos.
+
+  Testes em `test_point_resolver.cpp`.
+
+  Arquivos: `src/geom/include/fem/geom/point_resolver.hpp`,
+  `src/geom/point_resolver.cpp`, `tests/unit/geom/test_point_resolver.cpp`.
+  Cobre: 18, 19.
+- [ ] **T27** [P] A `DynamicInput`:
+  - as caixas por `InputKind`, as letras como texto e o Tab com as
+    travas;
+  - `constrain` e `accept`, com o relativo por padrão e o `#`.
+
+  Testes em `test_dynamic_input.cpp`, incluindo a mesma entidade que a
+  linha de comando dá.
+
+  Arquivos: `src/geom/include/fem/geom/dynamic_input.hpp`,
+  `src/geom/dynamic_input.cpp`, `tests/unit/geom/test_dynamic_input.cpp`.
+  Cobre: 20, 21.
+
+## Fase 6 — A malha das curvas
+
+- [ ] **T28** Os pedaços curvos no `meshLines` (design §5.8):
+  - o `Piece` com a curva;
+  - um pedaço por arco de polilinha e por curva;
+  - as fechadas com um candidato só;
+  - os pares gerais pelo `intersect`, com vários pontos e sobreposições;
+  - os pontos sobre curvas;
+  - o `ElementOrigin::segment` como pedaço da entidade.
+
+  Testes: o anel cortado por retas (nós nos cruzamentos e em T) e as
+  sobreposições recusadas. As impressões digitais da 009 e da 015 seguem
+  iguais.
+
+  Arquivos: `src/mesher/line_mesher.cpp`,
+  `src/mesher/include/fem/mesher/line_mesher.hpp`,
+  `tests/unit/mesher/test_line_mesher.cpp`. Cobre: 31, 34.
+- [ ] **T29** A divisão das curvas:
+  - `divide` nos estirões curvos e os nós sobre a curva;
+  - o nó do meio do `Line3` pelo comprimento;
+  - o número de divisões pelo comprimento ao longo da curva;
+  - o mínimo de três elementos na fechada, com `closedCurvesRaised`.
+
+  Testes: arco, círculo, elipse, spline e polilinha com arcos, com `Line2`
+  e `Line3`; o círculo com um só T; o determinismo com 1 e várias threads.
+
+  Arquivos: `src/mesher/line_mesher.cpp`, `tests/unit/mesher/test_line_mesher.cpp`.
+  Cobre: 31, 32, 33, 34.
+- [ ] **T30** O arco de 180° de ponta a ponta (AC-7): desenhado, malhado com
+  `Line3`, com a seção, os apoios e a carga pelo documento da 010, montado e
+  resolvido. O empuxo e o momento são conferidos contra a referência do
+  "two-hinged half circle arch" da 008b, nas tolerâncias daquele teste.
+
+  Arquivos: `tests/unit/setup/test_curved_frame.cpp`, `tests/CMakeLists.txt`.
+  Cobre: 34.
+
+## Fase 7 — Tela e interface
+
+- [ ] **T31** O desenho na tela (design §5.7):
+  - a cor por `colorOf`, com o branco na cor de hoje;
+  - as camadas bloqueadas esmaecidas e as invisíveis fora;
+  - o buffer separado das curvas com o nível de detalhe;
+  - o `DrawingPicker` sem as camadas invisíveis e bloqueadas e com as
+    curvas pela flecha do clique.
+
+  Testes do `render`: a escolha do nível e o picker com camadas.
+
+  Arquivos: `src/render/drawing_gpu.cpp`, `src/render/drawing_picker.cpp`,
+  `tests/unit/render/`. Cobre: 25, 30.
+- [ ] **T32** Os marcadores:
+  - na seleção, o centro, as pontas e os pontos de passagem ou de controle;
+  - dos snaps novos;
+  - a linha e o texto do rastreamento polar no `SelectionOverlay`.
+
+  Arquivos: `src/render/drawing_gpu.cpp`, `src/render/selection_overlay.cpp`,
+  `src/render/viewport.cpp`. Cobre: 17, 18, 28.
+- [ ] **T33** Os comandos no `app`:
+  - os pedidos, as opções e as mensagens novas por `tr()`;
+  - F10 (POLAR) e o botão na barra de status;
+  - os sete modos no menu e no diálogo de configurações, com o incremento
+    polar.
+
+  Teste do `app`: os textos de cada `PromptId` e `MessageId` existem.
+
+  Arquivos: `src/app/drafting_controller.*`, `src/app/main_window.cpp`,
+  `src/app/drafting_settings_dialog.*`, `tests/unit/app/`.
+  Cobre: 07 a 19, 38.
+- [ ] **T34** A entrada dinâmica no `app`:
+  - F12 (DYN) e o botão;
+  - as teclas do viewport à `DynamicInput`;
+  - Enter, Tab e Esc;
+  - o eco no histórico;
+  - as caixas pintadas no `SelectionOverlay`.
+
+  Teste do `app`: uma sequência de teclas dá a entidade esperada.
+
+  Arquivos: `src/app/drafting_controller.*`, `src/app/main_window.cpp`,
+  `src/render/selection_overlay.cpp`, `tests/unit/app/`. Cobre: 20, 21, 38.
+- [ ] **T35** O painel de camadas:
+  - o `LayerModel` e o dock `LayerPanel`, com as colunas, a cor, New,
+    Delete e Set Current;
+  - as recusas na barra de status e no console;
+  - cada mudança na pilha de desfazer;
+  - o LAYER foca o dock.
+
+  Teste do `app`: o modelo sobre um desenho, as edições e o desfazer.
+
+  Arquivos: `src/app/layer_model.*`, `src/app/layer_panel.*`,
+  `src/app/main_window.cpp`, `tests/unit/app/test_layer_model.cpp`.
+  Cobre: 24, 27, 38.
+- [ ] **T36** As propriedades das entidades:
+  - os descritores de campo (tipo, camada, cor, dados da forma e
+    comprimento);
+  - os vazios quando diferem;
+  - `assignLayer` e `assignColor` pela pilha.
+
+  Teste do `app`: os campos de cada forma e de uma seleção mista.
+
+  Arquivos: `src/app/fields.*`, `src/app/property_panel.cpp`, `tests/unit/app/`.
+  Cobre: 26, 27.
+- [ ] **T37** Os outros usuários do desenho no `app`:
+  - o `restore` do `DraftingController` e do `ProjectJob` com as camadas;
+  - a seção desenhada com arcos aproximados (design §5.7);
+  - a linha de `closedCurvesRaised` no relatório da malha.
+
+  Testes do `app`: abrir um projeto v2 e a seção de um círculo por
+  polilinha com arcos (área a 1e-4).
+
+  Arquivos: `src/app/drafting_controller.cpp`, `src/app/project_job.cpp`,
+  `src/app/section_geometry.cpp`, `src/app/line_mesh_text.cpp`,
+  `tests/unit/app/`. Cobre: 33, 35, 36.
+
+## Fase 8 — Medidas e documentação
+
+- [ ] **T38** Os benchmarks depois, em Release, o melhor de três:
+  - `bench_drafting` com só retas e com `--mixed`;
+  - `bench_line_mesh` com só retas e com `--mixed`.
+
+  Os números ficam aqui, contra os da T01 e os limites do NFR-016-01 e 02.
+
+  Arquivos: `tests/perf/`. Cobre: N01, N02.
+- [ ] **T39** [M] Roteiro manual (AC-9 e NFR-016-04):
+  - desenhar o pórtico com arco, anel, elipse, spline, retângulos e
+    polígonos pelo mouse, pela linha de comando e pela entrada dinâmica;
+  - os snaps novos e o rastreamento polar;
+  - as camadas no painel e nas propriedades;
+  - seleção, MOVE, COPY e ERASE;
+  - o zoom liso;
+  - salvar, reabrir e malhar;
+  - os FPS com o desenho misto.
+
+  Cobre: 07 a 30, N04.
+- [ ] **T40** A documentação:
+  - `architecture.md`: §3a com as entidades, camadas, construções e
+    comandos; §5 com o painel de camadas, as propriedades e a entrada
+    dinâmica; §6 com a versão 2;
+  - o README, se os atalhos mudarem.
+
+  Arquivos: `specs/architecture.md`.
+
+## Fase 9 — Fechamento
+
+- [ ] **T90** Build e testes verdes nos presets das três plataformas (CI)
+- [ ] **T91** `clang-format` e `clang-tidy` sem pendências; `core`, `geom`,
+  `mesher`, `setup` e `io` sem headers do Qt (`check_no_qt_includes`) e
+  `geom` sem OCCT nos headers (`check_no_occt_in_public_headers`). Cobre: 37.
+- [ ] **T92** Conferir todos os critérios de aceite de `requirements.md`,
+  com a cobertura de `geom` e `mesher` ≥ 80% no CI. Cobre: N05.
+- [ ] **T93** Atualizar `specs/roadmap.md` (status) e documentação afetada
+
+## Matriz de rastreabilidade
+
+| Requisito | Tarefas | Testes |
+|-----------|---------|--------|
+| REQ-016-01 | T03, T04, T07 | `test_plane_frame.cpp`, `test_drawing.cpp`, `test_arc_curve.cpp` |
+| REQ-016-02 | T03, T04, T11 | `test_plane_frame.cpp`, `test_ellipse_curve.cpp` |
+| REQ-016-03 | T04, T12, T16 | `test_nurbs_curve.cpp`, `test_construction.cpp` |
+| REQ-016-04 | T04, T10, T20 | `test_polyline_bulge.cpp`, `test_draw_commands.cpp` |
+| REQ-016-05 | T07 a T13 | `test_arc_curve.cpp`, `test_curve_algorithms.cpp`, `test_polyline_bulge.cpp`, `test_ellipse_curve.cpp`, `test_nurbs_curve.cpp`, `test_drawing.cpp` |
+| REQ-016-06 | T14 a T19 | `test_construction.cpp`, `test_draw_commands.cpp` |
+| REQ-016-07 | T14, T17, T22, T33 | `test_construction.cpp`, `test_draw_commands.cpp`, `test_command_input.cpp`; T39 |
+| REQ-016-08 | T14, T17, T22, T33 | idem |
+| REQ-016-09 | T15, T18, T22, T33 | idem |
+| REQ-016-10 | T16, T19, T22, T33 | idem |
+| REQ-016-11 | T15, T18, T22, T33 | idem |
+| REQ-016-12 | T15, T18, T22, T33 | idem |
+| REQ-016-13 | T15, T20, T22, T33 | `test_construction.cpp`, `test_draw_commands.cpp`; T39 |
+| REQ-016-14 | T17 a T20 | `test_draw_commands.cpp` (pré-visualização); T39 |
+| REQ-016-15 | T23 | `test_point_resolver.cpp` |
+| REQ-016-16 | T24, T25 | `test_point_resolver.cpp` |
+| REQ-016-17 | T23 a T25, T32, T33 | `test_point_resolver.cpp`; T39 |
+| REQ-016-18 | T26, T32, T33 | `test_point_resolver.cpp`; T39 |
+| REQ-016-19 | T26, T33 | `test_point_resolver.cpp`; T39 |
+| REQ-016-20 | T27, T34 | `test_dynamic_input.cpp`, teste do `app` (T34); T39 |
+| REQ-016-21 | T22, T27, T34 | `test_command_input.cpp`, `test_dynamic_input.cpp` |
+| REQ-016-22 | T05, T21 | `test_layers.cpp`, `test_draw_commands.cpp` |
+| REQ-016-23 | T04, T05 | `test_drawing.cpp`, `test_layers.cpp` |
+| REQ-016-24 | T05, T35 | `test_layers.cpp`, `test_layer_model.cpp`; T39 |
+| REQ-016-25 | T21, T23, T31 | `test_draw_commands.cpp`, `test_point_resolver.cpp`, testes do `render` |
+| REQ-016-26 | T36 | teste do `app` (T36); T39 |
+| REQ-016-27 | T05, T35, T36 | `test_layers.cpp`, `test_layer_model.cpp` |
+| REQ-016-28 | T13, T32 | `test_drawing.cpp`; T39 |
+| REQ-016-29 | T04, T21 | `test_drawing.cpp`, `test_draw_commands.cpp` |
+| REQ-016-30 | T13, T31 | `test_drawing.cpp`, testes do `render`; T39 |
+| REQ-016-31 | T28, T29 | `test_line_mesher.cpp` |
+| REQ-016-32 | T29 | `test_line_mesher.cpp` |
+| REQ-016-33 | T29, T37 | `test_line_mesher.cpp` |
+| REQ-016-34 | T28, T29, T30 | `test_line_mesher.cpp`, `test_curved_frame.cpp` |
+| REQ-016-35 | T06, T37 | `test_project_*.cpp`, teste do `app` (T37) |
+| REQ-016-36 | T06, T37 | `test_project_*.cpp` |
+| REQ-016-37 | T02, T91 | `check_no_qt_includes`, `check_no_occt_in_public_headers` |
+| REQ-016-38 | T33 a T35 | testes do `app` (os textos por `tr()`) |
+| NFR-016-01 | T01, T23, T38 | `bench_drafting` |
+| NFR-016-02 | T01, T38 | `bench_line_mesh` |
+| NFR-016-03 | T07 a T12 | os testes das curvas, transladados e escalados |
+| NFR-016-04 | T39 | roteiro manual |
+| NFR-016-05 | T92 | job de cobertura no CI |
