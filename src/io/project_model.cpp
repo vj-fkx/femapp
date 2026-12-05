@@ -17,6 +17,7 @@
 #include <cstdint>
 #include <optional>
 #include <set>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <type_traits>
@@ -209,6 +210,11 @@ Json writeShape(const geom::EntityShape& shape)
                        return writeVariant("polyline",
                                            {{"vertices", writeVectors<3>(polyline.vertices)},
                                             {"closed", polyline.closed}});
+                   },
+                   // Feature 016: the curves go into the file with version 2
+                   // of the format (T06); no command makes them before.
+                   [](const auto& /*curve*/) -> Json {
+                       throw std::logic_error("the curves of feature 016 are saved from T06 on");
                    }},
         shape);
 }

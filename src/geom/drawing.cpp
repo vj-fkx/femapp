@@ -265,27 +265,38 @@ std::vector<Vec3> verticesOf(const Entity& entity)
     }
     const std::unique_ptr<Curve> curve = curveOfEntity(entity);
     if (curve == nullptr) {
-        // A polyline of fewer than two vertices.
-        return std::get<PolylineEntity>(entity.shape).vertices;
+        // The curves of feature 016 before their own (T07 to T13).
+        return {};
     }
     return extremitiesOf(*curve);
 }
 
 Entity translated(const Entity& entity, const Vec3& by, EntityId id)
 {
-    Entity result{.id = id, .shape = entity.shape};
+    // REQ-016-29: the layer and the color go with it; normals, angles and
+    // the weights and knots of a spline do not change.
+    Entity result{.id = id, .shape = entity.shape, .layer = entity.layer, .color = entity.color};
     std::visit(
         [&](auto& shape) {
             using Shape = std::decay_t<decltype(shape)>;
+            const auto move = [&](std::vector<Vec3>& points) {
+                for (Vec3& p : points) {
+                    p += by;
+                }
+            };
             if constexpr (std::is_same_v<Shape, PointEntity>) {
                 shape.position += by;
             } else if constexpr (std::is_same_v<Shape, LineEntity>) {
                 shape.start += by;
                 shape.end += by;
+            } else if constexpr (std::is_same_v<Shape, PolylineEntity>) {
+                move(shape.vertices);
+            } else if constexpr (std::is_same_v<Shape, SplineEntity>) {
+                move(shape.controlPoints);
+                move(shape.fitPoints);
             } else {
-                for (Vec3& v : shape.vertices) {
-                    v += by;
-                }
+                // Circle, arc and ellipse.
+                shape.center += by;
             }
         },
         result.shape);

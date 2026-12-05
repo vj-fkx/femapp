@@ -3,6 +3,7 @@
 #include <Eigen/Core>
 #include <cstddef>
 #include <cstdint>
+#include <numbers>
 #include <optional>
 #include <span>
 #include <unordered_map>
@@ -27,20 +28,93 @@ struct LineEntity
     Vec3 end = Vec3::Zero();
 };
 
-// Straight pieces only; at least two vertices.
+// At least two vertices. REQ-016-04: bulges[k] = tan(sweep / 4) of the
+// piece k, from the vertex k to the next one (0: straight; > 0:
+// counterclockwise about `normal`); empty means all straight, as before 016.
+// The arc pieces lie in the plane of `normal` (design 016 §5.1).
 struct PolylineEntity
 {
     std::vector<Vec3> vertices;
     bool closed = false;
+    // The {} lets designated initializers leave it out without the
+    // -Wmissing-field-initializers of g++ (the same below).
+    std::vector<double> bulges{}; // NOLINT(readability-redundant-member-init)
+    Vec3 normal = Vec3::UnitZ();
 };
 
-using EntityShape = std::variant<PointEntity, LineEntity, PolylineEntity>;
+// REQ-016-01: the full circle, in the plane of `normal` through `center`,
+// whose axes come from planeFrame(normal).
+struct CircleEntity
+{
+    Vec3 center = Vec3::Zero();
+    double radius = 1.0;
+    Vec3 normal = Vec3::UnitZ();
+};
 
-// REQ-005-01
+// REQ-016-01: from startAngle to endAngle, counterclockwise about `normal`,
+// in radians from the x axis of planeFrame(normal), as the DXF ARC.
+struct ArcEntity
+{
+    Vec3 center = Vec3::Zero();
+    double radius = 1.0;
+    Vec3 normal = Vec3::UnitZ();
+    double startAngle = 0.0;
+    double endAngle = 0.0;
+};
+
+// REQ-016-02: the DXF ELLIPSE. `majorAxis` goes from the center to the end
+// of the major axis (perpendicular to `normal`), `ratio` (minor / major) is
+// in (0, 1], and the eccentric anomaly runs from `startParameter` to
+// `endParameter` (0 and 2 pi: the full ellipse).
+struct EllipseEntity
+{
+    Vec3 center = Vec3::Zero();
+    Vec3 majorAxis = Vec3::UnitX();
+    double ratio = 1.0;
+    Vec3 normal = Vec3::UnitZ();
+    double startParameter = 0.0;
+    double endParameter = 2.0 * std::numbers::pi;
+};
+
+// REQ-016-03: a NURBS. Open: clamped knots (as many as the points plus the
+// degree plus one). Closed: periodic, the first `degree` points repeated at
+// the end. `weights` empty means all 1. `fitPoints` are the points the user
+// gave when it was made through points (the curve passes through them).
+struct SplineEntity
+{
+    int degree = 3;
+    // NOLINTBEGIN(readability-redundant-member-init): see PolylineEntity::bulges.
+    std::vector<Vec3> controlPoints{};
+    std::vector<double> knots{};
+    std::vector<double> weights{};
+    std::vector<Vec3> fitPoints{};
+    // NOLINTEND(readability-redundant-member-init)
+    bool closed = false;
+};
+
+using EntityShape = std::variant<PointEntity, LineEntity, PolylineEntity, CircleEntity, ArcEntity,
+                                 EllipseEntity, SplineEntity>;
+
+// REQ-016-22: the stable identity of a layer; LayerId{0} is the layer "0".
+enum class LayerId : std::uint32_t {};
+
+// REQ-016-23: an RGB color; white is the color of the layer "0".
+struct Color
+{
+    std::uint8_t r = 255;
+    std::uint8_t g = 255;
+    std::uint8_t b = 255;
+
+    friend bool operator==(const Color&, const Color&) = default;
+};
+
+// REQ-005-01, 016-23
 struct Entity
 {
     EntityId id{};
     EntityShape shape;
+    LayerId layer{};                           // REQ-016-23
+    std::optional<Color> color = std::nullopt; // nullopt: the color of the layer
 };
 
 // A straight piece of an entity.

@@ -93,7 +93,7 @@ Regras:
   da referência do DXF para ±X, ±Y e −Z, os dois lados do limiar de 1/64 e
   mil normais aleatórias de qualquer comprimento. O clang-tidy e o
   clang-format não acusam nada.
-- [ ] **T04** As formas novas e os campos da entidade (design §4):
+- [x] **T04** As formas novas e os campos da entidade (design §4):
   - `CircleEntity`, `ArcEntity`, `EllipseEntity` e `SplineEntity`;
   - `bulges` e `normal` na `PolylineEntity`;
   - `layer` e `color` na `Entity`;
@@ -106,6 +106,18 @@ Regras:
   Arquivos: `src/geom/include/fem/geom/drawing.hpp`, `src/geom/drawing.cpp`,
   os `std::visit` de `io`, `render` e `app`, e
   `tests/unit/geom/test_drawing.cpp`. Cobre: 01 a 04, 23, 29.
+
+  Feito em 2026-12-05:
+  - As formas e os campos da `Entity` têm valor padrão. Assim, os
+    inicializadores designados de hoje continuam completos para o g++
+    (`-Wmissing-field-initializers`), e nenhum outro arquivo precisou mudar.
+    Os `{}` dos vetores novos levam um `NOLINT` do
+    `readability-redundant-member-init`, com o motivo no código.
+  - O `verticesOf` das curvas novas devolve vazio até a T13 (antes, o caso
+    sem curva supunha uma polilinha). O `writeShape` do `io` lança
+    `logic_error` para elas até a T06; nenhum comando as cria antes.
+  - Os 719 testes passam. O clang-tidy, o clang-format e o g++ 13 com
+    `-Werror` não acusam nada nos arquivos que montam entidades.
 - [ ] **T05** As camadas no `Drawing` (design §4, §5.10):
   - a tabela com a camada "0", a camada atual, `nextLayerId`, `findLayer`
     por id e por nome (sem diferenciar maiúsculas), `colorOf`, `visible` e
