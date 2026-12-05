@@ -50,7 +50,7 @@ Regras:
     O snap e o prédio deram um pouco mais que na T16 da 015 (2,94 ms e
     0,682 s) com o mesmo código, pela variação da máquina. A comparação da
     T38 é contra estes números.
-- [ ] **T02** A refatoração do `CommandSession` (design §5.5):
+- [x] **T02** A refatoração do `CommandSession` (design §5.5):
   - a interface `DraftCommand` e o `Context` em `geom/detail`;
   - POINT, LINE, PLINE, MOVE, COPY e ERASE viram uma classe cada, com o
     mesmo comportamento;
@@ -62,6 +62,22 @@ Regras:
   Arquivos: `src/geom/include/fem/geom/commands.hpp`, `src/geom/commands.cpp`,
   `src/geom/edit_commands.cpp`, `src/geom/detail/draft_command.hpp`,
   `src/app/drafting_controller.cpp`. Cobre: 37.
+
+  Feito em 2026-12-05:
+  - `detail/draft_command.hpp` tem a `DraftCommand` e o `Context`. Em vez
+    do `feed(ParsedInput)` do design, a interface tem `optionFor`,
+    `option`, `feedPoint`, `feedSelection`, `enter` e `finish`: a T02 só
+    precisa disso. Os pedidos de número entram com os comandos que os usam
+    (T17).
+  - Os seis comandos estão em `edit_commands.cpp`: POINT, LINE e PLINE
+    sobre uma base comum (os pontos, Undo e Close), e MOVE, COPY e ERASE
+    numa classe só. O `CommandSession` ficou com a parte comum.
+  - O `InputKind` ficou em `command_input.hpp`, ao lado da sintaxe que as
+    caixas vão gerar. O `app` trata o Redo explicitamente, porque LAYER
+    também vai chegar por `takeApplicationRequest`.
+  - O único teste alterado foi `test_commands.cpp`, só com o nome
+    `takeUndoRequest` → `takeApplicationRequest`. Os 713 testes passam, e o
+    clang-tidy e o clang-format não acusam nada nos arquivos alterados.
 
 ## Fase 2 — Dados: entidades, camadas e arquivo
 

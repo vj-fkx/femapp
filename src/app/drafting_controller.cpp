@@ -418,10 +418,10 @@ void DraftingController::sync()
         m_undo->push(new DrawingUndoCommand(*m_drawing, std::move(edit), tr("drafting")));
         finished = true;
     }
-    if (const auto request = m_session.takeUndoRequest()) {
+    if (const auto request = m_session.takeApplicationRequest()) {
         if (*request == geom::CommandName::Undo) {
             undo();
-        } else {
+        } else if (*request == geom::CommandName::Redo) {
             redo();
         }
     }

@@ -209,9 +209,9 @@ TEST_CASE("session repeats, cancels and reports errors", "[geom][commands]")
 
     // UNDO is handed to the caller.
     session.feedText("u");
-    CHECK(session.takeUndoRequest() == CommandName::Undo);
+    CHECK(session.takeApplicationRequest() == CommandName::Undo);
     session.feedText("REDO");
-    CHECK(session.takeUndoRequest() == CommandName::Redo);
+    CHECK(session.takeApplicationRequest() == CommandName::Redo);
     CHECK_FALSE(session.isActive());
 }
 

@@ -5,6 +5,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string_view>
@@ -62,19 +63,31 @@ struct Preview
     std::vector<Entity> ghosts;                      // entities being built or moved
 };
 
+namespace detail {
+class DraftCommand;
+} // namespace detail
+
 // Runs one drafting command at a time on a drawing (REQ-005-06, 07, 15 to
 // 18, 27 to 31). Entities appear in the drawing as soon as they are made;
 // each finished command is reported as one DrawingEdit, a single undo step.
+// Each command is its own state machine (design 016 §5.5).
 class CommandSession
 {
 public:
     explicit CommandSession(Drawing& drawing);
+    CommandSession(const CommandSession&) = delete;
+    CommandSession& operator=(const CommandSession&) = delete;
+    CommandSession(CommandSession&&) = delete;
+    CommandSession& operator=(CommandSession&&) = delete;
+    ~CommandSession();
 
     [[nodiscard]] bool isActive() const noexcept;
     [[nodiscard]] std::optional<CommandName> activeCommand() const noexcept;
     [[nodiscard]] Prompt prompt() const;
-    [[nodiscard]] bool wantsPoint() const noexcept;
-    [[nodiscard]] bool wantsSelection() const noexcept;
+    // REQ-016-20: what the prompt asks for.
+    [[nodiscard]] InputKind inputKind() const;
+    [[nodiscard]] bool wantsPoint() const;
+    [[nodiscard]] bool wantsSelection() const;
     // The previous point of the running command: rubber band, ortho and
     // direct distance start from it.
     [[nodiscard]] std::optional<Vec3> referencePoint() const;
@@ -96,35 +109,27 @@ public:
     // Drained by the caller after every call.
     [[nodiscard]] std::vector<Message> takeMessages();
     [[nodiscard]] std::vector<DrawingEdit> takeFinishedEdits();
-    // UNDO or REDO typed; the caller owns the undo history.
-    [[nodiscard]] std::optional<CommandName> takeUndoRequest();
+    // UNDO or REDO typed (LAYER from feature 016 on): the application acts,
+    // as it owns the undo history and the panels.
+    [[nodiscard]] std::optional<CommandName> takeApplicationRequest();
 
 private:
-    enum class Step : std::uint8_t { Idle, Point, First, Next, Select, Base, Second };
+    class SessionContext;
 
     void finish();
-    void apply(const DrawingEdit& edit);
-    void message(MessageId id, int count = 0);
-    void handleOption(OptionId option);
-    void confirmSelection();
-    [[nodiscard]] std::vector<Entity> selectedEntities() const;
+    void settle(bool finished);
 
     Drawing& m_drawing;
+    std::unique_ptr<detail::DraftCommand> m_running;
     std::optional<CommandName> m_command;
     std::optional<CommandName> m_lastCommand; // repeated by Enter (REQ-005-06)
-    Step m_step = Step::Idle;
-    std::vector<Vec3> m_points;  // LINE and PLINE vertices so far
-    std::vector<Entity> m_lines; // lines made by the running LINE, for U
-    std::vector<EntityId> m_selection;
-    std::optional<Vec3> m_base;      // MOVE and COPY base point
-    std::optional<Vec3> m_lastPoint; // last point given, for @ between commands
-    DrawingEdit m_edit;              // everything the running command changed
-    std::size_t m_applies = 0;       // the applies of the running command
-    int m_count = 0;                 // entities made, moved or erased
+    std::optional<Vec3> m_lastPoint;          // last point given, for @ between commands
+    DrawingEdit m_edit;                       // everything the running command changed
+    std::size_t m_applies = 0;                // the applies of the running command
 
     std::vector<Message> m_messages;
     std::vector<DrawingEdit> m_finished;
-    std::optional<CommandName> m_undoRequest;
+    std::optional<CommandName> m_applicationRequest;
 };
 
 } // namespace fem::geom

@@ -1,0 +1,76 @@
+#pragma once
+
+// Feature 016 (design §5.5): one state machine per drafting command, behind
+// a small interface. The CommandSession keeps what is common to all of them:
+// the running command, Enter to repeat, the last point for '@', and folding
+// what a command changed into one undo step.
+
+#include <fem/geom/commands.hpp>
+
+#include <cstdint>
+#include <memory>
+#include <optional>
+#include <span>
+#include <string_view>
+
+namespace fem::geom::detail {
+
+// What a running command can do to the session.
+class Context
+{
+public:
+    virtual ~Context() = default;
+
+    [[nodiscard]] virtual Drawing& drawing() = 0;
+    // Applies `edit` to the drawing as part of the running command.
+    virtual void apply(const DrawingEdit& edit) = 0;
+    virtual void message(MessageId id, int count = 0) = 0;
+};
+
+// Whether the command goes on after an input.
+enum class Outcome : std::uint8_t { Continue, Finished };
+
+class DraftCommand
+{
+public:
+    DraftCommand() = default;
+    DraftCommand(const DraftCommand&) = delete;
+    DraftCommand& operator=(const DraftCommand&) = delete;
+    DraftCommand(DraftCommand&&) = delete;
+    DraftCommand& operator=(DraftCommand&&) = delete;
+    virtual ~DraftCommand() = default;
+
+    // Called once, right after the command is made. `preselected` holds
+    // entities of the drawing, each once (REQ-005-27).
+    [[nodiscard]] virtual Outcome start(std::span<const EntityId> preselected, Context& context);
+
+    [[nodiscard]] virtual Prompt prompt() const = 0;
+    [[nodiscard]] virtual InputKind inputKind() const = 0;
+    [[nodiscard]] virtual bool wantsPoint() const = 0;
+    [[nodiscard]] virtual bool wantsSelection() const { return false; }
+    // The previous point: rubber band, ortho and direct distance start here.
+    [[nodiscard]] virtual std::optional<Vec3> referencePoint() const { return std::nullopt; }
+
+    // A keyword typed at this prompt that the command takes as an option
+    // (which may be more than the options the prompt shows).
+    [[nodiscard]] virtual std::optional<OptionId> optionFor(std::string_view keyword) const;
+    [[nodiscard]] virtual Outcome option(OptionId option, Context& context);
+
+    [[nodiscard]] virtual Outcome feedPoint(const Vec3& point, Context& context) = 0;
+    // The objects selected so far, while "Select objects" is asked; each
+    // id once and in the drawing.
+    virtual void feedSelection(std::span<const EntityId> ids);
+    // Enter (or Space) on an empty line.
+    [[nodiscard]] virtual Outcome enter(Context& context);
+    // The command ends (Enter, Esc, another command): it makes what it still
+    // holds (PLINE) and reports what it did (REQ-005-07).
+    virtual void finish(Context& context) = 0;
+
+    [[nodiscard]] virtual Preview preview(const std::optional<Vec3>& cursor,
+                                          const Drawing& drawing) const;
+};
+
+// The command `name`, never UNDO or REDO (the application does those).
+[[nodiscard]] std::unique_ptr<DraftCommand> makeCommand(CommandName name);
+
+} // namespace fem::geom::detail

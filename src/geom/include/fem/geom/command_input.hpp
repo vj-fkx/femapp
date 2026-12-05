@@ -2,6 +2,7 @@
 
 #include <fem/geom/drawing.hpp>
 
+#include <cstdint>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -51,6 +52,12 @@ using ParsedInput =
 [[nodiscard]] std::string_view commandText(CommandName name) noexcept;
 // Completion for Tab: the first command name starting with `prefix`.
 [[nodiscard]] std::optional<std::string_view> completeCommand(std::string_view prefix);
+
+// REQ-016-20 (design §5.6): what the prompt of a command asks for, which
+// decides the boxes of the dynamic input: a point without a previous one
+// (x, y), a point from the previous one (distance, angle), a number, an
+// angle, or anything else (options, objects, a command).
+enum class InputKind : std::uint8_t { Point, PointFromPrevious, Number, Angle, Text };
 
 // Turns a parsed point, or a distance along `direction`, into a point;
 // std::nullopt when it needs a previous point that does not exist (or a

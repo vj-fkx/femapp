@@ -28,6 +28,7 @@ femapp_add_module(geom
         curve_intersection.cpp
         curve_length.cpp
         drawing.cpp
+        edit_commands.cpp
         kernel_check.cpp
         point_resolver.cpp
         segment_contact.cpp
