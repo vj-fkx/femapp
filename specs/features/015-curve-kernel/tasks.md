@@ -1,6 +1,6 @@
 # Tarefas — 015 curve-kernel
 
-Status: aprovado
+Status: concluído · 2026-12-04
 Design: [design.md](design.md) · Requisitos: [requirements.md](requirements.md)
 
 Regras:
@@ -409,7 +409,13 @@ Regras:
 
 ## Fase 4 — Fechamento
 
-- [ ] **T90** Build e testes verdes nos presets das três plataformas (CI)
+- [x] **T90** Build e testes verdes nos presets das três plataformas (CI)
+
+  Feito em 2026-12-04: o run 47452757013 (eec654b) passou inteiro, com
+  Windows, macOS, Linux gcc, Linux clang (com o clang-tidy 19), cobertura e
+  formato. O run anterior (b3e5426) só falhou no clang-tidy do Linux, que
+  acusou três acessos a `std::optional` sem checagem em
+  `curve_intersection.cpp`; agora com `value_or` e uma variável checada.
 - [x] **T91** `clang-format` e `clang-tidy` sem pendências; `core`, `geom`,
   `mesher`, `setup` e `io` sem headers do Qt (`check_no_qt_includes`)
 
@@ -422,7 +428,7 @@ Regras:
 
   O `check_no_qt_includes` e o `check_no_occt_in_public_headers` passam no
   ctest.
-- [ ] **T92** Conferir todos os critérios de aceite de `requirements.md`
+- [x] **T92** Conferir todos os critérios de aceite de `requirements.md`
 
   Em 2026-12-04: os AC-1 a AC-7 foram conferidos contra os testes que os
   cobrem, e a suíte passou inteira (713 testes):
@@ -459,7 +465,14 @@ Regras:
   diferença vem da 009, e a 015 não muda a malha em nenhum compilador. O
   teste grava os dois valores, conforme o compilador. A cobertura de `geom`
   passou no CI (b78e96c).
-- [ ] **T93** Atualizar `specs/roadmap.md` (status) e documentação afetada
+
+  Com o CI verde (T90), o AC-8 fecha, e todos os critérios de aceite estão
+  marcados.
+- [x] **T93** Atualizar `specs/roadmap.md` (status) e documentação afetada
+
+  Feito em 2026-12-04: a 015 passou a `concluída` no roadmap (ela não tem
+  roteiro manual). A documentação afetada (`architecture.md`) foi
+  atualizada na T18.
 
 ## Matriz de rastreabilidade
 

@@ -120,7 +120,7 @@ os tipos novos de curva.
   feature.
 - [x] **AC-7** (REQ-015-10) Os exemplos da versão 1 abrem e, salvos de novo,
   dão os mesmos bytes.
-- [ ] **AC-8** (REQ-015-16, NFR-015-01, 02, 04) Os benchmarks de snap e de
+- [x] **AC-8** (REQ-015-16, NFR-015-01, 02, 04) Os benchmarks de snap e de
   malha dentro dos limites, com os números registrados em `tasks.md`.
   Também: os headers de `geom` sem Qt e sem OpenCASCADE, a cobertura de
   `geom` ≥ 80% e o CI verde.
