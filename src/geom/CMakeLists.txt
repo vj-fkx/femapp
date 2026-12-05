@@ -30,6 +30,7 @@ femapp_add_module(geom
         drawing.cpp
         edit_commands.cpp
         kernel_check.cpp
+        plane_frame.cpp
         point_resolver.cpp
         segment_contact.cpp
     PUBLIC_DEPS

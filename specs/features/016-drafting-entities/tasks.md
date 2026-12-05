@@ -81,13 +81,18 @@ Regras:
 
 ## Fase 2 — Dados: entidades, camadas e arquivo
 
-- [ ] **T03** `planeFrame` (o *arbitrary axis* do DXF). Testes: as normais
+- [x] **T03** `planeFrame` (o *arbitrary axis* do DXF). Testes: as normais
   ±Z, ±X e ±Y, as inclinadas e as perto do limiar de 1/64, com uma base
   ortonormal e destra; com +Z, x é +X.
 
   Arquivos: `src/geom/include/fem/geom/plane_frame.hpp`,
   `src/geom/plane_frame.cpp`, `tests/unit/geom/test_plane_frame.cpp`.
   Cobre: 01, 02.
+
+  Feito em 2026-12-05: quatro testes (7068 verificações), com os valores
+  da referência do DXF para ±X, ±Y e −Z, os dois lados do limiar de 1/64 e
+  mil normais aleatórias de qualquer comprimento. O clang-tidy e o
+  clang-format não acusam nada.
 - [ ] **T04** As formas novas e os campos da entidade (design §4):
   - `CircleEntity`, `ArcEntity`, `EllipseEntity` e `SplineEntity`;
   - `bulges` e `normal` na `PolylineEntity`;
