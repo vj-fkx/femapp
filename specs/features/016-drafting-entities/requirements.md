@@ -106,7 +106,7 @@ três pontos. Nos demais, o plano é paralelo ao XY, na cota do primeiro ponto.
 |----|-----------|----------|
 | REQ-016-31 | O MESH DEVE dividir em elementos de barra, além das linhas e polilinhas, os círculos, arcos, elipses, arcos de elipse, splines e polilinhas com arcos, com as mesmas regras da 009: trechos entre nós obrigatórios, contagem, comprimento alvo e graduação pelo comprimento ao longo da curva (REQ-009-05, 06), nós em T, cruzamentos e sobreposições pelas interseções da 015 (REQ-009-03, 04). | US-6 |
 | REQ-016-32 | Os nós da malha de uma curva DEVEM ficar sobre a curva, e o nó do meio de um `Line3` DEVE ficar sobre a curva, no meio do comprimento do elemento. | US-6 |
-| REQ-016-33 | Uma curva fechada sem nenhum nó obrigatório DEVE começar no seu ponto inicial (o ângulo zero do círculo e da elipse, o primeiro nó da spline). SE a divisão de uma curva fechada der menos de três elementos, ENTÃO o sistema DEVE usar três e anotar no relatório. | US-6 |
+| REQ-016-33 | Uma curva fechada sem nenhum nó obrigatório DEVE começar no seu ponto inicial (o ângulo zero do círculo e da elipse, o primeiro nó da spline). SE a divisão de uma curva fechada der, somando todos os seus estirões (também quando nós em T a dividem), menos de três elementos, ENTÃO o sistema DEVE subir para três, dividindo mais os estirões mais longos, e anotar no relatório. *(Alterado em 2026-12-05, no design §5.8: evita dois `Line2` sobre a mesma corda.)* | US-6 |
 | REQ-016-34 | Cada entidade nova DEVE virar um grupo de dimensão 1, com o nome estável derivado do ID (REQ-009-09), de modo que as atribuições da 010 (barras, seções, cargas distribuídas, a formulação das vigas curvas) valham para ela como valem para uma linha. A malha DEVE ser determinística (REQ-009-08). | US-6 |
 
 ### Arquivo de projeto (014)
@@ -229,3 +229,6 @@ constituição §4.1 (`geom` sem Qt e sem GPU) e §5.3 (tolerâncias explícitas
   decididos pelo mantenedor antes da escrita.
 - 2026-12-05: requisitos aprovados pelo mantenedor, com as duas propostas
   das questões em aberto.
+- 2026-12-05, no design: o REQ-016-33 passa a valer para a curva fechada
+  inteira, também quando nós em T a dividem (design §5.8). Aprovado pelo
+  mantenedor.
