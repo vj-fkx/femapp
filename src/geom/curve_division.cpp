@@ -17,6 +17,10 @@ namespace {
 // Design §5.3: 4 first steps per interval, halved at most this many times
 // (4 x 2^18 = 2^20 steps), and the most the tangent may turn in a step.
 constexpr int kFirstSteps = 4;
+// Design 016 §5.3: the largest angular step of an arc, and the most steps
+// (as the 2^20 of the general path).
+constexpr double kMaxArcStep = std::numbers::pi / 4.0;
+constexpr double kMaxArcSteps = 1048576.0;
 constexpr int kMaxHalvings = 18;
 const double kCosMaxTurn = std::cos(10.0 * std::numbers::pi / 180.0);
 
@@ -66,6 +70,26 @@ void refine(const Curve& curve, const Sample& a, const Sample& b, double sag, in
         return;
     }
     out.push_back(b.t);
+}
+
+// Design 016 §5.3: equal angular steps of at most 2 acos(1 - sag / r) (in
+// the equal form 4 asin(sqrt(sag / 2r)), exact for small sags), and of at
+// most pi / 4: the chord of a step is then within `sag` of the arc.
+std::vector<double> arcSteps(const ArcCurve& arc, double sag)
+{
+    const double ratio = sag / (2.0 * arc.radius());
+    const double step =
+        ratio >= 0.5 ? kMaxArcStep : std::min(kMaxArcStep, 4.0 * std::asin(std::sqrt(ratio)));
+    const double n = std::clamp(std::ceil(arc.sweep() / step), 1.0, kMaxArcSteps);
+    const auto steps = static_cast<int>(n);
+    const Interval d = arc.domain();
+    std::vector<double> out;
+    out.reserve(static_cast<std::size_t>(steps) + 1);
+    for (int k = 0; k < steps; ++k) {
+        out.push_back(d.t0 + arc.sweep() * k / steps);
+    }
+    out.push_back(d.t1); // the end exactly
+    return out;
 }
 
 } // namespace
@@ -126,7 +150,10 @@ std::vector<double> divide(const Curve& curve, double a, double b,
         std::swap(a, b);
     }
     const double total = length(curve, a, b);
-    const bool byParameter = curve.kind() == CurveKind::Line || total == 0.0;
+    // On an arc, the fractions of the length are fractions of the angle
+    // (design 016 §5.3).
+    const bool byParameter =
+        curve.kind() == CurveKind::Line || curve.kind() == CurveKind::Arc || total == 0.0;
     std::vector<double> out;
     out.reserve(fractions.size());
     for (const double f : fractions) {
@@ -157,7 +184,8 @@ std::vector<double> tessellate(const Curve& curve, double sag)
         const std::span<const double> p = static_cast<const PolylineCurve&>(curve).parameters();
         return {p.begin(), p.end()};
     }
-    case CurveKind::Arc: // the exact paths of the arcs come with T08 (design 016 §5.3)
+    case CurveKind::Arc:
+        return arcSteps(static_cast<const ArcCurve&>(curve), sag);
     case CurveKind::Other:
         break;
     }

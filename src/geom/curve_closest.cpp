@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstddef>
 #include <limits>
+#include <numbers>
 #include <span>
 #include <vector>
 
@@ -38,6 +39,10 @@ public:
     void add(double t, const Vec3& point, const Vec3& p)
     {
         m_all.push_back({.t = t, .point = point, .distance = (point - p).norm()});
+    }
+    void add(double t, const Vec3& point, double distance)
+    {
+        m_all.push_back({.t = t, .point = point, .distance = distance});
     }
 
     // There is always a candidate: an end of the curve or of a piece.
@@ -125,6 +130,40 @@ void newtonInStep(const Curve& curve, const Vec3& p, double ta, double tb, doubl
     candidates.add(found, d.point, p);
 }
 
+// Design 016 §5.3: p - c projected on the plane gives the angle, kept when
+// on the arc; the ends compete, and the smallest t within the tolerance of
+// the least distance wins. On the axis every point is as far: the start.
+// All relative to the center.
+CurveProjection arcClosest(const ArcCurve& arc, const Vec3& p, double tolerance)
+{
+    const PlaneFrame& f = arc.frame();
+    const Vec3 v = p - arc.center();
+    const Vec3 inPlane = v - v.dot(f.z) * f.z;
+    const Interval d = arc.domain();
+    const auto offsetAt = [&](double t) {
+        return arc.radius() * (std::cos(t) * f.x + std::sin(t) * f.y);
+    };
+    const auto add = [&](Candidates& candidates, double t) {
+        const Vec3 q = offsetAt(t);
+        candidates.add(t, arc.point(t), (q - v).norm());
+    };
+    Candidates candidates;
+    add(candidates, d.t0);
+    if (inPlane.norm() <= tolerance) {
+        return candidates.best(tolerance);
+    }
+    add(candidates, d.t1);
+    double u =
+        std::fmod(std::atan2(inPlane.dot(f.y), inPlane.dot(f.x)) - d.t0, 2.0 * std::numbers::pi);
+    if (u < 0.0) {
+        u += 2.0 * std::numbers::pi;
+    }
+    if (u <= arc.sweep()) {
+        add(candidates, std::min(d.t0 + u, d.t1));
+    }
+    return candidates.best(tolerance);
+}
+
 CurveProjection generalClosest(const Curve& curve, const Vec3& p, double tolerance)
 {
     Candidates candidates;
@@ -173,7 +212,8 @@ CurveProjection closestPoint(const Curve& curve, const Vec3& p, double tolerance
         return lineClosest(static_cast<const LineCurve&>(curve), p);
     case CurveKind::Polyline:
         return polylineClosest(static_cast<const PolylineCurve&>(curve), p, tolerance);
-    case CurveKind::Arc: // the exact paths of the arcs come with T08 (design 016 §5.3)
+    case CurveKind::Arc:
+        return arcClosest(static_cast<const ArcCurve&>(curve), p, tolerance);
     case CurveKind::Other:
         break;
     }

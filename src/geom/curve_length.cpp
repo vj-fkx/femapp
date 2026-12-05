@@ -9,7 +9,7 @@
 #include <vector>
 
 // Feature 015 (design §5.2, §5.3): the length of a curve and the parameter at
-// a length (REQ-015-02).
+// a length (REQ-015-02); exact on the arcs (feature 016, design §5.3).
 
 namespace fem::geom {
 
@@ -232,7 +232,9 @@ double length(const Curve& curve, double a, double b)
         return lineLength(static_cast<const LineCurve&>(curve), a, b);
     case CurveKind::Polyline:
         return polylineLength(static_cast<const PolylineCurve&>(curve), a, b);
-    case CurveKind::Arc: // the exact paths of the arcs come with T08 (design 016 §5.3)
+    case CurveKind::Arc:
+        // Design 016 §5.3: r |b - a|.
+        return static_cast<const ArcCurve&>(curve).radius() * (b - a);
     case CurveKind::Other:
         break;
     }
@@ -255,7 +257,9 @@ double parameterAtLength(const Curve& curve, double a, double s)
         return lineParameterAtLength(static_cast<const LineCurve&>(curve), a, s);
     case CurveKind::Polyline:
         return polylineParameterAtLength(static_cast<const PolylineCurve&>(curve), a, s);
-    case CurveKind::Arc: // the exact paths of the arcs come with T08 (design 016 §5.3)
+    case CurveKind::Arc:
+        // Design 016 §5.3: a + s / r, below the end as s < total.
+        return std::min(a + s / static_cast<const ArcCurve&>(curve).radius(), d.t1);
     case CurveKind::Other:
         break;
     }

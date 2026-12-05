@@ -13,8 +13,9 @@ namespace fem::geom {
 
 // REQ-015-02: the length of the curve over its domain, and over [a, b]. The
 // parameters are clamped to the domain, and [b, a] has the length of [a, b].
-// Exact on the lines and the polylines (the distances between the points);
-// within 1e-10 relative elsewhere (design §5.3).
+// Exact on the lines and the polylines (the distances between the points)
+// and on the arcs (r times the angle, design 016 §5.3); within 1e-10
+// relative elsewhere (design §5.3).
 [[nodiscard]] double length(const Curve& curve);
 [[nodiscard]] double length(const Curve& curve, double a, double b);
 // REQ-015-02: the t with length(curve, a, t) = s, a clamped to the domain and
@@ -38,13 +39,14 @@ enum class Grading : std::uint8_t {
 // REQ-015-05: the parameters at the fractions of the length of [a, b] (a and b
 // clamped to the domain and put in order, as in length), one per fraction;
 // the fractions are in order in [0, 1], 0 gives a and 1 gives b exactly. On
-// a line, and on a stretch of length zero, the fraction is the parameter:
-// a + f (b - a).
+// a line, an arc, and a stretch of length zero, the fraction is the
+// parameter: a + f (b - a).
 [[nodiscard]] std::vector<double> divide(const Curve& curve, double a, double b,
                                          std::span<const double> fractions);
 
 // REQ-015-03: the point of a curve closest to p. Among distances within
-// `tolerance` of the least, the smallest t wins (design §5.3).
+// `tolerance` of the least, the smallest t wins (design §5.3); on an arc, a
+// p on its axis (within `tolerance`) gives the start (design 016 §5.3).
 struct CurveProjection
 {
     double t = 0.0;
@@ -98,7 +100,8 @@ struct LineIntersection
 
 // REQ-015-06: the parameters, in order from t0 to t1, of points on the curve
 // whose chords stay within `sag` of it: a line gives its two ends, a polyline
-// its vertices. Elsewhere each interval between breaks starts in 4 steps,
+// its vertices, an arc equal angular steps of at most 2 acos(1 - sag / r)
+// and pi / 4 (design 016 §5.3). Elsewhere each interval between breaks starts in 4 steps,
 // halved while the curve at 1/4, 1/2 or 3/4 of a step is farther than `sag`
 // from its chord or the tangent turns more than 10 degrees in it, up to 2^20
 // steps per interval (design §5.3). Throws std::invalid_argument for a sag

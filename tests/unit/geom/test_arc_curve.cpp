@@ -1,4 +1,7 @@
+#include "test_curves.hpp"
+
 #include <fem/geom/curve.hpp>
+#include <fem/geom/curve_algorithms.hpp>
 #include <fem/geom/drawing.hpp>
 #include <fem/geom/plane_frame.hpp>
 
@@ -17,7 +20,8 @@
 
 // Feature 016, T07 (design §4, §5.2; REQ-016-01, 05, NFR-016-03): the
 // circle and the arc as a curve, against their formulas, with normals +Z
-// and tilted, moved to 1e6 and scaled.
+// and tilted, moved to 1e6 and scaled. T08 (design §5.3): the exact paths
+// of the arcs, against the formulas and the general paths of the 015.
 
 namespace {
 
@@ -33,6 +37,7 @@ using fem::geom::EntityId;
 using fem::geom::planeFrame;
 using fem::geom::PlaneFrame;
 using fem::geom::Vec3;
+using fem::geom::test::Moved;
 
 constexpr double kPi = std::numbers::pi;
 
@@ -252,6 +257,153 @@ TEST_CASE("an arc without radius, sweep or normal is refused", "[geom][arc_curve
     CHECK_THROWS_AS(ArcCurve(Vec3::Zero(), 1.0, Vec3::UnitZ(), 0.0, 0.0), std::invalid_argument);
     CHECK_THROWS_AS(ArcCurve(Vec3::Zero(), 1.0, Vec3::UnitZ(), 0.0, 7.0), std::invalid_argument);
     CHECK_THROWS_AS(ArcCurve(Vec3::Zero(), 1.0, Vec3::Zero(), 0.0, 1.0), std::invalid_argument);
-    CHECK_THROWS_AS(ArcCurve(Vec3::Zero(), 1.0, Vec3::UnitZ(),
-                                    std::numeric_limits<double>::quiet_NaN(), 1.0), std::invalid_argument);
+    CHECK_THROWS_AS(
+        ArcCurve(Vec3::Zero(), 1.0, Vec3::UnitZ(), std::numeric_limits<double>::quiet_NaN(), 1.0),
+        std::invalid_argument);
+}
+
+namespace {
+
+// The same arc through the general paths of the 015 (CurveKind::Other).
+Moved general(const ArcCurve& arc)
+{
+    return {std::make_shared<ArcCurve>(arc), Vec3::Zero(), 1.0};
+}
+
+} // namespace
+
+TEST_CASE("the length of an arc is r times its angle", "[geom][arc_curve]")
+{
+    const Placement p = placement();
+    const ArcCurve arc(p.center, p.radius, p.normal, -0.7, 4.5);
+    CHECK(fem::geom::length(arc) == p.radius * 4.5);
+    CHECK(fem::geom::length(arc, 0.0, 1.0) == p.radius * 1.0);
+    CHECK(fem::geom::length(arc, 1.0, 0.0) == p.radius * 1.0);
+    CHECK(fem::geom::length(arc, -9.0, 9.0) == p.radius * 4.5); // clamped
+    // The general path agrees within its 1e-10.
+    const Moved other = general(arc);
+    CHECK(std::abs(fem::geom::length(other) - fem::geom::length(arc)) <= 1e-10 * p.radius * 4.5);
+    CHECK(std::abs(fem::geom::length(other, 0.3, 2.9) - p.radius * 2.6) <= 1e-10 * p.radius);
+}
+
+TEST_CASE("the parameter of an arc at a length is a + s / r", "[geom][arc_curve]")
+{
+    const Placement p = placement();
+    const ArcCurve arc(p.center, p.radius, p.normal, 1.0, 3.0);
+    const Moved other = general(arc);
+    for (const double fraction : {0.0, 0.1, 0.5, 0.99}) {
+        const double s = fraction * 2.0 * p.radius;
+        INFO("s = " << s);
+        const double t = fem::geom::parameterAtLength(arc, 1.5, s);
+        CHECK(t == 1.5 + s / p.radius);
+        CHECK(std::abs(fem::geom::parameterAtLength(other, 1.5, s) - t) <= 1e-9);
+        CHECK(std::abs(fem::geom::length(arc, 1.5, t) - s) <= 1e-14 * p.radius);
+    }
+    CHECK(fem::geom::parameterAtLength(arc, 1.5, 10.0 * p.radius) == 4.0);
+    CHECK(fem::geom::parameterAtLength(arc, 1.5, -1.0) == 1.5);
+}
+
+TEST_CASE("an arc is divided by fractions of its angle", "[geom][arc_curve]")
+{
+    const Placement p = placement();
+    const ArcCurve arc(p.center, p.radius, p.normal, 0.25, 5.0);
+    const std::vector<double> fractions =
+        fem::geom::gradedFractions(6, 3.0, fem::geom::Grading::TowardBoth);
+    const std::vector<double> t = fem::geom::divide(arc, 4.0, 1.0, fractions);
+    REQUIRE(t.size() == fractions.size());
+    CHECK(t.front() == 1.0);
+    CHECK(t.back() == 4.0);
+    for (std::size_t k = 0; k < t.size(); ++k) {
+        CHECK(t[k] == std::min(1.0 + fractions[k] * 3.0, 4.0));
+    }
+    // The general path, by length, agrees.
+    const std::vector<double> byLength = fem::geom::divide(general(arc), 1.0, 4.0, fractions);
+    for (std::size_t k = 0; k < t.size(); ++k) {
+        CHECK(std::abs(byLength[k] - t[k]) <= 1e-9);
+    }
+}
+
+TEST_CASE("an arc is approximated in equal angular steps within the sag", "[geom][arc_curve]")
+{
+    const Placement p = placement();
+    const double sweep = GENERATE(0.1, 1.0, 2.0 * kPi);
+    const double relativeSag = GENERATE(1e-1, 1e-3, 1e-6, 2.0);
+    INFO("sweep " << sweep << ", sag " << relativeSag << " r");
+    const ArcCurve arc(p.center, p.radius, p.normal, 0.5, sweep);
+    const double sag = relativeSag * p.radius;
+    const std::vector<double> t = fem::geom::tessellate(arc, sag);
+    REQUIRE(t.size() >= 2);
+    CHECK(t.front() == 0.5);
+    CHECK(t.back() == 0.5 + sweep);
+    const double step = (t.back() - t.front()) / static_cast<double>(t.size() - 1);
+    CHECK(step <= kPi / 4.0 + 1e-15);
+    // Within the sag: r (1 - cos(step / 2)).
+    CHECK(p.radius * (1.0 - std::cos(step / 2.0)) <= sag * (1.0 + 1e-9));
+    // The fewest steps: one less would not do (unless at the pi / 4 limit).
+    if (t.size() > 2) {
+        const double coarser = sweep / static_cast<double>(t.size() - 2);
+        CHECK((coarser > kPi / 4.0 || p.radius * (1.0 - std::cos(coarser / 2.0)) > sag));
+    }
+    for (std::size_t k = 1; k < t.size(); ++k) {
+        CHECK(std::abs((t[k] - t[k - 1]) - step) <= 1e-12);
+    }
+}
+
+TEST_CASE("the closest point of an arc, against the formula and the general path",
+          "[geom][arc_curve]")
+{
+    const Placement p = placement();
+    const ArcCurve arc(p.center, p.radius, p.normal, 0.5, 3.0);
+    const PlaneFrame f = planeFrame(p.normal);
+    // The tolerance of a drawing of the size of the arc.
+    const double tolerance = 1e-9 * std::max(1.0, 2.0 * p.radius);
+    const auto at = [&](double angle, double distance, double height) {
+        return p.center + distance * (std::cos(angle) * f.x + std::sin(angle) * f.y) + height * f.z;
+    };
+
+    SECTION("inside the angle of the arc: the radial projection")
+    {
+        for (const double angle : {0.6, 1.5, 3.4}) {
+            for (const double distance : {0.2, 1.0, 3.0}) {
+                const Vec3 q = at(angle, distance * p.radius, 0.7 * p.radius);
+                const auto found = fem::geom::closestPoint(arc, q, tolerance);
+                INFO("angle " << angle << ", distance " << distance);
+                // The rounding of q far from the origin, as an angle.
+                CHECK(std::abs(found.t - angle) <= 1e-12 + 2.0 * slack(p) / (distance * p.radius));
+                CHECK(near(found.point, at(angle, p.radius, 0.0), slack(p)));
+                const double expected = std::hypot((distance - 1.0) * p.radius, 0.7 * p.radius);
+                CHECK(std::abs(found.distance - expected) <= slack(p));
+                const auto other = fem::geom::closestPoint(general(arc), q, tolerance);
+                CHECK(std::abs(other.distance - found.distance) <= 1e-9 * p.radius + slack(p));
+            }
+        }
+    }
+    SECTION("outside the angle: the nearer end")
+    {
+        const auto nearStart =
+            fem::geom::closestPoint(arc, at(0.2, 2.0 * p.radius, 0.0), tolerance);
+        CHECK(nearStart.t == 0.5);
+        const auto nearEnd = fem::geom::closestPoint(arc, at(3.9, 2.0 * p.radius, 0.0), tolerance);
+        CHECK(nearEnd.t == 3.5);
+    }
+    SECTION("as far from both ends: the start")
+    {
+        // Opposite the middle of the arc, 2 + 1.5 + pi.
+        const auto tie =
+            fem::geom::closestPoint(arc, at(2.0 + kPi, 0.5 * p.radius, 0.0), tolerance);
+        CHECK(tie.t == 0.5);
+    }
+    SECTION("on the axis every point is as far: the start")
+    {
+        const auto axis = fem::geom::closestPoint(arc, at(0.0, 0.0, 3.0 * p.radius), tolerance);
+        CHECK(axis.t == 0.5);
+        CHECK(std::abs(axis.distance - std::hypot(p.radius, 3.0 * p.radius)) <= slack(p));
+    }
+    SECTION("a circle: any angle, the turns aside")
+    {
+        const ArcCurve circle(p.center, p.radius, p.normal, 0.0, 2.0 * kPi);
+        const auto found =
+            fem::geom::closestPoint(circle, at(-1.0, 2.0 * p.radius, 0.0), tolerance);
+        CHECK(std::abs(found.t - (2.0 * kPi - 1.0)) <= 1e-12 + slack(p) / p.radius);
+    }
 }

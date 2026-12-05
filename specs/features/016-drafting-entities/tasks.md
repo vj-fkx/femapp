@@ -220,7 +220,7 @@ Regras:
     (a ponta do ângulo 0 no círculo); a T13 revisa os dois.
   - O desenho misto dos benchmarks (T01) foi completado: as mesmas retas
     nos três quartos, depois círculos e arcos alternados com a semente 42.
-- [ ] **T08** Os caminhos exatos dos arcos sobre uma curva só (design §5.3):
+- [x] **T08** Os caminhos exatos dos arcos sobre uma curva só (design §5.3):
   - o comprimento e o parâmetro por comprimento;
   - o ponto mais próximo, com o caso do eixo (vence o início);
   - a divisão e a aproximação pelo passo angular.
@@ -230,6 +230,19 @@ Regras:
   Arquivos: `src/geom/curve_length.cpp`, `src/geom/curve_closest.cpp`,
   `src/geom/curve_division.cpp`, `tests/unit/geom/test_arc_curve.cpp`.
   Cobre: 05, N03.
+
+  Feito em 2026-12-05:
+  - O comprimento é r·Δt e o parâmetro por comprimento é a + s/r. A divisão
+    por frações do comprimento é a mesma por frações do ângulo.
+  - O ponto mais próximo compara o ângulo da projeção (quando cai no arco)
+    com as duas pontas, e o menor t vence dentro da tolerância; no eixo,
+    vence o início. As distâncias são relativas ao centro.
+  - A aproximação usa o passo 4·asin(√(sag/2r)), igual a 2·acos(1 − sag/r)
+    mas sem a perda de precisão das flechas pequenas, limitado a π/4 e a
+    2^20 passos (o limite do caminho geral).
+  - Os testes comparam com as fórmulas e com o caminho geral da 015 (o arco
+    embrulhado num `Moved`, que é `CurveKind::Other`). Longe da origem, a
+    tolerância do ângulo leva em conta o arredondamento das coordenadas.
 - [ ] **T09** As interseções exatas dos arcos (design §5.3):
   - reta × arco, no plano e fora dele, com a tangência;
   - arco × arco, coplanares, concêntricos sobrepostos (com a volta em 2π) e
