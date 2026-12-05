@@ -285,6 +285,11 @@ std::unique_ptr<Curve> curveOf(const Entity& entity)
                 return std::make_unique<ArcCurve>(shape.center, shape.radius, shape.normal,
                                                   shape.startAngle,
                                                   arcSweep(shape.startAngle, shape.endAngle));
+            } else if constexpr (std::is_same_v<Shape, EllipseEntity>) {
+                // As the DXF: equal parameters give the whole ellipse.
+                return std::make_unique<EllipseCurve>(
+                    shape.center, shape.majorAxis, shape.ratio, shape.normal, shape.startParameter,
+                    arcSweep(shape.startParameter, shape.endParameter));
             } else {
                 return nullptr;
             }

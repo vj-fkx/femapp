@@ -85,6 +85,7 @@ femapp_add_test(geom SOURCES
     test_curve.cpp
     test_curve_algorithms.cpp
     test_drawing.cpp
+    test_ellipse_curve.cpp
     test_layers.cpp
     test_plane_frame.cpp
     test_point_resolver.cpp

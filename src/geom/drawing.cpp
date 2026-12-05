@@ -93,6 +93,7 @@ std::vector<Vec3> approximationOf(const Curve& curve)
         return points;
     }
     case CurveKind::Arc:
+    case CurveKind::Ellipse: // design 016 §5.3: the general path
     case CurveKind::Other:
         break;
     }
@@ -123,6 +124,7 @@ std::vector<Vec3> extremitiesOf(const Curve& curve)
         return {polyline.vertices().begin(), polyline.vertices().end()};
     }
     case CurveKind::Arc:
+    case CurveKind::Ellipse: // design 016 §5.3: the general path
     case CurveKind::Other:
         break;
     }

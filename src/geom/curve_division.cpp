@@ -203,6 +203,7 @@ std::vector<double> tessellate(const Curve& curve, double sag)
     }
     case CurveKind::Arc:
         return arcSteps(static_cast<const ArcCurve&>(curve), sag);
+    case CurveKind::Ellipse: // design 016 §5.3: the general path
     case CurveKind::Other:
         break;
     }

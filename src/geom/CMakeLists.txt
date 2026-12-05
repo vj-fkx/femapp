@@ -32,6 +32,7 @@ femapp_add_module(geom
         curve_length.cpp
         drawing.cpp
         edit_commands.cpp
+        ellipse_curve.cpp
         kernel_check.cpp
         layers.cpp
         plane_frame.cpp

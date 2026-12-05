@@ -231,6 +231,7 @@ CurveProjection closestPoint(const Curve& curve, const Vec3& p, double tolerance
         return polylineClosest(static_cast<const PolylineCurve&>(curve), p, tolerance);
     case CurveKind::Arc:
         return arcClosest(static_cast<const ArcCurve&>(curve), p, tolerance);
+    case CurveKind::Ellipse: // design 016 §5.3: the general path
     case CurveKind::Other:
         break;
     }

@@ -294,7 +294,8 @@ CurveIntersection finish(const Curve& a, const Curve& b, std::vector<CurveCrossi
 // arcs.
 bool exact(const Curve& curve)
 {
-    return curve.kind() != CurveKind::Other;
+    const CurveKind kind = curve.kind();
+    return kind == CurveKind::Line || kind == CurveKind::Polyline || kind == CurveKind::Arc;
 }
 
 // Whether a curve of the exact paths has an arc.

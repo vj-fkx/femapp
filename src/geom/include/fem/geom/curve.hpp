@@ -30,7 +30,7 @@ struct CurveDerivatives
 
 // Lets the algorithms take the fast paths of the straight curves (and, from
 // feature 016, of the arcs) without a dynamic_cast in their loops.
-enum class CurveKind : std::uint8_t { Line, Polyline, Arc, Other };
+enum class CurveKind : std::uint8_t { Line, Polyline, Arc, Ellipse, Other };
 
 // REQ-015-01
 class Curve
@@ -127,6 +127,59 @@ private:
     double m_sweep;
 };
 
+// REQ-016-02, 05 (design 016 §4, §5.2): an ellipse or an elliptical arc, as
+// the DXF ELLIPSE. t is the eccentric anomaly on [start, start + sweep]:
+// C(t) = center + a cos t x + b sin t y, with x along the major axis, a its
+// length, b = ratio a, and y = normal x x. A sweep of 2 pi is the whole
+// ellipse, and closed. Everything is computed relative to the center; the
+// paths of the 015 do the rest (design 016 §5.3).
+class EllipseCurve final : public Curve
+{
+public:
+    // The major axis finite and not along the normal (its part across the
+    // normal is taken), 0 < ratio <= 1, the normal finite and not zero, 0 <
+    // sweep <= 2 pi; throws std::invalid_argument otherwise.
+    EllipseCurve(Vec3 center, const Vec3& majorAxis, double ratio, const Vec3& normal, double start,
+                 double sweep);
+
+    [[nodiscard]] const Vec3& center() const noexcept { return m_center; }
+    // From the center to the ends of the axes at t = 0 and t = pi / 2.
+    [[nodiscard]] Vec3 majorAxis() const { return m_major * m_frame.x; }
+    [[nodiscard]] Vec3 minorAxis() const { return m_minor * m_frame.y; }
+    [[nodiscard]] double ratio() const noexcept { return m_minor / m_major; }
+    // x along the major axis, z the unit normal.
+    [[nodiscard]] const PlaneFrame& frame() const noexcept { return m_frame; }
+    [[nodiscard]] double start() const noexcept { return m_start; }
+    [[nodiscard]] double sweep() const noexcept { return m_sweep; }
+
+    [[nodiscard]] CurveKind kind() const noexcept override { return CurveKind::Ellipse; }
+    [[nodiscard]] Interval domain() const noexcept override;
+    [[nodiscard]] bool closed() const noexcept override;
+    [[nodiscard]] Vec3 point(double t) const override;
+    [[nodiscard]] CurveDerivatives derivatives(double t) const override;
+    // The ends, and the extremes of the ellipse along x, y and z that fall
+    // on the arc: the tightest box.
+    [[nodiscard]] Box box() const override;
+    [[nodiscard]] std::unique_ptr<Curve> piece(double a, double b) const override;
+
+private:
+    // The point minus the center, at a t not clamped.
+    [[nodiscard]] Vec3 offsetAt(double t) const;
+
+    Vec3 m_center;
+    double m_major = 1.0; // a
+    double m_minor = 1.0; // b
+    PlaneFrame m_frame;
+    double m_start;
+    double m_sweep;
+};
+
+// REQ-016-09 (design 016 §5.2): the eccentric anomaly of the point of an
+// ellipse at `angle` from its major axis, as AutoCAD converts the angles of
+// the command: atan2(sin angle, ratio cos angle), in the same turn as the
+// angle (within pi of it).
+[[nodiscard]] double eccentricAnomaly(double angle, double ratio);
+
 // REQ-015-08, 09: pieces through the vertices. The vertex k is at t = k; a
 // closed polyline of n > 2 vertices has n pieces, the last back to the
 // first vertex, and the domain [0, n]; otherwise n - 1 pieces and the domain
@@ -216,9 +269,8 @@ private:
 // in (0, 2 pi]; equal angles give the whole circle.
 [[nodiscard]] double arcSweep(double startAngle, double endAngle);
 
-// REQ-015-08, 09, 016-05: the curve of a line, a polyline, a circle or an
-// arc; nullptr for a point (and, until their tasks, the other shapes of
-// feature 016).
+// REQ-015-08, 09, 016-05: the curve of a line, a polyline, a circle, an
+// arc or an ellipse; nullptr for a point (and, until its task, the spline).
 [[nodiscard]] std::unique_ptr<Curve> curveOf(const Entity& entity);
 
 } // namespace fem::geom

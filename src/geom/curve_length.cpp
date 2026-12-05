@@ -241,6 +241,7 @@ double length(const Curve& curve, double a, double b)
     case CurveKind::Arc:
         // Design 016 §5.3: r |b - a|.
         return static_cast<const ArcCurve&>(curve).radius() * (b - a);
+    case CurveKind::Ellipse: // design 016 §5.3: the general path
     case CurveKind::Other:
         break;
     }
@@ -266,6 +267,7 @@ double parameterAtLength(const Curve& curve, double a, double s)
     case CurveKind::Arc:
         // Design 016 §5.3: a + s / r, below the end as s < total.
         return std::min(a + s / static_cast<const ArcCurve&>(curve).radius(), d.t1);
+    case CurveKind::Ellipse: // design 016 §5.3: the general path
     case CurveKind::Other:
         break;
     }

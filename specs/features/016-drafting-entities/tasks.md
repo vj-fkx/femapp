@@ -325,7 +325,7 @@ Regras:
     comprimentos e os parâmetros esperados têm a folga desse arredondamento.
     As interseções são comparadas com o caminho geral em 600 pares
     aleatórios por colocação.
-- [ ] **T11** [P] `EllipseCurve` e o `curveOf` da elipse e do arco de
+- [x] **T11** [P] `EllipseCurve` e o `curveOf` da elipse e do arco de
   elipse. Testes:
   - o comprimento contra a série de Gauss-Kummer;
   - o ponto mais próximo contra uma busca densa;
@@ -334,6 +334,27 @@ Regras:
 
   Arquivos: `src/geom/ellipse_curve.cpp`,
   `tests/unit/geom/test_ellipse_curve.cpp`. Cobre: 02, 05, N03.
+
+  Feito em 2026-12-05:
+  - `EllipseCurve(center, majorAxis, ratio, normal, start, sweep)`, como o
+    `ArcCurve`: o `curveOf` converte o parâmetro final em varredura com o
+    `arcSweep` (parâmetros iguais dão a elipse inteira, como no DXF). x vai
+    ao longo do eixo maior, y = normal × x; não é o `planeFrame`, porque o
+    DXF dá o eixo maior. O fim da elipse inteira é exatamente o seu início.
+  - O arquivo não confere se o eixo maior é perpendicular à normal; a curva
+    usa a parte do eixo que cruza a normal e recusa um eixo ao longo dela.
+  - A caixa é a mais justa: cada coordenada é A·cos(t − φ), com A o
+    comprimento de (a·x_i, b·y_i); os extremos entram quando caem no arco.
+  - Entrou o `CurveKind::Ellipse` do design; os `switch` o mandam ao
+    caminho geral da 015 (design §5.3), e as interseções exatas passaram a
+    nomear reta, polilinha e arco.
+  - `eccentricAnomaly(angle, ratio)` = atan2(sen θ, ratio·cos θ), levado à
+    mesma volta do ângulo (a menos de π dele), para o arco de elipse da T15
+    e o comando ELLIPSE da T18.
+  - Os testes usam quatro colocações (z = 0 e inclinada, em 1e6, escalas
+    1e3 e 1e-3): o comprimento contra Gauss-Kummer a 1e-10 relativo, para
+    razões de 1 a 0,05; o ponto mais próximo contra uma busca densa refinada
+    por seção áurea; a caixa contra 100 mil pontos.
 - [ ] **T12** [P] `NurbsCurve` e o `curveOf` da spline (design §5.2):
   - de Boor homogêneo e as derivadas racionais;
   - a periódica fechada;
