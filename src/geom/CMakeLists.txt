@@ -1,4 +1,6 @@
 find_package(Eigen3 CONFIG REQUIRED)
+# Feature 016: the refusals of the layer changes (design §4).
+find_package(tl-expected CONFIG REQUIRED)
 find_package(OpenCASCADE CONFIG REQUIRED)
 # ADR 0004: parallelism, private and linked dynamically (the pairs of the
 # BoxTree, 015).
@@ -30,11 +32,13 @@ femapp_add_module(geom
         drawing.cpp
         edit_commands.cpp
         kernel_check.cpp
+        layers.cpp
         plane_frame.cpp
         point_resolver.cpp
         segment_contact.cpp
     PUBLIC_DEPS
         Eigen3::Eigen
+        tl::expected
     PRIVATE_DEPS
         ${FEMAPP_OCCT_LIBS}
         TBB::tbb)

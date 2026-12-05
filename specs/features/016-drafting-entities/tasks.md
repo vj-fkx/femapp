@@ -118,7 +118,7 @@ Regras:
     `logic_error` para elas até a T06; nenhum comando as cria antes.
   - Os 719 testes passam. O clang-tidy, o clang-format e o g++ 13 com
     `-Werror` não acusam nada nos arquivos que montam entidades.
-- [ ] **T05** As camadas no `Drawing` (design §4, §5.10):
+- [x] **T05** As camadas no `Drawing` (design §4, §5.10):
   - a tabela com a camada "0", a camada atual, `nextLayerId`, `findLayer`
     por id e por nome (sem diferenciar maiúsculas), `colorOf`, `visible` e
     `editable`;
@@ -135,6 +135,22 @@ Regras:
   Arquivos: `src/geom/include/fem/geom/drawing.hpp`, `src/geom/drawing.cpp`,
   `src/geom/layers.cpp`, `tests/unit/geom/test_layers.cpp`.
   Cobre: 22 a 24, 27.
+
+  Feito em 2026-12-05:
+  - As camadas ficam na ordem dos ids (a ordem de criação), e uma camada
+    apagada e desfeita volta ao seu lugar. `Layer{}` é a camada "0".
+  - Os nomes perdem os brancos das pontas, e um nome só de brancos é
+    `EmptyName`. A comparação ignora maiúsculas só no ASCII.
+  - Lacuna do design, a confirmar: tornar atual uma camada invisível ou
+    bloqueada a mostra e desbloqueia no mesmo passo do desfazer, já que a
+    atual nunca fica escondida nem bloqueada (REQ-016-24).
+  - O `restore` antigo, sem camadas, continua para quem o usa hoje e dá só a
+    camada "0"; o `io` passa ao novo na T06.
+  - O `geom` passa a usar o `tl-expected`, que já está no projeto, como pede
+    a assinatura do design §4. A tabela de módulos do `architecture.md` foi
+    atualizada.
+  - Os 10 testes de `test_layers.cpp` passam. O clang-tidy, o clang-format e
+    o g++ 13 com `-Werror` não acusam nada.
 - [ ] **T06** O arquivo de projeto na versão 2 (design §5.9):
   - as formas novas, os `bulges` e o `normal` só com arcos;
   - as camadas, a camada atual, e a `layer` e a `color` das entidades;

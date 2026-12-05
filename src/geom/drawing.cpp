@@ -3,9 +3,11 @@
 #include <fem/geom/drawing.hpp>
 
 #include <algorithm>
+#include <cassert>
 #include <cmath>
 #include <cstddef>
 #include <memory>
+#include <ranges>
 #include <type_traits>
 #include <utility>
 #include <variant>
@@ -18,6 +20,38 @@ namespace {
 std::uint64_t key(EntityId id) noexcept
 {
     return static_cast<std::uint64_t>(id);
+}
+
+std::uint32_t key(LayerId id) noexcept
+{
+    return static_cast<std::uint32_t>(id);
+}
+
+char lower(char c) noexcept
+{
+    return (c >= 'A' && c <= 'Z') ? static_cast<char>(c - 'A' + 'a') : c;
+}
+
+bool sameName(std::string_view a, std::string_view b) noexcept
+{
+    return std::ranges::equal(a, b, {}, lower, lower);
+}
+
+// Folds the changes of `next` into `mine`, as DrawingEdit::append does with
+// the entities: what this edit put in and `next` takes out again just goes.
+template <typename T, typename Id>
+void fold(std::vector<T>& removed, std::vector<T>& added, const std::vector<T>& nextRemoved,
+          const std::vector<T>& nextAdded, Id T::* id)
+{
+    for (const T& item : nextRemoved) {
+        const auto created = std::ranges::find(added, item.*id, id);
+        if (created != added.end()) {
+            added.erase(created);
+        } else {
+            removed.push_back(item);
+        }
+    }
+    added.insert(added.end(), nextAdded.begin(), nextAdded.end());
 }
 
 constexpr double kRelativeTolerance = 1e-9;
@@ -103,17 +137,13 @@ std::vector<Vec3> extremitiesOf(const Curve& curve)
 
 void DrawingEdit::append(const DrawingEdit& next)
 {
-    for (const Entity& entity : next.removed) {
-        // Something created (or changed) by this edit is taken out again: it
-        // simply no longer appears among the added ones.
-        const auto created = std::ranges::find(added, entity.id, &Entity::id);
-        if (created != added.end()) {
-            added.erase(created);
-        } else {
-            removed.push_back(entity);
-        }
+    // Something created (or changed) by this edit is taken out again: it
+    // simply no longer appears among the added ones.
+    fold(removed, added, next.removed, next.added, &Entity::id);
+    fold(layersRemoved, layersAdded, next.layersRemoved, next.layersAdded, &Layer::id);
+    if (next.current) {
+        current = {current ? current->first : next.current->first, next.current->second};
     }
-    added.insert(added.end(), next.added.begin(), next.added.end());
 }
 
 EntityId Drawing::nextId() noexcept
@@ -125,6 +155,47 @@ const Entity* Drawing::find(EntityId id) const
 {
     const auto found = m_index.find(key(id));
     return found == m_index.end() ? nullptr : &m_entities[found->second];
+}
+
+const Layer* Drawing::findLayer(LayerId id) const
+{
+    const auto found = std::ranges::lower_bound(m_layers, key(id), {},
+                                                [](const Layer& layer) { return key(layer.id); });
+    return (found != m_layers.end() && found->id == id) ? &*found : nullptr;
+}
+
+const Layer* Drawing::findLayer(std::string_view name) const
+{
+    const auto found = std::ranges::find_if(
+        m_layers, [name](const Layer& layer) { return sameName(layer.name, name); });
+    return found == m_layers.end() ? nullptr : &*found;
+}
+
+LayerId Drawing::nextLayerId() noexcept
+{
+    return LayerId{++m_lastLayerId};
+}
+
+Color Drawing::colorOf(const Entity& entity) const
+{
+    if (entity.color) {
+        return *entity.color;
+    }
+    const Layer* layer = findLayer(entity.layer);
+    assert(layer != nullptr);
+    return layer != nullptr ? layer->color : Color{};
+}
+
+bool Drawing::visible(const Entity& entity) const
+{
+    const Layer* layer = findLayer(entity.layer);
+    return layer != nullptr && layer->visible;
+}
+
+bool Drawing::editable(const Entity& entity) const
+{
+    const Layer* layer = findLayer(entity.layer);
+    return layer != nullptr && layer->visible && !layer->locked;
 }
 
 std::optional<Box> Drawing::bounds() const
@@ -158,6 +229,15 @@ void Drawing::apply(const DrawingEdit& edit)
     for (const Entity& entity : edit.added) {
         insert(entity);
     }
+    for (const Layer& layer : edit.layersRemoved) {
+        eraseLayer(layer.id);
+    }
+    for (const Layer& layer : edit.layersAdded) {
+        insertLayer(layer);
+    }
+    if (edit.current) {
+        m_currentLayer = edit.current->second;
+    }
     m_earlier.push_back(m_revision);
     m_revision = ++m_lastRevision;
 }
@@ -169,6 +249,15 @@ void Drawing::revert(const DrawingEdit& edit)
     }
     for (const Entity& entity : edit.removed) {
         insert(entity);
+    }
+    for (const Layer& layer : edit.layersAdded) {
+        eraseLayer(layer.id);
+    }
+    for (const Layer& layer : edit.layersRemoved) {
+        insertLayer(layer);
+    }
+    if (edit.current) {
+        m_currentLayer = edit.current->first;
     }
     if (m_earlier.empty()) {
         m_revision = ++m_lastRevision; // not the inverse of an apply here
@@ -195,11 +284,24 @@ void Drawing::foldApplies(std::size_t applies, bool empty)
 
 void Drawing::restore(std::vector<Entity> entities, std::uint64_t lastId)
 {
+    restore(std::move(entities), {Layer{}}, LayerId{}, lastId);
+}
+
+void Drawing::restore(std::vector<Entity> entities, std::vector<Layer> layers, LayerId current,
+                      std::uint64_t lastId)
+{
+    std::ranges::sort(layers, {}, [](const Layer& layer) { return key(layer.id); });
+    m_layers = std::move(layers);
+    assert(!m_layers.empty() && m_layers.front().id == LayerId{});
+    m_lastLayerId = m_layers.empty() ? 0 : key(m_layers.back().id);
+    m_currentLayer = current;
+    assert(findLayer(current) != nullptr);
     m_entities = std::move(entities);
     m_index.clear();
     m_index.reserve(m_entities.size());
     m_lastId = lastId;
     for (std::size_t i = 0; i < m_entities.size(); ++i) {
+        assert(findLayer(m_entities[i].layer) != nullptr);
         m_index.emplace(key(m_entities[i].id), i);
         m_lastId = std::max(m_lastId, key(m_entities[i].id));
     }
@@ -218,6 +320,28 @@ void Drawing::insert(const Entity& entity)
     m_entities.push_back(entity);
     // Ids coming back with an undo never lower the counter.
     m_lastId = std::max(m_lastId, key(entity.id));
+}
+
+void Drawing::insertLayer(const Layer& layer)
+{
+    const auto at = std::ranges::lower_bound(m_layers, key(layer.id), {},
+                                             [](const Layer& l) { return key(l.id); });
+    if (at != m_layers.end() && at->id == layer.id) {
+        *at = layer;
+    } else {
+        m_layers.insert(at, layer);
+    }
+    // Ids coming back with an undo never lower the counter.
+    m_lastLayerId = std::max(m_lastLayerId, key(layer.id));
+}
+
+void Drawing::eraseLayer(LayerId id)
+{
+    const auto at =
+        std::ranges::lower_bound(m_layers, key(id), {}, [](const Layer& l) { return key(l.id); });
+    if (at != m_layers.end() && at->id == id) {
+        m_layers.erase(at);
+    }
 }
 
 void Drawing::erase(EntityId id)

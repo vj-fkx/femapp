@@ -68,7 +68,7 @@ app ──► render ──────────► core
 | Módulo | Tipo | Pode depender de |
 |--------|------|------------------|
 | `core` | lib estática | STL, Eigen, `tl-expected`, Spectra, oneTBB, spdlog |
-| `geom` | lib estática | STL, Eigen, OpenCASCADE, oneTBB (privado: os pares do `BoxTree`; ADR 0004, feature 015) |
+| `geom` | lib estática | STL, Eigen, `tl-expected` (as recusas das camadas e das construções; feature 016), OpenCASCADE, oneTBB (privado: os pares do `BoxTree`; ADR 0004, feature 015) |
 | `mesher` | lib estática | `core` (apenas `Mesh`), `geom`, oneTBB |
 | `setup` | lib estática | `core`, `geom`, `mesher` (o documento do modelo e a montagem do `core::Model`; ADR 0010, feature 010) |
 | `io` | lib estática | `core`, `geom`, `mesher`, `setup`, nlohmann/json (o arquivo de projeto e o `.vtu`; ADR 0012, feature 014) |

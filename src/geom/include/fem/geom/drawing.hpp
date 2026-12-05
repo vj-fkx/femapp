@@ -1,12 +1,17 @@
 #pragma once
 
+#include <tl/expected.hpp>
+
 #include <Eigen/Core>
 #include <cstddef>
 #include <cstdint>
 #include <numbers>
 #include <optional>
 #include <span>
+#include <string>
+#include <string_view>
 #include <unordered_map>
+#include <utility>
 #include <variant>
 #include <vector>
 
@@ -108,6 +113,19 @@ struct Color
     friend bool operator==(const Color&, const Color&) = default;
 };
 
+// REQ-016-22: a layer of the drawing. Layer{} is the layer "0" of a new
+// drawing: white, visible and unlocked.
+struct Layer
+{
+    LayerId id{};
+    std::string name = "0";
+    Color color = Color{};
+    bool visible = true;
+    bool locked = false;
+
+    friend bool operator==(const Layer&, const Layer&) = default;
+};
+
 // REQ-005-01, 016-23
 struct Entity
 {
@@ -133,13 +151,25 @@ struct Box
 
 // One reversible change of a drawing (REQ-005-31, 32): the entities taken
 // out and the entities put in. An entity moved is taken out with its old
-// shape and put in with the new one, under the same id.
+// shape and put in with the new one, under the same id. REQ-016-27: the
+// layers likewise (a layer renamed or recolored is taken out as it was and
+// put in as it is, under the same id), and the current layer before and
+// after, so that a layer change is an undo step as well.
 struct DrawingEdit
 {
     std::vector<Entity> removed;
     std::vector<Entity> added;
+    // NOLINTBEGIN(readability-redundant-member-init): see PolylineEntity::bulges.
+    std::vector<Layer> layersRemoved{};
+    std::vector<Layer> layersAdded{};
+    // NOLINTEND(readability-redundant-member-init)
+    std::optional<std::pair<LayerId, LayerId>> current = std::nullopt; // before, after
 
-    [[nodiscard]] bool empty() const noexcept { return removed.empty() && added.empty(); }
+    [[nodiscard]] bool empty() const noexcept
+    {
+        return removed.empty() && added.empty() && layersRemoved.empty() && layersAdded.empty() &&
+               !current.has_value();
+    }
     // Folds `next` (applied after this edit) into this one, so that a whole
     // command is a single undo step.
     void append(const DrawingEdit& next);
@@ -168,7 +198,25 @@ public:
     // Distance under which two points are the same: 1e-9 x max(1, diagonal).
     [[nodiscard]] double tolerance() const;
 
-    // Removes `edit.removed`, then inserts `edit.added`.
+    // REQ-016-22: the layers, in the order of their ids (the order they
+    // were made in); the layer "0" always comes first.
+    [[nodiscard]] std::span<const Layer> layers() const noexcept { return m_layers; }
+    [[nodiscard]] const Layer* findLayer(LayerId id) const;
+    // Without telling capitals from small letters (ASCII).
+    [[nodiscard]] const Layer* findLayer(std::string_view name) const;
+    // The layer of the new entities; always visible and unlocked.
+    [[nodiscard]] LayerId currentLayer() const noexcept { return m_currentLayer; }
+    // Reserves a fresh layer id; ids are never reused, as the entity ids.
+    [[nodiscard]] LayerId nextLayerId() noexcept;
+    // REQ-016-23: its own color, or else the color of its layer.
+    [[nodiscard]] Color colorOf(const Entity& entity) const;
+    // REQ-016-25: its layer is visible.
+    [[nodiscard]] bool visible(const Entity& entity) const;
+    // REQ-016-25: its layer is visible and not locked.
+    [[nodiscard]] bool editable(const Entity& entity) const;
+
+    // Removes `edit.removed`, then inserts `edit.added`; the same with the
+    // layers; then makes `edit.current->second` the current layer.
     void apply(const DrawingEdit& edit);
     // The inverse of apply.
     void revert(const DrawingEdit& edit);
@@ -177,23 +225,78 @@ public:
     // first. With `empty` (they cancelled out, and there is no undo step),
     // that revision comes back now.
     void foldApplies(std::size_t applies, bool empty);
-    // REQ-014-03: the entities of a project, in their order and with their
-    // ids, in place of these. The next id comes after the larger of
-    // `lastId` and the ids; the revision is one never seen, and nothing is
-    // left to undo. The ids must be distinct.
+    // REQ-014-03, 016-35: the entities and the layers of a project, in
+    // place of these. The entities keep their order and their ids; the next
+    // id comes after the larger of `lastId` and the ids, the next layer id
+    // after the largest layer id. The revision is one never seen, and
+    // nothing is left to undo. The ids and the layer names must be distinct,
+    // the layer "0" (id 0) and `current` must be among `layers`, and every
+    // entity on one of them.
+    void restore(std::vector<Entity> entities, std::vector<Layer> layers, LayerId current,
+                 std::uint64_t lastId);
+    // The same, with only the layer "0" (a project of version 1).
     void restore(std::vector<Entity> entities, std::uint64_t lastId);
 
 private:
     void insert(const Entity& entity);
     void erase(EntityId id);
 
+    void insertLayer(const Layer& layer);
+    void eraseLayer(LayerId id);
+
     std::vector<Entity> m_entities;
     std::unordered_map<std::uint64_t, std::size_t> m_index;
+    std::vector<Layer> m_layers{Layer{}}; // sorted by id
+    LayerId m_currentLayer{};
+    std::uint32_t m_lastLayerId = 0;
     std::uint64_t m_lastId = 0;
     std::uint64_t m_revision = 0;
     std::uint64_t m_lastRevision = 0;     // the revisions handed out so far
     std::vector<std::uint64_t> m_earlier; // the revision before each apply
 };
+
+// REQ-016-24: why a change of the layers was refused; nothing changes.
+enum class LayerRefusal : std::uint8_t {
+    EmptyName,    // the name is empty (or only blanks)
+    NameTaken,    // another layer has the name (capitals aside)
+    LayerZero,    // the layer "0" cannot be renamed nor deleted
+    HasEntities,  // a layer with entities cannot be deleted
+    CurrentLayer, // the current layer cannot be deleted, hidden nor locked
+    UnknownLayer, // no layer has the id
+};
+
+struct LayerProblem
+{
+    LayerRefusal reason = LayerRefusal::UnknownLayer;
+    std::size_t entities = 0; // HasEntities: how many
+};
+
+// REQ-016-22, 24, 27: the changes of the layer panel, checked against the
+// drawing, as edits to apply (one undo step each). The names lose their
+// leading and trailing blanks.
+//
+// A new visible, unlocked layer with a fresh id.
+[[nodiscard]] tl::expected<DrawingEdit, LayerProblem> addLayer(Drawing& drawing,
+                                                               std::string_view name, Color color);
+[[nodiscard]] tl::expected<DrawingEdit, LayerProblem>
+renameLayer(const Drawing& drawing, LayerId id, std::string_view name);
+[[nodiscard]] tl::expected<DrawingEdit, LayerProblem> deleteLayer(const Drawing& drawing,
+                                                                  LayerId id);
+// The layer of id `changed.id` becomes `changed`: name, color, visibility
+// and lock. An empty edit when nothing changes.
+[[nodiscard]] tl::expected<DrawingEdit, LayerProblem> changeLayer(const Drawing& drawing,
+                                                                  const Layer& changed);
+// A hidden or locked layer made current is shown and unlocked in the same
+// edit, since the current layer is always visible and unlocked.
+[[nodiscard]] tl::expected<DrawingEdit, LayerProblem> setCurrentLayer(const Drawing& drawing,
+                                                                      LayerId id);
+// REQ-016-26, 27: the entities of `ids` moved to `layer` (which must exist)
+// or given `color` (nullopt: the color of their layer). Unknown ids and the
+// entities already so are left out; nothing left gives an empty edit.
+[[nodiscard]] DrawingEdit assignLayer(const Drawing& drawing, std::span<const EntityId> ids,
+                                      LayerId layer);
+[[nodiscard]] DrawingEdit assignColor(const Drawing& drawing, std::span<const EntityId> ids,
+                                      std::optional<Color> color);
 
 // Straight pieces: none for a point, one for a line, n - 1 (open) or n
 // (closed) for a polyline.
