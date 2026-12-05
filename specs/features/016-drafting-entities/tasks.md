@@ -1,6 +1,6 @@
 # Tarefas — 016 drafting-entities
 
-Status: aprovado
+Status: em andamento
 Design: [design.md](design.md) · Requisitos: [requirements.md](requirements.md)
 
 Regras:
@@ -20,7 +20,7 @@ Regras:
 
 ## Fase 1 — Preparação
 
-- [ ] **T01** O desenho misto e as referências de antes:
+- [x] **T01** O desenho misto e as referências de antes:
   - `bench_drafting` e `bench_line_mesh` ganham a opção `--mixed`: 75 mil
     retas e 25 mil círculos e arcos, gerados com semente fixa. Os círculos e
     arcos só ficam disponíveis depois da T07; até lá, a opção falha com uma
@@ -30,6 +30,26 @@ Regras:
 
   Arquivos: `tests/perf/bench_drafting.cpp`, `tests/perf/bench_line_mesh.cpp`.
   Cobre: N01, N02.
+
+  Feito em 2026-12-05, na base 7cebe4c:
+  - Os dois desenhos ficam em `tests/perf/mixed_drawing.hpp`. As retas
+    aleatórias são as de antes do `bench_drafting`, com a mesma semente e a
+    mesma ordem. O `bench_line_mesh` ganhou `--random`, que é o mesmo
+    desenho de retas, para comparar com o `--mixed` na mesma escala. Hoje o
+    `--mixed` termina com "the mixed drawing needs circles and arcs
+    (feature 016, task T07)".
+  - Release, MSVC, Windows 11, o melhor de três:
+
+    | Benchmark | Medida | Antes |
+    |-----------|--------|-------|
+    | `bench_drafting` (100 mil retas) | snap por movimento do mouse | 3,15 ms |
+    | | primeira busca (monta o cache) | 59,1 ms |
+    | `bench_line_mesh` (o prédio, 101.817 trechos) | `meshLines` | 0,719 s |
+    | `bench_line_mesh --random` (100 mil retas) | `meshLines` | 0,636 s |
+
+    O snap e o prédio deram um pouco mais que na T16 da 015 (2,94 ms e
+    0,682 s) com o mesmo código, pela variação da máquina. A comparação da
+    T38 é contra estes números.
 - [ ] **T02** A refatoração do `CommandSession` (design §5.5):
   - a interface `DraftCommand` e o `Context` em `geom/detail`;
   - POINT, LINE, PLINE, MOVE, COPY e ERASE viram uma classe cada, com o

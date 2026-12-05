@@ -1,7 +1,10 @@
 // Measures the object snap search with a large drawing (NFR-005-01). Not part
 // of ctest: run it on a Release build.
 //
-// Usage: bench_drafting [segments]   (default 100000)
+// Usage: bench_drafting [segments] [--mixed]   (default 100000)
+//   --mixed: a quarter of the entities are circles and arcs (NFR-016-01).
+
+#include "mixed_drawing.hpp"
 
 #include <fem/geom/drawing.hpp>
 #include <fem/geom/point_resolver.hpp>
@@ -12,16 +15,16 @@
 #include <cstdlib>
 #include <exception>
 #include <optional>
-#include <random>
 #include <span>
 #include <string>
+#include <string_view>
 
 namespace {
 
 using Clock = std::chrono::steady_clock;
 using fem::geom::Vec3;
 
-constexpr double kSize = 1000.0; // drawing extent, world units
+constexpr double kSize = fem::geom::bench::kDrawingSize;
 constexpr double kWidth = 1920.0;
 constexpr double kHeight = 1080.0;
 constexpr int kMoves = 200;
@@ -51,22 +54,24 @@ fem::geom::ScreenView topView(double x, double y)
 int run(int argc, char** argv)
 {
     const std::span<char* const> args(argv, static_cast<std::size_t>(argc));
-    const int segments = args.size() > 1 ? std::stoi(args[1]) : 100000;
-
-    // Random short lines over the square: many crossings, as in a dense frame.
-    std::mt19937 random(42);
-    std::uniform_real_distribution<double> position(0.0, kSize);
-    std::uniform_real_distribution<double> offset(-5.0, 5.0);
-    fem::geom::Drawing drawing;
-    fem::geom::DrawingEdit edit;
-    edit.added.reserve(static_cast<std::size_t>(segments));
-    for (int i = 0; i < segments; ++i) {
-        const Vec3 a(position(random), position(random), 0.0);
-        const Vec3 b = a + Vec3(offset(random), offset(random), 0.0);
-        edit.added.push_back(
-            {.id = drawing.nextId(), .shape = fem::geom::LineEntity{.start = a, .end = b}});
+    int segments = 100000;
+    bool mixed = false;
+    for (std::size_t i = 1; i < args.size(); ++i) {
+        if (std::string_view(args[i]) == "--mixed") {
+            mixed = true;
+        } else {
+            segments = std::stoi(args[i]);
+        }
     }
-    drawing.apply(edit);
+
+    // Random short lines over the square: many crossings, as in a dense
+    // frame; with --mixed, a quarter of them circles and arcs (NFR-016-01).
+    fem::geom::Drawing drawing;
+    if (mixed) {
+        fem::geom::bench::mixedDrawing(drawing, segments);
+    } else {
+        fem::geom::bench::randomLines(drawing, segments);
+    }
 
     const fem::geom::PointResolver resolver;
     const fem::geom::DraftingSettings settings;
@@ -85,9 +90,10 @@ int run(int argc, char** argv)
     }
     const double each = std::chrono::duration<double>(Clock::now() - start).count() / kMoves;
 
-    std::printf("%d segments\n  first resolve (builds the cache) %.2f ms\n"
+    std::printf("%d %s\n  first resolve (builds the cache) %.2f ms\n"
                 "  resolve per mouse move %.2f ms (%d of %d moves snapped)\n",
-                segments, first * 1e3, each * 1e3, snapped, kMoves);
+                segments, mixed ? "entities (mixed)" : "segments", first * 1e3, each * 1e3, snapped,
+                kMoves);
     return EXIT_SUCCESS;
 }
 

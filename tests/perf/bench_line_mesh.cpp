@@ -8,6 +8,11 @@
 //   every bay of every frame line in both directions (crossings, and T
 //   joints where the braces end on the columns). The bays are 6 wide and
 //   the storeys 3.5 high.
+// Usage: bench_line_mesh --random [count] | --mixed [count]
+//   The drawings of bench_drafting (default 100 000 entities): random short
+//   lines, or with a quarter of them circles and arcs (NFR-016-02).
+
+#include "mixed_drawing.hpp"
 
 #include <fem/geom/box_tree.hpp>
 #include <fem/geom/drawing.hpp>
@@ -18,6 +23,7 @@
 #include <cstdlib>
 #include <exception>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace {
@@ -68,13 +74,25 @@ void building(fem::geom::Drawing& drawing, int bays, int storeys)
 
 int run(int argc, char** argv)
 {
-    const int bays = argc > 1 ? std::atoi(argv[1]) : 26;
-    const int storeys = argc > 2 ? std::atoi(argv[2]) : 24;
+    const std::string_view mode = argc > 1 ? argv[1] : "";
     auto start = Clock::now();
     fem::geom::Drawing drawing;
-    building(drawing, bays, storeys);
-    std::printf("%zu pieces (%d x %d bays, %d storeys); drawn in %.3f s\n", drawing.size(), bays,
-                bays, storeys, secondsSince(start));
+    if (mode == "--random" || mode == "--mixed") {
+        const int count = argc > 2 ? std::atoi(argv[2]) : 100000;
+        if (mode == "--mixed") {
+            fem::geom::bench::mixedDrawing(drawing, count);
+        } else {
+            fem::geom::bench::randomLines(drawing, count);
+        }
+        std::printf("%zu entities (%s); drawn in %.3f s\n", drawing.size(),
+                    mode == "--mixed" ? "mixed" : "random lines", secondsSince(start));
+    } else {
+        const int bays = argc > 1 ? std::atoi(argv[1]) : 26;
+        const int storeys = argc > 2 ? std::atoi(argv[2]) : 24;
+        building(drawing, bays, storeys);
+        std::printf("%zu pieces (%d x %d bays, %d storeys); drawn in %.3f s\n", drawing.size(),
+                    bays, bays, storeys, secondsSince(start));
+    }
 
     // The search alone (design §5.2): boxes, tree and pairs.
     start = Clock::now();
