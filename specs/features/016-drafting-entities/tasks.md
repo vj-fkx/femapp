@@ -430,7 +430,7 @@ Regras:
 
 ## Fase 4 — Construções e comandos
 
-- [ ] **T14** As construções de círculo e de arco (design §5.4):
+- [x] **T14** As construções de círculo e de arco (design §5.4):
   - círculo: centro e raio, 2P e 3P;
   - arco: três pontos; início, centro e fim, ângulo ou corda; e pelos dois
     pontos com raio (±), ângulo ou direção;
@@ -442,6 +442,34 @@ Regras:
   Arquivos: `src/geom/include/fem/geom/construction.hpp`,
   `src/geom/construction.cpp`, `tests/unit/geom/test_construction.cpp`.
   Cobre: 06, 07, 08.
+
+  Feito em 2026-12-05:
+  - `construction.hpp` traz o `ConstructionError` inteiro e o
+    `Constructed<T>` do design; as funções da elipse, spline, retângulo,
+    polígono e bulge ficam para a T15 e a T16.
+  - O plano (design §5.1): fora os de três pontos, o círculo e o arco têm a
+    normal +Z no plano z do primeiro ponto, e os outros pontos são
+    projetados nele. Nos de três pontos, a normal de (b − a) × (c − a) fica
+    com n · Z > 0; num plano vertical, n · X > 0, e no plano XZ, n · Y > 0
+    (limiar 1e-12 na normal unitária).
+  - O arco é guardado anti-horário, com os ângulos em (−π, π]; o feito no
+    sentido horário (três pontos, ângulo negativo, direção à direita) fica
+    com as pontas trocadas. Um arco cujas pontas se encontram (corda ≤ tol)
+    é recusado com `BadAngle`, assim como o ângulo 0, o de 360° ou NaN.
+  - O sinal da corda em `arcStartCenterChord` segue o do raio em
+    `arcStartEndRadius`: positivo dá o arco menor, negativo o maior, como no
+    AutoCAD.
+  - A recusa do raio menor que meia corda e da corda maior que o diâmetro,
+    que o design não ligava a um código, usa `BadRatio` (a razão corda /
+    diâmetro fora de (0, 1]). A mensagem do comando (T17) pode dizer o
+    caso. A tangente ao longo da corda é `Collinear`; o raio, a corda ou a
+    direção nulos são `ZeroLength`; pontos coincidentes, `Coincident`.
+  - Os testes cobrem cada construção contra a geometria esperada, com o
+    sentido e a normal, e cada recusa, inclusive na tolerância. Também há
+    pontos aleatórios (na origem e em 1e6, escalas 1e-3 a 1e3): o círculo e
+    o arco por três pontos passam pelos pontos, e os arcos por dois pontos
+    terminam neles. O mesmo arco sai pelo ângulo, pelo raio e pela direção.
+    O erro do ângulo nesses testes é o dos pontos sobre o raio.
 - [ ] **T15** As construções de elipse, retângulo, polígono e bulge:
   - a elipse pelas pontas do eixo e pelo centro, com a troca dos eixos, e o
     arco de elipse;

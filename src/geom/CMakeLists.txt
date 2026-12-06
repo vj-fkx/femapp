@@ -25,6 +25,7 @@ femapp_add_module(geom
         box_tree.cpp
         command_input.cpp
         commands.cpp
+        construction.cpp
         curve.cpp
         curve_closest.cpp
         curve_division.cpp
