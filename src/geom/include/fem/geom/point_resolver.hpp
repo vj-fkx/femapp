@@ -5,21 +5,35 @@
 
 #include <Eigen/Core>
 #include <array>
+#include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <optional>
+#include <utility>
 #include <vector>
 
 namespace fem::geom {
 
-// REQ-005-19
-enum class SnapMode : std::uint8_t { Endpoint, Midpoint, Intersection };
+// REQ-005-19, REQ-016-16
+enum class SnapMode : std::uint8_t {
+    Endpoint,
+    Midpoint,
+    Intersection,
+    Center,
+    Perpendicular,
+    Tangent,
+    Nearest,
+};
+inline constexpr std::size_t kSnapModes = 7;
 
 // REQ-005-19, 21, 22, 23
 struct DraftingSettings
 {
-    bool objectSnap = true;                         // F3
-    std::array<bool, 3> modes = {true, true, true}; // per SnapMode
-    bool gridSnap = false;                          // F9
+    bool objectSnap = true; // F3
+    // Per SnapMode; REQ-016-17: endpoint, midpoint, intersection and center
+    // on by default.
+    std::array<bool, kSnapModes> modes = {true, true, true, true, false, false, false};
+    bool gridSnap = false; // F9
     double gridStep = 1.0;
     bool ortho = false; // F8
     double aperturePx = 10.0;
@@ -52,9 +66,10 @@ struct ResolvedPoint
 class PointResolver
 {
 public:
-    // Object snap first; else the cursor on the plane z = 0 (z of `last` with
-    // ortho on), rounded to the grid, constrained by ortho. std::nullopt when
-    // there is neither a snap nor a plane point.
+    // Object snap first, on the entities of visible layers (REQ-016-25);
+    // else the cursor on the plane z = 0 (z of `last` with ortho on), rounded
+    // to the grid, constrained by ortho. std::nullopt when there is neither a
+    // snap nor a plane point.
     [[nodiscard]] std::optional<ResolvedPoint> resolve(const Drawing& drawing,
                                                        const ScreenView& view,
                                                        const DraftingSettings& settings,
@@ -64,8 +79,22 @@ private:
     void refresh(const Drawing& drawing) const;
     // Adds a curve whose approximation has these pieces, its first point at
     // `base` in m_points.
-    void addCurve(const Curve& curve, const std::vector<Segment>& segments,
+    void addCurve(std::unique_ptr<Curve> curve, const std::vector<Segment>& segments,
                   std::uint32_t base) const;
+    // Projects the points [from, to) of m_points.
+    void projectRange(const ScreenView& view, std::size_t from, std::size_t to) const;
+
+    // A curve of the drawing, with the points of its approximation:
+    // [first, end) in m_points. The box of a curve that is not straight lets
+    // its points go unprojected when the cursor is far (NFR-016-01).
+    struct CachedCurve
+    {
+        std::unique_ptr<Curve> curve;
+        bool straight = true; // a line, or a polyline without arcs
+        std::uint32_t first = 0;
+        std::uint32_t end = 0;
+        Box box;
+    };
 
     // The midpoint of a piece of a curve between two breaks, and the pieces
     // of the approximation along it: [first, end) in m_segments.
@@ -87,10 +116,13 @@ private:
     mutable std::vector<std::array<std::uint32_t, 2>> m_segments;
     mutable std::vector<std::uint32_t> m_endpoints;
     mutable std::vector<Midpoint> m_midpoints;
+    mutable std::vector<CachedCurve> m_curves;
+    mutable std::vector<std::uint32_t> m_segmentCurve; // per piece, in m_curves
     mutable double m_tolerance = 0.0;
     mutable std::vector<Eigen::Vector2d> m_screen; // per call, reused
     mutable std::vector<std::uint8_t> m_visible;
     mutable std::vector<std::uint8_t> m_near; // per piece, under the cursor
+    mutable std::vector<std::pair<std::uint32_t, std::uint32_t>> m_pairs; // curves to intersect
 };
 
 } // namespace fem::geom

@@ -102,6 +102,13 @@ void SelectionOverlay::paintEvent(QPaintEvent* /*event*/)
             painter.drawLine(QPointF(c.x() - h, c.y() - h), QPointF(c.x() + h, c.y() + h));
             painter.drawLine(QPointF(c.x() - h, c.y() + h), QPointF(c.x() + h, c.y() - h));
             break;
+        case geom::SnapMode::Center:
+        case geom::SnapMode::Perpendicular:
+        case geom::SnapMode::Tangent:
+        case geom::SnapMode::Nearest:
+            // REQ-016-17: each gets its own marker in 016 T32.
+            painter.drawEllipse(c, h, h);
+            break;
         }
         painter.drawText(c + QPointF(kLabelOffsetPx, -kLabelOffsetPx), m_snap->label);
     }

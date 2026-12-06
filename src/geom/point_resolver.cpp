@@ -7,6 +7,7 @@
 #include <cstddef>
 #include <limits>
 #include <memory>
+#include <utility>
 
 namespace fem::geom {
 
@@ -37,7 +38,7 @@ double distanceToSegment(const Vec2& p, const Vec2& a, const Vec2& b)
 }
 
 // Ranking of candidates: the closest to the cursor; on a tie, endpoint, then
-// intersection, then midpoint.
+// intersection, then midpoint, then the modes of 016 in their order.
 int rank(SnapMode mode)
 {
     switch (mode) {
@@ -47,8 +48,39 @@ int rank(SnapMode mode)
         return 1;
     case SnapMode::Midpoint:
         return 2;
+    case SnapMode::Center:
+        return 3;
+    case SnapMode::Perpendicular:
+        return 4;
+    case SnapMode::Tangent:
+        return 5;
+    case SnapMode::Nearest:
+        return 6;
     }
-    return 3;
+    return 7;
+}
+
+// NFR-016-01: whether a box can come within `aperture` pixels of the cursor.
+// The projections of its corners bound its own, when they are all in front
+// of the eye; otherwise there is no bound, and the answer is yes.
+bool mayReach(const ScreenView& view, const Box& box, double aperture)
+{
+    Vec2 low = Vec2::Constant(std::numeric_limits<double>::infinity());
+    Vec2 high = -low;
+    for (int k = 0; k < 8; ++k) {
+        const Vec3 corner((k & 1) != 0 ? box.max.x() : box.min.x(),
+                          (k & 2) != 0 ? box.max.y() : box.min.y(),
+                          (k & 4) != 0 ? box.max.z() : box.min.z());
+        const auto pixel = project(view, corner);
+        if (!pixel) {
+            return true;
+        }
+        low = low.cwiseMin(*pixel);
+        high = high.cwiseMax(*pixel);
+    }
+    const Vec2& c = view.cursor;
+    return c.x() >= low.x() - aperture && c.x() <= high.x() + aperture &&
+           c.y() >= low.y() - aperture && c.y() <= high.y() + aperture;
 }
 
 struct Best
@@ -90,7 +122,13 @@ void PointResolver::refresh(const Drawing& drawing) const
     m_segments.clear();
     m_endpoints.clear();
     m_midpoints.clear();
+    m_curves.clear();
+    m_segmentCurve.clear();
     for (const Entity& entity : drawing.entities()) {
+        // REQ-016-25: no snaps on a hidden layer (a locked one keeps them).
+        if (!drawing.visible(entity)) {
+            continue;
+        }
         const auto base = static_cast<std::uint32_t>(m_points.size());
         const std::vector<Segment> segments = segmentsOf(entity);
         if (segments.empty()) {
@@ -101,15 +139,15 @@ void PointResolver::refresh(const Drawing& drawing) const
             }
             continue;
         }
-        const std::unique_ptr<Curve> curve = curveOf(entity);
-        addCurve(*curve, segments, base);
+        addCurve(curveOf(entity), segments, base);
     }
     m_tolerance = drawing.tolerance();
 }
 
-void PointResolver::addCurve(const Curve& curve, const std::vector<Segment>& segments,
+void PointResolver::addCurve(std::unique_ptr<Curve> owned, const std::vector<Segment>& segments,
                              std::uint32_t base) const
 {
+    const Curve& curve = *owned;
     // The breaks of a straight curve are points of its approximation.
     const bool straight =
         curve.kind() == CurveKind::Line || (curve.kind() == CurveKind::Polyline &&
@@ -126,8 +164,10 @@ void PointResolver::addCurve(const Curve& curve, const std::vector<Segment>& seg
     const auto count = static_cast<std::uint32_t>(points.size());
     m_points.insert(m_points.end(), points.begin(), points.end());
     const auto firstSegment = static_cast<std::uint32_t>(m_segments.size());
+    const auto index = static_cast<std::uint32_t>(m_curves.size());
     for (std::uint32_t k = 0; k < segments.size(); ++k) {
         m_segments.push_back({base + k, base + (k + 1) % count});
+        m_segmentCurve.push_back(index);
     }
 
     // The breaks are among the points of the approximation, in order: the
@@ -165,6 +205,21 @@ void PointResolver::addCurve(const Curve& curve, const std::vector<Segment>& seg
         }
         m_midpoints.push_back(mid);
     }
+    const Box box = straight ? Box{} : curve.box();
+    m_curves.push_back({.curve = std::move(owned),
+                        .straight = straight,
+                        .first = base,
+                        .end = base + count,
+                        .box = box});
+}
+
+void PointResolver::projectRange(const ScreenView& view, std::size_t from, std::size_t to) const
+{
+    for (std::size_t k = from; k < to; ++k) {
+        const auto pixel = project(view, m_points[k]);
+        m_visible[k] = pixel ? 1 : 0;
+        m_screen[k] = pixel.value_or(Vec2::Zero());
+    }
 }
 
 std::optional<ResolvedPoint> PointResolver::resolve(const Drawing& drawing, const ScreenView& view,
@@ -176,14 +231,25 @@ std::optional<ResolvedPoint> PointResolver::resolve(const Drawing& drawing, cons
         refresh(drawing);
         const double aperture = settings.aperturePx;
 
-        // Every vertex projected once.
+        // Every vertex projected once (NFR-005-01), but those of a curve
+        // that is not straight only when its box comes near the cursor
+        // (NFR-016-01); the others are left out as if behind the eye.
         m_screen.resize(m_points.size());
         m_visible.resize(m_points.size());
-        for (std::size_t k = 0; k < m_points.size(); ++k) {
-            const auto pixel = project(view, m_points[k]);
-            m_visible[k] = pixel ? 1 : 0;
-            m_screen[k] = pixel.value_or(Vec2::Zero());
+        std::size_t next = 0;
+        for (const CachedCurve& c : m_curves) {
+            if (c.straight) {
+                continue;
+            }
+            projectRange(view, next, c.first);
+            if (mayReach(view, c.box, aperture)) {
+                projectRange(view, c.first, c.end);
+            } else {
+                std::fill(m_visible.begin() + c.first, m_visible.begin() + c.end, std::uint8_t{0});
+            }
+            next = c.end;
         }
+        projectRange(view, next, m_points.size());
 
         Best best;
         if (settings.isOn(SnapMode::Endpoint)) {
@@ -196,14 +262,14 @@ std::optional<ResolvedPoint> PointResolver::resolve(const Drawing& drawing, cons
 
         // Only the pieces passing under the cursor can have their midpoint or
         // an intersection there.
-        std::vector<const std::array<std::uint32_t, 2>*> near;
+        std::vector<std::uint32_t> near;
         m_near.assign(m_segments.size(), 0);
-        for (std::size_t k = 0; k < m_segments.size(); ++k) {
+        for (std::uint32_t k = 0; k < m_segments.size(); ++k) {
             const auto a = m_segments[k][0];
             const auto b = m_segments[k][1];
             if (m_visible[a] != 0 && m_visible[b] != 0 &&
                 distanceToSegment(view.cursor, m_screen[a], m_screen[b]) <= aperture) {
-                near.push_back(&m_segments[k]);
+                near.push_back(k);
                 m_near[k] = 1;
             }
         }
@@ -217,17 +283,41 @@ std::optional<ResolvedPoint> PointResolver::resolve(const Drawing& drawing, cons
             }
         }
         if (settings.isOn(SnapMode::Intersection)) {
-            // REQ-015-12, 15: the closest points relative to the first piece.
+            m_pairs.clear();
             for (std::size_t i = 0; i < near.size(); ++i) {
                 for (std::size_t j = i + 1; j < near.size(); ++j) {
-                    const auto& s = *near[i];
-                    const auto& t = *near[j];
+                    const std::uint32_t ci = m_segmentCurve[near[i]];
+                    const std::uint32_t cj = m_segmentCurve[near[j]];
+                    if (!m_curves[ci].straight || !m_curves[cj].straight) {
+                        // REQ-016-15: the curves themselves, below.
+                        const std::pair pair{std::min(ci, cj), std::max(ci, cj)};
+                        if (std::ranges::find(m_pairs, pair) == m_pairs.end()) {
+                            m_pairs.emplace_back(pair);
+                        }
+                        continue;
+                    }
+                    // REQ-015-12, 15: the closest points relative to the
+                    // first piece.
+                    const auto& s = m_segments[near[i]];
+                    const auto& t = m_segments[near[j]];
                     const SegmentClosest closest = closestPoints(m_points[s[0]], m_points[s[1]],
                                                                  m_points[t[0]], m_points[t[1]]);
                     if (closest.distance <= m_tolerance) {
                         best.offer(view, 0.5 * (closest.first + closest.second),
                                    SnapMode::Intersection, aperture);
                     }
+                }
+            }
+            // REQ-015-04, 016-15: where the curves under the cursor meet, not
+            // where their approximations do; a curve with itself, where it
+            // crosses itself.
+            for (const auto& [ci, cj] : m_pairs) {
+                const Curve& a = *m_curves[ci].curve;
+                const CurveIntersection found =
+                    ci == cj ? selfIntersections(a, m_tolerance)
+                             : intersect(a, *m_curves[cj].curve, m_tolerance);
+                for (const CurveCrossing& crossing : found.crossings) {
+                    best.offer(view, crossing.point, SnapMode::Intersection, aperture);
                 }
             }
         }

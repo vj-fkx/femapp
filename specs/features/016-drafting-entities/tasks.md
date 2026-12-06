@@ -754,7 +754,7 @@ Regras:
 
 ## Fase 5 — Precisão
 
-- [ ] **T23** O `PointResolver` com as curvas novas:
+- [x] **T23** O `PointResolver` com as curvas novas:
   - só as entidades visíveis;
   - as extremidades, os meios e as interseções de todas as curvas;
   - o pré-filtro pela esfera envolvente (design §5.6);
@@ -765,6 +765,36 @@ Regras:
   Arquivos: `src/geom/include/fem/geom/point_resolver.hpp`,
   `src/geom/point_resolver.cpp`, `tests/unit/geom/test_point_resolver.cpp`.
   Cobre: 15, 17, 25, N01.
+
+  Feito em 2026-12-06:
+  - O cache deixa de fora as entidades de camadas invisíveis; as de camadas
+    bloqueadas continuam oferecendo snaps. Mudar a visibilidade muda a
+    revisão do desenho, e o cache se refaz.
+  - As extremidades e os meios das curvas já vinham da 015. Os testes agora
+    os conferem no círculo, no arco, na elipse, na polilinha com arco e na
+    spline.
+  - Interseções: entre dois trechos retos, o código de hoje. Quando uma das
+    curvas sob o cursor não é reta, vale a interseção das próprias curvas
+    (`intersect`, ou `selfIntersections` para a curva consigo mesma). Antes,
+    as cordas vizinhas da aproximação de um círculo se tocavam nas pontas, e
+    cada junta de corda sob o cursor virava um falso snap de interseção; o
+    teste do círculo cobre isso.
+  - O pré-filtro usa a caixa da curva (`Curve::box`), que é a "caixa" de
+    que o design tira a esfera: os 8 cantos são projetados, e os pontos da
+    curva só são projetados quando o retângulo dos cantos, aumentado pela
+    abertura, contém o cursor. Com um canto atrás do olho, a curva é
+    projetada inteira. As retas e as polilinhas retas são projetadas como
+    antes.
+  - No `bench_drafting` misto (Debug), cada movimento caiu de cerca de 38
+    para 13 a 14 ms. Os movimentos com snap foram de 72 para 66 em 200. Com
+    o pré-filtro desligado de propósito, continuam 66: a diferença vem das
+    falsas interseções que sumiram, não do pré-filtro.
+  - `SnapMode` ganhou Center, Perpendicular, Tangent e Nearest, com
+    `kSnapModes` = 7 e os padrões do REQ-016-17 (os quatro primeiros
+    ligados). Os modos novos ainda não oferecem pontos (T24 e T25). Para o
+    `-Wswitch` do CI, o `selection_overlay.cpp` desenha por ora um círculo
+    para eles (os marcadores próprios são da T32), e o `viewport.cpp` ganhou
+    os nomes `tr()`. O menu dos modos continua com três até a T33.
 - [ ] **T24** Os snaps de centro e de mais próximo, com o mais próximo só
   sem outro snap. Os testes conferem os pontos exatos e a abertura.
 

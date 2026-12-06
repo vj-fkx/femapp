@@ -964,6 +964,18 @@ void Viewport::setSnapMarker(const std::optional<SnapMarker>& marker)
     case geom::SnapMode::Intersection:
         label = tr("Intersection");
         break;
+    case geom::SnapMode::Center:
+        label = tr("Center");
+        break;
+    case geom::SnapMode::Perpendicular:
+        label = tr("Perpendicular");
+        break;
+    case geom::SnapMode::Tangent:
+        label = tr("Tangent");
+        break;
+    case geom::SnapMode::Nearest:
+        label = tr("Nearest");
+        break;
     }
     m_impl->overlay->showSnap(pixel, marker->mode, label);
 }

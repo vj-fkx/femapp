@@ -1,18 +1,29 @@
+#include <fem/geom/construction.hpp>
+#include <fem/geom/curve.hpp>
 #include <fem/geom/curve_algorithms.hpp>
 #include <fem/geom/point_resolver.hpp>
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <array>
 #include <cmath>
+#include <numbers>
 #include <optional>
+#include <tuple>
 #include <utility>
 #include <vector>
 
+using fem::geom::ArcEntity;
+using fem::geom::CircleEntity;
+using fem::geom::Color;
 using fem::geom::DraftingSettings;
 using fem::geom::Drawing;
+using fem::geom::EllipseEntity;
 using fem::geom::Entity;
+using fem::geom::EntityShape;
 using fem::geom::LineEntity;
 using fem::geom::PointResolver;
+using fem::geom::PolylineEntity;
 using fem::geom::ResolvedPoint;
 using fem::geom::ScreenView;
 using fem::geom::SnapMode;
@@ -253,4 +264,229 @@ TEST_CASE("snaps on a closed polyline", "[geom][snap]")
     const auto closing = resolved(drawing, topView(0.05, 1.45));
     CHECK(closing.snap == SnapMode::Midpoint);
     CHECK(closing.point == Vec3(0, 1.5, 0));
+}
+
+// Feature 016, T23 (REQ-016-15, 17, 25, NFR-016-01): the curves of 016.
+
+namespace {
+
+constexpr double kPi = std::numbers::pi;
+
+void addShapes(Drawing& drawing, const std::vector<EntityShape>& shapes,
+               fem::geom::LayerId layer = fem::geom::LayerId{})
+{
+    fem::geom::DrawingEdit edit;
+    for (const EntityShape& shape : shapes) {
+        edit.added.push_back({.id = drawing.nextId(), .shape = shape, .layer = layer});
+    }
+    drawing.apply(edit);
+}
+
+bool near(const Vec3& a, const Vec3& b, double tolerance)
+{
+    return (a - b).norm() <= tolerance;
+}
+
+// The snap at the cursor over (x, y), if any.
+std::optional<SnapMode> snapAt(const Drawing& drawing, double x, double y)
+{
+    return resolved(drawing, topView(x, y)).snap;
+}
+
+} // namespace
+
+TEST_CASE("the seven snap modes, four of them on by default", "[geom][snap]")
+{
+    STATIC_REQUIRE(fem::geom::kSnapModes == 7);
+    const DraftingSettings settings;
+    CHECK(settings.modes == std::array{true, true, true, true, false, false, false});
+    CHECK(settings.isOn(SnapMode::Center));
+    CHECK_FALSE(settings.isOn(SnapMode::Nearest));
+}
+
+TEST_CASE("endpoints and midpoints of the curves of 016", "[geom][snap]")
+{
+    Drawing drawing;
+    SECTION("a circle: its start, and the midpoint half way round")
+    {
+        addShapes(drawing, {CircleEntity{.center = Vec3::Zero(), .radius = 2.0}});
+        const auto start = resolved(drawing, topView(2.05, 0.05));
+        CHECK(start.snap == SnapMode::Endpoint);
+        CHECK(near(start.point, Vec3(2, 0, 0)));
+        const auto middle = resolved(drawing, topView(-2.05, 0.05));
+        CHECK(middle.snap == SnapMode::Midpoint);
+        CHECK(near(middle.point, Vec3(-2, 0, 0)));
+        // Elsewhere on the circle: no snap at the joints of its chords.
+        for (const double angle : {0.5, 1.0, 1.3, 2.0, 4.0, 5.5}) {
+            INFO("angle: " << angle);
+            CHECK_FALSE(snapAt(drawing, 2.0 * std::cos(angle), 2.0 * std::sin(angle)).has_value());
+        }
+    }
+    SECTION("an arc: both ends and the middle")
+    {
+        addShapes(
+            drawing,
+            {ArcEntity{
+                .center = Vec3::Zero(), .radius = 2.0, .startAngle = 0.0, .endAngle = kPi / 2.0}});
+        CHECK(near(resolved(drawing, topView(2.05, 0.05)).point, Vec3(2, 0, 0)));
+        const auto end = resolved(drawing, topView(0.05, 2.05));
+        CHECK(end.snap == SnapMode::Endpoint);
+        CHECK(near(end.point, Vec3(0, 2, 0)));
+        const auto middle = resolved(drawing, topView(1.45, 1.45));
+        CHECK(middle.snap == SnapMode::Midpoint);
+        CHECK(near(middle.point, Vec3(std::sqrt(2.0), std::sqrt(2.0), 0)));
+    }
+    SECTION("an ellipse: its start, and the middle of its length")
+    {
+        addShapes(drawing, {EllipseEntity{
+                               .center = Vec3::Zero(), .majorAxis = Vec3(3, 0, 0), .ratio = 0.5}});
+        const auto start = resolved(drawing, topView(3.05, 0.05));
+        CHECK(start.snap == SnapMode::Endpoint);
+        CHECK(near(start.point, Vec3(3, 0, 0)));
+        const auto middle = resolved(drawing, topView(-3.05, 0.05));
+        CHECK(middle.snap == SnapMode::Midpoint);
+        CHECK(near(middle.point, Vec3(-3, 0, 0), 1e-8));
+    }
+    SECTION("a polyline with an arc: the vertices and the middle of each piece")
+    {
+        addShapes(drawing,
+                  {PolylineEntity{.vertices = {Vec3(0, 0, 0), Vec3(2, 0, 0), Vec3(4, 0, 0)},
+                                  .bulges = {1.0, 0.0}}});
+        const auto vertex = resolved(drawing, topView(2.05, 0.05));
+        CHECK(vertex.snap == SnapMode::Endpoint);
+        CHECK(near(vertex.point, Vec3(2, 0, 0)));
+        const auto bottom = resolved(drawing, topView(1.05, -1.05));
+        CHECK(bottom.snap == SnapMode::Midpoint);
+        CHECK(near(bottom.point, Vec3(1, -1, 0)));
+        const auto straight = resolved(drawing, topView(3.05, 0.05));
+        CHECK(straight.snap == SnapMode::Midpoint);
+        CHECK(near(straight.point, Vec3(3, 0, 0)));
+    }
+    SECTION("a spline: its ends")
+    {
+        const auto spline = fem::geom::splineThroughPoints(
+            std::vector{Vec3(0, 0, 0), Vec3(1, 1, 0), Vec3(2, 0, 0), Vec3(3, 1, 0)}, false,
+            drawing.tolerance());
+        REQUIRE(spline.has_value());
+        addShapes(drawing, {*spline});
+        const auto start = resolved(drawing, topView(0.05, -0.05));
+        CHECK(start.snap == SnapMode::Endpoint);
+        CHECK(near(start.point, Vec3(0, 0, 0)));
+        const auto end = resolved(drawing, topView(3.05, 1.05));
+        CHECK(end.snap == SnapMode::Endpoint);
+        CHECK(near(end.point, Vec3(3, 1, 0)));
+    }
+}
+
+TEST_CASE("intersections of the curves themselves, not of their chords", "[geom][snap]")
+{
+    Drawing drawing;
+    SECTION("a line across a circle")
+    {
+        addShapes(drawing, {CircleEntity{.center = Vec3::Zero(), .radius = 2.0},
+                            fem::geom::LineEntity{.start = Vec3(-3, 1, 0), .end = Vec3(3, 1, 0)}});
+        const auto p = resolved(drawing, topView(1.75, 1.05));
+        CHECK(p.snap == SnapMode::Intersection);
+        CHECK(near(p.point, Vec3(std::sqrt(3.0), 1, 0), drawing.tolerance()));
+    }
+    SECTION("two circles")
+    {
+        addShapes(drawing, {CircleEntity{.center = Vec3::Zero(), .radius = 2.0},
+                            CircleEntity{.center = Vec3(2, 0, 0), .radius = 2.0}});
+        const auto p = resolved(drawing, topView(1.05, 1.7));
+        CHECK(p.snap == SnapMode::Intersection);
+        CHECK(near(p.point, Vec3(1, std::sqrt(3.0), 0), drawing.tolerance()));
+    }
+    SECTION("a circle and an ellipse")
+    {
+        addShapes(drawing, {CircleEntity{.center = Vec3::Zero(), .radius = 2.0},
+                            EllipseEntity{
+                                .center = Vec3::Zero(), .majorAxis = Vec3(3, 0, 0), .ratio = 0.5}});
+        // x^2 + y^2 = 4 and x^2 / 9 + y^2 / 2.25 = 1.
+        const Vec3 exact(std::sqrt(7.0 / 3.0), std::sqrt(5.0 / 3.0), 0);
+        const auto p = resolved(drawing, topView(exact.x() + 0.05, exact.y() + 0.05));
+        CHECK(p.snap == SnapMode::Intersection);
+        CHECK(near(p.point, exact, 1e-8));
+    }
+    SECTION("a polyline with arcs crossing itself")
+    {
+        // Two half circles below and above a line that comes back: the
+        // second arc crosses the first piece.
+        addShapes(drawing,
+                  {PolylineEntity{.vertices = {Vec3(0, 0, 0), Vec3(4, 0, 0), Vec3(2, -1, 0)},
+                                  .bulges = {0.0, 1.0}}});
+        const auto self = fem::geom::selfIntersections(
+            *fem::geom::curveOf(drawing.entities().front()), drawing.tolerance());
+        REQUIRE(self.crossings.size() == 1);
+        const Vec3 crossing = self.crossings.front().point;
+        const auto p = resolved(drawing, topView(crossing.x() + 0.05, crossing.y() + 0.05));
+        CHECK(p.snap == SnapMode::Intersection);
+        CHECK(near(p.point, crossing, drawing.tolerance()));
+    }
+}
+
+TEST_CASE("no snaps on hidden layers; locked layers keep them", "[geom][snap]")
+{
+    Drawing drawing;
+    const auto add = [&](const char* name) {
+        const auto edit = fem::geom::addLayer(drawing, name, Color{});
+        REQUIRE(edit.has_value());
+        drawing.apply(*edit);
+        return edit->layersAdded.front().id;
+    };
+    const auto hidden = add("hidden");
+    const auto locked = add("locked");
+    addShapes(drawing, {CircleEntity{.center = Vec3::Zero(), .radius = 2.0}}, hidden);
+    addShapes(drawing, {CircleEntity{.center = Vec3(6, 0, 0), .radius = 2.0}}, locked);
+
+    const PointResolver resolver; // one cache across the changes
+    const auto snapOf = [&](double x, double y) {
+        const auto point =
+            resolver.resolve(drawing, topView(x, y), DraftingSettings{}, std::nullopt);
+        REQUIRE(point.has_value());
+        return point.value_or(ResolvedPoint{}).snap;
+    };
+    CHECK(snapOf(2.05, 0.05) == SnapMode::Endpoint);
+    for (const auto& [id, visible, isLocked] :
+         {std::tuple{hidden, false, false}, std::tuple{locked, true, true}}) {
+        fem::geom::Layer changed = *drawing.findLayer(id);
+        changed.visible = visible;
+        changed.locked = isLocked;
+        const auto edit = fem::geom::changeLayer(drawing, changed);
+        REQUIRE(edit.has_value());
+        drawing.apply(*edit);
+    }
+    CHECK_FALSE(snapOf(2.05, 0.05).has_value());     // hidden
+    CHECK(snapOf(8.05, 0.05) == SnapMode::Endpoint); // locked
+}
+
+TEST_CASE("the curves far from the cursor do not hide the snaps", "[geom][snap]")
+{
+    // NFR-016-01: a grid of circles and arcs, most of them far; the snaps
+    // under the cursor are those of the curve there, whichever it is.
+    Drawing drawing;
+    std::vector<EntityShape> shapes;
+    for (int i = -3; i <= 3; ++i) {
+        for (int j = -2; j <= 2; ++j) {
+            const Vec3 center(2.5 * i, 2.5 * j, 0);
+            if ((i + j) % 2 == 0) {
+                shapes.emplace_back(CircleEntity{.center = center, .radius = 1.0});
+            } else {
+                shapes.emplace_back(
+                    ArcEntity{.center = center, .radius = 1.0, .startAngle = 0.0, .endAngle = kPi});
+            }
+        }
+    }
+    addShapes(drawing, shapes);
+    for (int i = -3; i <= 3; ++i) {
+        for (int j = -2; j <= 2; ++j) {
+            const Vec3 start(2.5 * i + 1.0, 2.5 * j, 0);
+            INFO("curve at " << i << ", " << j);
+            const auto p = resolved(drawing, topView(start.x() + 0.05, start.y() - 0.05));
+            CHECK(p.snap == SnapMode::Endpoint);
+            CHECK(near(p.point, start, 1e-12));
+        }
+    }
+    // Between the curves, nothing.
+    CHECK_FALSE(snapAt(drawing, 1.25, 1.25).has_value());
 }
