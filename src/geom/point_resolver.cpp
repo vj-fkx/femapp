@@ -2,6 +2,7 @@
 #include <fem/geom/curve_algorithms.hpp>
 #include <fem/geom/point_resolver.hpp>
 
+#include <Eigen/Geometry>
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
@@ -58,6 +59,46 @@ int rank(SnapMode mode)
         return 6;
     }
     return 7;
+}
+
+// Newton's method on a function of t, kept in [low, high]: the t where
+// |value| <= `accuracy`, or std::nullopt without convergence. `step` gives
+// the value and its slope.
+template <typename Step>
+std::optional<double> newton(const Step& step, double t, double low, double high, double accuracy)
+{
+    constexpr int kSteps = 40;
+    for (int k = 0; k < kSteps; ++k) {
+        const auto [value, slope] = step(t);
+        if (std::abs(value) <= accuracy) {
+            return t;
+        }
+        if (!(std::abs(slope) > 0.0) || !std::isfinite(value)) {
+            return std::nullopt;
+        }
+        t = std::clamp(t - value / slope, low, high);
+    }
+    return std::nullopt;
+}
+
+// REQ-016-16 (design §5.6): the points where the lines from `from` touch the
+// circle of an arc, `from` taken to the plane of the arc; none from inside
+// the circle. Not checked to be on the arc.
+std::vector<Vec3> tangentPoints(const ArcCurve& arc, const Vec3& from, double tolerance)
+{
+    const Vec3& n = arc.frame().z;
+    const Vec3 inPlane = from - (from - arc.center()).dot(n) * n;
+    const Vec3 away = inPlane - arc.center();
+    const double d = away.norm();
+    const double r = arc.radius();
+    if (!(d > r + tolerance)) {
+        return {};
+    }
+    const Vec3 u = away / d;
+    const Vec3 v = n.cross(u);
+    const double c = r / d;
+    const double s = std::sqrt(std::max(0.0, 1.0 - c * c));
+    return {arc.center() + r * (c * u + s * v), arc.center() + r * (c * u - s * v)};
 }
 
 // NFR-016-01: whether a box can come within `aperture` pixels of the cursor.
@@ -216,13 +257,17 @@ void PointResolver::addCurve(std::unique_ptr<Curve> owned, const std::vector<Seg
             if (!polyline.straight(k)) {
                 m_centers.push_back({.point = centers[next++],
                                      .first = firstSegment + at[k],
-                                     .end = firstSegment + at[k + 1]});
+                                     .end = firstSegment + at[k + 1],
+                                     .curve = index,
+                                     .piece = static_cast<std::uint32_t>(k)});
             }
         }
     } else if (!centers.empty()) {
         m_centers.push_back({.point = centers.front(),
                              .first = firstSegment,
-                             .end = firstSegment + static_cast<std::uint32_t>(segments.size())});
+                             .end = firstSegment + static_cast<std::uint32_t>(segments.size()),
+                             .curve = index,
+                             .piece = 0});
     }
     const Box box = straight ? Box{} : curve.box();
     m_curves.push_back({.curve = std::move(owned),
@@ -230,6 +275,23 @@ void PointResolver::addCurve(std::unique_ptr<Curve> owned, const std::vector<Seg
                         .first = base,
                         .end = base + count,
                         .box = box});
+}
+
+PointResolver::PieceParameters PointResolver::parametersOf(std::uint32_t k, const Vec3& near) const
+{
+    const Curve& curve = *m_curves[m_segmentCurve[k]].curve;
+    double low = closestPoint(curve, m_points[m_segments[k][0]], m_tolerance).t;
+    double high = closestPoint(curve, m_points[m_segments[k][1]], m_tolerance).t;
+    if (high < low) {
+        // The last piece of a closed curve ends at its seam.
+        if (curve.closed()) {
+            high = curve.domain().t1;
+        } else {
+            std::swap(low, high);
+        }
+    }
+    const double start = std::clamp(closestPoint(curve, near, m_tolerance).t, low, high);
+    return {.low = low, .high = high, .start = start};
 }
 
 void PointResolver::projectRange(const ScreenView& view, std::size_t from, std::size_t to) const
@@ -293,7 +355,7 @@ std::optional<ResolvedPoint> PointResolver::resolve(const Drawing& drawing, cons
             }
         }
         // Whether a piece in [first, end) passes under the cursor.
-        const auto under = [&](const Midpoint& range) {
+        const auto under = [&](const auto& range) {
             const auto end = m_near.begin() + range.end;
             return std::find(m_near.begin() + range.first, end, std::uint8_t{1}) != end;
         };
@@ -309,9 +371,85 @@ std::optional<ResolvedPoint> PointResolver::resolve(const Drawing& drawing, cons
             // it is (the closest point still wins); or a center within the
             // aperture.
             constexpr double kAnywhere = std::numeric_limits<double>::infinity();
-            for (const Midpoint& center : m_centers) {
+            for (const Center& center : m_centers) {
                 best.offer(view, center.point, SnapMode::Center,
                            under(center) ? kAnywhere : aperture);
+            }
+        }
+        // REQ-016-16 (design §5.6): perpendicular and tangent, from the
+        // previous point only.
+        if (last && settings.isOn(SnapMode::Perpendicular)) {
+            for (const std::uint32_t k : near) {
+                const Vec3& a = m_points[m_segments[k][0]];
+                const Vec3 ab = m_points[m_segments[k][1]] - a;
+                const CachedCurve& cached = m_curves[m_segmentCurve[k]];
+                if (cached.straight) {
+                    // The foot on the piece itself, exactly.
+                    const double length2 = ab.squaredNorm();
+                    const double s = length2 > 0.0 ? (*last - a).dot(ab) / length2 : -1.0;
+                    if (s >= 0.0 && s <= 1.0) {
+                        best.offer(view, a + s * ab, SnapMode::Perpendicular, aperture);
+                    }
+                    continue;
+                }
+                // C'(t) . (C(t) - last) = 0 by Newton, from the point of the
+                // piece under the cursor, within the piece.
+                const Curve& curve = *cached.curve;
+                const PieceParameters piece = parametersOf(k, a + 0.5 * ab);
+                const auto step = [&](double t) {
+                    const CurveDerivatives d = curve.derivatives(t);
+                    const double speed = std::max(d.first.norm(), kTiny);
+                    const Vec3 away = d.point - *last;
+                    return std::pair{d.first.dot(away) / speed,
+                                     (d.second.dot(away) + d.first.squaredNorm()) / speed};
+                };
+                if (const auto t = newton(step, piece.start, piece.low, piece.high, m_tolerance)) {
+                    best.offer(view, curve.point(*t), SnapMode::Perpendicular, aperture);
+                }
+            }
+        }
+        if (last && settings.isOn(SnapMode::Tangent)) {
+            for (const Center& center : m_centers) {
+                if (!under(center)) {
+                    continue;
+                }
+                const Curve& curve = *m_curves[center.curve].curve;
+                if (curve.kind() == CurveKind::Ellipse) {
+                    // ((C(t) - last) x C'(t)) . n = 0 by Newton, on each
+                    // piece under the cursor.
+                    const Vec3& n = static_cast<const EllipseCurve&>(curve).frame().z;
+                    const auto step = [&](double t) {
+                        const CurveDerivatives d = curve.derivatives(t);
+                        const double speed = std::max(d.first.norm(), kTiny);
+                        const Vec3 away = d.point - *last;
+                        return std::pair{away.cross(d.first).dot(n) / speed,
+                                         away.cross(d.second).dot(n) / speed};
+                    };
+                    for (std::uint32_t k = center.first; k < center.end; ++k) {
+                        if (m_near[k] == 0) {
+                            continue;
+                        }
+                        const Vec3& a = m_points[m_segments[k][0]];
+                        const PieceParameters piece =
+                            parametersOf(k, 0.5 * (a + m_points[m_segments[k][1]]));
+                        if (const auto t =
+                                newton(step, piece.start, piece.low, piece.high, m_tolerance)) {
+                            best.offer(view, curve.point(*t), SnapMode::Tangent, aperture);
+                        }
+                    }
+                    continue;
+                }
+                // A circle, an arc or an arc piece: exactly, the points on
+                // the arc itself.
+                const ArcCurve& arc =
+                    curve.kind() == CurveKind::Arc
+                        ? static_cast<const ArcCurve&>(curve)
+                        : static_cast<const PolylineCurve&>(curve).arcAt(center.piece);
+                for (const Vec3& p : tangentPoints(arc, *last, m_tolerance)) {
+                    if (closestPoint(arc, p, m_tolerance).distance <= m_tolerance) {
+                        best.offer(view, p, SnapMode::Tangent, aperture);
+                    }
+                }
             }
         }
         if (settings.isOn(SnapMode::Intersection)) {

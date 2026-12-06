@@ -615,3 +615,138 @@ TEST_CASE("the nearest point, only when no other snap is found", "[geom][snap]")
         CHECK((onSpline.point - under).norm() < 0.06);
     }
 }
+
+// T25 (REQ-016-16, 17): the perpendicular and tangent snaps.
+
+namespace {
+
+DraftingSettings only(SnapMode mode)
+{
+    DraftingSettings settings;
+    settings.modes.fill(false);
+    settings.modes.at(static_cast<std::size_t>(mode)) = true;
+    return settings;
+}
+
+// The snap over (x, y) from the previous point `last`.
+ResolvedPoint from(const Drawing& drawing, const Vec3& last, double x, double y, SnapMode mode)
+{
+    return resolved(drawing, topView(x, y), only(mode), last);
+}
+
+} // namespace
+
+TEST_CASE("the perpendicular from the previous point", "[geom][snap]")
+{
+    Drawing drawing;
+    const auto perpendicular = only(SnapMode::Perpendicular);
+    SECTION("to a line, within it only")
+    {
+        addLines(drawing, {{Vec3(0, 0, 0), Vec3(5, 0, 0)}});
+        const auto p = from(drawing, Vec3(2, 3, 0), 2.05, 0.05, SnapMode::Perpendicular);
+        CHECK(p.snap == SnapMode::Perpendicular);
+        CHECK(near(p.point, Vec3(2, 0, 0)));
+        // The foot of (7, 3) is off the line.
+        CHECK_FALSE(from(drawing, Vec3(7, 3, 0), 4.5, 0.05, SnapMode::Perpendicular).snap);
+        // No previous point, no perpendicular.
+        CHECK_FALSE(resolved(drawing, topView(2.05, 0.05), perpendicular).snap.has_value());
+    }
+    SECTION("to a circle")
+    {
+        addShapes(drawing, {CircleEntity{.center = Vec3::Zero(), .radius = 2.0}});
+        const double root = std::numbers::sqrt2;
+        const auto p = from(drawing, Vec3(5, 5, 0), root + 0.05, root, SnapMode::Perpendicular);
+        CHECK(p.snap == SnapMode::Perpendicular);
+        CHECK(near(p.point, Vec3(root, root, 0), drawing.tolerance()));
+    }
+    SECTION("to an ellipse and a spline: the closest points are feet")
+    {
+        const auto spline = fem::geom::splineThroughPoints(
+            std::vector{Vec3(-3, 4, 0), Vec3(-1, 5, 0), Vec3(1, 4, 0), Vec3(3, 5, 0)}, false,
+            drawing.tolerance());
+        REQUIRE(spline.has_value());
+        addShapes(drawing,
+                  {EllipseEntity{.center = Vec3::Zero(), .majorAxis = Vec3(3, 0, 0), .ratio = 0.5},
+                   *spline});
+        const Vec3 last(1.0, 2.6, 0.0);
+        for (const Entity& entity : drawing.entities()) {
+            const auto curve = fem::geom::curveOf(entity);
+            const Vec3 foot = fem::geom::closestPoint(*curve, last, drawing.tolerance()).point;
+            INFO("foot: " << foot.transpose());
+            const auto p = from(drawing, last, foot.x() + 0.05, foot.y(), SnapMode::Perpendicular);
+            CHECK(p.snap == SnapMode::Perpendicular);
+            CHECK(near(p.point, foot, 1e-8));
+        }
+    }
+}
+
+TEST_CASE("the tangent from the previous point", "[geom][snap]")
+{
+    Drawing drawing;
+    const double root3 = std::numbers::sqrt3;
+    SECTION("to a circle")
+    {
+        addShapes(drawing, {CircleEntity{.center = Vec3::Zero(), .radius = 2.0}});
+        const Vec3 last(4, 0, 0);
+        for (const double side : {1.0, -1.0}) {
+            const auto p = from(drawing, last, 1.05, side * (root3 + 0.05), SnapMode::Tangent);
+            CHECK(p.snap == SnapMode::Tangent);
+            CHECK(near(p.point, Vec3(1, side * root3, 0), drawing.tolerance()));
+        }
+        // From above the plane: the same, the point taken to the plane.
+        CHECK(near(from(drawing, Vec3(4, 0, 7), 1.05, root3, SnapMode::Tangent).point,
+                   Vec3(1, root3, 0), drawing.tolerance()));
+        // From inside the circle there is none.
+        CHECK_FALSE(from(drawing, Vec3(0.5, 0, 0), 1.0, root3, SnapMode::Tangent).snap);
+        // Nor without a previous point.
+        CHECK_FALSE(resolved(drawing, topView(1.05, root3), only(SnapMode::Tangent)).snap);
+    }
+    SECTION("to an arc: only the points on it")
+    {
+        addShapes(
+            drawing,
+            {ArcEntity{
+                .center = Vec3::Zero(), .radius = 2.0, .startAngle = 0.0, .endAngle = kPi / 2.0}});
+        const auto p = from(drawing, Vec3(4, 0, 0), 1.05, root3, SnapMode::Tangent);
+        CHECK(p.snap == SnapMode::Tangent);
+        CHECK(near(p.point, Vec3(1, root3, 0), drawing.tolerance()));
+        // An arc the other way round, without the upper point.
+        Drawing lower;
+        addShapes(lower, {ArcEntity{.center = Vec3::Zero(),
+                                    .radius = 2.0,
+                                    .startAngle = kPi / 3.0 + 0.2,
+                                    .endAngle = kPi}});
+        CHECK_FALSE(from(lower, Vec3(4, 0, 0), 1.05, root3, SnapMode::Tangent).snap);
+    }
+    SECTION("to an arc piece of a polyline")
+    {
+        addShapes(drawing,
+                  {PolylineEntity{.vertices = {Vec3(0, 0, 0), Vec3(2, 0, 0), Vec3(4, 0, 0)},
+                                  .bulges = {1.0, 0.0}}});
+        // The piece is the lower half of the circle of center (1, 0) and
+        // radius 1; from (1, -3), cos = 1/3.
+        const double s = std::sqrt(8.0) / 3.0;
+        for (const double side : {1.0, -1.0}) {
+            const Vec3 exact(1 + side * s, -1.0 / 3.0, 0);
+            const auto p =
+                from(drawing, Vec3(1, -3, 0), exact.x(), exact.y() - 0.05, SnapMode::Tangent);
+            CHECK(p.snap == SnapMode::Tangent);
+            CHECK(near(p.point, exact, drawing.tolerance()));
+        }
+    }
+    SECTION("to an ellipse, by Newton")
+    {
+        addShapes(drawing, {EllipseEntity{
+                               .center = Vec3::Zero(), .majorAxis = Vec3(3, 0, 0), .ratio = 0.5}});
+        // From (0, 4): y = 4 + m x touches x^2/9 + y^2/2.25 = 1 where
+        // 16 = 9 m^2 + 2.25, at (-9 m / 4, 2.25 / 4).
+        const double m = std::sqrt(13.75 / 9.0);
+        for (const double side : {1.0, -1.0}) {
+            const Vec3 exact(side * 9.0 * m / 4.0, 2.25 / 4.0, 0);
+            const auto p =
+                from(drawing, Vec3(0, 4, 0), exact.x(), exact.y() + 0.05, SnapMode::Tangent);
+            CHECK(p.snap == SnapMode::Tangent);
+            CHECK(near(p.point, exact, 1e-8));
+        }
+    }
+}

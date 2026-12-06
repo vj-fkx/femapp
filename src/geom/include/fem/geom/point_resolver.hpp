@@ -83,6 +83,15 @@ private:
                   std::uint32_t base, const std::vector<Vec3>& centers) const;
     // Projects the points [from, to) of m_points.
     void projectRange(const ScreenView& view, std::size_t from, std::size_t to) const;
+    // The parameters of the ends of the piece k of the approximation on its
+    // curve, in order, and the parameter of `near` on the piece.
+    struct PieceParameters
+    {
+        double low = 0.0;
+        double high = 0.0;
+        double start = 0.0;
+    };
+    [[nodiscard]] PieceParameters parametersOf(std::uint32_t k, const Vec3& near) const;
 
     // A curve of the drawing, with the points of its approximation:
     // [first, end) in m_points. The box of a curve that is not straight lets
@@ -118,8 +127,17 @@ private:
     mutable std::vector<Midpoint> m_midpoints;
     // REQ-016-16: the center of each circle, arc and ellipse, and of each arc
     // piece of a polyline, with the pieces of the approximation it is the
-    // center of.
-    mutable std::vector<Midpoint> m_centers;
+    // center of: [first, end) in m_segments; the curve in m_curves, and for
+    // a polyline the index of the arc piece.
+    struct Center
+    {
+        Vec3 point = Vec3::Zero();
+        std::uint32_t first = 0;
+        std::uint32_t end = 0;
+        std::uint32_t curve = 0;
+        std::uint32_t piece = 0;
+    };
+    mutable std::vector<Center> m_centers;
     mutable std::vector<CachedCurve> m_curves;
     mutable std::vector<std::uint32_t> m_segmentCurve; // per piece, in m_curves
     mutable double m_tolerance = 0.0;

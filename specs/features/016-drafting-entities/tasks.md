@@ -821,7 +821,7 @@ Regras:
     passou a esperar o centro.
   - `bench_drafting` misto (Debug): 14,6 ms por movimento, com 72 de 200
     movimentos com snap (66 na T23; os novos são centros).
-- [ ] **T25** Os snaps de perpendicular e de tangente:
+- [x] **T25** Os snaps de perpendicular e de tangente:
   - perpendicular por Newton;
   - tangente exata nos arcos e por Newton na elipse;
   - os dois só com o ponto anterior.
@@ -830,6 +830,28 @@ Regras:
 
   Arquivos: `src/geom/point_resolver.cpp`, `tests/unit/geom/test_point_resolver.cpp`.
   Cobre: 16, 17.
+
+  Feito em 2026-12-06:
+  - Os dois só agem com o ponto anterior e só nos trechos sob o cursor, e o
+    ponto achado ainda precisa estar dentro da abertura.
+  - Perpendicular: num trecho reto (reta, polilinha reta), o pé exato,
+    apenas dentro do trecho. Nas outras curvas, Newton em
+    C′(t) · (C(t) − anterior) = 0, preso ao intervalo de parâmetros do
+    trecho. Os parâmetros das pontas do trecho vêm do `closestPoint` (os
+    pontos da aproximação estão sobre a curva), e a partida é o parâmetro
+    do meio do trecho, não o do ponto sob o cursor: num trecho tão curto a
+    diferença não muda a raiz. Sem convergência, não há snap.
+  - Tangente: no círculo, no arco e nos pedaços em arco, a solução exata
+    pelos dois pontos de tangência, com o ponto anterior levado ao plano;
+    só ficam os que estão sobre o arco. Na elipse, Newton em
+    ((C(t) − anterior) × C′(t)) · n = 0, trecho a trecho. De dentro do
+    círculo não há tangente. Os centros do cache (T24) passaram a guardar a
+    curva e o índice do pedaço, para achar o arco.
+  - Os testes conferem os pontos exatos na reta, no círculo, no arco, no
+    pedaço em arco e na elipse (as tangentes de (0, 4), por fórmula), os
+    pés na elipse e na spline contra o `closestPoint`, e os casos sem
+    resposta: o pé fora da reta, de dentro do círculo, o ponto fora do arco
+    e sem ponto anterior.
 - [ ] **T26** O rastreamento polar:
   - a captura pela abertura e o ângulo e a distância no `ResolvedPoint`;
   - o snap a objetos antes dele, e a grade ignorada;
