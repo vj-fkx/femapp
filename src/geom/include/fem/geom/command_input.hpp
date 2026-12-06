@@ -26,6 +26,7 @@ enum class CommandName : std::uint8_t {
     Rectang,
     Polygon,
     Spline,
+    Layer, // the layer panel (REQ-016-24): a request to the application
 };
 
 struct AbsolutePoint // x,y[,z]

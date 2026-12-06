@@ -137,7 +137,7 @@ protected:
             context.message(messageFor(shape.error()));
             return Outcome::Continue;
         }
-        const Entity entity{.id = context.drawing().nextId(), .shape = *shape};
+        const Entity entity = newEntity(context, *shape);
         context.apply({.removed = {}, .added = {entity}});
         context.message(made, 1);
         return Outcome::Finished;

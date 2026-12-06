@@ -82,6 +82,10 @@ public:
 // ELLIPSE, RECTANG, POLYGON, SPLINE.
 [[nodiscard]] std::unique_ptr<DraftCommand> makeDrawCommand(CommandName name);
 
+// REQ-016-22: an entity made by a command, with a fresh id, on the current
+// layer and with the color of the layer.
+[[nodiscard]] Entity newEntity(Context& context, EntityShape shape);
+
 // REQ-016-06: the message of a refused construction.
 [[nodiscard]] MessageId messageFor(ConstructionError error) noexcept;
 

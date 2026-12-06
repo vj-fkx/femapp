@@ -123,6 +123,9 @@ enum class MessageId : std::uint8_t {
     OutOfPlane,
     BadSides,
     BadAngle,
+    // REQ-016-25: `count` entities on locked or hidden layers left out of
+    // an edit.
+    LockedSkipped,
 };
 
 struct Prompt
@@ -190,8 +193,8 @@ public:
     // Drained by the caller after every call.
     [[nodiscard]] std::vector<Message> takeMessages();
     [[nodiscard]] std::vector<DrawingEdit> takeFinishedEdits();
-    // UNDO or REDO typed (LAYER from feature 016 on): the application acts,
-    // as it owns the undo history and the panels.
+    // UNDO, REDO or LAYER: the application acts, as it owns the undo
+    // history and the panels (REQ-016-24).
     [[nodiscard]] std::optional<CommandName> takeApplicationRequest();
 
 private:

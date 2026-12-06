@@ -639,6 +639,8 @@ QString DraftingController::messageText(const geom::Message& message)
         return tr("%n copy(ies) created.", nullptr, message.count);
     case geom::MessageId::EntitiesErased:
         return tr("%n object(s) erased.", nullptr, message.count);
+    case geom::MessageId::LockedSkipped:
+        return tr("%n object(s) on locked or hidden layers left out.", nullptr, message.count);
     case geom::MessageId::CirclesCreated:
         return tr("%n circle(s) created.", nullptr, message.count);
     case geom::MessageId::ArcCreated:

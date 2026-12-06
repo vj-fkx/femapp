@@ -22,8 +22,7 @@ public:
 
     Outcome feedPoint(const Vec3& point, Context& context) override
     {
-        const Entity entity{.id = context.drawing().nextId(),
-                            .shape = PointEntity{.position = point}};
+        const Entity entity = newEntity(context, PointEntity{.position = point});
         context.apply({.removed = {}, .added = {entity}});
         ++m_count;
         return Outcome::Continue;
@@ -110,8 +109,8 @@ public:
     Outcome feedPoint(const Vec3& point, Context& context) override
     {
         if (!m_points.empty()) {
-            const Entity line{.id = context.drawing().nextId(),
-                              .shape = LineEntity{.start = m_points.back(), .end = point}};
+            const Entity line =
+                newEntity(context, LineEntity{.start = m_points.back(), .end = point});
             context.apply({.removed = {}, .added = {line}});
             m_lines.push_back(line);
         }
@@ -133,9 +132,8 @@ public:
             context.message(MessageId::NeedTwoSegments);
             return Outcome::Continue;
         }
-        const Entity closing{.id = context.drawing().nextId(),
-                             .shape =
-                                 LineEntity{.start = m_points.back(), .end = m_points.front()}};
+        const Entity closing =
+            newEntity(context, LineEntity{.start = m_points.back(), .end = m_points.front()});
         context.apply({.removed = {}, .added = {closing}});
         m_lines.push_back(closing);
         return Outcome::Finished;
@@ -154,8 +152,9 @@ private:
     std::vector<Entity> m_lines; // made by this command, for U
 };
 
-// MOVE, COPY and ERASE (REQ-005-27 to 30): the objects, then for MOVE and
-// COPY the base point and the second points.
+// MOVE, COPY and ERASE (REQ-005-27 to 30; REQ-016-25, 29): the objects,
+// then for MOVE and COPY the base point and the second points. Any shape;
+// a moved entity keeps its layer and color, and a copy takes both.
 class SelectionCommand final : public DraftCommand
 {
 public:
@@ -273,6 +272,16 @@ private:
 
     Outcome confirm(Context& context)
     {
+        // REQ-016-25: the entities on locked or hidden layers stay as they
+        // are.
+        const Drawing& drawing = context.drawing();
+        const auto skipped = std::erase_if(m_selection, [&](EntityId id) {
+            const Entity* entity = drawing.find(id);
+            return entity == nullptr || !drawing.editable(*entity);
+        });
+        if (skipped > 0) {
+            context.message(MessageId::LockedSkipped, static_cast<int>(skipped));
+        }
         if (m_selection.empty()) {
             context.message(MessageId::NothingSelected);
             return Outcome::Finished;
@@ -330,6 +339,7 @@ std::unique_ptr<DraftCommand> makeCommand(CommandName name)
         return makeDrawCommand(name);
     case CommandName::Undo:
     case CommandName::Redo:
+    case CommandName::Layer:
         break;
     }
     return nullptr;

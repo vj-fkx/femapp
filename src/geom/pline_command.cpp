@@ -297,8 +297,7 @@ private:
 
     void make(bool closed, Context& context) const
     {
-        const Entity entity{.id = context.drawing().nextId(),
-                            .shape = polyline(m_points, m_bulges, closed)};
+        const Entity entity = newEntity(context, polyline(m_points, m_bulges, closed));
         context.apply({.removed = {}, .added = {entity}});
         context.message(MessageId::PolylineCreated, 1);
     }

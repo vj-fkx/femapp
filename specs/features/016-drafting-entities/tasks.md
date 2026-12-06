@@ -692,7 +692,7 @@ Regras:
     PLINE da 005 (`test_commands.cpp`) não mudaram e passam.
   - Os textos `tr()` dos novos prompts e das opções Line e Second pt foram
     para o `drafting_controller`.
-- [ ] **T21** As camadas nos comandos:
+- [x] **T21** As camadas nos comandos:
   - as entidades novas na camada atual;
   - MOVE, COPY e ERASE em todas as formas, com a camada e a cor;
   - as camadas bloqueadas e invisíveis fora das edições, com `LockedSkipped`;
@@ -702,6 +702,28 @@ Regras:
 
   Arquivos: `src/geom/commands.cpp`, `src/geom/edit_commands.cpp`, os testes.
   Cobre: 22, 25, 29.
+
+  Feito em 2026-12-06:
+  - Toda entidade feita por um comando sai do `newEntity` (em
+    `commands.cpp`): id novo, a camada atual e a cor da camada. POINT, LINE,
+    PLINE e os comandos da 016 passaram a usá-lo, e por isso o
+    `draw_commands.cpp` e o `pline_command.cpp` também mudaram.
+  - MOVE, COPY e ERASE já valiam para todas as formas pelo `translated`
+    (T07), que leva a camada e a cor. Os testes agora cobrem círculo, arco,
+    elipse, spline e polilinha com arco: MOVE mantém o id, a camada e a cor;
+    a cópia fica na camada e com a cor da original.
+  - Ao confirmar a seleção (pré-seleção ou escolhida no comando), as
+    entidades de camadas bloqueadas ou invisíveis saem dela, com
+    `LockedSkipped` e o número delas. Sem nada restante, vem também
+    `NothingSelected` e o comando acaba.
+  - `CommandName::Layer` vira um pedido ao `app` pelo
+    `takeApplicationRequest`, como UNDO e REDO, e cancela o comando em
+    andamento. O nome digitado LAYER (LA) entra na T22, com os outros nomes,
+    e o `app` ainda não faz nada com o pedido: o painel de camadas e o foco
+    nele vêm na tarefa do dock.
+  - O texto `tr()` do `LockedSkipped` foi para o `drafting_controller`.
+  - Os testes ficaram todos em `test_draw_commands.cpp`, porque usam a
+    sessão de comandos; o `test_layers.cpp` não mudou.
 - [ ] **T22** [P] A entrada pela linha de comando:
   - os nomes e os atalhos novos e o Tab;
   - o `#` como coordenada absoluta.

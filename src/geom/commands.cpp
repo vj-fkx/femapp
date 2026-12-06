@@ -30,6 +30,15 @@ Outcome DraftCommand::option(OptionId /*option*/, Context& /*context*/)
 void DraftCommand::feedSelection(std::span<const EntityId> /*ids*/)
 {}
 
+Entity newEntity(Context& context, EntityShape shape)
+{
+    Drawing& drawing = context.drawing();
+    return {.id = drawing.nextId(),
+            .shape = std::move(shape),
+            .layer = drawing.currentLayer(),
+            .color = std::nullopt};
+}
+
 Outcome DraftCommand::feedNumber(double /*value*/, Context& context)
 {
     context.message(MessageId::InvalidInput);
@@ -128,7 +137,7 @@ void CommandSession::start(CommandName name, std::span<const EntityId> preselect
     if (isActive()) {
         cancel();
     }
-    if (name == CommandName::Undo || name == CommandName::Redo) {
+    if (name == CommandName::Undo || name == CommandName::Redo || name == CommandName::Layer) {
         m_applicationRequest = name;
         return;
     }

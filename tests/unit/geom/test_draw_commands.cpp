@@ -24,11 +24,15 @@ namespace {
 
 using fem::geom::ArcEntity;
 using fem::geom::CircleEntity;
+using fem::geom::Color;
 using fem::geom::CommandName;
 using fem::geom::CommandSession;
 using fem::geom::Drawing;
 using fem::geom::Entity;
+using fem::geom::EntityId;
 using fem::geom::InputKind;
+using fem::geom::Layer;
+using fem::geom::LayerId;
 using fem::geom::MessageId;
 using fem::geom::OptionId;
 using fem::geom::PolylineEntity;
@@ -498,7 +502,11 @@ TEST_CASE("Each CIRCLE and ARC is one undo step", "[geom][draw_commands]")
 
 namespace {
 
+using fem::geom::Color;
 using fem::geom::EllipseEntity;
+using fem::geom::EntityId;
+using fem::geom::Layer;
+using fem::geom::LayerId;
 using fem::geom::PolylineEntity;
 
 Vec3 ellipsePoint(const EllipseEntity& e, double t)
@@ -1157,5 +1165,243 @@ TEST_CASE("PLINE arc mode previews the arc in place of the rubber band", "[geom]
     // No arc to a cursor straight back: the rubber band stays.
     preview = run.session.preview(Vec3(1.0, 0.0, 0.0));
     CHECK(preview.rubberBand.has_value());
+    CHECK(run.drawing.entities().empty());
+}
+
+// T21 (REQ-016-22, 25, 29): the layers in the commands.
+
+namespace {
+
+constexpr Color kRed{.r = 255, .g = 0, .b = 0};
+
+// Adds the layer `name` to the drawing and returns its id.
+LayerId addLayer(Drawing& drawing, const char* name)
+{
+    const auto edit = fem::geom::addLayer(drawing, name, Color{});
+    REQUIRE(edit.has_value());
+    drawing.apply(*edit);
+    return edit->layersAdded.front().id;
+}
+
+void makeCurrent(Drawing& drawing, LayerId id)
+{
+    const auto edit = fem::geom::setCurrentLayer(drawing, id);
+    REQUIRE(edit.has_value());
+    drawing.apply(*edit);
+}
+
+// Locks or hides a layer that is not current.
+void setLayer(Drawing& drawing, LayerId id, bool visible, bool locked)
+{
+    Layer changed = *drawing.findLayer(id);
+    changed.visible = visible;
+    changed.locked = locked;
+    const auto edit = fem::geom::changeLayer(drawing, changed);
+    REQUIRE(edit.has_value());
+    drawing.apply(*edit);
+}
+
+// One entity of each kind the commands make: a circle, an arc, an ellipse,
+// a spline and a polyline with an arc.
+void drawEveryShape(Run& run)
+{
+    run.start(CommandName::Circle);
+    run.point({0.0, 0.0, 0.0});
+    run.text("1");
+    run.start(CommandName::Arc);
+    run.point({2.0, 0.0, 0.0});
+    run.point({3.0, 1.0, 0.0});
+    run.point({4.0, 0.0, 0.0});
+    run.start(CommandName::Ellipse);
+    run.point({0.0, 5.0, 0.0});
+    run.point({4.0, 5.0, 0.0});
+    run.text("1");
+    run.start(CommandName::Spline);
+    for (const Vec3& p : {Vec3(0, 10, 0), Vec3(1, 11, 0), Vec3(2, 10, 0), Vec3(3, 12, 0)}) {
+        run.point(p);
+    }
+    run.text("");
+    run.start(CommandName::Pline);
+    run.point({0.0, -5.0, 0.0});
+    run.point({2.0, -5.0, 0.0});
+    run.text("A");
+    run.point({4.0, -3.0, 0.0});
+    run.text("");
+    REQUIRE(run.drawing.entities().size() == 5);
+}
+
+// The same kind of shape through the same points.
+bool sameShape(const Entity& a, const Entity& b)
+{
+    if (a.shape.index() != b.shape.index()) {
+        return false;
+    }
+    const auto pa = fem::geom::verticesOf(a);
+    const auto pb = fem::geom::verticesOf(b);
+    return std::ranges::equal(pa, pb,
+                              [](const Vec3& p, const Vec3& q) { return near(p, q, 10.0); });
+}
+
+Vec3 positionOf(const Drawing& drawing, EntityId id)
+{
+    return std::get<fem::geom::PointEntity>(drawing.find(id)->shape).position;
+}
+
+std::vector<EntityId> idsOf(const Drawing& drawing)
+{
+    std::vector<EntityId> ids;
+    for (const Entity& entity : drawing.entities()) {
+        ids.push_back(entity.id);
+    }
+    return ids;
+}
+
+} // namespace
+
+TEST_CASE("the commands put the new entities on the current layer", "[geom][draw_commands]")
+{
+    Run run;
+    const LayerId walls = addLayer(run.drawing, "walls");
+    makeCurrent(run.drawing, walls);
+    drawEveryShape(run);
+    run.start(CommandName::Point);
+    run.point({9.0, 9.0, 0.0});
+    run.start(CommandName::Line);
+    run.point({0.0, 0.0, 0.0});
+    run.point({1.0, 0.0, 0.0});
+    run.start(CommandName::Rectang);
+    run.point({5.0, 5.0, 0.0});
+    run.point({6.0, 6.0, 0.0});
+    run.start(CommandName::Polygon);
+    run.text("5");
+    run.point({8.0, 0.0, 0.0});
+    run.text("1");
+    run.session.cancel();
+    run.drain();
+
+    REQUIRE(run.drawing.entities().size() == 9);
+    for (const Entity& entity : run.drawing.entities()) {
+        CHECK(entity.layer == walls);
+        CHECK_FALSE(entity.color.has_value());
+    }
+}
+
+TEST_CASE("MOVE, COPY and ERASE take every shape, with its layer and color",
+          "[geom][draw_commands]")
+{
+    Run run;
+    const LayerId walls = addLayer(run.drawing, "walls");
+    makeCurrent(run.drawing, walls);
+    drawEveryShape(run);
+    makeCurrent(run.drawing, LayerId{});
+    const std::vector<EntityId> ids = idsOf(run.drawing);
+    run.drawing.apply(fem::geom::assignColor(run.drawing, ids, kRed));
+    const std::vector<Entity> before(run.drawing.entities().begin(), run.drawing.entities().end());
+    const Vec3 by(1.0, 2.0, 0.0);
+
+    SECTION("MOVE keeps the ids, the layer and the color")
+    {
+        run.session.start(CommandName::Move, ids);
+        run.drain();
+        run.point({0.0, 0.0, 0.0});
+        CHECK(run.session.preview(by).ghosts.size() == ids.size());
+        run.point(by);
+        REQUIRE(run.drawing.entities().size() == before.size());
+        for (const Entity& old : before) {
+            const Entity* moved = run.drawing.find(old.id);
+            REQUIRE(moved != nullptr);
+            CHECK(sameShape(*moved, fem::geom::translated(old, by, old.id)));
+            CHECK(moved->layer == walls);
+            CHECK(moved->color == kRed);
+        }
+        CHECK(run.said(MessageId::EntitiesMoved));
+    }
+    SECTION("COPY puts the copies on the layer of the originals")
+    {
+        run.session.start(CommandName::Copy, ids);
+        run.drain();
+        run.point({0.0, 0.0, 0.0});
+        run.point(by);
+        run.text("");
+        REQUIRE(run.drawing.entities().size() == 2 * before.size());
+        for (std::size_t i = 0; i < before.size(); ++i) {
+            const Entity& copy = run.drawing.entities()[before.size() + i];
+            CHECK(copy.id != before[i].id);
+            CHECK(sameShape(copy, fem::geom::translated(before[i], by, copy.id)));
+            CHECK(copy.layer == walls);
+            CHECK(copy.color == kRed);
+        }
+        CHECK(sameShape(*run.drawing.find(before.front().id), before.front())); // left as it was
+    }
+    SECTION("ERASE takes them all")
+    {
+        run.session.start(CommandName::Erase, ids);
+        run.drain();
+        CHECK(run.drawing.entities().empty());
+        CHECK(run.said(MessageId::EntitiesErased));
+    }
+    CHECK(run.edits == 6);
+}
+
+TEST_CASE("the edits leave out the entities of locked and hidden layers", "[geom][draw_commands]")
+{
+    Run run;
+    const LayerId locked = addLayer(run.drawing, "locked");
+    const LayerId hidden = addLayer(run.drawing, "hidden");
+    for (const LayerId layer : {locked, hidden, LayerId{}}) {
+        makeCurrent(run.drawing, layer);
+        run.start(CommandName::Point);
+        run.point({1.0, 1.0, 0.0});
+        run.text("");
+    }
+    setLayer(run.drawing, locked, true, true);
+    setLayer(run.drawing, hidden, false, false);
+    const std::vector<EntityId> ids = idsOf(run.drawing);
+    REQUIRE(ids.size() == 3);
+    const auto count = [&](MessageId id) {
+        return std::ranges::find_if(run.messages, [id](const auto& m) { return m.id == id; });
+    };
+
+    SECTION("ERASE")
+    {
+        run.session.start(CommandName::Erase, ids);
+        run.drain();
+        REQUIRE(count(MessageId::LockedSkipped) != run.messages.end());
+        CHECK(count(MessageId::LockedSkipped)->count == 2);
+        REQUIRE(run.drawing.entities().size() == 2);
+        CHECK(run.drawing.find(ids[2]) == nullptr);
+    }
+    SECTION("MOVE, with the objects picked in the command")
+    {
+        run.start(CommandName::Move);
+        run.session.feedSelection(ids);
+        run.text("");
+        CHECK(count(MessageId::LockedSkipped)->count == 2);
+        run.point({0.0, 0.0, 0.0});
+        run.point({0.0, 3.0, 0.0});
+        CHECK(positionOf(run.drawing, ids[0]) == Vec3(1.0, 1.0, 0.0));
+        CHECK(positionOf(run.drawing, ids[1]) == Vec3(1.0, 1.0, 0.0));
+        CHECK(positionOf(run.drawing, ids[2]) == Vec3(1.0, 4.0, 0.0));
+    }
+    SECTION("only locked ones: nothing is selected")
+    {
+        run.session.start(CommandName::Copy, std::vector{ids[0], ids[1]});
+        run.drain();
+        CHECK(run.said(MessageId::LockedSkipped));
+        CHECK(run.said(MessageId::NothingSelected));
+        CHECK_FALSE(run.session.isActive());
+        CHECK(run.drawing.entities().size() == 3);
+    }
+}
+
+TEST_CASE("LAYER is a request to the application", "[geom][draw_commands]")
+{
+    Run run;
+    run.start(CommandName::Line);
+    run.point({0.0, 0.0, 0.0});
+    run.start(CommandName::Layer);
+    CHECK_FALSE(run.session.isActive()); // the running command is cancelled
+    CHECK(run.session.takeApplicationRequest() == CommandName::Layer);
+    CHECK_FALSE(run.session.takeApplicationRequest().has_value());
     CHECK(run.drawing.entities().empty());
 }
