@@ -5,6 +5,7 @@
 #include <tl/expected.hpp>
 
 #include <cstdint>
+#include <span>
 
 // Feature 016 (design §4, §5.4; REQ-016-06 to 13): the pure constructions of
 // the drawing commands. `tol` is the drawing's tolerance: lengths at or below
@@ -88,6 +89,23 @@ using Constructed = tl::expected<T, ConstructionError>;
 // refused when they make no arc or a full turn.
 [[nodiscard]] Constructed<EllipseEntity> ellipseArc(EllipseEntity full, double startAngle,
                                                     double endAngle);
+
+// REQ-016-03, 10: the spline through the points `fit` (design §5.4), kept
+// in `fitPoints`. Open: degree min(3, points - 1) (two points: a line),
+// parameters by chord length, the inner knots their averages (Piegl and
+// Tiller, 9.2.1). Closed: the periodic cubic through at least 3 points, the
+// knots at the chord-length parameters, extended a turn each way. Fewer
+// points are TooFewPoints; two consecutive points within tol (also the last
+// and the first, closed) are Coincident.
+[[nodiscard]] Constructed<SplineEntity> splineThroughPoints(std::span<const Vec3> fit, bool closed,
+                                                            double tol);
+// The spline of the control points `cv` and the degree (1 to 5, else
+// std::invalid_argument): uniform knots, clamped at the ends (open) or
+// periodic (closed, the first `degree` points repeated at the end). Fewer
+// than degree + 1 points (closed: degree + 1 distinct ones) are
+// TooFewPoints; all of them within tol of the first, Coincident.
+[[nodiscard]] Constructed<SplineEntity> splineControlPoints(std::span<const Vec3> cv, int degree,
+                                                            bool closed, double tol);
 
 // REQ-016-11: the closed polyline of the rectangle of opposite corners
 // `corner` and `opposite`, its sides along X and Y, its vertices

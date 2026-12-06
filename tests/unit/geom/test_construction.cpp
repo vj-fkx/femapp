@@ -7,12 +7,15 @@
 #include <catch2/generators/catch_generators.hpp>
 
 #include <Eigen/Geometry>
+#include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <numbers>
 #include <numeric>
 #include <random>
+#include <stdexcept>
 #include <utility>
+#include <vector>
 
 // Feature 016, T14 (design §5.1, §5.4; REQ-016-06, 07, 08): the circle and
 // arc constructions against the expected geometry, with the direction and
@@ -867,4 +870,252 @@ TEST_CASE("threePointBulge refuses points on a line, out of the plane or coincid
           ConstructionError::Coincident);
     CHECK(fem::geom::threePointBulge(from, {2.0, 2.0, 1.0}, from, n, kTol).error() ==
           ConstructionError::Coincident);
+}
+
+// Feature 016, T16 (design §5.4; REQ-016-03, 06, 10): the splines through
+// points and by control points.
+
+namespace {
+
+using fem::geom::NurbsCurve;
+using fem::geom::SplineEntity;
+
+NurbsCurve curveOfSpline(const SplineEntity& s)
+{
+    return {s.degree, s.controlPoints, s.knots, s.weights, s.closed};
+}
+
+// The chord-length parameters of the points, in [0, 1] (closed: with the
+// chord back to the first, the last parameter 1 being the first point).
+std::vector<double> chordParameters(const std::vector<Vec3>& q, bool closed)
+{
+    const std::size_t n = q.size();
+    const std::size_t chords = closed ? n : n - 1;
+    std::vector<double> t(chords + 1, 0.0);
+    for (std::size_t k = 0; k < chords; ++k) {
+        t[k + 1] = t[k] + (q[(k + 1) % n] - q[k]).norm();
+    }
+    for (double& x : t) {
+        x /= t.back();
+    }
+    return t;
+}
+
+// Points in the plane z = offset, scattered around a loop so that
+// consecutive ones are apart.
+std::vector<Vec3> loopPoints(std::mt19937& random, std::size_t n, double offset, double size)
+{
+    std::uniform_real_distribution<double> jitter(0.5, 1.5);
+    std::vector<Vec3> out;
+    for (std::size_t k = 0; k < n; ++k) {
+        const double angle =
+            2.0 * kPi * (static_cast<double>(k) + 0.3 * jitter(random)) / static_cast<double>(n);
+        const double r = size * jitter(random);
+        out.emplace_back(offset + r * std::cos(angle), offset + r * std::sin(angle), offset);
+    }
+    return out;
+}
+
+} // namespace
+
+TEST_CASE("splineThroughPoints open passes through its points, degree min(3, n - 1)",
+          "[geom][construction]")
+{
+    std::mt19937 random(16016);
+    const std::size_t n = GENERATE(2U, 3U, 4U, 5U, 10U, 50U);
+    const double offset = GENERATE(0.0, 1e6);
+    const double size = GENERATE(1e-3, 1.0, 1e3);
+    const std::vector<Vec3> q = loopPoints(random, n, offset, size);
+    const auto spline = fem::geom::splineThroughPoints(q, false, kTol * size);
+    REQUIRE(spline.has_value());
+    CHECK(spline->degree == std::min<int>(3, static_cast<int>(n) - 1));
+    CHECK_FALSE(spline->closed);
+    CHECK(spline->weights.empty());
+    CHECK(spline->fitPoints == q);
+    REQUIRE(spline->controlPoints.size() == n);
+    REQUIRE(spline->knots.size() == n + static_cast<std::size_t>(spline->degree) + 1);
+    // Clamped at 0 and 1, the inner knots in order.
+    const auto p = static_cast<std::size_t>(spline->degree);
+    for (std::size_t i = 0; i <= p; ++i) {
+        CHECK(spline->knots[i] == 0.0);
+        CHECK(spline->knots[spline->knots.size() - 1 - i] == 1.0);
+    }
+    CHECK(std::ranges::is_sorted(spline->knots));
+    CHECK(spline->controlPoints.front() == q.front());
+    CHECK(spline->controlPoints.back() == q.back());
+
+    const NurbsCurve curve = curveOfSpline(*spline);
+    const std::vector<double> t = chordParameters(q, false);
+    const double scale = 1e2 * (offset + size); // 1e-10 relative
+    for (std::size_t k = 0; k < n; ++k) {
+        CHECK(near(curve.point(t[k]), q[k], scale));
+    }
+}
+
+TEST_CASE("splineThroughPoints with two points is the line", "[geom][construction]")
+{
+    const Vec3 a{1.0, 2.0, 3.0};
+    const Vec3 b{4.0, -2.0, 3.0};
+    const std::vector<Vec3> q{a, b};
+    const auto line = fem::geom::splineThroughPoints(q, false, kTol);
+    REQUIRE(line.has_value());
+    CHECK(line->degree == 1);
+    CHECK(line->controlPoints == q);
+    CHECK(line->knots == std::vector<double>{0.0, 0.0, 1.0, 1.0});
+}
+
+TEST_CASE("splineThroughPoints closed is periodic, C2 at its seam, through its points",
+          "[geom][construction]")
+{
+    std::mt19937 random(16161);
+    const std::size_t n = GENERATE(3U, 4U, 7U, 30U);
+    const double offset = GENERATE(0.0, 1e6);
+    const double size = GENERATE(1e-3, 1.0, 1e3);
+    const std::vector<Vec3> q = loopPoints(random, n, offset, size);
+    const auto spline = fem::geom::splineThroughPoints(q, true, kTol * size);
+    REQUIRE(spline.has_value());
+    CHECK(spline->degree == 3);
+    CHECK(spline->closed);
+    CHECK(spline->fitPoints == q);
+    REQUIRE(spline->controlPoints.size() == n + 3);
+    for (std::size_t i = 0; i < 3; ++i) {
+        CHECK(spline->controlPoints[n + i] == spline->controlPoints[i]);
+    }
+    REQUIRE(spline->knots.size() == n + 7);
+
+    const NurbsCurve curve = curveOfSpline(*spline);
+    CHECK(curve.closed());
+    CHECK(curve.domain().t0 == 0.0);
+    CHECK(curve.domain().t1 == 1.0);
+    const std::vector<double> t = chordParameters(q, true);
+    const double scale = 1e2 * (offset + size);
+    for (std::size_t k = 0; k < n; ++k) {
+        CHECK(near(curve.point(t[k]), q[k], scale));
+    }
+    // The seam: the derivatives just inside each end agree.
+    const auto start = curve.derivatives(0.0);
+    const auto end = curve.derivatives(1.0 - 1e-15);
+    CHECK((start.first - end.first).norm() <= 1e-7 * start.first.norm());
+    CHECK((start.second - end.second).norm() <= 1e-6 * (start.second.norm() + start.first.norm()));
+}
+
+TEST_CASE("splineThroughPoints keeps the points in the plane of the first", "[geom][construction]")
+{
+    const std::vector<Vec3> q{{0.0, 0.0, 2.0}, {1.0, 1.0, 5.0}, {2.0, 0.0, -1.0}, {3.0, 1.0, 9.0}};
+    const auto spline = fem::geom::splineThroughPoints(q, false, kTol);
+    REQUIRE(spline.has_value());
+    for (const Vec3& x : spline->fitPoints) {
+        CHECK(x.z() == 2.0);
+    }
+    for (const Vec3& x : spline->controlPoints) {
+        CHECK(std::abs(x.z() - 2.0) <= 1e-12);
+    }
+}
+
+TEST_CASE("splineThroughPoints refuses too few and coincident points", "[geom][construction]")
+{
+    const Vec3 a{0.0, 0.0, 0.0};
+    const Vec3 b{1.0, 0.0, 0.0};
+    const Vec3 c{1.0, 1.0, 0.0};
+    const Vec3 tiny{kTol / 2.0, 0.0, 0.0};
+    CHECK(fem::geom::splineThroughPoints(std::vector<Vec3>{}, false, kTol).error() ==
+          ConstructionError::TooFewPoints);
+    CHECK(fem::geom::splineThroughPoints(std::vector<Vec3>{a}, false, kTol).error() ==
+          ConstructionError::TooFewPoints);
+    CHECK(fem::geom::splineThroughPoints(std::vector<Vec3>{a, b}, true, kTol).error() ==
+          ConstructionError::TooFewPoints);
+    CHECK(
+        fem::geom::splineThroughPoints(std::vector<Vec3>{a, b, b + tiny, c}, false, kTol).error() ==
+        ConstructionError::Coincident);
+    // Over each other: the same point on the plane.
+    CHECK(fem::geom::splineThroughPoints(std::vector<Vec3>{a, b, b + Vec3::UnitZ()}, false, kTol)
+              .error() == ConstructionError::Coincident);
+    // Closed, the last on the first.
+    CHECK(
+        fem::geom::splineThroughPoints(std::vector<Vec3>{a, b, c, a + tiny}, true, kTol).error() ==
+        ConstructionError::Coincident);
+    CHECK(fem::geom::splineThroughPoints(std::vector<Vec3>{a, b, c, a + tiny}, false, kTol)
+              .has_value());
+}
+
+TEST_CASE("splineControlPoints open is clamped, from the first point to the last",
+          "[geom][construction]")
+{
+    const int degree = GENERATE(1, 2, 3, 4, 5);
+    const std::vector<Vec3> cv{{0.0, 0.0, 1.0},  {1.0, 2.0, 1.0}, {3.0, 2.0, 1.0}, {4.0, 0.0, 1.0},
+                               {6.0, -1.0, 1.0}, {7.0, 1.0, 1.0}, {9.0, 0.0, 1.0}};
+    const auto spline = fem::geom::splineControlPoints(cv, degree, false, kTol);
+    REQUIRE(spline.has_value());
+    CHECK(spline->degree == degree);
+    CHECK_FALSE(spline->closed);
+    CHECK(spline->controlPoints == cv);
+    CHECK(spline->fitPoints.empty());
+    const auto p = static_cast<std::size_t>(degree);
+    const std::size_t n = cv.size();
+    REQUIRE(spline->knots.size() == n + p + 1);
+    for (std::size_t i = 0; i < spline->knots.size(); ++i) {
+        const double want =
+            i <= p ? 0.0 : (i >= n ? static_cast<double>(n - p) : static_cast<double>(i - p));
+        CHECK(spline->knots[i] == want);
+    }
+    const NurbsCurve curve = curveOfSpline(*spline);
+    CHECK(near(curve.point(curve.domain().t0), cv.front(), 10.0));
+    CHECK(near(curve.point(curve.domain().t1), cv.back(), 10.0));
+}
+
+TEST_CASE("splineControlPoints closed is periodic, its first points again at the end",
+          "[geom][construction]")
+{
+    const int degree = GENERATE(1, 2, 3, 4, 5);
+    std::mt19937 random(16162);
+    const std::vector<Vec3> cv = loopPoints(random, 7, 50.0, 10.0);
+    const auto spline = fem::geom::splineControlPoints(cv, degree, true, kTol);
+    REQUIRE(spline.has_value());
+    CHECK(spline->closed);
+    const auto p = static_cast<std::size_t>(degree);
+    REQUIRE(spline->controlPoints.size() == cv.size() + p);
+    for (std::size_t i = 0; i < p; ++i) {
+        CHECK(spline->controlPoints[cv.size() + i] == cv[i]);
+    }
+    REQUIRE(spline->knots.size() == cv.size() + 2 * p + 1);
+    for (std::size_t i = 0; i < spline->knots.size(); ++i) {
+        CHECK(spline->knots[i] == static_cast<double>(i));
+    }
+    const NurbsCurve curve = curveOfSpline(*spline);
+    CHECK(curve.closed());
+    const auto domain = curve.domain();
+    CHECK(near(curve.point(domain.t1 - 1e-13), curve.point(domain.t0), 1e3));
+    if (degree >= 2) {
+        const auto start = curve.derivatives(domain.t0);
+        const auto end = curve.derivatives(domain.t1 - 1e-13);
+        CHECK((start.first - end.first).norm() <= 1e-9 * start.first.norm());
+    }
+}
+
+TEST_CASE("splineControlPoints refuses too few, too few distinct and coincident points",
+          "[geom][construction]")
+{
+    const Vec3 a{0.0, 0.0, 0.0};
+    const Vec3 b{1.0, 0.0, 0.0};
+    const Vec3 c{1.0, 1.0, 0.0};
+    const Vec3 tiny{0.0, kTol / 2.0, 0.0};
+    const std::vector<Vec3> three{a, b, c};
+    CHECK(fem::geom::splineControlPoints(three, 3, false, kTol).error() ==
+          ConstructionError::TooFewPoints);
+    CHECK(fem::geom::splineControlPoints(three, 2, false, kTol).has_value());
+    CHECK(fem::geom::splineControlPoints(three, 3, true, kTol).error() ==
+          ConstructionError::TooFewPoints);
+    // Four points, two of them the same: three distinct, too few for a
+    // closed cubic; the open one may repeat a point.
+    const std::vector<Vec3> repeated{a, b, b + tiny, c};
+    CHECK(fem::geom::splineControlPoints(repeated, 3, true, kTol).error() ==
+          ConstructionError::TooFewPoints);
+    CHECK(fem::geom::splineControlPoints(repeated, 3, false, kTol).has_value());
+    const std::vector<Vec3> same{a, a + tiny, a - tiny, a + Vec3::UnitZ()};
+    CHECK(fem::geom::splineControlPoints(same, 3, false, kTol).error() ==
+          ConstructionError::Coincident);
+    CHECK_THROWS_AS(fem::geom::splineControlPoints(repeated, 0, false, kTol),
+                    std::invalid_argument);
+    CHECK_THROWS_AS(fem::geom::splineControlPoints(repeated, 6, false, kTol),
+                    std::invalid_argument);
 }

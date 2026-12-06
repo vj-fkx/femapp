@@ -513,7 +513,7 @@ Regras:
     o `PolylineCurve`: a tangente no início e o ponto do meio sobre o arco.
     Um valor de teste de lado igual a tol arredondava para cima de tol e foi
     trocado por tol/2.
-- [ ] **T16** As construções das splines:
+- [x] **T16** As construções das splines:
   - por pontos de passagem, aberta (Piegl e Tiller 9.2.1, o grau min(3,
     n − 1)) e fechada (periódica);
   - por pontos de controle, de grau 1 a 5, aberta e fechada;
@@ -523,6 +523,37 @@ Regras:
 
   Arquivos: `src/geom/construction.cpp`, `tests/unit/geom/test_construction.cpp`.
   Cobre: 03, 06, 10.
+
+  Feito em 2026-12-06:
+  - Os pontos vão para o plano z do primeiro (design §5.1). Os de passagem
+    ficam em `fitPoints`; os pesos ficam vazios.
+  - Aberta por pontos de passagem: grau min(3, n − 1) (dois pontos: a reta
+    de grau 1). Os parâmetros vêm das cordas em [0, 1] e os nós internos
+    são as médias de p parâmetros (A9.1). O sistema em faixa é resolvido
+    pelo `Eigen::SparseLU`, relativo ao primeiro ponto. As pontas dos
+    pontos de controle são os pontos dados, exatos.
+  - Fechada por pontos de passagem: a cúbica periódica, com ao menos 3
+    pontos. O design fala em "nós uniformes estendidos"; os nós ficaram nos
+    próprios parâmetros das cordas (u_{3+k} = t_k), estendidos uma volta
+    para cada lado. Assim a curva passa pelos pontos nos nós, e o sistema
+    cíclico (três termos por linha) sempre tem solução. Com nós uniformes e
+    parâmetros das cordas, a condição de Schoenberg-Whitney pode falhar.
+    Os n pontos de controle mais os três primeiros de novo, com o domínio
+    [0, 1].
+  - Pontos consecutivos a menos de tol (na fechada, também o último e o
+    primeiro) são `Coincident`. Menos de 2 pontos (aberta) ou de 3
+    (fechada) são `TooFewPoints`.
+  - Por pontos de controle: nós inteiros. Na aberta, presos (p + 1 zeros,
+    1, 2, …, n − p repetido p + 1 vezes). Na fechada, 0, 1, 2, … com os p
+    primeiros pontos repetidos no fim. Menos de grau + 1 pontos (na
+    fechada, distintos a mais de tol) são `TooFewPoints`. Todos a menos de
+    tol do primeiro são `Coincident`. Um grau fora de 1 a 5 é condição
+    prévia (`std::invalid_argument`), porque o `ConstructionError` não tem
+    código para ele e a opção Degree do comando (T19) já o limita.
+  - Os testes, com n de 2 a 50 pontos, na origem e em 1e6, nas escalas
+    1e-3 a 1e3: a curva passa pelos pontos nos parâmetros das cordas a 1e-10
+    relativo; o grau e os nós; a emenda C1 e C2 da fechada; os nós das
+    splines por pontos de controle de grau 1 a 5; e cada recusa.
 - [ ] **T17** Os comandos CIRCLE e ARC sobre a `DraftCommand`:
   - cada forma e opção da tabela do design §5.5;
   - os números e os pontos nos pedidos de número;

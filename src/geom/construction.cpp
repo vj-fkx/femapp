@@ -3,11 +3,16 @@
 #include <fem/geom/plane_frame.hpp>
 
 #include <Eigen/Geometry>
+#include <Eigen/SparseCore>
+#include <Eigen/SparseLU>
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <numbers>
+#include <span>
+#include <stdexcept>
 #include <utility>
+#include <vector>
 
 // Feature 016, T14 (design §5.1, §5.4; REQ-016-06, 07, 08): the circle and
 // the arc of the commands.
@@ -203,6 +208,101 @@ Constructed<InPlane> inPlane(const Vec3& from, const Vec3& to, const Vec3& norma
         return tl::unexpected(ConstructionError::Coincident);
     }
     return InPlane{.normal = n, .to = chord};
+}
+
+constexpr int kMaxSplineDegree = 5;
+constexpr int kFitDegree = 3;
+
+// The span k of the knots u with u_k <= t < u_{k+1} inside [u_p, u_{m-p}],
+// the last nonempty one at the end.
+std::size_t knotSpan(std::span<const double> u, int p, double t)
+{
+    const auto lo = static_cast<std::size_t>(p);
+    const std::size_t hi = u.size() - 1 - lo; // u_{m-p}
+    if (t >= u[hi]) {
+        std::size_t k = hi - 1;
+        while (k > lo && u[k] == u[k + 1]) {
+            --k;
+        }
+        return k;
+    }
+    const auto after = std::upper_bound(u.begin() + static_cast<std::ptrdiff_t>(lo),
+                                        u.begin() + static_cast<std::ptrdiff_t>(hi), t);
+    return std::max(lo, static_cast<std::size_t>(after - u.begin()) - 1);
+}
+
+// The p + 1 basis functions N_{k-p..k, p}(t) not zero on the span k
+// (Piegl and Tiller, A2.2).
+std::vector<double> basisFunctions(std::span<const double> u, std::size_t k, int p, double t)
+{
+    const auto q = static_cast<std::size_t>(p);
+    std::vector<double> n(q + 1, 0.0);
+    std::vector<double> left(q + 1, 0.0);
+    std::vector<double> right(q + 1, 0.0);
+    n[0] = 1.0;
+    for (std::size_t j = 1; j <= q; ++j) {
+        left[j] = t - u[k + 1 - j];
+        right[j] = u[k + j] - t;
+        double saved = 0.0;
+        for (std::size_t r = 0; r < j; ++r) {
+            const double temp = n[r] / (right[r + 1] + left[j - r]);
+            n[r] = saved + right[r + 1] * temp;
+            saved = left[j - r] * temp;
+        }
+        n[j] = saved;
+    }
+    return n;
+}
+
+// The control points P_0..P_{count-1} with sum_i N_{i,p}(params_k) P_{i mod
+// count} = points_k - origin, for the knots u: the interpolation system,
+// banded (open) or cyclic (closed). Empty when it is singular.
+using SparseMatrix = Eigen::SparseMatrix<double, Eigen::ColMajor, Eigen::Index>;
+
+std::vector<Vec3> interpolate(std::span<const Vec3> points, const Vec3& origin,
+                              std::span<const double> params, std::span<const double> u, int p)
+{
+    const auto count = static_cast<Eigen::Index>(points.size());
+    std::vector<Eigen::Triplet<double, Eigen::Index>> entries;
+    entries.reserve(points.size() * static_cast<std::size_t>(p + 1));
+    Eigen::MatrixX3d rhs(count, 3);
+    for (Eigen::Index row = 0; row < count; ++row) {
+        const double t = params[static_cast<std::size_t>(row)];
+        const std::size_t k = knotSpan(u, p, t);
+        const std::vector<double> n = basisFunctions(u, k, p, t);
+        for (std::size_t j = 0; j < n.size(); ++j) {
+            if (n[j] != 0.0) {
+                const auto column = static_cast<Eigen::Index>(k - static_cast<std::size_t>(p) + j);
+                entries.emplace_back(row, column % count, n[j]);
+            }
+        }
+        rhs.row(row) = (points[static_cast<std::size_t>(row)] - origin).transpose();
+    }
+    SparseMatrix matrix(count, count);
+    matrix.setFromTriplets(entries.begin(), entries.end()); // sums repeated entries
+    Eigen::SparseLU<SparseMatrix> solver;
+    solver.compute(matrix);
+    if (solver.info() != Eigen::Success) {
+        return {};
+    }
+    const Eigen::MatrixX3d solved = solver.solve(rhs);
+    std::vector<Vec3> out;
+    out.reserve(points.size());
+    for (Eigen::Index i = 0; i < count; ++i) {
+        out.emplace_back(origin + solved.row(i).transpose());
+    }
+    return out;
+}
+
+// The points projected onto the plane z of the first.
+std::vector<Vec3> onPlaneOfFirst(std::span<const Vec3> points)
+{
+    std::vector<Vec3> out;
+    out.reserve(points.size());
+    for (const Vec3& p : points) {
+        out.push_back(onPlaneOf(p, points.front()));
+    }
+    return out;
 }
 
 } // namespace
@@ -508,6 +608,136 @@ Constructed<double> threePointBulge(const Vec3& from, const Vec3& through, const
             const double magnitude = (u.norm() * v.norm() + u.dot(v)) / std::abs(cross);
             return cross < 0.0 ? magnitude : -magnitude;
         });
+}
+
+Constructed<SplineEntity> splineThroughPoints(std::span<const Vec3> fit, bool closed, double tol)
+{
+    const std::size_t least = closed ? 3 : 2;
+    if (fit.size() < least) {
+        return tl::unexpected(ConstructionError::TooFewPoints);
+    }
+    const std::vector<Vec3> q = onPlaneOfFirst(fit);
+    const std::size_t n = q.size();
+    // The chords, with the one back to the start when closed.
+    const std::size_t chords = closed ? n : n - 1;
+    std::vector<double> params(chords + 1, 0.0);
+    for (std::size_t k = 0; k < chords; ++k) {
+        const double chord = (q[(k + 1) % n] - q[k]).norm();
+        if (!(chord > tol)) {
+            return tl::unexpected(ConstructionError::Coincident);
+        }
+        params[k + 1] = params[k] + chord;
+    }
+    const double total = params.back();
+    for (double& t : params) {
+        t /= total;
+    }
+    params.back() = 1.0;
+
+    SplineEntity out;
+    out.fitPoints = q;
+    out.closed = closed;
+    if (!closed) {
+        // Piegl and Tiller A9.1: the knots average p parameters.
+        const int p = std::min(kFitDegree, static_cast<int>(n) - 1);
+        const auto q1 = static_cast<std::size_t>(p);
+        std::vector<double> u(n + q1 + 1, 0.0);
+        for (std::size_t j = 1; j + q1 < n; ++j) {
+            double sum = 0.0;
+            for (std::size_t i = j; i < j + q1; ++i) {
+                sum += params[i];
+            }
+            u[j + q1] = sum / static_cast<double>(p);
+        }
+        std::fill(u.end() - static_cast<std::ptrdiff_t>(q1 + 1), u.end(), 1.0);
+        std::vector<Vec3> points = interpolate(q, q.front(), params, u, p);
+        if (points.empty()) {
+            return tl::unexpected(ConstructionError::Coincident);
+        }
+        // The ends are the first and last points, exactly.
+        points.front() = q.front();
+        points.back() = q.back();
+        out.degree = p;
+        out.controlPoints = std::move(points);
+        out.knots = std::move(u);
+        return out;
+    }
+    // Periodic cubic: the knots u_{3+k} = t_k (k = 0..n), a turn before and
+    // after; n points and the first three again.
+    const int p = kFitDegree;
+    const auto q3 = static_cast<std::size_t>(p);
+    std::vector<double> u(n + 2 * q3 + 1, 0.0);
+    for (std::size_t k = 0; k <= n; ++k) {
+        u[q3 + k] = params[k];
+    }
+    for (std::size_t i = 1; i <= q3; ++i) {
+        u[q3 - i] = params[n - i] - 1.0;
+        u[q3 + n + i] = params[i] + 1.0;
+    }
+    std::vector<Vec3> points =
+        interpolate(q, q.front(), std::span<const double>(params).first(n), u, p);
+    if (points.empty()) {
+        return tl::unexpected(ConstructionError::Coincident);
+    }
+    for (std::size_t i = 0; i < q3; ++i) {
+        points.push_back(points[i]);
+    }
+    out.degree = p;
+    out.controlPoints = std::move(points);
+    out.knots = std::move(u);
+    return out;
+}
+
+Constructed<SplineEntity> splineControlPoints(std::span<const Vec3> cv, int degree, bool closed,
+                                              double tol)
+{
+    if (degree < 1 || degree > kMaxSplineDegree) {
+        throw std::invalid_argument("splineControlPoints: the degree must be 1 to 5");
+    }
+    const auto p = static_cast<std::size_t>(degree);
+    if (cv.size() < p + 1) {
+        return tl::unexpected(ConstructionError::TooFewPoints);
+    }
+    const std::vector<Vec3> points = onPlaneOfFirst(cv);
+    if (closed) {
+        // At least degree + 1 points apart from one another.
+        std::vector<Vec3> distinct;
+        for (const Vec3& x : points) {
+            const bool seen = std::ranges::any_of(
+                distinct, [&](const Vec3& y) { return !((x - y).norm() > tol); });
+            if (!seen) {
+                distinct.push_back(x);
+            }
+        }
+        if (distinct.size() < p + 1) {
+            return tl::unexpected(ConstructionError::TooFewPoints);
+        }
+    } else if (std::ranges::all_of(
+                   points, [&](const Vec3& x) { return !((x - points.front()).norm() > tol); })) {
+        return tl::unexpected(ConstructionError::Coincident);
+    }
+    SplineEntity out;
+    out.degree = degree;
+    out.closed = closed;
+    out.controlPoints = points;
+    const std::size_t n = points.size();
+    if (closed) {
+        // Periodic: the first p points again, the knots 0, 1, 2, ...
+        for (std::size_t i = 0; i < p; ++i) {
+            out.controlPoints.push_back(points[i]);
+        }
+        out.knots.resize(n + 2 * p + 1);
+        for (std::size_t i = 0; i < out.knots.size(); ++i) {
+            out.knots[i] = static_cast<double>(i);
+        }
+        return out;
+    }
+    // Clamped: p + 1 zeros, 1, 2, ..., n - p, p + 1 times.
+    out.knots.resize(n + p + 1);
+    for (std::size_t i = 0; i < out.knots.size(); ++i) {
+        out.knots[i] = static_cast<double>(std::clamp(i, p, n) - p);
+    }
+    return out;
 }
 
 } // namespace fem::geom
