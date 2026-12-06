@@ -10,8 +10,19 @@
 
 namespace fem::geom {
 
-// REQ-005-05
-enum class CommandName : std::uint8_t { Point, Line, Pline, Move, Copy, Erase, Undo, Redo };
+// REQ-005-05; REQ-016-07, 08 (the names and aliases of 016 come with T22).
+enum class CommandName : std::uint8_t {
+    Point,
+    Line,
+    Pline,
+    Move,
+    Copy,
+    Erase,
+    Undo,
+    Redo,
+    Circle,
+    Arc,
+};
 
 struct AbsolutePoint // x,y[,z]
 {

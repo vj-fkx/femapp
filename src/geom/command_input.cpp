@@ -137,8 +137,12 @@ std::optional<ParsedInput> parseInput(std::string_view text)
     if (const auto value = parseNumber(body)) {
         return Distance{.value = *value};
     }
-    const bool letters = std::ranges::all_of(
-        body, [](char c) { return std::isalpha(static_cast<unsigned char>(c)) != 0; });
+    // Letters, after digits if any (the options 3P and 2P of CIRCLE).
+    const std::size_t digits = body.find_first_not_of("0123456789");
+    const std::string_view word = body.substr(std::min(digits, body.size()));
+    const bool letters = !word.empty() && std::ranges::all_of(word, [](char c) {
+        return std::isalpha(static_cast<unsigned char>(c)) != 0;
+    });
     if (letters) {
         return Keyword{.text = upper(body)};
     }

@@ -373,6 +373,9 @@ std::unique_ptr<DraftCommand> makeCommand(CommandName name)
     case CommandName::Copy:
     case CommandName::Erase:
         return std::make_unique<SelectionCommand>(name);
+    case CommandName::Circle:
+    case CommandName::Arc:
+        return makeDrawCommand(name);
     case CommandName::Undo:
     case CommandName::Redo:
         break;

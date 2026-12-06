@@ -489,11 +489,59 @@ QString DraftingController::promptText() const
     case geom::PromptId::SecondPointOrEnter:
         text = tr("Specify the second point or Enter to finish");
         break;
+    case geom::PromptId::CenterPoint:
+        text = tr("Specify the center point");
+        break;
+    case geom::PromptId::Radius:
+        text = tr("Specify the radius");
+        break;
+    case geom::PromptId::Diameter:
+        text = tr("Specify the diameter");
+        break;
+    case geom::PromptId::FirstDiameterPoint:
+        text = tr("Specify the first end of the diameter");
+        break;
+    case geom::PromptId::SecondDiameterPoint:
+        text = tr("Specify the second end of the diameter");
+        break;
+    case geom::PromptId::FirstCirclePoint:
+        text = tr("Specify the first point on the circle");
+        break;
+    case geom::PromptId::SecondCirclePoint:
+        text = tr("Specify the second point on the circle");
+        break;
+    case geom::PromptId::ThirdCirclePoint:
+        text = tr("Specify the third point on the circle");
+        break;
+    case geom::PromptId::ArcStart:
+        text = tr("Specify the start point of the arc");
+        break;
+    case geom::PromptId::ArcSecond:
+        text = tr("Specify the second point of the arc");
+        break;
+    case geom::PromptId::ArcEnd:
+        text = tr("Specify the end point of the arc");
+        break;
+    case geom::PromptId::ArcCenter:
+        text = tr("Specify the center point of the arc");
+        break;
+    case geom::PromptId::IncludedAngle:
+        text = tr("Specify the included angle");
+        break;
+    case geom::PromptId::ChordLength:
+        text = tr("Specify the length of the chord");
+        break;
+    case geom::PromptId::ArcRadius:
+        text = tr("Specify the radius of the arc");
+        break;
+    case geom::PromptId::TangentDirection:
+        text = tr("Specify the tangent direction at the start point");
+        break;
     }
     if (!prompt.options.empty()) {
         QStringList options;
         for (const geom::OptionId option : prompt.options) {
-            options.append(option == geom::OptionId::Undo ? tr("Undo (U)") : tr("Close (C)"));
+            options.append(optionText(option));
         }
         text += QLatin1Char(' ') + tr("or [%1]").arg(options.join(QLatin1Char('/')));
     }
@@ -528,6 +576,55 @@ QString DraftingController::messageText(const geom::Message& message)
         return tr("%n copy(ies) created.", nullptr, message.count);
     case geom::MessageId::EntitiesErased:
         return tr("%n object(s) erased.", nullptr, message.count);
+    case geom::MessageId::CirclesCreated:
+        return tr("%n circle(s) created.", nullptr, message.count);
+    case geom::MessageId::ArcCreated:
+        return tr("Arc created.");
+    case geom::MessageId::ZeroLength:
+        return tr("The size is zero or too small.");
+    case geom::MessageId::Collinear:
+        return tr("The points are on a line.");
+    case geom::MessageId::Coincident:
+        return tr("Two points coincide.");
+    case geom::MessageId::BadRatio:
+        return tr("The value is out of range.");
+    case geom::MessageId::TooFewPoints:
+        return tr("Too few points.");
+    case geom::MessageId::OutOfPlane:
+        return tr("The point is out of the plane.");
+    case geom::MessageId::BadSides:
+        return tr("The number of sides must be 3 to 1024.");
+    case geom::MessageId::BadAngle:
+        return tr("The angle makes no arc.");
+    }
+    return {};
+}
+
+QString DraftingController::optionText(geom::OptionId option)
+{
+    switch (option) {
+    case geom::OptionId::Undo:
+        return tr("Undo (U)");
+    case geom::OptionId::Close:
+        return tr("Close (C)");
+    case geom::OptionId::Diameter:
+        return tr("Diameter (D)");
+    case geom::OptionId::TwoPoint:
+        return tr("2P");
+    case geom::OptionId::ThreePoint:
+        return tr("3P");
+    case geom::OptionId::Center:
+        return tr("Center (C)");
+    case geom::OptionId::End:
+        return tr("End (E)");
+    case geom::OptionId::Angle:
+        return tr("Angle (A)");
+    case geom::OptionId::Length:
+        return tr("chord Length (L)");
+    case geom::OptionId::Radius:
+        return tr("Radius (R)");
+    case geom::OptionId::Direction:
+        return tr("Direction (D)");
     }
     return {};
 }

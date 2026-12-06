@@ -24,10 +24,40 @@ enum class PromptId : std::uint8_t {
     BasePoint,          // MOVE, COPY
     SecondPoint,        // MOVE
     SecondPointOrEnter, // COPY
+    // CIRCLE (REQ-016-07)
+    CenterPoint,
+    Radius,
+    Diameter,
+    FirstDiameterPoint,
+    SecondDiameterPoint,
+    FirstCirclePoint,
+    SecondCirclePoint,
+    ThirdCirclePoint,
+    // ARC (REQ-016-08)
+    ArcStart,
+    ArcSecond,
+    ArcEnd,
+    ArcCenter,
+    IncludedAngle,
+    ChordLength,
+    ArcRadius,
+    TangentDirection,
 };
 
 // Options of a prompt, typed by their letter (REQ-005-16, 17).
-enum class OptionId : std::uint8_t { Undo, Close }; // "U", "C"
+enum class OptionId : std::uint8_t {
+    Undo,       // U
+    Close,      // C
+    Diameter,   // D (CIRCLE)
+    TwoPoint,   // 2P (CIRCLE)
+    ThreePoint, // 3P (CIRCLE)
+    Center,     // C (ARC)
+    End,        // E (ARC)
+    Angle,      // A (ARC)
+    Length,     // L (ARC: the chord)
+    Radius,     // R (ARC)
+    Direction,  // D (ARC)
+};
 
 // Messages for the history (REQ-005-08 and the results of the commands).
 enum class MessageId : std::uint8_t {
@@ -42,6 +72,17 @@ enum class MessageId : std::uint8_t {
     EntitiesMoved,
     EntitiesCopied,
     EntitiesErased,
+    CirclesCreated,
+    ArcCreated,
+    // A construction refused (REQ-016-06), one per ConstructionError.
+    ZeroLength,
+    Collinear,
+    Coincident,
+    BadRatio,
+    TooFewPoints,
+    OutOfPlane,
+    BadSides,
+    BadAngle,
 };
 
 struct Prompt

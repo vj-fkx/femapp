@@ -6,6 +6,7 @@
 // what a command changed into one undo step.
 
 #include <fem/geom/commands.hpp>
+#include <fem/geom/construction.hpp>
 
 #include <cstdint>
 #include <memory>
@@ -57,6 +58,9 @@ public:
     [[nodiscard]] virtual Outcome option(OptionId option, Context& context);
 
     [[nodiscard]] virtual Outcome feedPoint(const Vec3& point, Context& context) = 0;
+    // A number typed while inputKind() is Number or Angle (degrees, design
+    // 016 §5.5). By default it is not taken (InvalidInput).
+    [[nodiscard]] virtual Outcome feedNumber(double value, Context& context);
     // The objects selected so far, while "Select objects" is asked; each
     // id once and in the drawing.
     virtual void feedSelection(std::span<const EntityId> ids);
@@ -72,5 +76,10 @@ public:
 
 // The command `name`, never UNDO or REDO (the application does those).
 [[nodiscard]] std::unique_ptr<DraftCommand> makeCommand(CommandName name);
+// The drawing commands of feature 016 (draw_commands.cpp): CIRCLE, ARC.
+[[nodiscard]] std::unique_ptr<DraftCommand> makeDrawCommand(CommandName name);
+
+// REQ-016-06: the message of a refused construction.
+[[nodiscard]] MessageId messageFor(ConstructionError error) noexcept;
 
 } // namespace fem::geom::detail

@@ -30,6 +30,12 @@ Outcome DraftCommand::option(OptionId /*option*/, Context& /*context*/)
 void DraftCommand::feedSelection(std::span<const EntityId> /*ids*/)
 {}
 
+Outcome DraftCommand::feedNumber(double /*value*/, Context& context)
+{
+    context.message(MessageId::InvalidInput);
+    return Outcome::Continue;
+}
+
 Outcome DraftCommand::enter(Context& /*context*/)
 {
     return Outcome::Finished;
@@ -169,6 +175,16 @@ void CommandSession::feedText(std::string_view text, const Vec3& cursorDirection
         m_messages.push_back(
             {.id = isActive() ? MessageId::InvalidInput : MessageId::UnknownCommand, .count = 0});
         return;
+    }
+    // A number at a number or angle prompt is the value, not a distance
+    // along the cursor (design 016 §5.5).
+    if (const auto* number = std::get_if<Distance>(&*input)) {
+        const InputKind kind = inputKind();
+        if (m_running && (kind == InputKind::Number || kind == InputKind::Angle)) {
+            SessionContext context(*this);
+            settle(m_running->feedNumber(number->value, context) == detail::Outcome::Finished);
+            return;
+        }
     }
     if (!wantsPoint()) {
         m_messages.push_back({.id = MessageId::InvalidInput, .count = 0});

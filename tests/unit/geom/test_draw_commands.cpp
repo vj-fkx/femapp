@@ -1,0 +1,493 @@
+#include <fem/geom/commands.hpp>
+#include <fem/geom/curve.hpp>
+#include <fem/geom/drawing.hpp>
+#include <fem/geom/plane_frame.hpp>
+
+#include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
+
+#include <algorithm>
+#include <cmath>
+#include <numbers>
+#include <optional>
+#include <string_view>
+#include <utility>
+#include <variant>
+#include <vector>
+
+// Feature 016, T17 (design §5.5; REQ-016-06, 07, 08, 14): the CIRCLE and
+// ARC commands through the session: each form and option, numbers and
+// points at the number prompts, the refusals, the preview and one undo step.
+
+namespace {
+
+using fem::geom::ArcEntity;
+using fem::geom::CircleEntity;
+using fem::geom::CommandName;
+using fem::geom::CommandSession;
+using fem::geom::Drawing;
+using fem::geom::Entity;
+using fem::geom::InputKind;
+using fem::geom::MessageId;
+using fem::geom::OptionId;
+using fem::geom::PromptId;
+using fem::geom::Vec3;
+
+constexpr double kPi = std::numbers::pi;
+constexpr double kClose = 1e-12;
+
+bool near(const Vec3& a, const Vec3& b, double scale = 1.0)
+{
+    return (a - b).norm() <= kClose * scale;
+}
+
+bool near(double a, double b, double scale = 1.0)
+{
+    return std::abs(a - b) <= kClose * scale;
+}
+
+Vec3 arcPoint(const ArcEntity& arc, double angle)
+{
+    const auto frame = fem::geom::planeFrame(arc.normal);
+    return arc.center + arc.radius * (std::cos(angle) * frame.x + std::sin(angle) * frame.y);
+}
+
+double sweepOf(const ArcEntity& arc)
+{
+    return fem::geom::arcSweep(arc.startAngle, arc.endAngle);
+}
+
+// A session on its own drawing, with what came out of the last calls.
+struct Run
+{
+    Drawing drawing;
+    CommandSession session{drawing};
+    std::vector<fem::geom::Message> messages;
+    std::size_t edits = 0;
+
+    void start(CommandName name)
+    {
+        session.start(name);
+        drain();
+    }
+    void text(std::string_view line)
+    {
+        session.feedText(line);
+        drain();
+    }
+    void point(const Vec3& p)
+    {
+        session.feedPoint(p);
+        drain();
+    }
+    void drain()
+    {
+        for (const auto& m : session.takeMessages()) {
+            messages.push_back(m);
+        }
+        edits += session.takeFinishedEdits().size();
+    }
+    [[nodiscard]] bool said(MessageId id) const
+    {
+        return std::ranges::any_of(messages, [id](const auto& m) { return m.id == id; });
+    }
+    [[nodiscard]] PromptId prompt() const { return session.prompt().id; }
+    [[nodiscard]] std::vector<OptionId> options() const { return session.prompt().options; }
+
+    // The only entity of the drawing, of that shape.
+    template <typename Shape>
+    [[nodiscard]] const Shape& only() const
+    {
+        REQUIRE(drawing.entities().size() == 1);
+        const auto* shape = std::get_if<Shape>(&drawing.entities().front().shape);
+        REQUIRE(shape != nullptr);
+        return *shape;
+    }
+};
+
+} // namespace
+
+TEST_CASE("CIRCLE by center and a typed radius", "[geom][draw_commands]")
+{
+    Run run;
+    run.start(CommandName::Circle);
+    CHECK(run.prompt() == PromptId::CenterPoint);
+    CHECK(run.options() == std::vector{OptionId::ThreePoint, OptionId::TwoPoint});
+    CHECK(run.session.inputKind() == InputKind::Point);
+
+    run.point({1.0, 2.0, 3.0});
+    CHECK(run.prompt() == PromptId::Radius);
+    CHECK(run.options() == std::vector{OptionId::Diameter});
+    CHECK(run.session.inputKind() == InputKind::Number);
+    CHECK(run.session.referencePoint() == Vec3(1.0, 2.0, 3.0));
+
+    run.text("2.5");
+    const auto& circle = run.only<CircleEntity>();
+    CHECK(circle.center == Vec3(1.0, 2.0, 3.0));
+    CHECK(circle.radius == 2.5);
+    CHECK(circle.normal == Vec3::UnitZ());
+    CHECK(run.said(MessageId::CirclesCreated));
+    CHECK_FALSE(run.session.isActive());
+    CHECK(run.edits == 1);
+}
+
+TEST_CASE("CIRCLE takes a point at the radius prompt as its distance in the plane",
+          "[geom][draw_commands]")
+{
+    Run run;
+    run.start(CommandName::Circle);
+    run.point({1.0, 1.0, 0.0});
+    run.point({4.0, 5.0, 7.0});
+    const auto& circle = run.only<CircleEntity>();
+    CHECK(near(circle.radius, 5.0));
+    CHECK(circle.center.z() == 0.0);
+}
+
+TEST_CASE("CIRCLE Diameter halves the value, typed or picked", "[geom][draw_commands]")
+{
+    Run run;
+    run.start(CommandName::Circle);
+    run.point(Vec3::Zero());
+    run.text("d");
+    CHECK(run.prompt() == PromptId::Diameter);
+    CHECK(run.session.inputKind() == InputKind::Number);
+    SECTION("typed")
+    {
+        run.text("6");
+        CHECK(run.only<CircleEntity>().radius == 3.0);
+    }
+    SECTION("picked")
+    {
+        run.point({0.0, 8.0, 0.0});
+        CHECK(near(run.only<CircleEntity>().radius, 4.0));
+    }
+}
+
+TEST_CASE("CIRCLE 3P passes through three points, in their plane", "[geom][draw_commands]")
+{
+    Run run;
+    run.start(CommandName::Circle);
+    run.text("3p");
+    CHECK(run.prompt() == PromptId::FirstCirclePoint);
+    run.point({1.0, 0.0, 0.0});
+    CHECK(run.prompt() == PromptId::SecondCirclePoint);
+    CHECK(run.session.inputKind() == InputKind::PointFromPrevious);
+    run.point({0.0, 1.0, 1.0});
+    CHECK(run.prompt() == PromptId::ThirdCirclePoint);
+    CHECK(run.session.referencePoint() == Vec3(0.0, 1.0, 1.0));
+    run.point({-1.0, 0.0, 0.0});
+    const auto& circle = run.only<CircleEntity>();
+    for (const Vec3& p : {Vec3(1.0, 0.0, 0.0), Vec3(0.0, 1.0, 1.0), Vec3(-1.0, 0.0, 0.0)}) {
+        CHECK(near((p - circle.center).norm(), circle.radius));
+    }
+    CHECK(circle.normal.z() > 0.0);
+    CHECK(near(circle.normal, Vec3(0.0, -1.0, 1.0).normalized()));
+    CHECK(run.edits == 1);
+}
+
+TEST_CASE("CIRCLE 2P is the circle of a diameter", "[geom][draw_commands]")
+{
+    Run run;
+    run.start(CommandName::Circle);
+    run.text("2P");
+    CHECK(run.prompt() == PromptId::FirstDiameterPoint);
+    run.point({0.0, 0.0, 0.0});
+    CHECK(run.prompt() == PromptId::SecondDiameterPoint);
+    run.text("@4,0");
+    const auto& circle = run.only<CircleEntity>();
+    CHECK(near(circle.center, Vec3(2.0, 0.0, 0.0)));
+    CHECK(near(circle.radius, 2.0));
+}
+
+TEST_CASE("CIRCLE refuses a degenerate input and stays at the same prompt", "[geom][draw_commands]")
+{
+    Run run;
+    run.start(CommandName::Circle);
+    SECTION("a zero radius, then a good one")
+    {
+        run.point(Vec3::Zero());
+        run.text("0");
+        CHECK(run.said(MessageId::ZeroLength));
+        CHECK(run.prompt() == PromptId::Radius);
+        CHECK(run.drawing.entities().empty());
+        run.text("-2");
+        CHECK(run.prompt() == PromptId::Radius);
+        run.text("2");
+        CHECK(run.only<CircleEntity>().radius == 2.0);
+        CHECK(run.edits == 1);
+    }
+    SECTION("three points on a line")
+    {
+        run.text("3P");
+        run.point({0.0, 0.0, 0.0});
+        run.point({1.0, 1.0, 0.0});
+        run.point({2.0, 2.0, 0.0});
+        CHECK(run.said(MessageId::Collinear));
+        CHECK(run.prompt() == PromptId::ThirdCirclePoint);
+        CHECK(run.drawing.entities().empty());
+    }
+    SECTION("a word that is not an option")
+    {
+        run.point(Vec3::Zero());
+        run.text("3P");
+        CHECK(run.said(MessageId::InvalidInput));
+        CHECK(run.prompt() == PromptId::Radius);
+    }
+    SECTION("Esc leaves nothing")
+    {
+        run.point(Vec3::Zero());
+        run.session.cancel();
+        run.drain();
+        CHECK_FALSE(run.session.isActive());
+        CHECK(run.drawing.entities().empty());
+        CHECK(run.edits == 0);
+    }
+}
+
+TEST_CASE("CIRCLE previews the circle with the cursor as the next input", "[geom][draw_commands]")
+{
+    Run run;
+    run.start(CommandName::Circle);
+    CHECK(run.session.preview(Vec3(3.0, 4.0, 0.0)).ghosts.empty());
+    run.point(Vec3::Zero());
+
+    const auto preview = run.session.preview(Vec3(3.0, 4.0, 0.0));
+    REQUIRE(preview.ghosts.size() == 1);
+    const auto* circle = std::get_if<CircleEntity>(&preview.ghosts.front().shape);
+    REQUIRE(circle != nullptr);
+    CHECK(near(circle->radius, 5.0));
+    CHECK(preview.rubberBand.value_or(std::pair{Vec3::Ones(), Vec3::Ones()}).first ==
+          Vec3::Zero());
+    CHECK(run.session.preview(std::nullopt).ghosts.empty());
+    // The cursor on the center makes no circle: nothing is shown.
+    CHECK(run.session.preview(Vec3::Zero()).ghosts.empty());
+
+    run.session.cancel();
+    run.start(CommandName::Circle);
+    run.text("3P");
+    run.point({0.0, 0.0, 0.0});
+    run.point({1.0, 0.0, 0.0});
+    CHECK(run.session.preview(Vec3(2.0, 0.0, 0.0)).ghosts.empty());
+    CHECK(run.session.preview(Vec3(0.5, 0.5, 0.0)).ghosts.size() == 1);
+    CHECK(run.drawing.entities().empty());
+}
+
+TEST_CASE("ARC by three points", "[geom][draw_commands]")
+{
+    Run run;
+    run.start(CommandName::Arc);
+    CHECK(run.prompt() == PromptId::ArcStart);
+    CHECK(run.options() == std::vector{OptionId::Center});
+    run.point({1.0, 0.0, 0.0});
+    CHECK(run.prompt() == PromptId::ArcSecond);
+    CHECK(run.options() == std::vector{OptionId::Center, OptionId::End});
+    run.point(Vec3(1.0, 1.0, 0.0).normalized());
+    CHECK(run.prompt() == PromptId::ArcEnd);
+    // Clockwise is kept counterclockwise, the ends swapped.
+    const auto preview = run.session.preview(Vec3(0.0, -1.0, 0.0));
+    CHECK(preview.ghosts.size() == 1);
+    run.point({0.0, 1.0, 0.0});
+    const auto& arc = run.only<ArcEntity>();
+    CHECK(near(arc.center, Vec3::Zero()));
+    CHECK(near(arc.radius, 1.0));
+    CHECK(near(arc.startAngle, 0.0));
+    CHECK(near(arc.endAngle, kPi / 2.0));
+    CHECK(run.said(MessageId::ArcCreated));
+    CHECK(run.edits == 1);
+}
+
+TEST_CASE("ARC start, center and end, angle or chord length", "[geom][draw_commands]")
+{
+    Run run;
+    run.start(CommandName::Arc);
+    run.point({2.0, 0.0, 0.0});
+    run.text("c");
+    CHECK(run.prompt() == PromptId::ArcCenter);
+    run.point(Vec3::Zero());
+    CHECK(run.prompt() == PromptId::ArcEnd);
+    CHECK(run.options() == std::vector{OptionId::Angle, OptionId::Length});
+    CHECK(run.session.referencePoint() == Vec3::Zero());
+
+    SECTION("end")
+    {
+        run.point({0.0, -5.0, 0.0});
+        const auto& arc = run.only<ArcEntity>();
+        CHECK(near(arcPoint(arc, arc.startAngle), Vec3(2.0, 0.0, 0.0)));
+        CHECK(near(sweepOf(arc), 1.5 * kPi));
+    }
+    SECTION("typed angle, clockwise when negative")
+    {
+        run.text("A");
+        CHECK(run.prompt() == PromptId::IncludedAngle);
+        CHECK(run.session.inputKind() == InputKind::Angle);
+        run.text("-90");
+        const auto& arc = run.only<ArcEntity>();
+        CHECK(near(arcPoint(arc, arc.startAngle), Vec3(0.0, -2.0, 0.0)));
+        CHECK(near(arcPoint(arc, arc.endAngle), Vec3(2.0, 0.0, 0.0)));
+    }
+    SECTION("picked angle: the arc ends on the ray of the point")
+    {
+        run.text("a");
+        run.point({-3.0, 3.0, 0.0});
+        const auto& arc = run.only<ArcEntity>();
+        CHECK(near(sweepOf(arc), 0.75 * kPi));
+        CHECK(near(arcPoint(arc, arc.endAngle), Vec3(-1.0, 1.0, 0.0) * std::numbers::sqrt2));
+    }
+    SECTION("chord length, the major arc when negative")
+    {
+        run.text("L");
+        CHECK(run.prompt() == PromptId::ChordLength);
+        CHECK(run.session.inputKind() == InputKind::Number);
+        CHECK(run.session.referencePoint() == Vec3(2.0, 0.0, 0.0));
+        run.text("-4");
+        const auto& arc = run.only<ArcEntity>();
+        CHECK(near(sweepOf(arc), kPi));
+    }
+    SECTION("a chord longer than the diameter is refused")
+    {
+        run.text("L");
+        run.text("5");
+        CHECK(run.said(MessageId::BadRatio));
+        CHECK(run.prompt() == PromptId::ChordLength);
+        run.point({2.0, 2.0, 0.0}); // a chord of 2: a sixth of the turn
+        CHECK(near(sweepOf(run.only<ArcEntity>()), kPi / 3.0));
+    }
+}
+
+TEST_CASE("ARC center, start and end", "[geom][draw_commands]")
+{
+    Run run;
+    run.start(CommandName::Arc);
+    run.text("C");
+    CHECK(run.prompt() == PromptId::ArcCenter);
+    CHECK(run.session.inputKind() == InputKind::Point);
+    run.point({1.0, 1.0, 0.0});
+    CHECK(run.prompt() == PromptId::ArcStart);
+    CHECK(run.options().empty());
+    run.point({2.0, 1.0, 0.0});
+    CHECK(run.prompt() == PromptId::ArcEnd);
+    run.point({1.0, 3.0, 0.0});
+    const auto& arc = run.only<ArcEntity>();
+    CHECK(near(arc.center, Vec3(1.0, 1.0, 0.0)));
+    CHECK(near(arc.radius, 1.0));
+    CHECK(near(sweepOf(arc), kPi / 2.0));
+}
+
+TEST_CASE("ARC start, end, then center, angle, direction or radius", "[geom][draw_commands]")
+{
+    Run run;
+    run.start(CommandName::Arc);
+    run.point({0.0, 0.0, 0.0});
+    run.text("E");
+    CHECK(run.prompt() == PromptId::ArcEnd);
+    run.point({2.0, 0.0, 0.0});
+    CHECK(run.prompt() == PromptId::ArcCenter);
+    CHECK(run.options() == std::vector{OptionId::Angle, OptionId::Direction, OptionId::Radius});
+
+    SECTION("center")
+    {
+        run.point({1.0, 0.0, 0.0});
+        const auto& arc = run.only<ArcEntity>();
+        CHECK(near(arc.center, Vec3(1.0, 0.0, 0.0)));
+        CHECK(near(sweepOf(arc), kPi));
+        CHECK(near(arcPoint(arc, arc.startAngle), Vec3::Zero()));
+    }
+    SECTION("angle")
+    {
+        run.text("A");
+        CHECK(run.prompt() == PromptId::IncludedAngle);
+        run.text("90");
+        const auto& arc = run.only<ArcEntity>();
+        CHECK(near(arc.center, Vec3(1.0, 1.0, 0.0)));
+        CHECK(near(sweepOf(arc), kPi / 2.0));
+    }
+    SECTION("direction, typed and picked")
+    {
+        run.text("d");
+        CHECK(run.prompt() == PromptId::TangentDirection);
+        CHECK(run.session.inputKind() == InputKind::Angle);
+        CHECK(run.session.referencePoint() == Vec3::Zero());
+        const bool typed = GENERATE(true, false);
+        if (typed) {
+            run.text("90");
+        } else {
+            run.point({0.0, 7.0, 0.0});
+        }
+        // Up from the start, to the end on the right: clockwise, the half
+        // circle about (1, 0).
+        const auto& arc = run.only<ArcEntity>();
+        CHECK(near(arc.center, Vec3(1.0, 0.0, 0.0)));
+        CHECK(near(arcPoint(arc, arc.startAngle), Vec3(2.0, 0.0, 0.0)));
+    }
+    SECTION("radius, the major arc when negative")
+    {
+        run.text("R");
+        CHECK(run.prompt() == PromptId::ArcRadius);
+        CHECK(run.session.inputKind() == InputKind::Number);
+        run.text("-1.4142135623730951");
+        const auto& arc = run.only<ArcEntity>();
+        CHECK(near(arc.center, Vec3(1.0, -1.0, 0.0), 1e4));
+        CHECK(near(sweepOf(arc), 1.5 * kPi, 1e4));
+    }
+    SECTION("a radius below half the chord is refused")
+    {
+        run.text("R");
+        run.text("0.5");
+        CHECK(run.said(MessageId::BadRatio));
+        CHECK(run.prompt() == PromptId::ArcRadius);
+        CHECK(run.drawing.entities().empty());
+    }
+    SECTION("the preview follows the cursor as the center")
+    {
+        const auto preview = run.session.preview(Vec3(1.0, -3.0, 0.0));
+        REQUIRE(preview.ghosts.size() == 1);
+        const auto* arc = std::get_if<ArcEntity>(&preview.ghosts.front().shape);
+        REQUIRE(arc != nullptr);
+        CHECK(near(arc->center, Vec3(1.0, -3.0, 0.0)));
+        CHECK(run.drawing.entities().empty());
+    }
+}
+
+TEST_CASE("ARC refuses coincident points and stays", "[geom][draw_commands]")
+{
+    Run run;
+    run.start(CommandName::Arc);
+    run.point({1.0, 1.0, 0.0});
+    run.point({2.0, 2.0, 0.0});
+    run.point({3.0, 3.0, 0.0});
+    CHECK(run.said(MessageId::Collinear));
+    CHECK(run.prompt() == PromptId::ArcEnd);
+    run.point({1.0, 1.0, 0.0});
+    CHECK(run.said(MessageId::Coincident));
+    run.point({3.0, 1.0, 0.0});
+    CHECK(std::holds_alternative<ArcEntity>(run.drawing.entities().front().shape));
+    CHECK(run.edits == 1);
+}
+
+TEST_CASE("A number at a point prompt is still a direct distance", "[geom][draw_commands]")
+{
+    Run run;
+    run.start(CommandName::Arc);
+    run.point({1.0, 0.0, 0.0});
+    run.session.feedText("2", Vec3::UnitY());
+    run.drain();
+    CHECK(run.prompt() == PromptId::ArcEnd);
+    CHECK(run.session.referencePoint() == Vec3(1.0, 2.0, 0.0));
+}
+
+TEST_CASE("Each CIRCLE and ARC is one undo step", "[geom][draw_commands]")
+{
+    Run run;
+    run.start(CommandName::Circle);
+    run.point(Vec3::Zero());
+    run.text("1");
+    run.start(CommandName::Arc);
+    run.point({0.0, 0.0, 0.0});
+    run.point({1.0, 1.0, 0.0});
+    run.point({2.0, 0.0, 0.0});
+    CHECK(run.drawing.entities().size() == 2);
+    CHECK(run.edits == 2);
+    // Enter repeats ARC.
+    run.text("");
+    CHECK(run.session.activeCommand() == CommandName::Arc);
+}

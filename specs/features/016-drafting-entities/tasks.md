@@ -554,7 +554,7 @@ Regras:
     1e-3 a 1e3: a curva passa pelos pontos nos parâmetros das cordas a 1e-10
     relativo; o grau e os nós; a emenda C1 e C2 da fechada; os nós das
     splines por pontos de controle de grau 1 a 5; e cada recusa.
-- [ ] **T17** Os comandos CIRCLE e ARC sobre a `DraftCommand`:
+- [x] **T17** Os comandos CIRCLE e ARC sobre a `DraftCommand`:
   - cada forma e opção da tabela do design §5.5;
   - os números e os pontos nos pedidos de número;
   - a pré-visualização;
@@ -565,6 +565,41 @@ Regras:
 
   Arquivos: `src/geom/draw_commands.cpp`, `src/geom/include/fem/geom/commands.hpp`,
   `tests/unit/geom/test_draw_commands.cpp`. Cobre: 06, 07, 08, 14.
+
+  Feito em 2026-12-06:
+  - `draw_commands.cpp` tem uma base `DrawCommand`: cada passo pede um
+    ponto, um número ou um ângulo. Um ponto num passo de número dá a
+    distância ao ponto de referência no plano XY; num passo de ângulo, o
+    ângulo polar a partir dele, em graus. O passo que completa a entidade a
+    cria, ou escreve a mensagem da recusa e fica no mesmo passo. A
+    pré-visualização é essa mesma construção com o cursor como entrada; sem
+    entidade quando a construção é recusada.
+  - A `DraftCommand` ganhou `feedNumber`. O `CommandSession` manda um
+    número digitado para ela quando o `inputKind()` é Number ou Angle; nos
+    pedidos de ponto, o número continua sendo a distância direta.
+  - CIRCLE: centro → raio [Diameter]; 3P; 2P. ARC: três pontos;
+    início, Center, fim [Angle/Length]; Center, início, fim; início, End,
+    centro [Angle/Direction/Radius]. As opções aceitam a letra e a palavra
+    (C, CE, CENTER…).
+  - O ângulo incluído depois do centro, dado por um ponto, vai do raio do
+    início ao raio do ponto, anti-horário em [0, 360), para o arco terminar
+    no raio do cursor. Os outros ângulos por ponto são o polar a partir do
+    ponto de referência. A direção digitada vira uma tangente do tamanho
+    da corda, para a tolerância não a recusar.
+  - Fora dos arquivos listados, porque os enums novos exigem:
+    `CommandName` ganhou Circle e Arc (os nomes e atalhos digitados seguem
+    na T22). O `parseInput` aceita dígitos seguidos de letras como palavra
+    (3P, 2P); "l1" continua inválido. O `drafting_controller` ganhou os
+    textos `tr()` dos pedidos, opções (agora um `optionText` por opção) e
+    mensagens novos, porque o `switch` sem `default` quebraria o `-Wswitch`
+    da CI. O resto da T33 (o teste dos textos, F10, os modos) continua lá.
+  - `MessageId` ganhou CirclesCreated, ArcCreated e uma mensagem por
+    `ConstructionError`, com `messageFor` em `detail`.
+  - Os testes cobrem cada forma e opção, números e pontos nos pedidos de
+    número, as recusas (no mesmo passo, sem entidade), Esc, a
+    pré-visualização (e a falta dela numa construção recusada), a distância
+    direta num pedido de ponto e um passo de desfazer por comando. Os
+    testes de comandos e de entrada da 005 passam sem mudança.
 - [ ] **T18** Os comandos ELLIPSE, RECTANG e POLYGON, com as mesmas
   verificações da T17.
 

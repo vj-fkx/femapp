@@ -102,6 +102,7 @@ private:
     void updatePreview();
     [[nodiscard]] QString promptText() const;
     [[nodiscard]] static QString messageText(const geom::Message& message);
+    [[nodiscard]] static QString optionText(geom::OptionId option);
     // Feature 009: the MESH command.
     void startMeshPrompt();
     void cancelMeshPrompt();
