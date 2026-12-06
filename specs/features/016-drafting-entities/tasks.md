@@ -852,7 +852,7 @@ Regras:
     pés na elipse e na spline contra o `closestPoint`, e os casos sem
     resposta: o pé fora da reta, de dentro do círculo, o ponto fora do arco
     e sem ponto anterior.
-- [ ] **T26** O rastreamento polar:
+- [x] **T26** O rastreamento polar:
   - a captura pela abertura e o ângulo e a distância no `ResolvedPoint`;
   - o snap a objetos antes dele, e a grade ignorada;
   - `setOrtho` e `setPolar` exclusivos.
@@ -862,6 +862,22 @@ Regras:
   Arquivos: `src/geom/include/fem/geom/point_resolver.hpp`,
   `src/geom/point_resolver.cpp`, `tests/unit/geom/test_point_resolver.cpp`.
   Cobre: 18, 19.
+
+  Feito em 2026-12-06:
+  - `DraftingSettings` ganhou `polar`, `polarIncrementDeg` (90 por padrão),
+    `setOrtho` e `setPolar`: ligar um desliga o outro, e desligar um não
+    liga o outro. O `ResolvedPoint` ganhou `polar` (`PolarTrack`, com o
+    ângulo em [0, 360) e a distância).
+  - O polar só age sem snap a objetos, com ponto anterior e com o cursor
+    fora dele. O cursor vai ao plano horizontal do ponto anterior; o
+    múltiplo mais próximo da direção dá o raio; o ponto é o pé do cursor no
+    raio, se esse pé estiver à frente do ponto anterior e, na tela, a até a
+    abertura do cursor. Assim preso, a grade não se aplica.
+  - A distância digitada segue o polar sem código novo: o `app` passa a
+    direção do ponto resolvido ao `feedText`, e o teste confere o
+    `resolvePoint` com essa direção.
+  - O `app` ainda põe `ortho` direto; F10, o botão e o uso de `setOrtho` e
+    `setPolar` ficam para a T33.
 - [ ] **T27** [P] A `DynamicInput`:
   - as caixas por `InputKind`, as letras como texto e o Tab com as
     travas;

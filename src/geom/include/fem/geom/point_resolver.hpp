@@ -36,7 +36,23 @@ struct DraftingSettings
     bool gridSnap = false; // F9
     double gridStep = 1.0;
     bool ortho = false; // F8
+    // REQ-016-18: polar tracking (F10), at the multiples of the increment.
+    bool polar = false;
+    double polarIncrementDeg = 90.0;
     double aperturePx = 10.0;
+
+    // REQ-016-19: ortho and polar tracking exclude each other; turning one
+    // on turns the other off.
+    void setOrtho(bool on) noexcept
+    {
+        ortho = on;
+        polar = polar && !on;
+    }
+    void setPolar(bool on) noexcept
+    {
+        polar = on;
+        ortho = ortho && !on;
+    }
 
     [[nodiscard]] bool isOn(SnapMode mode) const noexcept
     {
@@ -56,10 +72,20 @@ struct ScreenView
     Eigen::Vector2d cursor = Eigen::Vector2d::Zero(); // pixels, y down
 };
 
+// REQ-016-18: where polar tracking caught the cursor, from the last point:
+// the angle in degrees in [0, 360), counterclockwise from +X in the plane
+// of the last point, and the distance along it.
+struct PolarTrack
+{
+    double angleDeg = 0.0;
+    double distance = 0.0;
+};
+
 struct ResolvedPoint
 {
     Vec3 point = Vec3::Zero();
-    std::optional<SnapMode> snap; // set when an object snap was taken
+    std::optional<SnapMode> snap;    // set when an object snap was taken
+    std::optional<PolarTrack> polar; // set when polar tracking caught it
 };
 
 // REQ-005-14, 19, 22, 23: the point a click would give.
@@ -67,9 +93,10 @@ class PointResolver
 {
 public:
     // Object snap first, on the entities of visible layers (REQ-016-25);
-    // else the cursor on the plane z = 0 (z of `last` with ortho on), rounded
-    // to the grid, constrained by ortho. std::nullopt when there is neither a
-    // snap nor a plane point.
+    // else the cursor on the plane z = 0 (z of `last` with ortho or polar
+    // tracking on); caught by polar tracking (REQ-016-18, 19, without the
+    // grid), or else rounded to the grid and constrained by ortho.
+    // std::nullopt when there is neither a snap nor a plane point.
     [[nodiscard]] std::optional<ResolvedPoint> resolve(const Drawing& drawing,
                                                        const ScreenView& view,
                                                        const DraftingSettings& settings,

@@ -8,6 +8,7 @@
 #include <cstddef>
 #include <limits>
 #include <memory>
+#include <numbers>
 #include <utility>
 
 namespace fem::geom {
@@ -145,7 +146,7 @@ struct Best
             (d <= distancePx + kTiePx && point->snap && rank(mode) < rank(*point->snap));
         if (better) {
             distancePx = d;
-            point = ResolvedPoint{.point = p, .snap = mode};
+            point = ResolvedPoint{.point = p, .snap = mode, .polar = std::nullopt};
         }
     }
 };
@@ -524,8 +525,9 @@ std::optional<ResolvedPoint> PointResolver::resolve(const Drawing& drawing, cons
         }
     }
 
-    // 2. The plane z = 0, or the height of the last point with ortho on.
-    const double z = settings.ortho && last ? last->z() : 0.0;
+    // 2. The plane z = 0, or the height of the last point with ortho or
+    // polar tracking on.
+    const double z = (settings.ortho || settings.polar) && last ? last->z() : 0.0;
     if (std::abs(view.rayDirection.z()) < kTiny) {
         return std::nullopt;
     }
@@ -535,6 +537,33 @@ std::optional<ResolvedPoint> PointResolver::resolve(const Drawing& drawing, cons
     }
     Vec3 p = view.rayOrigin + t * view.rayDirection;
     p.z() = z;
+
+    // REQ-016-18, 19 (design §5.6): polar tracking, after the object snap
+    // and instead of the grid. The multiple of the increment closest to the
+    // direction of the cursor; caught when the cursor, on the screen, is
+    // within the aperture of its foot on that ray.
+    if (settings.polar && last && settings.polarIncrementDeg > 0.0 &&
+        std::isfinite(settings.polarIncrementDeg)) {
+        const Vec3 delta = p - *last;
+        if (delta.x() != 0.0 || delta.y() != 0.0) {
+            const double step = settings.polarIncrementDeg * std::numbers::pi / 180.0;
+            const double angle = std::round(std::atan2(delta.y(), delta.x()) / step) * step;
+            const Vec3 direction(std::cos(angle), std::sin(angle), 0.0);
+            const double distance = delta.dot(direction);
+            const Vec3 foot = *last + distance * direction;
+            const auto pixel = project(view, foot);
+            if (distance > 0.0 && pixel && (*pixel - view.cursor).norm() <= settings.aperturePx) {
+                double degrees = std::fmod(angle * 180.0 / std::numbers::pi, 360.0);
+                if (degrees < 0.0) {
+                    degrees += 360.0;
+                }
+                return ResolvedPoint{.point = foot,
+                                     .snap = std::nullopt,
+                                     .polar =
+                                         PolarTrack{.angleDeg = degrees, .distance = distance}};
+            }
+        }
+    }
 
     // 3. Grid (REQ-005-22).
     if (settings.gridSnap && settings.gridStep > 0.0) {
@@ -548,7 +577,7 @@ std::optional<ResolvedPoint> PointResolver::resolve(const Drawing& drawing, cons
         p = std::abs(delta.x()) >= std::abs(delta.y()) ? Vec3(*last + Vec3(delta.x(), 0.0, 0.0))
                                                        : Vec3(*last + Vec3(0.0, delta.y(), 0.0));
     }
-    return ResolvedPoint{.point = p, .snap = std::nullopt};
+    return ResolvedPoint{.point = p, .snap = std::nullopt, .polar = std::nullopt};
 }
 
 } // namespace fem::geom

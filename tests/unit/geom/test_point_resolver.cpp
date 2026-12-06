@@ -1,3 +1,4 @@
+#include <fem/geom/command_input.hpp>
 #include <fem/geom/construction.hpp>
 #include <fem/geom/curve.hpp>
 #include <fem/geom/curve_algorithms.hpp>
@@ -749,4 +750,124 @@ TEST_CASE("the tangent from the previous point", "[geom][snap]")
             CHECK(near(p.point, exact, 1e-8));
         }
     }
+}
+
+// T26 (REQ-016-18, 19): polar tracking.
+
+namespace {
+
+fem::geom::PolarTrack polarOf(const ResolvedPoint& p)
+{
+    return p.polar.value_or(fem::geom::PolarTrack{});
+}
+
+DraftingSettings polarOn(double incrementDeg = 90.0)
+{
+    DraftingSettings settings;
+    settings.setPolar(true);
+    settings.polarIncrementDeg = incrementDeg;
+    return settings;
+}
+
+} // namespace
+
+TEST_CASE("ortho and polar tracking turn each other off", "[geom][snap]")
+{
+    DraftingSettings settings;
+    CHECK_FALSE(settings.polar);
+    CHECK(settings.polarIncrementDeg == 90.0);
+    settings.setOrtho(true);
+    settings.setPolar(true);
+    CHECK(settings.polar);
+    CHECK_FALSE(settings.ortho);
+    settings.setOrtho(true);
+    CHECK(settings.ortho);
+    CHECK_FALSE(settings.polar);
+    settings.setOrtho(false);
+    CHECK_FALSE(settings.ortho);
+    CHECK_FALSE(settings.polar);
+    settings.setPolar(false); // turning one off leaves the other off
+    CHECK_FALSE(settings.ortho);
+}
+
+TEST_CASE("polar tracking catches the cursor near a multiple of the increment", "[geom][snap]")
+{
+    const Drawing drawing;
+    const Vec3 last(0, 0, 0);
+
+    SECTION("within the aperture: on the ray, with its angle and distance")
+    {
+        const auto p = resolved(drawing, topView(3, 0.1), polarOn(), last); // 4 px off
+        REQUIRE(p.polar.has_value());
+        CHECK_FALSE(p.snap.has_value());
+        CHECK(near(p.point, Vec3(3, 0, 0)));
+        CHECK(polarOf(p).angleDeg == 0.0);
+        CHECK(std::abs(polarOf(p).distance - 3.0) < kTolerance);
+
+        const auto down = resolved(drawing, topView(-0.1, -2), polarOn(), last);
+        REQUIRE(down.polar.has_value());
+        CHECK(near(down.point, Vec3(0, -2, 0)));
+        CHECK(std::abs(polarOf(down).angleDeg - 270.0) < 1e-12);
+    }
+    SECTION("out of the aperture: the plane point")
+    {
+        const auto p = resolved(drawing, topView(3, 0.3), polarOn(), last); // 12 px off
+        CHECK_FALSE(p.polar.has_value());
+        CHECK(near(p.point, Vec3(3, 0.3, 0)));
+    }
+    SECTION("another increment")
+    {
+        const double a = 31.0 * kPi / 180.0;
+        const auto p =
+            resolved(drawing, topView(2 * std::cos(a), 2 * std::sin(a)), polarOn(30.0), last);
+        REQUIRE(p.polar.has_value());
+        CHECK(std::abs(polarOf(p).angleDeg - 30.0) < 1e-12);
+        const double s = 2 * std::cos(kPi / 180.0);
+        CHECK(std::abs(polarOf(p).distance - s) < kTolerance);
+        CHECK(near(p.point, Vec3(s * std::cos(kPi / 6), s * std::sin(kPi / 6), 0)));
+    }
+    SECTION("in the plane of the last point")
+    {
+        const auto p = resolved(drawing, topView(1, 2.05), polarOn(), Vec3(1, 0, 2));
+        REQUIRE(p.polar.has_value());
+        CHECK(near(p.point, Vec3(1, 2.05, 2)));
+        CHECK(std::abs(polarOf(p).angleDeg - 90.0) < 1e-12);
+    }
+    SECTION("only with a last point, and only when turned on")
+    {
+        CHECK_FALSE(resolved(drawing, topView(3, 0.1), polarOn()).polar.has_value());
+        CHECK_FALSE(resolved(drawing, topView(3, 0.1), DraftingSettings{}, last).polar);
+        CHECK_FALSE(resolved(drawing, topView(0, 0), polarOn(), last).polar); // on the last point
+    }
+}
+
+TEST_CASE("polar tracking comes after the object snap and ignores the grid", "[geom][snap]")
+{
+    Drawing drawing;
+    addLines(drawing, {{Vec3(2.5, 0.1, 0), Vec3(2.5, 3, 0)}});
+    const Vec3 last(0, 0, 0);
+    DraftingSettings settings = polarOn();
+    settings.gridSnap = true;
+    settings.gridStep = 1.0;
+
+    // The endpoint of the line is on the way: the object snap wins.
+    const auto snapped = resolved(drawing, topView(2.45, 0.05), settings, last);
+    CHECK(snapped.snap == SnapMode::Endpoint);
+    CHECK_FALSE(snapped.polar.has_value());
+
+    // Caught by polar tracking, the point is not rounded to the grid.
+    const auto caught = resolved(drawing, topView(1.3, 0.05), settings, last);
+    REQUIRE(caught.polar.has_value());
+    CHECK(near(caught.point, Vec3(1.3, 0, 0)));
+
+    // Not caught: the grid applies.
+    const auto free = resolved(drawing, topView(1.3, 1.3), settings, last);
+    CHECK_FALSE(free.polar.has_value());
+    CHECK(near(free.point, Vec3(1, 1, 0)));
+
+    // A distance typed along the cursor direction follows the polar ray.
+    const Vec3 along = caught.point - last;
+    const auto typed = fem::geom::resolvePoint(fem::geom::Distance{.value = 5.0}, last, along);
+    REQUIRE(typed.has_value());
+    CHECK(near(*typed, Vec3(5, 0, 0)));
 }
