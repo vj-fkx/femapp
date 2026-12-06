@@ -300,4 +300,33 @@ std::unique_ptr<Curve> curveOf(const Entity& entity)
         entity.shape);
 }
 
+std::vector<Vec3> centersOf(const Entity& entity)
+{
+    return std::visit(
+        [](const auto& shape) -> std::vector<Vec3> {
+            using Shape = std::decay_t<decltype(shape)>;
+            if constexpr (std::is_same_v<Shape, CircleEntity> || std::is_same_v<Shape, ArcEntity> ||
+                          std::is_same_v<Shape, EllipseEntity>) {
+                return {shape.center};
+            } else if constexpr (std::is_same_v<Shape, PolylineEntity>) {
+                const bool arcs =
+                    std::ranges::any_of(shape.bulges, [](double b) { return b != 0.0; });
+                if (!arcs || shape.vertices.size() < 2) {
+                    return {};
+                }
+                const PolylineCurve curve(shape.vertices, shape.closed, shape.bulges, shape.normal);
+                std::vector<Vec3> centers;
+                for (std::size_t k = 0; k < curve.pieceCount(); ++k) {
+                    if (!curve.straight(k)) {
+                        centers.push_back(curve.arcAt(k).center());
+                    }
+                }
+                return centers;
+            } else {
+                return {};
+            }
+        },
+        entity.shape);
+}
+
 } // namespace fem::geom

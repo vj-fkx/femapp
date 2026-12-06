@@ -319,4 +319,9 @@ private:
 // arc, an ellipse or a spline; nullptr for a point.
 [[nodiscard]] std::unique_ptr<Curve> curveOf(const Entity& entity);
 
+// REQ-016-16 (design 016 §4): the center of a circle, an arc or an ellipse,
+// or of each arc piece of a polyline, in order; none for the other shapes.
+// The snaps read them without knowing the kind.
+[[nodiscard]] std::vector<Vec3> centersOf(const Entity& entity);
+
 } // namespace fem::geom

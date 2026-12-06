@@ -299,9 +299,17 @@ renameLayer(const Drawing& drawing, LayerId id, std::string_view name);
                                       std::optional<Color> color);
 
 // Straight pieces: none for a point, one for a line, n - 1 (open) or n
-// (closed) for a polyline.
+// (closed) for a straight polyline; the other curves approximated with
+// chords within 1e-3 of the diagonal of their box (015).
 [[nodiscard]] std::vector<Segment> segmentsOf(const Entity& entity);
-// Vertices of an entity (the point, both ends, the polyline vertices).
+// REQ-016-30: the approximation of an entity for the screen and the
+// picking, with chords within `sag` of the curve (finite and positive;
+// throws std::invalid_argument otherwise). Lines and straight polylines
+// keep their vertices, whatever the sag.
+[[nodiscard]] std::vector<Segment> segmentsOf(const Entity& entity, double sag);
+// Vertices of an entity: the point, both ends of a line, the vertices of a
+// polyline; the ends of the other curves, only the start when closed
+// (REQ-016-28).
 [[nodiscard]] std::vector<Vec3> verticesOf(const Entity& entity);
 // A copy of `entity` moved by `by`, with id `id`.
 [[nodiscard]] Entity translated(const Entity& entity, const Vec3& by, EntityId id);

@@ -1,11 +1,18 @@
+#include <fem/geom/curve.hpp>
+#include <fem/geom/curve_algorithms.hpp>
 #include <fem/geom/drawing.hpp>
 
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 
+#include <Eigen/Geometry>
 #include <algorithm>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
+#include <numbers>
+#include <stdexcept>
 #include <variant>
 #include <vector>
 
@@ -275,6 +282,190 @@ TEST_CASE("bounds and tolerance follow the drawing size", "[geom][drawing]")
     REQUIRE(box.has_value());
     CHECK(box.value_or(fem::geom::Box{}).max == Vec3(3000, 4000, 0));
     CHECK_THAT(drawing.tolerance(), Catch::Matchers::WithinRel(5e-6, 1e-12));
+}
+
+namespace {
+
+constexpr double kPi = std::numbers::pi;
+
+// One entity of each curved shape of 016, tilted and away from the origin.
+std::vector<Entity> curvedEntities()
+{
+    const Vec3 tilted = Vec3(0.3, -0.5, 0.8).normalized();
+    const Vec3 across = tilted.cross(Vec3::UnitX()).normalized();
+    return {
+        {.id = EntityId{1},
+         .shape = CircleEntity{.center = Vec3(10, -5, 3), .radius = 2.0, .normal = tilted}},
+        {.id = EntityId{2},
+         .shape = ArcEntity{.center = Vec3(1, 2, 0),
+                            .radius = 3.0,
+                            .normal = Vec3::UnitZ(),
+                            .startAngle = 2.0,
+                            .endAngle = 0.5}},
+        {.id = EntityId{3},
+         .shape = EllipseEntity{.center = Vec3(-4, 1, 2),
+                                .majorAxis = 3.0 * across,
+                                .ratio = 0.4,
+                                .normal = tilted,
+                                .startParameter = 1.0,
+                                .endParameter = 5.0}},
+        {.id = EntityId{4},
+         .shape = SplineEntity{.degree = 3,
+                               .controlPoints = {Vec3(0, 0, 0), Vec3(1, 2, 0), Vec3(3, -1, 1),
+                                                 Vec3(4, 2, 0), Vec3(6, 0, 0)},
+                               .knots = {0, 0, 0, 0, 0.4, 1, 1, 1, 1}}},
+        {.id = EntityId{5},
+         .shape = PolylineEntity{.vertices = {Vec3(0, 0, 0), Vec3(2, 0, 0), Vec3(2, 3, 0),
+                                              Vec3(0, 3, 0)},
+                                 .closed = false,
+                                 .bulges = {1.0, 0.0, std::tan(kPi / 8.0)}}},
+    };
+}
+
+} // namespace
+
+// Feature 016, T13 (design §4, §5.7; REQ-016-30): the approximation of each
+// curve keeps its chords within the sag asked, end to end.
+TEST_CASE("the segments of each curve keep the sag", "[geom][drawing]")
+{
+    for (const Entity& entity : curvedEntities()) {
+        INFO("entity " << value(entity.id));
+        const std::unique_ptr<fem::geom::Curve> curve = fem::geom::curveOf(entity);
+        REQUIRE(curve != nullptr);
+        const auto d = curve->domain();
+        std::size_t previous = 0;
+        for (const double sag : {1e-1, 1e-3, 1e-5}) {
+            INFO("sag " << sag);
+            const auto segments = fem::geom::segmentsOf(entity, sag);
+            REQUIRE_FALSE(segments.empty());
+            CHECK(segments.front().a == curve->point(d.t0));
+            CHECK(segments.back().b == curve->point(d.t1));
+            int far = 0;
+            for (std::size_t k = 0; k < segments.size(); ++k) {
+                CHECK(segments[k].entity == entity.id);
+                if (k + 1 < segments.size()) {
+                    CHECK(segments[k].b == segments[k + 1].a);
+                }
+                // The middle of the chord within the sag of the curve.
+                const Vec3 middle = 0.5 * (segments[k].a + segments[k].b);
+                const double distance = fem::geom::closestPoint(*curve, middle, 1e-12).distance;
+                far += distance <= 1.05 * sag + 1e-12 ? 0 : 1;
+            }
+            CHECK(far == 0);
+            // A smaller sag, more chords.
+            CHECK(segments.size() > previous);
+            previous = segments.size();
+        }
+    }
+    // The straight shapes keep their vertices, whatever the sag.
+    const Entity straight = line(EntityId{9}, Vec3::Zero(), Vec3(5, 0, 0));
+    CHECK(fem::geom::segmentsOf(straight, 1e-9).size() == 1);
+    const Entity square{.id = EntityId{10},
+                        .shape = PolylineEntity{.vertices = {Vec3(0, 0, 0), Vec3(1, 0, 0),
+                                                             Vec3(1, 1, 0), Vec3(0, 1, 0)},
+                                                .closed = true}};
+    CHECK(fem::geom::segmentsOf(square, 1e-9).size() == 4);
+    CHECK(fem::geom::segmentsOf(
+              Entity{.id = EntityId{11}, .shape = PointEntity{.position = Vec3::Zero()}}, 1e-3)
+              .empty());
+    CHECK_THROWS_AS(fem::geom::segmentsOf(square, 0.0), std::invalid_argument);
+    CHECK_THROWS_AS(fem::geom::segmentsOf(square, -1.0), std::invalid_argument);
+    CHECK_THROWS_AS(fem::geom::segmentsOf(square, std::nan("")), std::invalid_argument);
+}
+
+// REQ-016-16: the centers the snaps read.
+TEST_CASE("the centers of each shape", "[geom][drawing]")
+{
+    const std::vector<Entity> curved = curvedEntities();
+    CHECK(fem::geom::centersOf(curved[0]) == std::vector<Vec3>{Vec3(10, -5, 3)});
+    CHECK(fem::geom::centersOf(curved[1]) == std::vector<Vec3>{Vec3(1, 2, 0)});
+    CHECK(fem::geom::centersOf(curved[2]) == std::vector<Vec3>{Vec3(-4, 1, 2)});
+    CHECK(fem::geom::centersOf(curved[3]).empty());
+    // The polyline: the half circle about (1, 0), the quarter about (1, 2).
+    const std::vector<Vec3> pieces = fem::geom::centersOf(curved[4]);
+    REQUIRE(pieces.size() == 2);
+    CHECK((pieces[0] - Vec3(1, 0, 0)).norm() <= 1e-15);
+    CHECK((pieces[1] - Vec3(1, 2, 0)).norm() <= 1e-15);
+    // Lines, points and straight polylines have none.
+    CHECK(fem::geom::centersOf(line(EntityId{9}, Vec3::Zero(), Vec3::UnitX())).empty());
+    CHECK(fem::geom::centersOf(
+              Entity{.id = EntityId{9}, .shape = PointEntity{.position = Vec3::Zero()}})
+              .empty());
+    const Entity straight{.id = EntityId{9},
+                          .shape = PolylineEntity{.vertices = {Vec3(0, 0, 0), Vec3(1, 0, 0)},
+                                                  .closed = false,
+                                                  .bulges = {0.0}}};
+    CHECK(fem::geom::centersOf(straight).empty());
+}
+
+// REQ-016-28: the extremities of each shape, as the vertices of the entity.
+TEST_CASE("the extremities of each shape", "[geom][drawing]")
+{
+    const std::vector<Entity> curved = curvedEntities();
+    for (const Entity& entity : curved) {
+        INFO("entity " << value(entity.id));
+        const std::unique_ptr<fem::geom::Curve> curve = fem::geom::curveOf(entity);
+        const std::vector<Vec3> ends = fem::geom::verticesOf(entity);
+        if (std::holds_alternative<PolylineEntity>(entity.shape)) {
+            CHECK(ends == std::get<PolylineEntity>(entity.shape).vertices);
+        } else if (curve->closed()) {
+            CHECK(ends == std::vector<Vec3>{curve->point(curve->domain().t0)});
+        } else {
+            CHECK(ends == std::vector<Vec3>{curve->point(curve->domain().t0),
+                                            curve->point(curve->domain().t1)});
+        }
+    }
+    // The circle at its angle 0; the arc at its two angles; the clamped
+    // spline at its first and last points.
+    CHECK(fem::geom::verticesOf(curved[0]).size() == 1);
+    const auto arc = fem::geom::verticesOf(curved[1]);
+    REQUIRE(arc.size() == 2);
+    CHECK((arc[0] - Vec3(1 + 3 * std::cos(2.0), 2 + 3 * std::sin(2.0), 0)).norm() <= 1e-14);
+    CHECK((arc[1] - Vec3(1 + 3 * std::cos(0.5), 2 + 3 * std::sin(0.5), 0)).norm() <= 1e-14);
+    const auto spline = fem::geom::verticesOf(curved[3]);
+    REQUIRE(spline.size() == 2);
+    CHECK(spline[0] == Vec3(0, 0, 0));
+    CHECK((spline[1] - Vec3(6, 0, 0)).norm() <= 1e-15);
+    // A whole ellipse: the end of its major axis.
+    const Entity whole{
+        .id = EntityId{6},
+        .shape = EllipseEntity{.center = Vec3(1, 1, 0), .majorAxis = Vec3(2, 0, 0), .ratio = 0.5}};
+    const auto ellipse = fem::geom::verticesOf(whole);
+    REQUIRE(ellipse.size() == 1);
+    CHECK((ellipse[0] - Vec3(3, 1, 0)).norm() <= 1e-15);
+}
+
+// The bounds of a drawing take in the whole curves, not only their ends.
+TEST_CASE("the bounds of a drawing with curves", "[geom][drawing]")
+{
+    Drawing drawing;
+    const Entity circle{.id = drawing.nextId(),
+                        .shape = CircleEntity{.center = Vec3(0, 0, 0), .radius = 2.0}};
+    drawing.apply({.removed = {}, .added = {circle}});
+    auto box = drawing.bounds().value_or(fem::geom::Box{});
+    CHECK((box.min - Vec3(-2, -2, 0)).norm() <= 1e-15);
+    CHECK((box.max - Vec3(2, 2, 0)).norm() <= 1e-15);
+
+    // The half circle of a polyline below its chord, and the top of an
+    // ellipse arc.
+    const Entity bulge{.id = drawing.nextId(),
+                       .shape = PolylineEntity{.vertices = {Vec3(4, 0, 0), Vec3(8, 0, 0)},
+                                               .closed = false,
+                                               .bulges = {1.0}}};
+    const Entity ellipse{.id = drawing.nextId(),
+                         .shape = EllipseEntity{.center = Vec3(0, 5, 0),
+                                                .majorAxis = Vec3(3, 0, 0),
+                                                .ratio = 0.5,
+                                                .startParameter = 0.5,
+                                                .endParameter = 2.5}};
+    drawing.apply({.removed = {}, .added = {bulge, ellipse}});
+    box = drawing.bounds().value_or(fem::geom::Box{});
+    // The ellipse reaches x = 3 cos 2.5 at its end, past the circle.
+    const Vec3 low(3.0 * std::cos(2.5), -2, 0);
+    CHECK((box.min - low).norm() <= 1e-14);
+    CHECK((box.max - Vec3(8, 6.5, 0)).norm() <= 1e-14);
+    CHECK_THAT(drawing.tolerance(),
+               Catch::Matchers::WithinRel(1e-9 * (Vec3(8, 6.5, 0) - low).norm(), 1e-12));
 }
 
 // REQ-011-12 (design 011 §5.3): undoing an edit brings its revision back;

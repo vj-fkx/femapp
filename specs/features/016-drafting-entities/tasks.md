@@ -392,7 +392,7 @@ Regras:
     tamanho, as derivadas contra diferenças centrais, o círculo racional
     (pesos √2/2) a 1e-12 do raio e de comprimento 2πr, e a periódica cúbica
     com ponto, tangente e curvatura iguais na emenda.
-- [ ] **T13** O desenho pelas curvas novas:
+- [x] **T13** O desenho pelas curvas novas:
   - `segmentsOf(entity, sag)`;
   - `centersOf`;
   - o `verticesOf` das curvas novas (as extremidades);
@@ -404,6 +404,29 @@ Regras:
   Arquivos: `src/geom/include/fem/geom/drawing.hpp`, `src/geom/drawing.cpp`,
   `src/geom/include/fem/geom/curve.hpp`, `tests/unit/geom/test_drawing.cpp`.
   Cobre: 05, 28, 30.
+
+  Feito em 2026-12-05:
+  - `segmentsOf(entity, sag)` aproxima as curvas pelo `tessellate` com a
+    flecha pedida; retas e polilinhas retas ficam com os vértices, qualquer
+    que seja a flecha. Uma flecha que não é finita e positiva é recusada com
+    `std::invalid_argument`. O `segmentsOf(entity)` continua com a flecha
+    relativa da 015 (1e-3 da diagonal da caixa).
+  - `centersOf` (em `curve.hpp`, como no design): o centro do círculo, do
+    arco e da elipse, e o de cada pedaço em arco da polilinha, em ordem;
+    nada para as outras formas.
+  - `verticesOf` das curvas passa a ser as extremidades: as duas pontas de
+    uma curva aberta, só o início de uma fechada (o ângulo 0 do círculo, a
+    ponta do eixo maior da elipse inteira). A spline aberta deixa de ganhar
+    um vértice em cada break. As retas e polilinhas não mudam.
+  - O `bounds` do desenho usa a caixa de cada curva: a do arco e da elipse
+    são as mais justas, a da spline é a dos pontos de controle. Pontos,
+    retas e polilinhas retas seguem pelos vértices, sem montar curva
+    (NFR-015-02). Com isso, a tolerância do desenho também vê as curvas
+    inteiras.
+  - Os testes usam uma entidade de cada forma curva (inclinadas e fora da
+    origem): o meio de cada corda a menos da flecha da curva, para flechas
+    de 1e-1 a 1e-5, os centros, as extremidades e a caixa de um desenho com
+    círculo, polilinha com arco e arco de elipse.
 
 ## Fase 4 — Construções e comandos
 

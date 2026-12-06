@@ -7,7 +7,9 @@
 #include <cmath>
 #include <cstddef>
 #include <memory>
+#include <optional>
 #include <ranges>
+#include <stdexcept>
 #include <type_traits>
 #include <utility>
 #include <variant>
@@ -73,8 +75,10 @@ std::unique_ptr<Curve> curveOfEntity(const Entity& entity)
 
 // REQ-015-06, design §5.5: the points of the approximation of a curve, in
 // order. The straight curves give their vertices exactly (a closed polyline
-// back to the first), the points of tessellate.
-std::vector<Vec3> approximationOf(const Curve& curve)
+// back to the first), the others the points of tessellate with chords
+// within `sag` (design 016 §5.7), or within the relative sag of the 015 of
+// the diagonal of their box without one.
+std::vector<Vec3> approximationOf(const Curve& curve, std::optional<double> sag = std::nullopt)
 {
     switch (curve.kind()) {
     case CurveKind::Line: {
@@ -93,26 +97,28 @@ std::vector<Vec3> approximationOf(const Curve& curve)
         return points;
     }
     case CurveKind::Arc:
-    case CurveKind::Ellipse: // design 016 §5.3: the general path
+    case CurveKind::Ellipse:
     case CurveKind::Spline:
     case CurveKind::Other:
         break;
     }
     const Interval d = curve.domain();
-    const Box box = curve.box();
-    const double sag = kRelativeSag * (box.max - box.min).norm();
-    if (!(sag > 0.0) || !std::isfinite(sag)) {
+    if (!sag) {
+        const Box box = curve.box();
+        sag = kRelativeSag * (box.max - box.min).norm();
+    }
+    if (!(*sag > 0.0) || !std::isfinite(*sag)) {
         return {curve.point(d.t0), curve.point(d.t1)};
     }
     std::vector<Vec3> points;
-    for (const double t : tessellate(curve, sag)) {
+    for (const double t : tessellate(curve, *sag)) {
         points.push_back(curve.point(t));
     }
     return points;
 }
 
-// The extremities of a curve: the points at its breaks (its ends, and the
-// vertices of a polyline), without the end of a closed curve again.
+// REQ-016-28: the extremities of a curve: the vertices of a line or a
+// polyline; the ends of the others (only the start of a closed one).
 std::vector<Vec3> extremitiesOf(const Curve& curve)
 {
     switch (curve.kind()) {
@@ -125,21 +131,43 @@ std::vector<Vec3> extremitiesOf(const Curve& curve)
         return {polyline.vertices().begin(), polyline.vertices().end()};
     }
     case CurveKind::Arc:
-    case CurveKind::Ellipse: // design 016 §5.3: the general path
+    case CurveKind::Ellipse:
     case CurveKind::Spline:
     case CurveKind::Other:
         break;
     }
-    std::vector<double> breaks = curve.breaks();
-    if (curve.closed() && breaks.size() > 1) {
-        breaks.pop_back();
+    const Interval d = curve.domain();
+    if (curve.closed()) {
+        return {curve.point(d.t0)};
     }
-    std::vector<Vec3> points;
-    points.reserve(breaks.size());
-    for (const double t : breaks) {
-        points.push_back(curve.point(t));
+    return {curve.point(d.t0), curve.point(d.t1)};
+}
+
+// The box of an entity: its points for a point, a line and a straight
+// polyline (no curve to build, NFR-015-02), the box of its curve otherwise.
+std::optional<Box> boxOfEntity(const Entity& entity)
+{
+    const auto* polyline = std::get_if<PolylineEntity>(&entity.shape);
+    const bool straight =
+        std::holds_alternative<PointEntity>(entity.shape) ||
+        std::holds_alternative<LineEntity>(entity.shape) ||
+        (polyline != nullptr &&
+         std::ranges::all_of(polyline->bulges, [](double b) { return b == 0.0; }));
+    if (!straight) {
+        if (const std::unique_ptr<Curve> curve = curveOfEntity(entity)) {
+            return curve->box();
+        }
     }
-    return points;
+    std::optional<Box> box;
+    for (const Vec3& p : verticesOf(entity)) {
+        if (!box) {
+            box = Box{.min = p, .max = p};
+        } else {
+            box->min = box->min.cwiseMin(p);
+            box->max = box->max.cwiseMax(p);
+        }
+    }
+    return box;
 }
 
 } // namespace
@@ -211,13 +239,15 @@ std::optional<Box> Drawing::bounds() const
 {
     std::optional<Box> box;
     for (const Entity& entity : m_entities) {
-        for (const Vec3& p : verticesOf(entity)) {
-            if (!box) {
-                box = Box{.min = p, .max = p};
-            } else {
-                box->min = box->min.cwiseMin(p);
-                box->max = box->max.cwiseMax(p);
-            }
+        const std::optional<Box> b = boxOfEntity(entity);
+        if (!b) {
+            continue;
+        }
+        if (!box) {
+            box = b;
+        } else {
+            box->min = box->min.cwiseMin(b->min);
+            box->max = box->max.cwiseMax(b->max);
         }
     }
     return box;
@@ -368,19 +398,36 @@ void Drawing::erase(EntityId id)
     m_entities.pop_back();
 }
 
-std::vector<Segment> segmentsOf(const Entity& entity)
+namespace {
+
+std::vector<Segment> segmentsOf(const Entity& entity, std::optional<double> sag)
 {
     const std::unique_ptr<Curve> curve = curveOfEntity(entity);
     if (curve == nullptr) {
         return {};
     }
-    const std::vector<Vec3> points = approximationOf(*curve);
+    const std::vector<Vec3> points = approximationOf(*curve, sag);
     std::vector<Segment> segments;
     segments.reserve(points.size() - 1);
     for (std::size_t i = 0; i + 1 < points.size(); ++i) {
         segments.push_back({.a = points[i], .b = points[i + 1], .entity = entity.id});
     }
     return segments;
+}
+
+} // namespace
+
+std::vector<Segment> segmentsOf(const Entity& entity)
+{
+    return segmentsOf(entity, std::nullopt);
+}
+
+std::vector<Segment> segmentsOf(const Entity& entity, double sag)
+{
+    if (!(sag > 0.0) || !std::isfinite(sag)) {
+        throw std::invalid_argument("segmentsOf: the sag must be finite and positive");
+    }
+    return segmentsOf(entity, std::optional<double>(sag));
 }
 
 std::vector<Vec3> verticesOf(const Entity& entity)
@@ -396,12 +443,9 @@ std::vector<Vec3> verticesOf(const Entity& entity)
     if (const auto* polyline = std::get_if<PolylineEntity>(&entity.shape)) {
         return polyline->vertices;
     }
+    // Every other shape has a curve (curveOf).
     const std::unique_ptr<Curve> curve = curveOfEntity(entity);
-    if (curve == nullptr) {
-        // The curves of feature 016 before their own (T10 to T13).
-        return {};
-    }
-    return extremitiesOf(*curve);
+    return curve != nullptr ? extremitiesOf(*curve) : std::vector<Vec3>{};
 }
 
 Entity translated(const Entity& entity, const Vec3& by, EntityId id)

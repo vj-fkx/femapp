@@ -361,8 +361,8 @@ TEST_CASE("the curve of a spline entity", "[geom][nurbs_curve]")
     CHECK((curve->point(0.3) - circle.point(0.3)).norm() <= 1e-15);
     // Its segments, its ends and an intersection, by the general paths.
     CHECK(fem::geom::segmentsOf(entity).size() > 8);
-    // Open (its ends meet, but it is not periodic): a vertex at each break.
-    CHECK(fem::geom::verticesOf(entity).size() == 5);
+    // Open (its ends meet, but it is not periodic): its two ends (T13).
+    CHECK(fem::geom::verticesOf(entity).size() == 2);
     const fem::geom::LineCurve line(Vec3(-2, 0, 0), Vec3(2, 0, 0));
     const auto found = fem::geom::intersect(*curve, line, 1e-9);
     REQUIRE(found.crossings.size() == 2);
