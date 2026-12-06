@@ -122,6 +122,7 @@ void PointResolver::refresh(const Drawing& drawing) const
     m_segments.clear();
     m_endpoints.clear();
     m_midpoints.clear();
+    m_centers.clear();
     m_curves.clear();
     m_segmentCurve.clear();
     for (const Entity& entity : drawing.entities()) {
@@ -139,13 +140,13 @@ void PointResolver::refresh(const Drawing& drawing) const
             }
             continue;
         }
-        addCurve(curveOf(entity), segments, base);
+        addCurve(curveOf(entity), segments, base, centersOf(entity));
     }
     m_tolerance = drawing.tolerance();
 }
 
 void PointResolver::addCurve(std::unique_ptr<Curve> owned, const std::vector<Segment>& segments,
-                             std::uint32_t base) const
+                             std::uint32_t base, const std::vector<Vec3>& centers) const
 {
     const Curve& curve = *owned;
     // The breaks of a straight curve are points of its approximation.
@@ -204,6 +205,24 @@ void PointResolver::addCurve(std::unique_ptr<Curve> owned, const std::vector<Seg
             mid.point = 0.5 * (points[at[k]] + points[at[k + 1] % count]);
         }
         m_midpoints.push_back(mid);
+    }
+
+    // The centers: of the whole curve, or of each arc piece of a polyline
+    // (the pieces of a polyline are the stretches between its breaks).
+    if (curve.kind() == CurveKind::Polyline) {
+        const auto& polyline = static_cast<const PolylineCurve&>(curve);
+        std::size_t next = 0;
+        for (std::size_t k = 0; k + 1 < at.size() && next < centers.size(); ++k) {
+            if (!polyline.straight(k)) {
+                m_centers.push_back({.point = centers[next++],
+                                     .first = firstSegment + at[k],
+                                     .end = firstSegment + at[k + 1]});
+            }
+        }
+    } else if (!centers.empty()) {
+        m_centers.push_back({.point = centers.front(),
+                             .first = firstSegment,
+                             .end = firstSegment + static_cast<std::uint32_t>(segments.size())});
     }
     const Box box = straight ? Box{} : curve.box();
     m_curves.push_back({.curve = std::move(owned),
@@ -273,13 +292,26 @@ std::optional<ResolvedPoint> PointResolver::resolve(const Drawing& drawing, cons
                 m_near[k] = 1;
             }
         }
+        // Whether a piece in [first, end) passes under the cursor.
+        const auto under = [&](const Midpoint& range) {
+            const auto end = m_near.begin() + range.end;
+            return std::find(m_near.begin() + range.first, end, std::uint8_t{1}) != end;
+        };
         if (settings.isOn(SnapMode::Midpoint)) {
             for (const Midpoint& mid : m_midpoints) {
-                const auto first = m_near.begin() + mid.first;
-                if (std::find(first, m_near.begin() + mid.end, std::uint8_t{1}) !=
-                    m_near.begin() + mid.end) {
+                if (under(mid)) {
                     best.offer(view, mid.point, SnapMode::Midpoint, aperture);
                 }
+            }
+        }
+        if (settings.isOn(SnapMode::Center)) {
+            // REQ-016-16: with the cursor on the curve, its center wherever
+            // it is (the closest point still wins); or a center within the
+            // aperture.
+            constexpr double kAnywhere = std::numeric_limits<double>::infinity();
+            for (const Midpoint& center : m_centers) {
+                best.offer(view, center.point, SnapMode::Center,
+                           under(center) ? kAnywhere : aperture);
             }
         }
         if (settings.isOn(SnapMode::Intersection)) {
@@ -320,6 +352,34 @@ std::optional<ResolvedPoint> PointResolver::resolve(const Drawing& drawing, cons
                     best.offer(view, crossing.point, SnapMode::Intersection, aperture);
                 }
             }
+        }
+        // REQ-016-16 (design §5.6): the nearest point only when no other
+        // mode found one, or it would always win. On the piece under the
+        // cursor that comes closest on the screen: the point there, on the
+        // curve itself when the curve is not straight.
+        if (!best.point && settings.isOn(SnapMode::Nearest) && !near.empty()) {
+            std::uint32_t closest = near.front();
+            double t = 0.0;
+            double distance = std::numeric_limits<double>::infinity();
+            for (const std::uint32_t k : near) {
+                const Vec2& a = m_screen[m_segments[k][0]];
+                const Vec2 ab = m_screen[m_segments[k][1]] - a;
+                const double length2 = ab.squaredNorm();
+                const double s =
+                    length2 > 0.0 ? std::clamp((view.cursor - a).dot(ab) / length2, 0.0, 1.0) : 0.0;
+                const double d = (view.cursor - (a + s * ab)).norm();
+                if (d < distance) {
+                    distance = d;
+                    closest = k;
+                    t = s;
+                }
+            }
+            const Vec3& a = m_points[m_segments[closest][0]];
+            const Vec3 onChord = a + t * (m_points[m_segments[closest][1]] - a);
+            const CachedCurve& curve = m_curves[m_segmentCurve[closest]];
+            const Vec3 p =
+                curve.straight ? onChord : closestPoint(*curve.curve, onChord, m_tolerance).point;
+            best.offer(view, p, SnapMode::Nearest, std::numeric_limits<double>::infinity());
         }
         if (best.point) {
             return best.point;

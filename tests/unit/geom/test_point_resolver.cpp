@@ -316,10 +316,13 @@ TEST_CASE("endpoints and midpoints of the curves of 016", "[geom][snap]")
         const auto middle = resolved(drawing, topView(-2.05, 0.05));
         CHECK(middle.snap == SnapMode::Midpoint);
         CHECK(near(middle.point, Vec3(-2, 0, 0)));
-        // Elsewhere on the circle: no snap at the joints of its chords.
+        // Elsewhere on the circle: no snap at the joints of its chords (only
+        // its center, T24).
         for (const double angle : {0.5, 1.0, 1.3, 2.0, 4.0, 5.5}) {
             INFO("angle: " << angle);
-            CHECK_FALSE(snapAt(drawing, 2.0 * std::cos(angle), 2.0 * std::sin(angle)).has_value());
+            const auto p = resolved(drawing, topView(2.0 * std::cos(angle), 2.0 * std::sin(angle)));
+            CHECK(p.snap == SnapMode::Center);
+            CHECK(p.point == Vec3::Zero());
         }
     }
     SECTION("an arc: both ends and the middle")
@@ -489,4 +492,126 @@ TEST_CASE("the curves far from the cursor do not hide the snaps", "[geom][snap]"
     }
     // Between the curves, nothing.
     CHECK_FALSE(snapAt(drawing, 1.25, 1.25).has_value());
+}
+
+// T24 (REQ-016-16, 17): the center and nearest snaps.
+
+TEST_CASE("the center of the curve under the cursor, or of one near it", "[geom][snap]")
+{
+    Drawing drawing;
+    SECTION("a circle")
+    {
+        addShapes(drawing, {CircleEntity{.center = Vec3(1, 1, 0), .radius = 2.0}});
+        // On the circle, far from its center.
+        const auto on = resolved(drawing, topView(1 + 2 * std::cos(1.0), 1 + 2 * std::sin(1.0)));
+        CHECK(on.snap == SnapMode::Center);
+        CHECK(on.point == Vec3(1, 1, 0));
+        // Near the center.
+        const auto at = resolved(drawing, topView(1.1, 0.95));
+        CHECK(at.snap == SnapMode::Center);
+        CHECK(at.point == Vec3(1, 1, 0));
+        // An endpoint within the aperture is closer, and wins.
+        CHECK(snapAt(drawing, 3.05, 1.05) == SnapMode::Endpoint);
+        // Neither on the circle nor near the center (12 px from it).
+        CHECK_FALSE(snapAt(drawing, 1.3, 1.0).has_value());
+
+        DraftingSettings off;
+        off.modes.at(static_cast<std::size_t>(SnapMode::Center)) = false;
+        CHECK_FALSE(resolved(drawing, topView(1.1, 0.95), off).snap.has_value());
+    }
+    SECTION("an arc, whose center is off its box")
+    {
+        addShapes(drawing, {ArcEntity{.center = Vec3(0, -3, 0),
+                                      .radius = 4.0,
+                                      .startAngle = kPi / 3.0,
+                                      .endAngle = 2.0 * kPi / 3.0}});
+        const auto on = resolved(drawing, topView(4 * std::cos(1.3), -3 + 4 * std::sin(1.3)));
+        CHECK(on.snap == SnapMode::Center);
+        CHECK(on.point == Vec3(0, -3, 0));
+        CHECK(snapAt(drawing, 0.05, -3.05) == SnapMode::Center);
+    }
+    SECTION("an ellipse")
+    {
+        addShapes(
+            drawing,
+            {EllipseEntity{.center = Vec3(-1, 0, 0), .majorAxis = Vec3(3, 0, 0), .ratio = 0.5}});
+        const auto on = resolved(drawing, topView(-1, 1.5));
+        CHECK(on.snap == SnapMode::Center);
+        CHECK(on.point == Vec3(-1, 0, 0));
+    }
+    SECTION("the arc piece of a polyline under the cursor, not its straight ones")
+    {
+        addShapes(drawing,
+                  {PolylineEntity{.vertices = {Vec3(0, 0, 0), Vec3(2, 0, 0), Vec3(4, 0, 0)},
+                                  .bulges = {1.0, 0.0}}});
+        const auto on = resolved(drawing, topView(1 - std::sqrt(0.5), -std::sqrt(0.5)));
+        CHECK(on.snap == SnapMode::Center);
+        CHECK(near(on.point, Vec3(1, 0, 0)));
+        CHECK_FALSE(snapAt(drawing, 3.5, 0.05).has_value()); // the straight piece
+    }
+    SECTION("two circles: the one under the cursor")
+    {
+        addShapes(drawing, {CircleEntity{.center = Vec3::Zero(), .radius = 1.0},
+                            CircleEntity{.center = Vec3(5, 0, 0), .radius = 1.0}});
+        CHECK(resolved(drawing, topView(5, 1.02)).point == Vec3(5, 0, 0));
+        CHECK(resolved(drawing, topView(0, -1.02)).point == Vec3::Zero());
+    }
+}
+
+TEST_CASE("the nearest point, only when no other snap is found", "[geom][snap]")
+{
+    DraftingSettings settings;
+    settings.modes.at(static_cast<std::size_t>(SnapMode::Nearest)) = true;
+    DraftingSettings nearestOnly;
+    nearestOnly.modes = {false, false, false, false, false, false, true};
+    Drawing drawing;
+
+    SECTION("a line: the point under the cursor")
+    {
+        addLines(drawing, {{Vec3(0, 0, 0), Vec3(5, 0, 0)}});
+        const auto p = resolved(drawing, topView(1.3, 0.05), settings);
+        CHECK(p.snap == SnapMode::Nearest);
+        CHECK(near(p.point, Vec3(1.3, 0, 0)));
+        // The endpoint is farther than the nearest point, but wins.
+        const auto end = resolved(drawing, topView(0.1, 0.05), settings);
+        CHECK(end.snap == SnapMode::Endpoint);
+        // Out of the aperture (12 px), nothing.
+        CHECK_FALSE(resolved(drawing, topView(1.3, 0.3), settings).snap.has_value());
+    }
+    SECTION("a circle: on the circle, when the center is off")
+    {
+        addShapes(drawing, {CircleEntity{.center = Vec3::Zero(), .radius = 2.0}});
+        const double a = 1.0;
+        const auto p =
+            resolved(drawing, topView(2.1 * std::cos(a), 2.1 * std::sin(a)), nearestOnly);
+        CHECK(p.snap == SnapMode::Nearest);
+        // On the circle, at the spot of the chord under the cursor.
+        CHECK(std::abs(p.point.norm() - 2.0) <= drawing.tolerance());
+        CHECK(std::abs(std::atan2(p.point.y(), p.point.x()) - a) < 0.01);
+        // With the center on, the center.
+        CHECK(resolved(drawing, topView(2.1 * std::cos(a), 2.1 * std::sin(a)), settings).snap ==
+              SnapMode::Center);
+    }
+    SECTION("an ellipse and a spline: points on the curves")
+    {
+        const auto spline = fem::geom::splineThroughPoints(
+            std::vector{Vec3(0, 3, 0), Vec3(1, 4, 0), Vec3(2, 3, 0), Vec3(3, 4, 0)}, false,
+            drawing.tolerance());
+        REQUIRE(spline.has_value());
+        addShapes(drawing,
+                  {EllipseEntity{.center = Vec3::Zero(), .majorAxis = Vec3(3, 0, 0), .ratio = 0.5},
+                   *spline});
+        const auto onEllipse = resolved(drawing, topView(1.0, -1.45), nearestOnly);
+        REQUIRE(onEllipse.snap == SnapMode::Nearest);
+        const Vec3& e = onEllipse.point;
+        CHECK(std::abs(e.x() * e.x() / 9.0 + e.y() * e.y() / 2.25 - 1.0) < 1e-9);
+        CHECK(std::abs(e.x() - 1.0) < 0.05);
+
+        const auto curve = fem::geom::curveOf(drawing.entities().back());
+        const Vec3 under = curve->point(0.4 * curve->domain().t1);
+        const auto onSpline = resolved(drawing, topView(under.x(), under.y() + 0.05), nearestOnly);
+        REQUIRE(onSpline.snap == SnapMode::Nearest);
+        CHECK(fem::geom::closestPoint(*curve, onSpline.point, drawing.tolerance()).distance < 1e-9);
+        CHECK((onSpline.point - under).norm() < 0.06);
+    }
 }

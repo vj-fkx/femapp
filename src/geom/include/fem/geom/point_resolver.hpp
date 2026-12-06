@@ -80,7 +80,7 @@ private:
     // Adds a curve whose approximation has these pieces, its first point at
     // `base` in m_points.
     void addCurve(std::unique_ptr<Curve> curve, const std::vector<Segment>& segments,
-                  std::uint32_t base) const;
+                  std::uint32_t base, const std::vector<Vec3>& centers) const;
     // Projects the points [from, to) of m_points.
     void projectRange(const ScreenView& view, std::size_t from, std::size_t to) const;
 
@@ -116,6 +116,10 @@ private:
     mutable std::vector<std::array<std::uint32_t, 2>> m_segments;
     mutable std::vector<std::uint32_t> m_endpoints;
     mutable std::vector<Midpoint> m_midpoints;
+    // REQ-016-16: the center of each circle, arc and ellipse, and of each arc
+    // piece of a polyline, with the pieces of the approximation it is the
+    // center of.
+    mutable std::vector<Midpoint> m_centers;
     mutable std::vector<CachedCurve> m_curves;
     mutable std::vector<std::uint32_t> m_segmentCurve; // per piece, in m_curves
     mutable double m_tolerance = 0.0;

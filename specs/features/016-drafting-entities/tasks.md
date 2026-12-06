@@ -795,11 +795,32 @@ Regras:
     `-Wswitch` do CI, o `selection_overlay.cpp` desenha por ora um círculo
     para eles (os marcadores próprios são da T32), e o `viewport.cpp` ganhou
     os nomes `tr()`. O menu dos modos continua com três até a T33.
-- [ ] **T24** Os snaps de centro e de mais próximo, com o mais próximo só
+- [x] **T24** Os snaps de centro e de mais próximo, com o mais próximo só
   sem outro snap. Os testes conferem os pontos exatos e a abertura.
 
   Arquivos: `src/geom/point_resolver.cpp`, `tests/unit/geom/test_point_resolver.cpp`.
   Cobre: 16, 17.
+
+  Feito em 2026-12-06:
+  - O cache guarda os centros do `centersOf`, cada um com os trechos da
+    aproximação de que é centro: a curva toda no círculo, no arco e na
+    elipse, e só o pedaço em arco na polilinha.
+  - Centro: com o cursor sobre um desses trechos, o centro é oferecido onde
+    estiver, sem o limite da abertura; fora disso, só um centro dentro da
+    abertura. A regra do mais perto continua, então uma extremidade, um meio
+    ou uma interseção dentro da abertura ganham do centro distante. Um
+    centro fora da caixa da curva (arco pequeno) também é achado, porque os
+    centros são projetados à parte do pré-filtro.
+  - Mais próximo: só sem nenhum outro ponto. No trecho sob o cursor mais
+    perto dele na tela, o ponto correspondente na corda; numa curva não
+    reta, levado à curva por `closestPoint`. No círculo ele fica sobre o
+    círculo, no ângulo desse ponto da corda (não exatamente no do cursor),
+    como o design manda.
+  - Com o centro ligado por padrão, passar o cursor sobre um círculo dá o
+    centro. Um teste da T23 que esperava nenhum snap no meio do círculo
+    passou a esperar o centro.
+  - `bench_drafting` misto (Debug): 14,6 ms por movimento, com 72 de 200
+    movimentos com snap (66 na T23; os novos são centros).
 - [ ] **T25** Os snaps de perpendicular e de tangente:
   - perpendicular por Newton;
   - tangente exata nos arcos e por Newton na elipse;
