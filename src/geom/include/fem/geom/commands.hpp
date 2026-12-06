@@ -64,6 +64,10 @@ enum class PromptId : std::uint8_t {
     NextControlPoint,
     SplineDegree,
     SplineMethod,
+    // PLINE in arc mode (REQ-016-13); the first arc asks TangentDirection
+    ArcSegmentEnd,
+    ArcSegmentSecond,
+    ArcSegmentThird,
 };
 
 // Options of a prompt, typed by their letter (REQ-005-16, 17).
@@ -79,7 +83,7 @@ enum class OptionId : std::uint8_t {
     Length,          // L (ARC: the chord)
     Radius,          // R (ARC)
     Direction,       // D (ARC)
-    Arc,             // A (ELLIPSE)
+    Arc,             // A (ELLIPSE, PLINE)
     Inscribed,       // I (POLYGON)
     Circumscribed,   // C (POLYGON)
     Edge,            // E (POLYGON)
@@ -87,6 +91,8 @@ enum class OptionId : std::uint8_t {
     Fit,             // F (SPLINE)
     ControlVertices, // CV (SPLINE)
     Degree,          // D (SPLINE)
+    Line,            // L (PLINE in arc mode)
+    SecondPoint,     // S (PLINE in arc mode)
 };
 
 // Messages for the history (REQ-005-08 and the results of the commands).

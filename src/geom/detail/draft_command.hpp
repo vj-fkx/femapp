@@ -76,6 +76,8 @@ public:
 
 // The command `name`, never UNDO or REDO (the application does those).
 [[nodiscard]] std::unique_ptr<DraftCommand> makeCommand(CommandName name);
+// PLINE, with the arc mode of feature 016 (pline_command.cpp).
+[[nodiscard]] std::unique_ptr<DraftCommand> makePlineCommand();
 // The drawing commands of feature 016 (draw_commands.cpp): CIRCLE, ARC,
 // ELLIPSE, RECTANG, POLYGON, SPLINE.
 [[nodiscard]] std::unique_ptr<DraftCommand> makeDrawCommand(CommandName name);

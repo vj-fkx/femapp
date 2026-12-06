@@ -31,6 +31,7 @@ using fem::geom::Entity;
 using fem::geom::InputKind;
 using fem::geom::MessageId;
 using fem::geom::OptionId;
+using fem::geom::PolylineEntity;
 using fem::geom::PromptId;
 using fem::geom::Vec3;
 
@@ -921,4 +922,240 @@ TEST_CASE("SPLINE previews the spline with the cursor as the next point", "[geom
     feed(cv, {kFour[1], kFour[2]});
     CHECK(cv.session.preview(kFour[3]).ghosts.size() == 2);
     CHECK(cv.drawing.entities().empty());
+}
+
+// T20 (REQ-016-04, 13, 14): the PLINE arc mode.
+
+TEST_CASE("PLINE arc mode: an arc tangent to the line before it", "[geom][draw_commands]")
+{
+    Run run;
+    run.start(CommandName::Pline);
+    run.point({0.0, 0.0, 0.0});
+    CHECK(run.prompt() == PromptId::NextPoint);
+    CHECK(run.options() == std::vector{OptionId::Arc, OptionId::Undo});
+    run.point({2.0, 0.0, 0.0});
+    run.text("A");
+    CHECK(run.prompt() == PromptId::ArcSegmentEnd);
+    CHECK(run.options() ==
+          std::vector{OptionId::Line, OptionId::SecondPoint, OptionId::Undo, OptionId::Close});
+    CHECK(run.session.inputKind() == InputKind::PointFromPrevious);
+
+    run.point({4.0, 2.0, 0.0}); // a quarter turn left, center (2, 2)
+    // The next arc goes on tangent: another quarter turn, center (2, 2).
+    run.point({2.0, 4.0, 0.0});
+    run.text("L");
+    CHECK(run.prompt() == PromptId::NextPoint);
+    run.point({0.0, 4.0, 0.0});
+    run.text("");
+
+    const auto& polyline = run.only<PolylineEntity>();
+    REQUIRE(polyline.vertices.size() == 5);
+    REQUIRE(polyline.bulges.size() == 4);
+    const double quarter = std::tan(kPi / 8.0);
+    CHECK(polyline.bulges[0] == 0.0);
+    CHECK(near(polyline.bulges[1], quarter));
+    CHECK(near(polyline.bulges[2], quarter));
+    CHECK(polyline.bulges[3] == 0.0);
+    CHECK_FALSE(polyline.closed);
+    CHECK(polyline.normal == Vec3::UnitZ());
+    CHECK(run.said(MessageId::PolylineCreated));
+    CHECK(run.edits == 1);
+}
+
+TEST_CASE("PLINE arc mode: the first arc asks its direction", "[geom][draw_commands]")
+{
+    Run run;
+    run.start(CommandName::Pline);
+    run.point({0.0, 0.0, 0.0});
+    run.text("ARC");
+    CHECK(run.prompt() == PromptId::TangentDirection);
+    CHECK(run.options() == std::vector{OptionId::Line, OptionId::SecondPoint, OptionId::Undo});
+    CHECK(run.session.inputKind() == InputKind::Angle);
+    CHECK(run.session.referencePoint() == Vec3(0.0, 0.0, 0.0));
+
+    SECTION("typed in degrees")
+    {
+        run.text("90");
+        CHECK(run.prompt() == PromptId::ArcSegmentEnd);
+        run.point({2.0, 0.0, 0.0}); // up, then a half turn clockwise
+        run.text("");
+        CHECK(near(run.only<PolylineEntity>().bulges.at(0), -1.0));
+    }
+    SECTION("from a point")
+    {
+        run.point({0.0, -5.0, 0.0}); // down: a half turn counterclockwise
+        run.point({2.0, 0.0, 0.0});
+        run.text("");
+        CHECK(near(run.only<PolylineEntity>().bulges.at(0), 1.0));
+    }
+    SECTION("a point on the start gives no direction")
+    {
+        run.point({0.0, 0.0, 4.0});
+        CHECK(run.said(MessageId::ZeroLength));
+        CHECK(run.prompt() == PromptId::TangentDirection);
+    }
+    SECTION("Undo takes the first point back")
+    {
+        run.text("U");
+        CHECK(run.prompt() == PromptId::FirstPoint);
+        run.point({1.0, 0.0, 0.0});
+        CHECK(run.prompt() == PromptId::NextPoint); // back in line mode
+    }
+}
+
+TEST_CASE("PLINE arc mode: Second pt draws the arc through a point", "[geom][draw_commands]")
+{
+    Run run;
+    run.start(CommandName::Pline);
+    run.point({0.0, 0.0, 0.0});
+    run.text("A");
+    run.text("S"); // no direction needed
+    CHECK(run.prompt() == PromptId::ArcSegmentSecond);
+    CHECK(run.options().empty());
+    run.point({1.0, -1.0, 0.0});
+    CHECK(run.prompt() == PromptId::ArcSegmentThird);
+    CHECK(run.session.referencePoint() == Vec3(1.0, -1.0, 0.0));
+
+    SECTION("then its end")
+    {
+        run.point({2.0, 0.0, 0.0});
+        CHECK(run.prompt() == PromptId::ArcSegmentEnd); // the next arc is tangent
+        run.point({4.0, 0.0, 0.0});                     // a half turn clockwise
+        run.text("");
+        const auto& polyline = run.only<PolylineEntity>();
+        REQUIRE(polyline.bulges.size() == 2);
+        CHECK(near(polyline.bulges[0], 1.0));
+        CHECK(near(polyline.bulges[1], -1.0));
+    }
+    SECTION("an end in line with it is refused")
+    {
+        run.point({2.0, -2.0, 0.0});
+        CHECK(run.said(MessageId::Collinear));
+        CHECK(run.prompt() == PromptId::ArcSegmentThird);
+    }
+    SECTION("Undo drops the second point only")
+    {
+        run.text("U");
+        CHECK(run.prompt() == PromptId::TangentDirection);
+        CHECK(run.session.referencePoint() == Vec3(0.0, 0.0, 0.0));
+    }
+    SECTION("Close waits for the end")
+    {
+        run.text("C");
+        CHECK(run.said(MessageId::InvalidInput));
+        CHECK(run.prompt() == PromptId::ArcSegmentThird);
+    }
+}
+
+TEST_CASE("PLINE arc mode: Undo, refusals and Close", "[geom][draw_commands]")
+{
+    Run run;
+    run.start(CommandName::Pline);
+    run.point({0.0, 0.0, 0.0});
+    run.point({2.0, 0.0, 0.0});
+    run.text("A");
+    run.point({4.0, 2.0, 0.0});
+
+    SECTION("Undo takes the arc back and stays in arc mode")
+    {
+        run.text("U");
+        CHECK(run.prompt() == PromptId::ArcSegmentEnd);
+        CHECK(run.session.referencePoint() == Vec3(2.0, 0.0, 0.0));
+        run.text("U");
+        // One point left: the first arc needs its direction again.
+        CHECK(run.prompt() == PromptId::TangentDirection);
+        run.text("0");
+        run.point({2.0, 2.0, 0.0});
+        run.text("");
+        CHECK(near(run.only<PolylineEntity>().bulges.at(0), std::tan(kPi / 8.0)));
+    }
+    SECTION("an end straight back along the tangent is refused")
+    {
+        run.point({4.0, 0.0, 0.0});
+        CHECK(run.said(MessageId::Collinear));
+        CHECK(run.session.referencePoint() == Vec3(4.0, 2.0, 0.0));
+    }
+    SECTION("an end off the plane is refused")
+    {
+        run.point({4.0, 5.0, 1.0});
+        CHECK(run.said(MessageId::OutOfPlane));
+        CHECK(run.session.referencePoint() == Vec3(4.0, 2.0, 0.0));
+    }
+    SECTION("Close ends with an arc tangent back to the start")
+    {
+        run.text("C");
+        const auto& polyline = run.only<PolylineEntity>();
+        CHECK(polyline.closed);
+        REQUIRE(polyline.vertices.size() == 3);
+        REQUIRE(polyline.bulges.size() == 3);
+        // From (4, 2) going up, around to (0, 0): theta from the tangent
+        // to the chord (-4, -2) is pi - atan(2).
+        CHECK(near(polyline.bulges[2], std::tan((kPi - std::atan(2.0)) / 2.0), 8.0));
+        CHECK_FALSE(run.session.isActive());
+        CHECK(run.edits == 1);
+    }
+}
+
+TEST_CASE("PLINE: Close in arc mode needs two points, in line mode three", "[geom][draw_commands]")
+{
+    Run run;
+    run.start(CommandName::Pline);
+    run.point({0.0, 0.0, 0.0});
+    run.point({2.0, 0.0, 0.0});
+    CHECK(run.options() == std::vector{OptionId::Arc, OptionId::Undo});
+    run.text("C");
+    CHECK(run.said(MessageId::NeedTwoSegments));
+    CHECK(run.session.isActive());
+
+    run.text("U");
+    run.text("A");
+    run.text("90");
+    run.point({2.0, 0.0, 0.0}); // a half turn clockwise
+    CHECK(run.options().back() == OptionId::Close);
+    run.text("C"); // and another one back to the start: a circle
+    const auto& polyline = run.only<PolylineEntity>();
+    CHECK(polyline.closed);
+    REQUIRE(polyline.bulges.size() == 2);
+    CHECK(near(polyline.bulges[0], -1.0));
+    CHECK(near(polyline.bulges[1], -1.0));
+}
+
+TEST_CASE("PLINE: straight pieces only keep the polyline of feature 005", "[geom][draw_commands]")
+{
+    Run run;
+    run.start(CommandName::Pline);
+    run.point({0.0, 0.0, 0.0});
+    run.point({1.0, 0.0, 0.0});
+    run.text("A");
+    run.text("L"); // into arc mode and back, without an arc
+    run.point({1.0, 1.0, 0.0});
+    run.text("C");
+    const auto& polyline = run.only<PolylineEntity>();
+    CHECK(polyline.closed);
+    CHECK(polyline.vertices.size() == 3);
+    CHECK(polyline.bulges.empty());
+}
+
+TEST_CASE("PLINE arc mode previews the arc in place of the rubber band", "[geom][draw_commands]")
+{
+    Run run;
+    run.start(CommandName::Pline);
+    run.point({0.0, 0.0, 0.0});
+    run.point({2.0, 0.0, 0.0});
+    auto preview = run.session.preview(Vec3(3.0, 1.0, 0.0));
+    CHECK(preview.rubberBand.has_value()); // line mode: the rubber band
+
+    run.text("A");
+    preview = run.session.preview(Vec3(4.0, 2.0, 0.0));
+    CHECK_FALSE(preview.rubberBand.has_value());
+    REQUIRE(preview.ghosts.size() == 1);
+    const auto* ghost = std::get_if<PolylineEntity>(&preview.ghosts.front().shape);
+    REQUIRE(ghost != nullptr);
+    REQUIRE(ghost->bulges.size() == 2);
+    CHECK(near(ghost->bulges[1], std::tan(kPi / 8.0)));
+
+    // No arc to a cursor straight back: the rubber band stays.
+    preview = run.session.preview(Vec3(1.0, 0.0, 0.0));
+    CHECK(preview.rubberBand.has_value());
+    CHECK(run.drawing.entities().empty());
 }

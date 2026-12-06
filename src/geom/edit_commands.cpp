@@ -1,5 +1,6 @@
 // The commands of feature 005 (REQ-005-15 to 17, 27 to 30), one state
-// machine each (design 016 §5.5): POINT, LINE, PLINE, MOVE, COPY and ERASE.
+// machine each (design 016 §5.5): POINT, LINE, MOVE, COPY and ERASE; PLINE
+// is in pline_command.cpp.
 
 #include "detail/draft_command.hpp"
 
@@ -151,59 +152,6 @@ private:
     [[nodiscard]] bool canClose() const override { return m_lines.size() >= 2; }
 
     std::vector<Entity> m_lines; // made by this command, for U
-};
-
-// REQ-005-17: one polyline, made when the command ends.
-class PlineCommand final : public PointsCommand
-{
-public:
-    Outcome feedPoint(const Vec3& point, Context& /*context*/) override
-    {
-        m_points.push_back(point);
-        return Outcome::Continue;
-    }
-
-    Outcome option(OptionId option, Context& context) override
-    {
-        if (option == OptionId::Undo) {
-            dropLast();
-            return Outcome::Continue;
-        }
-        if (m_points.size() < 3) {
-            context.message(MessageId::NeedTwoSegments);
-            return Outcome::Continue;
-        }
-        const Entity polyline{.id = context.drawing().nextId(),
-                              .shape = PolylineEntity{.vertices = m_points, .closed = true}};
-        context.apply({.removed = {}, .added = {polyline}});
-        m_points.clear();
-        context.message(MessageId::PolylineCreated, 1);
-        return Outcome::Finished;
-    }
-
-    void finish(Context& context) override
-    {
-        if (m_points.size() >= 2) {
-            const Entity polyline{.id = context.drawing().nextId(),
-                                  .shape = PolylineEntity{.vertices = m_points, .closed = false}};
-            context.apply({.removed = {}, .added = {polyline}});
-            context.message(MessageId::PolylineCreated, 1);
-        }
-    }
-
-    [[nodiscard]] Preview preview(const std::optional<Vec3>& cursor,
-                                  const Drawing& drawing) const override
-    {
-        Preview result = DraftCommand::preview(cursor, drawing);
-        if (m_points.size() >= 2) {
-            result.ghosts.push_back(
-                {.id = EntityId{}, .shape = PolylineEntity{.vertices = m_points, .closed = false}});
-        }
-        return result;
-    }
-
-private:
-    [[nodiscard]] bool canClose() const override { return m_points.size() >= 3; }
 };
 
 // MOVE, COPY and ERASE (REQ-005-27 to 30): the objects, then for MOVE and
@@ -368,7 +316,7 @@ std::unique_ptr<DraftCommand> makeCommand(CommandName name)
     case CommandName::Line:
         return std::make_unique<LineCommand>();
     case CommandName::Pline:
-        return std::make_unique<PlineCommand>();
+        return makePlineCommand();
     case CommandName::Move:
     case CommandName::Copy:
     case CommandName::Erase:

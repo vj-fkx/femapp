@@ -655,7 +655,7 @@ Regras:
     também o polígono de controle (sozinho enquanto faltam pontos).
   - Os textos `tr()` do `SPLINE` foram para o `drafting_controller`, como
     na T17 e na T18.
-- [ ] **T20** O modo arco da PLINE:
+- [x] **T20** O modo arco da PLINE:
   - Arc, Line e Second pt;
   - Undo e Close no modo arco;
   - o primeiro trecho pela direção do cursor;
@@ -666,6 +666,32 @@ Regras:
 
   Arquivos: `src/geom/edit_commands.cpp` (ou `pline_command.cpp`),
   `tests/unit/geom/test_draw_commands.cpp`. Cobre: 04, 13, 14.
+
+  Feito em 2026-12-06:
+  - A PLINE saiu do `edit_commands.cpp` para o `pline_command.cpp`, que
+    cuida dos dois modos. No modo linha o próximo ponto mostra
+    [Arc/Undo/Close]; no modo arco, o fim do arco mostra
+    [Line/Second pt/Undo/Close]. Cada arco é tangente ao trecho anterior,
+    e o bulge vem da `tangentBulge` (T15).
+  - O primeiro arco sem trecho antes dele pede a direção, como decidido
+    pelo usuário ("perguntar a direção primeiro"): um prompt a mais,
+    `TangentDirection`, em que um ponto dá a direção a partir do início, ou
+    um número dá o ângulo em graus. Depois vem o fim do arco.
+  - Second pt pede um ponto do arco e depois o fim (`ArcSegmentSecond` e
+    `ArcSegmentThird`, novos prompts), com a `threePointBulge`. O arco
+    seguinte continua tangente a ele.
+  - Undo no meio do Second pt só descarta o segundo ponto. Fora dele, tira
+    o último vértice com o seu bulge e, se sobrar um só ponto, volta a pedir
+    a direção. Close no meio do Second pt é `InvalidInput`.
+  - Close no modo arco fecha com um arco tangente até o primeiro ponto, e
+    vale a partir de 2 pontos; no modo linha continua exigindo 3.
+  - Recusas: um fim fora do plano é `OutOfPlane` e um fim para trás, na
+    linha da tangente, é `Collinear`; o comando continua no mesmo passo.
+  - Na pré-visualização, o arco até o cursor toma o lugar do elástico.
+  - Sem nenhum arco os bulges ficam vazios, como na 005. Os testes da
+    PLINE da 005 (`test_commands.cpp`) não mudaram e passam.
+  - Os textos `tr()` dos novos prompts e das opções Line e Second pt foram
+    para o `drafting_controller`.
 - [ ] **T21** As camadas nos comandos:
   - as entidades novas na camada atual;
   - MOVE, COPY e ERASE em todas as formas, com a camada e a cor;

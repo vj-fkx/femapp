@@ -39,6 +39,7 @@ femapp_add_module(geom
         layers.cpp
         nurbs_curve.cpp
         plane_frame.cpp
+        pline_command.cpp
         point_resolver.cpp
         segment_contact.cpp
     PUBLIC_DEPS

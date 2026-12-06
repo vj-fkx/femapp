@@ -591,6 +591,15 @@ QString DraftingController::promptText() const
     case geom::PromptId::SplineMethod:
         text = tr("Enter the method");
         break;
+    case geom::PromptId::ArcSegmentEnd:
+        text = tr("Specify the end point of the arc");
+        break;
+    case geom::PromptId::ArcSegmentSecond:
+        text = tr("Specify the second point of the arc");
+        break;
+    case geom::PromptId::ArcSegmentThird:
+        text = tr("Specify the end point of the arc");
+        break;
     }
     if (!prompt.options.empty()) {
         QStringList options;
@@ -703,6 +712,10 @@ QString DraftingController::optionText(geom::OptionId option)
         return tr("CV");
     case geom::OptionId::Degree:
         return tr("Degree (D)");
+    case geom::OptionId::Line:
+        return tr("Line (L)");
+    case geom::OptionId::SecondPoint:
+        return tr("Second pt (S)");
     }
     return {};
 }
