@@ -42,21 +42,40 @@ enum class PromptId : std::uint8_t {
     ChordLength,
     ArcRadius,
     TangentDirection,
+    // ELLIPSE (REQ-016-09); its center is CenterPoint
+    AxisEnd,
+    OtherAxisEnd,
+    OtherHalfAxis,
+    StartAngle,
+    EndAngle,
+    // RECTANG (REQ-016-11)
+    FirstCorner,
+    OtherCorner,
+    // POLYGON (REQ-016-12)
+    SideCount,
+    PolygonCenter,
+    PolygonRadius,
+    EdgeStart,
+    EdgeEnd,
 };
 
 // Options of a prompt, typed by their letter (REQ-005-16, 17).
 enum class OptionId : std::uint8_t {
-    Undo,       // U
-    Close,      // C
-    Diameter,   // D (CIRCLE)
-    TwoPoint,   // 2P (CIRCLE)
-    ThreePoint, // 3P (CIRCLE)
-    Center,     // C (ARC)
-    End,        // E (ARC)
-    Angle,      // A (ARC)
-    Length,     // L (ARC: the chord)
-    Radius,     // R (ARC)
-    Direction,  // D (ARC)
+    Undo,          // U
+    Close,         // C
+    Diameter,      // D (CIRCLE)
+    TwoPoint,      // 2P (CIRCLE)
+    ThreePoint,    // 3P (CIRCLE)
+    Center,        // C (ARC)
+    End,           // E (ARC)
+    Angle,         // A (ARC)
+    Length,        // L (ARC: the chord)
+    Radius,        // R (ARC)
+    Direction,     // D (ARC)
+    Arc,           // A (ELLIPSE)
+    Inscribed,     // I (POLYGON)
+    Circumscribed, // C (POLYGON)
+    Edge,          // E (POLYGON)
 };
 
 // Messages for the history (REQ-005-08 and the results of the commands).
@@ -74,6 +93,9 @@ enum class MessageId : std::uint8_t {
     EntitiesErased,
     CirclesCreated,
     ArcCreated,
+    EllipseCreated,
+    RectangleCreated,
+    PolygonCreated,
     // A construction refused (REQ-016-06), one per ConstructionError.
     ZeroLength,
     Collinear,

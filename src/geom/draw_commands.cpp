@@ -1,6 +1,6 @@
-// The drawing commands of feature 016 (design §5.5; REQ-016-06, 07, 08,
-// 14): CIRCLE and ARC, one state machine each, over the constructions of
-// construction.hpp.
+// The drawing commands of feature 016 (design §5.5; REQ-016-06 to 09, 11,
+// 12, 14): CIRCLE, ARC, ELLIPSE, RECTANG and POLYGON, one state machine
+// each, over the constructions of construction.hpp.
 
 #include "detail/draft_command.hpp"
 
@@ -14,6 +14,7 @@
 #include <optional>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 namespace fem::geom::detail {
 
@@ -54,6 +55,7 @@ struct Next
 {
     Vec3 point = Vec3::Zero();
     double value = 0.0;
+    bool typed = false; // a number typed, not a point
 };
 
 // The polar angle of `v` in the XY plane, in degrees.
@@ -95,7 +97,7 @@ public:
         if (ask() == Ask::Point) {
             return DraftCommand::feedNumber(value, context);
         }
-        return take({.point = Vec3::Zero(), .value = value}, context);
+        return take({.point = Vec3::Zero(), .value = value, .typed = true}, context);
     }
 
     void finish(Context& /*context*/) override {}
@@ -152,7 +154,8 @@ protected:
 private:
     [[nodiscard]] Next nextOf(const Vec3& point) const
     {
-        return {.point = point, .value = ask() == Ask::Point ? 0.0 : valueOf(point)};
+        return {
+            .point = point, .value = ask() == Ask::Point ? 0.0 : valueOf(point), .typed = false};
     }
 };
 
@@ -572,6 +575,345 @@ private:
     Vec3 m_end = Vec3::Zero();
 };
 
+// REQ-016-09: by the ends of an axis and the half of the other, or by the
+// center (Center); Arc asks the same, then the start and end angles from
+// the major axis (design §5.4).
+class EllipseCommand final : public DrawCommand
+{
+public:
+    [[nodiscard]] Prompt prompt() const override
+    {
+        switch (m_step) {
+        case Step::First:
+            return {.id = PromptId::AxisEnd,
+                    .options = m_arc ? std::vector{OptionId::Center}
+                                     : std::vector{OptionId::Arc, OptionId::Center}};
+        case Step::OtherEnd:
+            return {.id = PromptId::OtherAxisEnd, .options = {}};
+        case Step::Center:
+            return {.id = PromptId::CenterPoint, .options = {}};
+        case Step::AxisEnd:
+            return {.id = PromptId::AxisEnd, .options = {}};
+        case Step::Half:
+            return {.id = PromptId::OtherHalfAxis, .options = {}};
+        case Step::Start:
+            return {.id = PromptId::StartAngle, .options = {}};
+        case Step::End:
+            return {.id = PromptId::EndAngle, .options = {}};
+        }
+        return {};
+    }
+
+    [[nodiscard]] std::optional<Vec3> referencePoint() const override
+    {
+        switch (m_step) {
+        case Step::OtherEnd:
+        case Step::AxisEnd:
+            return m_a;
+        case Step::Half:
+            return center();
+        case Step::Start:
+        case Step::End:
+            return m_full.center;
+        case Step::First:
+        case Step::Center:
+            break;
+        }
+        return std::nullopt;
+    }
+
+    [[nodiscard]] std::optional<OptionId> optionFor(std::string_view keyword) const override
+    {
+        if (m_step != Step::First) {
+            return std::nullopt;
+        }
+        if (!m_arc && (keyword == "A" || keyword == "ARC")) {
+            return OptionId::Arc;
+        }
+        if (keyword == "C" || keyword == "CE" || keyword == "CENTER") {
+            return OptionId::Center;
+        }
+        return std::nullopt;
+    }
+
+    Outcome option(OptionId option, Context& /*context*/) override
+    {
+        if (option == OptionId::Arc) {
+            m_arc = true;
+        } else if (option == OptionId::Center) {
+            m_byCenter = true;
+            m_step = Step::Center;
+        }
+        return Outcome::Continue;
+    }
+
+protected:
+    [[nodiscard]] Ask ask() const override
+    {
+        switch (m_step) {
+        case Step::Half:
+            return Ask::Number;
+        case Step::Start:
+        case Step::End:
+            return Ask::Angle;
+        default:
+            return Ask::Point;
+        }
+    }
+
+    // An angle from a point: from the major axis to the ray of the point.
+    [[nodiscard]] double valueOf(const Vec3& point) const override
+    {
+        if (ask() != Ask::Angle) {
+            return DrawCommand::valueOf(point);
+        }
+        return polarDegrees(point - m_full.center) - polarDegrees(m_full.majorAxis);
+    }
+
+    Outcome take(const Next& next, Context& context) override
+    {
+        const double tol = context.drawing().tolerance();
+        switch (m_step) {
+        case Step::First:
+        case Step::Center:
+            m_a = next.point;
+            m_step = m_step == Step::First ? Step::OtherEnd : Step::AxisEnd;
+            return Outcome::Continue;
+        case Step::OtherEnd:
+        case Step::AxisEnd:
+            m_b = next.point;
+            m_step = Step::Half;
+            return Outcome::Continue;
+        case Step::Half:
+            if (!m_arc) {
+                return make(full(next.value, tol), MessageId::EllipseCreated, context);
+            }
+            if (const auto ellipse = full(next.value, tol)) {
+                m_full = *ellipse;
+                m_step = Step::Start;
+            } else {
+                context.message(messageFor(ellipse.error()));
+            }
+            return Outcome::Continue;
+        case Step::Start:
+            m_startDeg = next.value;
+            m_step = Step::End;
+            return Outcome::Continue;
+        case Step::End:
+            break;
+        }
+        return make(arc(next.value), MessageId::EllipseCreated, context);
+    }
+
+    [[nodiscard]] std::optional<EntityShape> ghost(const Next& next, double tol) const override
+    {
+        switch (m_step) {
+        case Step::Half:
+            return shown(full(next.value, tol));
+        case Step::Start:
+            return EntityShape(m_full);
+        case Step::End:
+            return shown(arc(next.value));
+        default:
+            return std::nullopt;
+        }
+    }
+
+private:
+    enum class Step : std::uint8_t { First, OtherEnd, Center, AxisEnd, Half, Start, End };
+
+    // The center of the ellipse being drawn, once its axis is known.
+    [[nodiscard]] Vec3 center() const
+    {
+        return m_byCenter ? m_a : (m_a + Vec3(m_b.x(), m_b.y(), m_a.z())) / 2.0;
+    }
+
+    [[nodiscard]] Constructed<EllipseEntity> full(double otherHalf, double tol) const
+    {
+        return m_byCenter ? ellipseCenter(m_a, m_b, otherHalf, tol)
+                          : ellipseAxisEnds(m_a, m_b, otherHalf, tol);
+    }
+
+    [[nodiscard]] Constructed<EllipseEntity> arc(double endDeg) const
+    {
+        return ellipseArc(m_full, m_startDeg * kDegree, endDeg * kDegree);
+    }
+
+    Step m_step = Step::First;
+    bool m_arc = false;
+    bool m_byCenter = false;
+    Vec3 m_a = Vec3::Zero(); // the first axis end, or the center
+    Vec3 m_b = Vec3::Zero(); // the other axis end
+    EllipseEntity m_full;    // with Arc: the ellipse, before the angles
+    double m_startDeg = 0.0;
+};
+
+// REQ-016-11: by two opposite corners.
+class RectangCommand final : public DrawCommand
+{
+public:
+    [[nodiscard]] Prompt prompt() const override
+    {
+        return {.id = m_first ? PromptId::OtherCorner : PromptId::FirstCorner, .options = {}};
+    }
+
+    [[nodiscard]] std::optional<Vec3> referencePoint() const override { return m_first; }
+
+protected:
+    [[nodiscard]] Ask ask() const override { return Ask::Point; }
+
+    Outcome take(const Next& next, Context& context) override
+    {
+        if (!m_first) {
+            m_first = next.point;
+            return Outcome::Continue;
+        }
+        return make(rectangle(*m_first, next.point, context.drawing().tolerance()),
+                    MessageId::RectangleCreated, context);
+    }
+
+    [[nodiscard]] std::optional<EntityShape> ghost(const Next& next, double tol) const override
+    {
+        if (!m_first) {
+            return std::nullopt;
+        }
+        return shown(rectangle(*m_first, next.point, tol));
+    }
+
+private:
+    std::optional<Vec3> m_first;
+};
+
+// REQ-016-12: the number of sides, then the center and the radius
+// (Inscribed, the default, or Circumscribed), or Edge and its two ends.
+class PolygonCommand final : public DrawCommand
+{
+public:
+    [[nodiscard]] Prompt prompt() const override
+    {
+        switch (m_step) {
+        case Step::Sides:
+            return {.id = PromptId::SideCount, .options = {}};
+        case Step::Center:
+            return {.id = PromptId::PolygonCenter, .options = {OptionId::Edge}};
+        case Step::Radius:
+            return {.id = PromptId::PolygonRadius,
+                    .options = {OptionId::Inscribed, OptionId::Circumscribed}};
+        case Step::EdgeStart:
+            return {.id = PromptId::EdgeStart, .options = {}};
+        case Step::EdgeEnd:
+            return {.id = PromptId::EdgeEnd, .options = {}};
+        }
+        return {};
+    }
+
+    // The number of sides is only typed.
+    [[nodiscard]] bool wantsPoint() const override { return m_step != Step::Sides; }
+
+    [[nodiscard]] std::optional<Vec3> referencePoint() const override
+    {
+        if (m_step == Step::Radius || m_step == Step::EdgeEnd) {
+            return m_a;
+        }
+        return std::nullopt;
+    }
+
+    [[nodiscard]] std::optional<OptionId> optionFor(std::string_view keyword) const override
+    {
+        if (m_step == Step::Center && (keyword == "E" || keyword == "EDGE")) {
+            return OptionId::Edge;
+        }
+        if (m_step == Step::Radius) {
+            if (keyword == "I" || keyword == "INSCRIBED") {
+                return OptionId::Inscribed;
+            }
+            if (keyword == "C" || keyword == "CIRCUMSCRIBED") {
+                return OptionId::Circumscribed;
+            }
+        }
+        return std::nullopt;
+    }
+
+    Outcome option(OptionId option, Context& /*context*/) override
+    {
+        if (option == OptionId::Edge) {
+            m_step = Step::EdgeStart;
+        } else if (option == OptionId::Inscribed) {
+            m_fit = PolygonFit::Inscribed;
+        } else if (option == OptionId::Circumscribed) {
+            m_fit = PolygonFit::Circumscribed;
+        }
+        return Outcome::Continue;
+    }
+
+protected:
+    [[nodiscard]] Ask ask() const override
+    {
+        return m_step == Step::Sides || m_step == Step::Radius ? Ask::Number : Ask::Point;
+    }
+
+    Outcome take(const Next& next, Context& context) override
+    {
+        switch (m_step) {
+        case Step::Sides: {
+            // A whole number of 3 to 1024.
+            const double sides = std::round(next.value);
+            if (sides != next.value || sides < kMinSides || sides > kMaxSides) {
+                context.message(MessageId::BadSides);
+                return Outcome::Continue;
+            }
+            m_sides = static_cast<int>(sides);
+            m_step = Step::Center;
+            return Outcome::Continue;
+        }
+        case Step::Center:
+        case Step::EdgeStart:
+            m_a = next.point;
+            m_step = m_step == Step::Center ? Step::Radius : Step::EdgeEnd;
+            return Outcome::Continue;
+        case Step::Radius:
+        case Step::EdgeEnd:
+            break;
+        }
+        return make(build(next, context.drawing().tolerance()), MessageId::PolygonCreated, context);
+    }
+
+    [[nodiscard]] std::optional<EntityShape> ghost(const Next& next, double tol) const override
+    {
+        if (m_step != Step::Radius && m_step != Step::EdgeEnd) {
+            return std::nullopt;
+        }
+        return shown(build(next, tol));
+    }
+
+private:
+    enum class Step : std::uint8_t { Sides, Center, Radius, EdgeStart, EdgeEnd };
+
+    static constexpr int kMinSides = 3;
+    static constexpr int kMaxSides = 1024;
+
+    [[nodiscard]] Constructed<PolylineEntity> build(const Next& next, double tol) const
+    {
+        if (m_step == Step::EdgeEnd) {
+            return polygonEdge(m_sides, m_a, next.point, tol);
+        }
+        if (!next.typed) {
+            return polygonCenter(m_sides, m_a, next.point, m_fit, tol);
+        }
+        // A typed radius: the bottom side horizontal, as AutoCAD.
+        const double half = std::numbers::pi / m_sides;
+        const double angle = m_fit == PolygonFit::Inscribed ? -std::numbers::pi / 2.0 + half
+                                                            : -std::numbers::pi / 2.0;
+        const Vec3 at = m_a + next.value * Vec3(std::cos(angle), std::sin(angle), 0.0);
+        return polygonCenter(m_sides, m_a, at, m_fit, tol);
+    }
+
+    Step m_step = Step::Sides;
+    int m_sides = 4;
+    PolygonFit m_fit = PolygonFit::Inscribed;
+    Vec3 m_a = Vec3::Zero(); // the center, or the first end of the edge
+};
+
 } // namespace
 
 std::unique_ptr<DraftCommand> makeDrawCommand(CommandName name)
@@ -581,6 +923,12 @@ std::unique_ptr<DraftCommand> makeDrawCommand(CommandName name)
         return std::make_unique<CircleCommand>();
     case CommandName::Arc:
         return std::make_unique<ArcCommand>();
+    case CommandName::Ellipse:
+        return std::make_unique<EllipseCommand>();
+    case CommandName::Rectang:
+        return std::make_unique<RectangCommand>();
+    case CommandName::Polygon:
+        return std::make_unique<PolygonCommand>();
     default:
         return nullptr;
     }

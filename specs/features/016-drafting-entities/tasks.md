@@ -600,11 +600,37 @@ Regras:
     pré-visualização (e a falta dela numa construção recusada), a distância
     direta num pedido de ponto e um passo de desfazer por comando. Os
     testes de comandos e de entrada da 005 passam sem mudança.
-- [ ] **T18** Os comandos ELLIPSE, RECTANG e POLYGON, com as mesmas
+- [x] **T18** Os comandos ELLIPSE, RECTANG e POLYGON, com as mesmas
   verificações da T17.
 
   Arquivos: `src/geom/draw_commands.cpp`, `tests/unit/geom/test_draw_commands.cpp`.
   Cobre: 06, 09, 11, 12, 14.
+
+  Feito em 2026-12-06:
+  - ELLIPSE: ponta do eixo [Arc/Center] → outra ponta → metade do outro
+    eixo; com Center: centro → ponta do eixo → metade. A metade dada por
+    um ponto é a distância ao centro no plano XY. Com Arc, depois da
+    elipse válida vêm o ângulo inicial e o final, em graus a partir do eixo
+    maior (T15). Por um ponto, o ângulo vai do eixo maior ao raio do ponto.
+    A pré-visualização mostra a elipse inteira no ângulo inicial e o arco
+    no final.
+  - RECTANG: primeiro canto → outro canto.
+  - POLYGON: número de lados (só digitado, um inteiro de 3 a 1024; senão
+    `BadSides` no mesmo passo) → centro [Edge] → raio
+    [Inscribed/Circumscribed]. O design pedia um passo
+    [Inscribed/Circumscribed] antes do raio, mas a lista de `PromptId` do
+    design não tem pedido para ele. As duas opções ficaram no pedido do
+    raio; Inscribed é o padrão. O raio por um ponto dá o primeiro vértice
+    (inscrito) ou o meio do primeiro lado (circunscrito). O raio digitado
+    deixa o lado de baixo horizontal, como no AutoCAD. Edge: as duas
+    pontas do lado.
+  - Os pedidos, opções e mensagens novos (EllipseCreated, RectangleCreated,
+    PolygonCreated) têm os textos `tr()` no `drafting_controller`, pela
+    mesma razão da T17. O `Next` da base ganhou `typed`, para o POLYGON
+    distinguir o raio digitado do ponto.
+  - Os testes cobrem cada forma e opção, números e pontos, a troca dos
+    eixos, os ângulos do arco de elipse, as recusas no mesmo passo, a
+    pré-visualização e um passo de desfazer.
 - [ ] **T19** O comando SPLINE: Method (Fit e CV), Degree, Undo, Close e
   Enter, com as mesmas verificações da T17.
 

@@ -6,6 +6,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 
+#include <Eigen/Geometry>
 #include <algorithm>
 #include <cmath>
 #include <numbers>
@@ -256,8 +257,7 @@ TEST_CASE("CIRCLE previews the circle with the cursor as the next input", "[geom
     const auto* circle = std::get_if<CircleEntity>(&preview.ghosts.front().shape);
     REQUIRE(circle != nullptr);
     CHECK(near(circle->radius, 5.0));
-    CHECK(preview.rubberBand.value_or(std::pair{Vec3::Ones(), Vec3::Ones()}).first ==
-          Vec3::Zero());
+    CHECK(preview.rubberBand.value_or(std::pair{Vec3::Ones(), Vec3::Ones()}).first == Vec3::Zero());
     CHECK(run.session.preview(std::nullopt).ghosts.empty());
     // The cursor on the center makes no circle: nothing is shown.
     CHECK(run.session.preview(Vec3::Zero()).ghosts.empty());
@@ -490,4 +490,248 @@ TEST_CASE("Each CIRCLE and ARC is one undo step", "[geom][draw_commands]")
     // Enter repeats ARC.
     run.text("");
     CHECK(run.session.activeCommand() == CommandName::Arc);
+}
+
+// Feature 016, T18 (design §5.5; REQ-016-06, 09, 11, 12, 14): ELLIPSE,
+// RECTANG and POLYGON.
+
+namespace {
+
+using fem::geom::EllipseEntity;
+using fem::geom::PolylineEntity;
+
+Vec3 ellipsePoint(const EllipseEntity& e, double t)
+{
+    const Vec3 x = e.majorAxis.normalized();
+    const Vec3 y = e.normal.normalized().cross(x);
+    const double a = e.majorAxis.norm();
+    return e.center + a * std::cos(t) * x + e.ratio * a * std::sin(t) * y;
+}
+
+} // namespace
+
+TEST_CASE("ELLIPSE by the ends of an axis and the other half", "[geom][draw_commands]")
+{
+    Run run;
+    run.start(CommandName::Ellipse);
+    CHECK(run.prompt() == PromptId::AxisEnd);
+    CHECK(run.options() == std::vector{OptionId::Arc, OptionId::Center});
+    run.point({0.0, 0.0, 1.0});
+    CHECK(run.prompt() == PromptId::OtherAxisEnd);
+    run.point({6.0, 0.0, 1.0});
+    CHECK(run.prompt() == PromptId::OtherHalfAxis);
+    CHECK(run.session.inputKind() == InputKind::Number);
+    CHECK(run.session.referencePoint() == Vec3(3.0, 0.0, 1.0));
+
+    SECTION("typed, shorter: the axis drawn is the major one")
+    {
+        run.text("1.5");
+        const auto& e = run.only<EllipseEntity>();
+        CHECK(e.center == Vec3(3.0, 0.0, 1.0));
+        CHECK(near(e.majorAxis, Vec3(3.0, 0.0, 0.0)));
+        CHECK(e.ratio == 0.5);
+        CHECK(e.startParameter == 0.0);
+        CHECK(e.endParameter == 2.0 * kPi);
+        CHECK(run.said(MessageId::EllipseCreated));
+        CHECK(run.edits == 1);
+    }
+    SECTION("picked, longer: the axes swap")
+    {
+        run.point({3.0, 4.0, 1.0});
+        const auto& e = run.only<EllipseEntity>();
+        CHECK(near(e.majorAxis.norm(), 4.0));
+        CHECK(near(e.ratio, 0.75));
+    }
+    SECTION("the preview, and a zero half refused")
+    {
+        CHECK(run.session.preview(Vec3(3.0, 2.0, 1.0)).ghosts.size() == 1);
+        CHECK(run.session.preview(Vec3(3.0, 0.0, 1.0)).ghosts.empty());
+        run.text("0");
+        CHECK(run.said(MessageId::ZeroLength));
+        CHECK(run.prompt() == PromptId::OtherHalfAxis);
+        CHECK(run.drawing.entities().empty());
+    }
+}
+
+TEST_CASE("ELLIPSE Center takes the center, one axis end and the other half",
+          "[geom][draw_commands]")
+{
+    Run run;
+    run.start(CommandName::Ellipse);
+    run.text("C");
+    CHECK(run.prompt() == PromptId::CenterPoint);
+    run.point({1.0, 1.0, 0.0});
+    CHECK(run.prompt() == PromptId::AxisEnd);
+    CHECK(run.session.referencePoint() == Vec3(1.0, 1.0, 0.0));
+    run.point({1.0, 5.0, 0.0});
+    CHECK(run.session.referencePoint() == Vec3(1.0, 1.0, 0.0));
+    run.text("2");
+    const auto& e = run.only<EllipseEntity>();
+    CHECK(e.center == Vec3(1.0, 1.0, 0.0));
+    CHECK(near(e.majorAxis, Vec3(0.0, 4.0, 0.0)));
+    CHECK(e.ratio == 0.5);
+}
+
+TEST_CASE("ELLIPSE Arc asks the angles from the major axis after the ellipse",
+          "[geom][draw_commands]")
+{
+    Run run;
+    run.start(CommandName::Ellipse);
+    run.text("a");
+    CHECK(run.prompt() == PromptId::AxisEnd);
+    CHECK(run.options() == std::vector{OptionId::Center});
+    run.point({-4.0, 0.0, 0.0});
+    run.point({4.0, 0.0, 0.0});
+    run.text("2");
+    CHECK(run.prompt() == PromptId::StartAngle);
+    CHECK(run.session.inputKind() == InputKind::Angle);
+    CHECK(run.drawing.entities().empty());
+    // The whole ellipse is shown while the start is asked.
+    CHECK(run.session.preview(Vec3(1.0, 1.0, 0.0)).ghosts.size() == 1);
+    run.text("0");
+    CHECK(run.prompt() == PromptId::EndAngle);
+
+    SECTION("typed end")
+    {
+        run.text("90");
+        const auto& e = run.only<EllipseEntity>();
+        CHECK(near(ellipsePoint(e, e.startParameter), Vec3(4.0, 0.0, 0.0)));
+        CHECK(near(ellipsePoint(e, e.endParameter), Vec3(0.0, 2.0, 0.0)));
+        CHECK(run.said(MessageId::EllipseCreated));
+        CHECK(run.edits == 1);
+    }
+    SECTION("picked end: on the ray of the point")
+    {
+        run.point({-1.0, 1.0, 0.0});
+        const auto& e = run.only<EllipseEntity>();
+        const Vec3 end = ellipsePoint(e, e.endParameter);
+        CHECK(near(end.x(), -end.y(), 10.0));
+        CHECK(end.x() < 0.0);
+    }
+    SECTION("an end on the start is refused")
+    {
+        run.text("360");
+        CHECK(run.said(MessageId::BadAngle));
+        CHECK(run.prompt() == PromptId::EndAngle);
+        CHECK(run.drawing.entities().empty());
+    }
+}
+
+TEST_CASE("RECTANG by two corners", "[geom][draw_commands]")
+{
+    Run run;
+    run.start(CommandName::Rectang);
+    CHECK(run.prompt() == PromptId::FirstCorner);
+    CHECK(run.session.inputKind() == InputKind::Point);
+    run.point({1.0, 1.0, 2.0});
+    CHECK(run.prompt() == PromptId::OtherCorner);
+    CHECK(run.session.inputKind() == InputKind::PointFromPrevious);
+    CHECK(run.session.preview(Vec3(3.0, 4.0, 2.0)).ghosts.size() == 1);
+    CHECK(run.session.preview(Vec3(1.0, 4.0, 2.0)).ghosts.empty());
+
+    run.text("@3,-2");
+    const auto& rect = run.only<PolylineEntity>();
+    CHECK(rect.closed);
+    REQUIRE(rect.vertices.size() == 4);
+    CHECK(rect.vertices[0] == Vec3(1.0, 1.0, 2.0));
+    CHECK(rect.vertices[2] == Vec3(4.0, -1.0, 2.0));
+    CHECK(run.said(MessageId::RectangleCreated));
+    CHECK(run.edits == 1);
+}
+
+TEST_CASE("RECTANG refuses a flat rectangle and stays", "[geom][draw_commands]")
+{
+    Run run;
+    run.start(CommandName::Rectang);
+    run.point({1.0, 1.0, 0.0});
+    run.point({5.0, 1.0, 0.0});
+    CHECK(run.said(MessageId::ZeroLength));
+    CHECK(run.prompt() == PromptId::OtherCorner);
+    CHECK(run.drawing.entities().empty());
+}
+
+TEST_CASE("POLYGON by the center, inscribed or circumscribed", "[geom][draw_commands]")
+{
+    Run run;
+    run.start(CommandName::Polygon);
+    CHECK(run.prompt() == PromptId::SideCount);
+    CHECK(run.session.inputKind() == InputKind::Number);
+    CHECK_FALSE(run.session.wantsPoint());
+    run.text("6");
+    CHECK(run.prompt() == PromptId::PolygonCenter);
+    CHECK(run.options() == std::vector{OptionId::Edge});
+    run.point({10.0, 0.0, 0.0});
+    CHECK(run.prompt() == PromptId::PolygonRadius);
+    CHECK(run.options() == std::vector{OptionId::Inscribed, OptionId::Circumscribed});
+    CHECK(run.session.inputKind() == InputKind::Number);
+
+    SECTION("inscribed by a point: the first vertex")
+    {
+        run.point({12.0, 0.0, 0.0});
+        const auto& p = run.only<PolylineEntity>();
+        REQUIRE(p.vertices.size() == 6);
+        CHECK(p.closed);
+        CHECK(p.vertices[0] == Vec3(12.0, 0.0, 0.0));
+        CHECK(run.said(MessageId::PolygonCreated));
+        CHECK(run.edits == 1);
+    }
+    SECTION("circumscribed by a point: the middle of the first side")
+    {
+        run.text("c");
+        CHECK(run.prompt() == PromptId::PolygonRadius);
+        run.point({12.0, 0.0, 0.0});
+        const auto& p = run.only<PolylineEntity>();
+        CHECK(near((p.vertices[0] + p.vertices[1]) / 2.0, Vec3(12.0, 0.0, 0.0), 10.0));
+    }
+    SECTION("a typed radius: the bottom side horizontal")
+    {
+        const bool circumscribed = GENERATE(false, true);
+        if (circumscribed) {
+            run.text("C");
+        }
+        run.text("2");
+        const auto& p = run.only<PolylineEntity>();
+        const auto lowest = std::ranges::min(p.vertices, {}, [](const Vec3& v) { return v.y(); });
+        const auto count = std::ranges::count_if(
+            p.vertices, [&](const Vec3& v) { return std::abs(v.y() - lowest.y()) < 1e-12; });
+        CHECK(count == 2);
+        const double expected = circumscribed ? 2.0 : 2.0 * std::cos(kPi / 6.0);
+        CHECK(near(lowest.y(), -expected, 10.0));
+    }
+    SECTION("the preview follows the cursor")
+    {
+        CHECK(run.session.preview(Vec3(11.0, 1.0, 0.0)).ghosts.size() == 1);
+        CHECK(run.session.preview(Vec3(10.0, 0.0, 0.0)).ghosts.empty());
+    }
+}
+
+TEST_CASE("POLYGON Edge builds it on the left of the edge", "[geom][draw_commands]")
+{
+    Run run;
+    run.start(CommandName::Polygon);
+    run.text("4");
+    run.text("E");
+    CHECK(run.prompt() == PromptId::EdgeStart);
+    run.point({0.0, 0.0, 0.0});
+    CHECK(run.prompt() == PromptId::EdgeEnd);
+    CHECK(run.session.referencePoint() == Vec3::Zero());
+    run.point({2.0, 0.0, 0.0});
+    const auto& p = run.only<PolylineEntity>();
+    REQUIRE(p.vertices.size() == 4);
+    CHECK(near(p.vertices[2], Vec3(2.0, 2.0, 0.0)));
+}
+
+TEST_CASE("POLYGON refuses a side count out of 3 to 1024 or not whole", "[geom][draw_commands]")
+{
+    Run run;
+    run.start(CommandName::Polygon);
+    for (const std::string_view bad : {"2", "1025", "4.5", "-6"}) {
+        INFO(bad);
+        run.messages.clear();
+        run.text(bad);
+        CHECK(run.said(MessageId::BadSides));
+        CHECK(run.prompt() == PromptId::SideCount);
+    }
+    run.text("1024");
+    CHECK(run.prompt() == PromptId::PolygonCenter);
 }

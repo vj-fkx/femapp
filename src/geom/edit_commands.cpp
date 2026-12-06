@@ -375,6 +375,9 @@ std::unique_ptr<DraftCommand> makeCommand(CommandName name)
         return std::make_unique<SelectionCommand>(name);
     case CommandName::Circle:
     case CommandName::Arc:
+    case CommandName::Ellipse:
+    case CommandName::Rectang:
+    case CommandName::Polygon:
         return makeDrawCommand(name);
     case CommandName::Undo:
     case CommandName::Redo:

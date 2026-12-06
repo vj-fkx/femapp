@@ -10,7 +10,7 @@
 
 namespace fem::geom {
 
-// REQ-005-05; REQ-016-07, 08 (the names and aliases of 016 come with T22).
+// REQ-005-05; REQ-016-07 to 12 (the names and aliases of 016 come with T22).
 enum class CommandName : std::uint8_t {
     Point,
     Line,
@@ -22,6 +22,9 @@ enum class CommandName : std::uint8_t {
     Redo,
     Circle,
     Arc,
+    Ellipse,
+    Rectang,
+    Polygon,
 };
 
 struct AbsolutePoint // x,y[,z]

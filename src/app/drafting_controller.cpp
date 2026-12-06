@@ -537,6 +537,42 @@ QString DraftingController::promptText() const
     case geom::PromptId::TangentDirection:
         text = tr("Specify the tangent direction at the start point");
         break;
+    case geom::PromptId::AxisEnd:
+        text = tr("Specify the end point of an axis");
+        break;
+    case geom::PromptId::OtherAxisEnd:
+        text = tr("Specify the other end point of the axis");
+        break;
+    case geom::PromptId::OtherHalfAxis:
+        text = tr("Specify the distance to the other axis");
+        break;
+    case geom::PromptId::StartAngle:
+        text = tr("Specify the start angle");
+        break;
+    case geom::PromptId::EndAngle:
+        text = tr("Specify the end angle");
+        break;
+    case geom::PromptId::FirstCorner:
+        text = tr("Specify the first corner");
+        break;
+    case geom::PromptId::OtherCorner:
+        text = tr("Specify the other corner");
+        break;
+    case geom::PromptId::SideCount:
+        text = tr("Enter the number of sides");
+        break;
+    case geom::PromptId::PolygonCenter:
+        text = tr("Specify the center of the polygon");
+        break;
+    case geom::PromptId::PolygonRadius:
+        text = tr("Specify the radius of the circle");
+        break;
+    case geom::PromptId::EdgeStart:
+        text = tr("Specify the first end point of the edge");
+        break;
+    case geom::PromptId::EdgeEnd:
+        text = tr("Specify the second end point of the edge");
+        break;
     }
     if (!prompt.options.empty()) {
         QStringList options;
@@ -580,6 +616,12 @@ QString DraftingController::messageText(const geom::Message& message)
         return tr("%n circle(s) created.", nullptr, message.count);
     case geom::MessageId::ArcCreated:
         return tr("Arc created.");
+    case geom::MessageId::EllipseCreated:
+        return tr("Ellipse created.");
+    case geom::MessageId::RectangleCreated:
+        return tr("Rectangle created.");
+    case geom::MessageId::PolygonCreated:
+        return tr("Polygon created.");
     case geom::MessageId::ZeroLength:
         return tr("The size is zero or too small.");
     case geom::MessageId::Collinear:
@@ -625,6 +667,14 @@ QString DraftingController::optionText(geom::OptionId option)
         return tr("Radius (R)");
     case geom::OptionId::Direction:
         return tr("Direction (D)");
+    case geom::OptionId::Arc:
+        return tr("Arc (A)");
+    case geom::OptionId::Inscribed:
+        return tr("Inscribed in circle (I)");
+    case geom::OptionId::Circumscribed:
+        return tr("Circumscribed about circle (C)");
+    case geom::OptionId::Edge:
+        return tr("Edge (E)");
     }
     return {};
 }
