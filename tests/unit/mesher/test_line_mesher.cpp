@@ -1,9 +1,12 @@
 #include <fem/core/mesh_builder.hpp>
 #include <fem/core/model.hpp>
 #include <fem/core/static_analysis.hpp>
+#include <fem/geom/curve.hpp>
+#include <fem/geom/curve_algorithms.hpp>
 #include <fem/mesher/line_mesher.hpp>
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 
 #include <algorithm>
 #include <array>
@@ -12,6 +15,7 @@
 #include <iomanip>
 #include <limits>
 #include <memory>
+#include <numbers>
 #include <optional>
 #include <ostream>
 #include <random>
@@ -1188,4 +1192,309 @@ TEST_CASE("the meshes of 009 are unchanged", "[mesher][line][verify]")
         CHECK(fingerprintOf(drawing, options) ==
               Fingerprint{13, 6, 2, 0, 0x730CDB9C7D288925ULL, 9538747555.0007496});
     }
+}
+
+// Feature 016: the curves in the mesh (design 016 §5.8).
+
+namespace {
+
+using fem::geom::ArcEntity;
+using fem::geom::CircleEntity;
+using fem::geom::EllipseEntity;
+using fem::geom::EntityShape;
+using fem::geom::SplineEntity;
+
+EntityId addShape(Drawing& drawing, EntityShape shape)
+{
+    const EntityId id = drawing.nextId();
+    DrawingEdit edit;
+    edit.added.push_back(Entity{.id = id, .shape = std::move(shape)});
+    drawing.apply(edit);
+    return id;
+}
+
+// The elements of the group of an entity.
+std::vector<fem::core::ElementIndex> groupOf(const fem::core::Mesh& mesh, EntityId id)
+{
+    const auto& groups = mesh.groups();
+    const auto group =
+        std::ranges::find(groups, fem::mesher::entityGroupName(id), &fem::core::Group::name);
+    REQUIRE(group != groups.end());
+    return group->elements;
+}
+
+// Whether the mesh has a node within 1e-9 of p.
+bool hasNodeAt(const fem::core::Mesh& mesh, const Vec3& p)
+{
+    for (fem::core::NodeIndex n = 0; n < mesh.nodeCount(); ++n) {
+        if ((mesh.nodeCoordinates(n) - p).norm() < 1e-9) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// REQ-016-32: the nodes of the elements of `entity` on its curve, and the
+// middle node of a Line3 half way along its element. Returns the length of
+// each element along the curve.
+std::vector<double> checkOnCurve(const Drawing& drawing, const fem::core::Mesh& mesh,
+                                 EntityId entity)
+{
+    const Entity* found = drawing.find(entity);
+    REQUIRE(found != nullptr);
+    const std::unique_ptr<fem::geom::Curve> curve = fem::geom::curveOf(*found);
+    REQUIRE(curve != nullptr);
+    const fem::geom::Interval domain = curve->domain();
+    const double tolerance = drawing.tolerance();
+    std::vector<double> lengths;
+    for (const fem::core::ElementIndex e : groupOf(mesh, entity)) {
+        const auto nodes = mesh.elementNodes(e);
+        std::vector<double> t;
+        for (const fem::core::NodeIndex n : nodes) {
+            const auto on = fem::geom::closestPoint(*curve, mesh.nodeCoordinates(n), tolerance);
+            CHECK(on.distance < 1e-9);
+            t.push_back(on.t);
+        }
+        // The end of a closed curve at its seam: the end of the domain.
+        if (t[1] <= t[0]) {
+            t[1] = domain.t1;
+        }
+        const double total = fem::geom::length(*curve, t[0], t[1]);
+        lengths.push_back(total);
+        if (nodes.size() == 3) {
+            CHECK(std::abs(fem::geom::length(*curve, t[0], t[2]) - 0.5 * total) < 1e-9 * total);
+        }
+    }
+    return lengths;
+}
+
+} // namespace
+
+// 016 T28: REQ-016-31, 34 — a ring of beams cut by lines: nodes where they
+// cross and where they land on it, the circle split at a point on it.
+TEST_CASE("a ring cut by lines", "[mesher][line][curve]")
+{
+    Drawing drawing;
+    const EntityId ring = addShape(drawing, CircleEntity{.center = Vec3::Zero(), .radius = 5.0});
+    const EntityId across = addLine(drawing, Vec3(-8, 3, 0), Vec3(8, 3, 0));
+    addLine(drawing, Vec3(0, -9, 0), Vec3(0, -5, 0)); // lands on the ring
+    addLine(drawing, Vec3(0, 5, 0), Vec3(0, 8, 0));   // starts on the ring
+    addPoint(drawing, Vec3(-5, 0, 0));
+    const auto result = meshLines(drawing);
+    REQUIRE(result.has_value());
+    const fem::core::Mesh& mesh = result->mesh;
+    for (const Vec3& p : {Vec3(4, 3, 0), Vec3(-4, 3, 0), Vec3(0, -5, 0), Vec3(0, 5, 0),
+                          Vec3(-5, 0, 0), Vec3(5, 0, 0)}) {
+        CHECK(hasNodeAt(mesh, p));
+    }
+    // The ring from its start (angle 0) through the six nodes; the line in
+    // three; the two short lines whole; the point.
+    CHECK(groupOf(mesh, ring).size() == 6);
+    CHECK(groupOf(mesh, across).size() == 3);
+    CHECK(mesh.elementCount() == 6 + 3 + 1 + 1 + 1);
+    CHECK(mesh.nodeCount() == 10);
+    checkOnCurve(drawing, mesh, ring);
+    int crossings = 0;
+    int joints = 0;
+    int points = 0;
+    for (const fem::mesher::Split& split : result->report.splits) {
+        crossings += split.kind == SplitKind::Crossing ? 1 : 0;
+        joints += split.kind == SplitKind::TJoint ? 1 : 0;
+        points += split.kind == SplitKind::PointOnLine ? 1 : 0;
+    }
+    CHECK(crossings == 2);
+    CHECK(joints == 2);
+    CHECK(points == 1);
+    CHECK(result->report.closedCurvesRaised.empty());
+    // REQ-016-34 (design §5.8): the elements of a circle are its piece 0.
+    for (const fem::core::ElementIndex e : groupOf(mesh, ring)) {
+        CHECK(result->map.elements[static_cast<std::size_t>(e)].entity == ring);
+        CHECK(result->map.elements[static_cast<std::size_t>(e)].segment == 0);
+    }
+}
+
+// 016 T28: REQ-016-31 (REQ-009-04) — curves that share a stretch are
+// refused, with the stretch.
+TEST_CASE("curves that overlap are refused", "[mesher][line][curve]")
+{
+    Drawing drawing;
+    const EntityId ring = addShape(drawing, CircleEntity{.center = Vec3::Zero(), .radius = 5.0});
+    const EntityId arc = addShape(
+        drawing,
+        ArcEntity{.center = Vec3::Zero(), .radius = 5.0, .startAngle = 0.5, .endAngle = 1.5});
+    addLine(drawing, Vec3(-8, 3, 0), Vec3(8, 3, 0));
+    const auto result = meshLines(drawing);
+    REQUIRE_FALSE(result.has_value());
+    CHECK(result.error().kind == LineMeshError::Kind::Overlaps);
+    REQUIRE(result.error().overlaps.size() == 1);
+    const fem::mesher::Overlap& overlap = result.error().overlaps.front();
+    CHECK(((overlap.first == ring && overlap.second == arc) ||
+           (overlap.first == arc && overlap.second == ring)));
+    for (const Vec3& p : {overlap.from, overlap.to}) {
+        CHECK(std::abs(p.norm() - 5.0) < 1e-9);
+    }
+}
+
+// 016 T29: REQ-016-31, 32 — an arc divided by the length along it, graded,
+// with Line2 and Line3.
+TEST_CASE("an arc divided along its length", "[mesher][line][curve]")
+{
+    Drawing drawing;
+    const EntityId arc = addShape(drawing, ArcEntity{.center = Vec3(1, 2, 0),
+                                                     .radius = 2.0,
+                                                     .startAngle = 0.0,
+                                                     .endAngle = std::numbers::pi / 2.0});
+    SECTION("by a target length, Line2")
+    {
+        LineMeshOptions options;
+        options.defaults.length = 0.5; // pi / 0.5 = 6.28: seven elements
+        const auto result = meshLines(drawing, options);
+        REQUIRE(result.has_value());
+        CHECK(result->mesh.elementCount() == 7);
+        const std::vector<double> lengths = checkOnCurve(drawing, result->mesh, arc);
+        for (const double length : lengths) {
+            CHECK(std::abs(length - std::numbers::pi / 7.0) < 1e-9);
+        }
+    }
+    SECTION("graded, Line3")
+    {
+        LineMeshOptions options;
+        options.defaults.divisions = 4;
+        options.defaults.ratio = 3.0;
+        options.defaults.quadratic = true;
+        const auto result = meshLines(drawing, options);
+        REQUIRE(result.has_value());
+        CHECK(result->mesh.elementCount() == 4);
+        CHECK(result->mesh.nodeCount() == 9);
+        const std::vector<double> lengths = checkOnCurve(drawing, result->mesh, arc);
+        REQUIRE(lengths.size() == 4);
+        CHECK(std::abs(lengths.back() / lengths.front() - 3.0) < 1e-9);
+        double total = 0.0;
+        for (const double length : lengths) {
+            total += length;
+        }
+        CHECK(std::abs(total - std::numbers::pi) < 1e-9);
+    }
+}
+
+// 016 T29: REQ-016-33 — a closed curve starts at its start point and has at
+// least three elements, also when one T divides it.
+TEST_CASE("closed curves get three elements", "[mesher][line][curve]")
+{
+    Drawing drawing;
+    const EntityId ring = addShape(drawing, CircleEntity{.center = Vec3::Zero(), .radius = 5.0});
+    SECTION("alone")
+    {
+        const auto result = meshLines(drawing);
+        REQUIRE(result.has_value());
+        CHECK(result->mesh.elementCount() == 3);
+        CHECK(result->mesh.nodeCount() == 3);
+        CHECK(hasNodeAt(result->mesh, Vec3(5, 0, 0)));
+        CHECK(result->report.closedCurvesRaised == std::vector<EntityId>{ring});
+        checkOnCurve(drawing, result->mesh, ring);
+    }
+    SECTION("with a single T")
+    {
+        addLine(drawing, Vec3(0, -9, 0), Vec3(0, -5, 0));
+        const auto result = meshLines(drawing);
+        REQUIRE(result.has_value());
+        CHECK(groupOf(result->mesh, ring).size() == 3);
+        CHECK(hasNodeAt(result->mesh, Vec3(0, -5, 0)));
+        CHECK(result->report.closedCurvesRaised == std::vector<EntityId>{ring});
+        // The longer stretch, from the start to the T (270 degrees), is
+        // the one divided in two.
+        const std::vector<double> lengths = checkOnCurve(drawing, result->mesh, ring);
+        REQUIRE(lengths.size() == 3);
+        CHECK(std::abs(lengths[0] - 7.5 * std::numbers::pi / 2.0) < 1e-9);
+        CHECK(std::abs(lengths[2] - 2.5 * std::numbers::pi) < 1e-9);
+    }
+    SECTION("divided enough")
+    {
+        LineMeshOptions options;
+        options.defaults.divisions = 5;
+        const auto result = meshLines(drawing, options);
+        REQUIRE(result.has_value());
+        CHECK(result->mesh.elementCount() == 5);
+        CHECK(result->report.closedCurvesRaised.empty());
+    }
+}
+
+// 016 T29: REQ-016-31, 32 — an ellipse, a spline and a polyline with an arc,
+// with Line2 and Line3: the nodes on the curve, the middle ones half way.
+TEST_CASE("ellipses, splines and polylines with arcs", "[mesher][line][curve]")
+{
+    Drawing drawing;
+    const EntityId ellipse = addShape(
+        drawing, EllipseEntity{.center = Vec3(20, 0, 0), .majorAxis = Vec3(4, 0, 0), .ratio = 0.5});
+    const EntityId spline = addShape(
+        drawing, SplineEntity{.degree = 3,
+                              .controlPoints = {Vec3(0, 10, 0), Vec3(1, 12, 0), Vec3(3, 9, 1),
+                                                Vec3(4, 12, 0), Vec3(6, 10, 0)},
+                              .knots = {0, 0, 0, 0, 0.4, 1, 1, 1, 1}});
+    const EntityId polyline = addShape(
+        drawing, PolylineEntity{.vertices = {Vec3(0, -10, 0), Vec3(4, -10, 0), Vec3(4, -6, 0)},
+                                .closed = false,
+                                .bulges = {0.0, 0.5}});
+    const bool quadratic = GENERATE(false, true);
+    CAPTURE(quadratic);
+    LineMeshOptions options;
+    options.defaults.length = 0.4;
+    options.defaults.quadratic = quadratic;
+    const auto result = meshLines(drawing, options);
+    REQUIRE(result.has_value());
+    const fem::core::Mesh& mesh = result->mesh;
+    for (const EntityId id : {ellipse, spline, polyline}) {
+        CAPTURE(id);
+        const Entity* entity = drawing.find(id);
+        REQUIRE(entity != nullptr);
+        const double total = fem::geom::length(*fem::geom::curveOf(*entity));
+        const std::vector<double> lengths = checkOnCurve(drawing, mesh, id);
+        // The polyline per piece; the others whole.
+        if (id != polyline) {
+            CHECK(lengths.size() == static_cast<std::size_t>(std::ceil(total / 0.4 - 1e-9)));
+        }
+        double sum = 0.0;
+        for (const double length : lengths) {
+            CHECK(length <= 0.4 + 1e-9);
+            sum += length;
+        }
+        CHECK(std::abs(sum - total) < 1e-8 * total);
+    }
+    // REQ-016-34 (design §5.8): the elements of the arc are its piece 1.
+    int arcElements = 0;
+    for (const fem::core::ElementIndex e : groupOf(mesh, polyline)) {
+        const auto& origin = result->map.elements[static_cast<std::size_t>(e)];
+        if (origin.segment == 1) {
+            ++arcElements;
+        }
+    }
+    CHECK(arcElements > 0);
+    CHECK(groupOf(mesh, polyline).size() == static_cast<std::size_t>(10 + arcElements));
+    CHECK(result->report.closedCurvesRaised.empty());
+}
+
+// 016 T29: REQ-016-34 (REQ-009-08) — the same mesh with one thread and
+// several.
+TEST_CASE("curves meshed alike with any threads", "[mesher][line][curve]")
+{
+    Drawing drawing;
+    addShape(drawing, CircleEntity{.center = Vec3::Zero(), .radius = 5.0});
+    addShape(drawing,
+             EllipseEntity{.center = Vec3(3, 0, 0), .majorAxis = Vec3(4, 1, 0), .ratio = 0.5});
+    addShape(
+        drawing,
+        ArcEntity{.center = Vec3(-2, 1, 0), .radius = 3.0, .startAngle = -1.0, .endAngle = 2.5});
+    for (int k = 0; k < 20; ++k) {
+        const double y = -6.0 + 0.6 * k;
+        addLine(drawing, Vec3(-9, y, 0), Vec3(9, y + 0.3, 0));
+    }
+    LineMeshOptions options;
+    options.defaults.length = 0.3;
+    options.defaults.quadratic = true;
+    options.threads = 1;
+    const Fingerprint one = fingerprintOf(drawing, options);
+    options.threads = 4;
+    CHECK(fingerprintOf(drawing, options) == one);
+    options.threads = 0;
+    CHECK(fingerprintOf(drawing, options) == one);
 }

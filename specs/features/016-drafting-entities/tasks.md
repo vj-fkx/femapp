@@ -919,7 +919,7 @@ Regras:
 
 ## Fase 6 — A malha das curvas
 
-- [ ] **T28** Os pedaços curvos no `meshLines` (design §5.8):
+- [x] **T28** Os pedaços curvos no `meshLines` (design §5.8):
   - o `Piece` com a curva;
   - um pedaço por arco de polilinha e por curva;
   - as fechadas com um candidato só;
@@ -934,7 +934,7 @@ Regras:
   Arquivos: `src/mesher/line_mesher.cpp`,
   `src/mesher/include/fem/mesher/line_mesher.hpp`,
   `tests/unit/mesher/test_line_mesher.cpp`. Cobre: 31, 34.
-- [ ] **T29** A divisão das curvas:
+- [x] **T29** A divisão das curvas:
   - `divide` nos estirões curvos e os nós sobre a curva;
   - o nó do meio do `Line3` pelo comprimento;
   - o número de divisões pelo comprimento ao longo da curva;
@@ -945,6 +945,39 @@ Regras:
 
   Arquivos: `src/mesher/line_mesher.cpp`, `tests/unit/mesher/test_line_mesher.cpp`.
   Cobre: 31, 32, 33, 34.
+
+  Feito em 2026-12-06 (T28 e T29 juntas, por decisão do usuário: a T28
+  sozinha não teria como dividir as curvas):
+  - O `Piece` ganhou o índice da curva (-1 nos retos). `shapesOf` dá um
+    pedaço por trecho de polilinha (os em arco como cópia do `arcAt(k)`) e
+    um pedaço para círculo, arco, elipse e spline. Os candidatos seguem os
+    `verticesOf`, e a fórmula de hoje já dá um candidato só nas fechadas.
+    Um pedaço curvo é ignorado com comprimento até a tolerância.
+  - Reta × reta segue pelo `intersectLines`; os outros pares pelo
+    `intersect`, com cada ponto tratado como os de hoje (cruzamento ou T; o
+    T usa o meio do domínio para escolher a ponta). Sobreposições recusam.
+    Os pontos sobre curvas usam o `closestPoint` com o comprimento ao longo
+    da curva até cada ponta.
+  - A numeração junta os estirões de cada entidade antes de numerar, na
+    mesma ordem de antes. Nos retos, nada muda (as impressões digitais da
+    009 seguem iguais). Nas curvas, nós de mesma raiz só se fundem com
+    comprimento até a tolerância entre eles, para o círculo inteiro ser um
+    estirão; a contagem usa o comprimento ao longo da curva; os nós saem do
+    `divide`, e o do meio do `Line3` do `parameterAtLength` na metade do
+    elemento.
+  - REQ-016-33: a regra vale para toda entidade cujos estirões terminam
+    onde começam (as fechadas, e também um arco aberto com as pontas
+    fundidas, que daria um elemento com o mesmo nó nas duas pontas). Cada
+    elemento a mais vai ao estirão de maior comprimento por elemento (no
+    empate, o primeiro), e a entidade entra em `closedCurvesRaised`. Nas
+    polilinhas retas fechadas a soma já é 3 ou mais.
+  - `ElementOrigin::segment` é o pedaço da entidade; o comentário do
+    header foi atualizado.
+  - Testes: o anel cortado por retas (dois cruzamentos, dois T e um ponto),
+    a sobreposição de arco e círculo recusada, o arco por comprimento alvo
+    e graduado com `Line3`, o círculo sozinho, com um T e já dividido, a
+    elipse, a spline e a polilinha com arco em `Line2` e `Line3`, e o
+    determinismo com 1, 4 e todas as threads.
 - [ ] **T30** O arco de 180° de ponta a ponta (AC-7): desenhado, malhado com
   `Line3`, com a seção, os apoios e a carga pelo documento da 010, montado e
   resolvido. O empuxo e o momento são conferidos contra a referência do

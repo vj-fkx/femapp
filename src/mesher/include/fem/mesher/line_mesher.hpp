@@ -49,7 +49,9 @@ struct LineMeshOptions
 struct ElementOrigin
 {
     geom::EntityId entity{};
-    int segment = 0; // index in geom::segmentsOf(entity); 0 for a point
+    // The piece of the entity (016 §5.8): of a polyline, its piece (as
+    // geom::segmentsOf when straight); 0 for the other entities.
+    int segment = 0;
 };
 
 // REQ-009-10: where a node comes from.
@@ -85,6 +87,8 @@ struct LineMeshReport
     int mergedNodes = 0; // candidates merged into another
     // (entity, segment) shorter than the tolerance of the drawing.
     std::vector<std::pair<geom::EntityId, int>> ignored;
+    // REQ-016-33: the closed entities raised to three elements.
+    std::vector<geom::EntityId> closedCurvesRaised;
 };
 
 struct LineMeshResult
@@ -112,8 +116,9 @@ struct LineMeshError
     std::vector<geom::EntityId> items; // InvalidSizing, UnknownEntity
 };
 
-// REQ-009-01 to 11: the lines and polylines of `drawing` (or of
-// `options.entities`) divided into bars, its points as nodes.
+// REQ-009-01 to 11, REQ-016-31 to 34: the lines, polylines and curves of
+// `drawing` (or of `options.entities`) divided into bars, its points as
+// nodes.
 [[nodiscard]] tl::expected<LineMeshResult, LineMeshError>
 meshLines(const geom::Drawing& drawing, const LineMeshOptions& options = {});
 
