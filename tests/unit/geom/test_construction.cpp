@@ -8,8 +8,11 @@
 
 #include <Eigen/Geometry>
 #include <cmath>
+#include <cstddef>
 #include <numbers>
+#include <numeric>
 #include <random>
+#include <utility>
 
 // Feature 016, T14 (design §5.1, §5.4; REQ-016-06, 07, 08): the circle and
 // arc constructions against the expected geometry, with the direction and
@@ -486,4 +489,382 @@ TEST_CASE("The arcs by two points end on their points far from the origin and at
             CHECK(near(sweepOf(*byDirection), a, angular));
         }
     }
+}
+
+// Feature 016, T15 (design §5.4; REQ-016-06, 09, 11, 12, 13): the ellipse,
+// the rectangle, the polygon and the bulges of the PLINE.
+
+namespace {
+
+using fem::geom::EllipseEntity;
+using fem::geom::PolygonFit;
+using fem::geom::PolylineCurve;
+using fem::geom::PolylineEntity;
+
+// Where `p` falls on the ellipse: (x / a)^2 + (y / b)^2, 1 on it.
+double onEllipse(const EllipseEntity& e, const Vec3& p)
+{
+    const Vec3 x = e.majorAxis.normalized();
+    const Vec3 y = e.normal.normalized().cross(x);
+    const double a = e.majorAxis.norm();
+    const double b = e.ratio * a;
+    const Vec3 v = p - e.center;
+    return std::pow(v.dot(x) / a, 2) + std::pow(v.dot(y) / b, 2);
+}
+
+// The point of the ellipse at the eccentric anomaly t.
+Vec3 ellipsePoint(const EllipseEntity& e, double t)
+{
+    const Vec3 x = e.majorAxis.normalized();
+    const Vec3 y = e.normal.normalized().cross(x);
+    const double a = e.majorAxis.norm();
+    return e.center + a * std::cos(t) * x + e.ratio * a * std::sin(t) * y;
+}
+
+// Twice the signed area of the polygon seen from +Z.
+double signedArea(const PolylineEntity& p)
+{
+    double area = 0.0;
+    const std::size_t n = p.vertices.size();
+    for (std::size_t k = 0; k < n; ++k) {
+        const Vec3& a = p.vertices[k];
+        const Vec3& b = p.vertices[(k + 1) % n];
+        area += a.x() * b.y() - a.y() * b.x();
+    }
+    return area;
+}
+
+// Whether the closed polyline is a regular polygon about `center`: all
+// vertices at one radius, all sides alike, counterclockwise, flat.
+bool regular(const PolylineEntity& p, const Vec3& center, double scale)
+{
+    const std::size_t n = p.vertices.size();
+    const double radius = (p.vertices[0] - center).norm();
+    const double side = (p.vertices[1] - p.vertices[0]).norm();
+    bool ok = p.closed && p.bulges.empty() && p.normal == Vec3::UnitZ() && signedArea(p) > 0.0;
+    for (std::size_t k = 0; k < n; ++k) {
+        const Vec3& a = p.vertices[k];
+        const Vec3& b = p.vertices[(k + 1) % n];
+        ok = ok && near((a - center).norm(), radius, scale) && near((b - a).norm(), side, scale) &&
+             a.z() == center.z();
+    }
+    return ok;
+}
+
+} // namespace
+
+TEST_CASE("ellipseAxisEnds keeps the longer axis as the major one", "[geom][construction]")
+{
+    const Vec3 a{0.0, 0.0, 2.0};
+    const Vec3 b{4.0, 0.0, 5.0}; // projected onto z = 2
+    const Vec3 end{4.0, 0.0, 2.0};
+
+    const auto slim = fem::geom::ellipseAxisEnds(a, b, 1.0, kTol);
+    REQUIRE(slim.has_value());
+    CHECK(near(slim->center, Vec3(2.0, 0.0, 2.0)));
+    CHECK(near(slim->majorAxis, Vec3(2.0, 0.0, 0.0)));
+    CHECK(near(slim->ratio, 0.5));
+    CHECK(slim->normal == Vec3::UnitZ());
+    CHECK(slim->startParameter == 0.0);
+    CHECK(slim->endParameter == 2.0 * kPi);
+
+    // The other half axis longer: the major axis turns across a-b.
+    const auto swapped = fem::geom::ellipseAxisEnds(a, b, 3.0, kTol);
+    REQUIRE(swapped.has_value());
+    CHECK(near(swapped->majorAxis, Vec3(0.0, 3.0, 0.0)));
+    CHECK(near(swapped->ratio, 2.0 / 3.0));
+    CHECK(near(onEllipse(*swapped, a), 1.0));
+    CHECK(near(onEllipse(*swapped, end), 1.0));
+    CHECK(near(onEllipse(*swapped, Vec3(2.0, 3.0, 2.0)), 1.0));
+
+    // Equal axes: the circle, ratio 1.
+    CHECK(near(fem::geom::ellipseAxisEnds(a, b, 2.0, kTol)->ratio, 1.0));
+
+    CHECK(fem::geom::ellipseAxisEnds(a, {0.0, 0.0, 9.0}, 1.0, kTol).error() ==
+          ConstructionError::Coincident);
+    const double bad = GENERATE(0.0, -1.0, kTol, std::nan(""), HUGE_VAL);
+    CHECK(fem::geom::ellipseAxisEnds(a, b, bad, kTol).error() == ConstructionError::ZeroLength);
+}
+
+TEST_CASE("ellipseCenter takes the center and one axis end", "[geom][construction]")
+{
+    const Vec3 c{1.0, 1.0, 0.0};
+    const auto tall = fem::geom::ellipseCenter(c, {1.0, 4.0, 7.0}, 1.0, kTol);
+    REQUIRE(tall.has_value());
+    CHECK(tall->center == c);
+    CHECK(near(tall->majorAxis, Vec3(0.0, 3.0, 0.0)));
+    CHECK(near(tall->ratio, 1.0 / 3.0));
+
+    const auto swapped = fem::geom::ellipseCenter(c, {1.0, 4.0, 0.0}, 6.0, kTol);
+    REQUIRE(swapped.has_value());
+    CHECK(near(swapped->majorAxis, Vec3(-6.0, 0.0, 0.0)));
+    CHECK(near(swapped->ratio, 0.5));
+    CHECK(near(onEllipse(*swapped, {1.0, 4.0, 0.0}), 1.0));
+
+    CHECK(fem::geom::ellipseCenter(c, c, 1.0, kTol).error() == ConstructionError::ZeroLength);
+    CHECK(fem::geom::ellipseCenter(c, {1.0, 4.0, 0.0}, 0.0, kTol).error() ==
+          ConstructionError::ZeroLength);
+}
+
+TEST_CASE("ellipseArc turns the angles from the major axis into eccentric anomalies",
+          "[geom][construction]")
+{
+    // The major axis along (1, 1), ratio 1/2.
+    const Vec3 c{5.0, -3.0, 2.0};
+    const Vec3 axis = Vec3(3.0, 3.0, 0.0);
+    const auto full = fem::geom::ellipseCenter(c, c + axis, axis.norm() / 2.0, kTol);
+    REQUIRE(full.has_value());
+
+    const double start = GENERATE(0.0, kPi / 4.0, 2.0, -2.5, 3.0);
+    const double end = start + GENERATE(0.3, kPi / 2.0, 4.0, 6.0);
+    const auto arc = fem::geom::ellipseArc(*full, start, end);
+    REQUIRE(arc.has_value());
+    CHECK(arc->center == full->center);
+    CHECK(arc->majorAxis == full->majorAxis);
+    CHECK(arc->ratio == full->ratio);
+    // Each end is on the ray at its angle from the major axis.
+    const Vec3 x = axis.normalized();
+    const Vec3 y = Vec3::UnitZ().cross(x);
+    for (const auto& [angle, parameter] :
+         {std::pair{start, arc->startParameter}, std::pair{end, arc->endParameter}}) {
+        const Vec3 v = ellipsePoint(*arc, parameter) - c;
+        const Vec3 ray = std::cos(angle) * x + std::sin(angle) * y;
+        CHECK(std::abs(v.normalized().cross(ray).z()) <= 1e-12);
+        CHECK(v.dot(ray) > 0.0);
+    }
+    // The sweep runs counterclockwise from the start to the end angle.
+    CHECK(arcSweep(arc->startParameter, arc->endParameter) < 2.0 * kPi);
+    CHECK((arcSweep(start, end) < kPi) == (arcSweep(arc->startParameter, arc->endParameter) < kPi));
+}
+
+TEST_CASE("ellipseArc refuses no arc, a full turn and a bad ratio", "[geom][construction]")
+{
+    const auto full = fem::geom::ellipseCenter(Vec3::Zero(), {2.0, 0.0, 0.0}, 1.0, kTol);
+    REQUIRE(full.has_value());
+    CHECK(fem::geom::ellipseArc(*full, 1.0, 1.0).error() == ConstructionError::BadAngle);
+    CHECK(fem::geom::ellipseArc(*full, 0.0, 2.0 * kPi).error() == ConstructionError::BadAngle);
+    CHECK(fem::geom::ellipseArc(*full, 0.0, std::nan("")).error() == ConstructionError::BadAngle);
+    EllipseEntity bad = *full;
+    bad.ratio = GENERATE(0.0, 1.5, std::nan(""));
+    CHECK(fem::geom::ellipseArc(bad, 0.0, 1.0).error() == ConstructionError::BadRatio);
+}
+
+TEST_CASE("rectangle runs counterclockwise from the first corner, its sides along X and Y",
+          "[geom][construction]")
+{
+    const Vec3 corner{1.0, 2.0, 3.0};
+    const double dx = GENERATE(4.0, -4.0);
+    const double dy = GENERATE(5.0, -5.0);
+    const auto rect = fem::geom::rectangle(corner, corner + Vec3(dx, dy, 9.0), kTol);
+    REQUIRE(rect.has_value());
+    CHECK(rect->closed);
+    CHECK(rect->bulges.empty());
+    CHECK(rect->normal == Vec3::UnitZ());
+    REQUIRE(rect->vertices.size() == 4);
+    CHECK(rect->vertices[0] == corner);
+    CHECK(rect->vertices[2] == corner + Vec3(dx, dy, 0.0));
+    CHECK(near(signedArea(*rect), 2.0 * 20.0, 100.0));
+    for (std::size_t k = 0; k < 4; ++k) {
+        const Vec3 side = rect->vertices[(k + 1) % 4] - rect->vertices[k];
+        CHECK((side.x() == 0.0) != (side.y() == 0.0));
+        CHECK(side.z() == 0.0);
+    }
+}
+
+TEST_CASE("rectangle refuses a side at or below the tolerance", "[geom][construction]")
+{
+    const Vec3 corner{1.0, 2.0, 3.0};
+    CHECK(fem::geom::rectangle(corner, corner + Vec3(kTol / 2.0, 5.0, 0.0), kTol).error() ==
+          ConstructionError::ZeroLength);
+    CHECK(fem::geom::rectangle(corner, corner + Vec3(4.0, -kTol / 2.0, 0.0), kTol).error() ==
+          ConstructionError::ZeroLength);
+    CHECK(fem::geom::rectangle(corner, corner + Vec3(0.0, 0.0, 4.0), kTol).error() ==
+          ConstructionError::ZeroLength);
+}
+
+TEST_CASE("polygonCenter inscribed starts at the radius point", "[geom][construction]")
+{
+    const int sides = GENERATE(3, 5, 6, 7, 1024);
+    const Vec3 c{10.0, -4.0, 2.0};
+    const Vec3 p = c + Vec3(3.0, 1.0, 5.0); // projected onto z = 2
+    const auto polygon = fem::geom::polygonCenter(sides, c, p, PolygonFit::Inscribed, kTol);
+    REQUIRE(polygon.has_value());
+    REQUIRE(polygon->vertices.size() == static_cast<std::size_t>(sides));
+    CHECK(polygon->vertices[0] == c + Vec3(3.0, 1.0, 0.0));
+    CHECK(regular(*polygon, c, 20.0));
+    CHECK(near((polygon->vertices[1] - c).norm(), std::sqrt(10.0), 20.0));
+}
+
+TEST_CASE("polygonCenter circumscribed has the radius point in the middle of its first side",
+          "[geom][construction]")
+{
+    const auto square =
+        fem::geom::polygonCenter(4, Vec3::Zero(), {1.0, 0.0, 0.0}, PolygonFit::Circumscribed, kTol);
+    REQUIRE(square.has_value());
+    REQUIRE(square->vertices.size() == 4);
+    CHECK(near(square->vertices[0], Vec3(1.0, -1.0, 0.0)));
+    CHECK(near(square->vertices[1], Vec3(1.0, 1.0, 0.0)));
+    CHECK(near(square->vertices[2], Vec3(-1.0, 1.0, 0.0)));
+    CHECK(near(square->vertices[3], Vec3(-1.0, -1.0, 0.0)));
+
+    const int sides = GENERATE(3, 7, 1024);
+    const Vec3 c{1e6, 2e6, 3.0};
+    const Vec3 p = c + Vec3(-2.0, 5.0, 0.0);
+    const auto polygon = fem::geom::polygonCenter(sides, c, p, PolygonFit::Circumscribed, kTol);
+    REQUIRE(polygon.has_value());
+    CHECK(regular(*polygon, c, 1e7));
+    CHECK(near((polygon->vertices[0] + polygon->vertices[1]) / 2.0, p, 1e7));
+}
+
+TEST_CASE("polygonEdge builds the polygon on the left of its side", "[geom][construction]")
+{
+    const auto square = fem::geom::polygonEdge(4, Vec3::Zero(), {1.0, 0.0, 6.0}, kTol);
+    REQUIRE(square.has_value());
+    REQUIRE(square->vertices.size() == 4);
+    CHECK(square->vertices[0] == Vec3::Zero());
+    CHECK(square->vertices[1] == Vec3::UnitX());
+    CHECK(near(square->vertices[2], Vec3(1.0, 1.0, 0.0)));
+    CHECK(near(square->vertices[3], Vec3(0.0, 1.0, 0.0)));
+
+    const auto triangle = fem::geom::polygonEdge(3, Vec3::UnitX(), Vec3::Zero(), kTol);
+    REQUIRE(triangle.has_value());
+    CHECK(near(triangle->vertices[2], Vec3(0.5, -std::sqrt(3.0) / 2.0, 0.0)));
+
+    const int sides = GENERATE(3, 8, 1024);
+    const Vec3 a{-7.0, 3.0, 1.0};
+    const Vec3 b{-5.0, 4.0, 1.0};
+    const auto polygon = fem::geom::polygonEdge(sides, a, b, kTol);
+    REQUIRE(polygon.has_value());
+    const Vec3 center =
+        std::accumulate(polygon->vertices.begin(), polygon->vertices.end(), Vec3(Vec3::Zero())) /
+        static_cast<double>(sides);
+    CHECK(regular(*polygon, center, 10.0));
+    CHECK(polygon->vertices[1] == b);
+}
+
+TEST_CASE("The polygons refuse a side count out of 3 to 1024 and a zero size",
+          "[geom][construction]")
+{
+    const int sides = GENERATE(-1, 0, 2, 1025);
+    const Vec3 c{1.0, 1.0, 0.0};
+    CHECK(
+        fem::geom::polygonCenter(sides, c, {2.0, 1.0, 0.0}, PolygonFit::Inscribed, kTol).error() ==
+        ConstructionError::BadSides);
+    CHECK(fem::geom::polygonEdge(sides, c, {2.0, 1.0, 0.0}, kTol).error() ==
+          ConstructionError::BadSides);
+    CHECK(
+        fem::geom::polygonCenter(5, c, {1.0, 1.0, 4.0}, PolygonFit::Circumscribed, kTol).error() ==
+        ConstructionError::ZeroLength);
+    CHECK(fem::geom::polygonEdge(5, c, {1.0, 1.0, 4.0}, kTol).error() ==
+          ConstructionError::ZeroLength);
+}
+
+TEST_CASE("tangentBulge gives the arc tangent to the direction at its start",
+          "[geom][construction]")
+{
+    const Vec3 from = Vec3::Zero();
+    const Vec3 t = Vec3::UnitX();
+    const Vec3 n = Vec3::UnitZ();
+    CHECK(near(*fem::geom::tangentBulge(from, t, {1.0, 1.0, 0.0}, n, kTol), std::sqrt(2.0) - 1.0));
+    CHECK(near(*fem::geom::tangentBulge(from, t, {1.0, -1.0, 0.0}, n, kTol), 1.0 - std::sqrt(2.0)));
+    CHECK(near(*fem::geom::tangentBulge(from, t, {0.0, 2.0, 0.0}, n, kTol), 1.0));
+    CHECK(*fem::geom::tangentBulge(from, t, {2.0, 0.0, 0.0}, n, kTol) == 0.0);
+    // Behind and to the side: more than a half circle.
+    CHECK(*fem::geom::tangentBulge(from, t, {-1.0, 1.0, 0.0}, n, kTol) > 1.0);
+}
+
+TEST_CASE("tangentBulge is tangent in a tilted plane far from the origin", "[geom][construction]")
+{
+    std::mt19937 random(16015);
+    for (int i = 0; i < 100; ++i) {
+        const Vec3 normal = randomPoint(random, 1.0);
+        const auto frame = planeFrame(normal);
+        const Vec3 from = Vec3::Constant(1e5) + randomPoint(random, 10.0);
+        const Vec3 d = randomPoint(random, 10.0);
+        const Vec3 to = from + d.x() * frame.x + d.y() * frame.y;
+        const Vec3 t = d.z() * frame.x + d.x() * frame.y + normal; // off-plane part dropped
+        const auto bulge = fem::geom::tangentBulge(from, t, to, normal, kTol * 1e5);
+        REQUIRE(bulge.has_value());
+        const PolylineCurve curve({from, to}, false, {*bulge}, normal);
+        const Vec3 start = curve.derivatives(0.0).first.normalized();
+        const Vec3 want = (t - t.dot(frame.z) * frame.z).normalized();
+        CHECK((start - want).norm() <= 1e-9);
+    }
+}
+
+TEST_CASE("tangentBulge refuses the end behind the tangent, out of the plane or on the start",
+          "[geom][construction]")
+{
+    const Vec3 from{1.0, 1.0, 1.0};
+    const Vec3 n = Vec3::UnitZ();
+    CHECK(
+        fem::geom::tangentBulge(from, Vec3::UnitX(), from - Vec3(3.0, 0.0, 0.0), n, kTol).error() ==
+        ConstructionError::Collinear);
+    CHECK(fem::geom::tangentBulge(from, Vec3::UnitX(), from + Vec3(1.0, 1.0, 2.0 * kTol), n, kTol)
+              .error() == ConstructionError::OutOfPlane);
+    CHECK(fem::geom::tangentBulge(from, Vec3::UnitX(), from + Vec3(1.0, 1.0, kTol / 2.0), n, kTol)
+              .has_value());
+    CHECK(fem::geom::tangentBulge(from, Vec3::UnitX(), from, n, kTol).error() ==
+          ConstructionError::Coincident);
+    CHECK(fem::geom::tangentBulge(from, Vec3::UnitZ(), from + Vec3::UnitY(), n, kTol).error() ==
+          ConstructionError::ZeroLength);
+    CHECK(fem::geom::tangentBulge(from, Vec3::UnitX(), from + Vec3::UnitY(), Vec3::Zero(), kTol)
+              .error() == ConstructionError::ZeroLength);
+}
+
+TEST_CASE("threePointBulge gives the arc through the middle point", "[geom][construction]")
+{
+    const Vec3 n = Vec3::UnitZ();
+    const Vec3 from = Vec3::Zero();
+    const Vec3 to{2.0, 0.0, 0.0};
+    // Through the right of the chord: counterclockwise, the half circle.
+    CHECK(near(*fem::geom::threePointBulge(from, {1.0, -1.0, 0.0}, to, n, kTol), 1.0));
+    CHECK(near(*fem::geom::threePointBulge(from, {1.0, 1.0, 0.0}, to, n, kTol), -1.0));
+    // A quarter circle about (1, 1).
+    const Vec3 quarter = Vec3(1.0, 1.0, 0.0) - std::numbers::sqrt2 * Vec3::UnitY();
+    CHECK(near(*fem::geom::threePointBulge(from, quarter, to, n, kTol), std::tan(kPi / 8.0)));
+
+    std::mt19937 random(16151);
+    for (int i = 0; i < 100; ++i) {
+        const Vec3 normal = randomPoint(random, 1.0);
+        const auto frame = planeFrame(normal);
+        const Vec3 origin = Vec3::Constant(-1e5) + randomPoint(random, 10.0);
+        const auto inPlane = [&](const Vec3& v) {
+            return origin + v.x() * frame.x + v.y() * frame.y;
+        };
+        const Vec3 a = inPlane(randomPoint(random, 10.0));
+        const Vec3 p = inPlane(randomPoint(random, 10.0));
+        const Vec3 b = inPlane(randomPoint(random, 10.0));
+        const auto bulge = fem::geom::threePointBulge(a, p, b, normal, kTol * 1e5);
+        REQUIRE(bulge.has_value());
+        const PolylineCurve curve({a, b}, false, {*bulge}, normal);
+        REQUIRE(curve.hasArcs());
+        const auto& arc = curve.arcAt(0);
+        const Vec3 v = p - arc.center();
+        CHECK(std::abs(v.norm() - arc.radius()) <= 1e-9 * (1.0 + arc.radius()));
+        const double angle = std::atan2(v.dot(arc.frame().y), v.dot(arc.frame().x));
+        CHECK(arcSweep(arc.start(), angle) < arc.sweep());
+    }
+}
+
+TEST_CASE("threePointBulge refuses points on a line, out of the plane or coincident",
+          "[geom][construction]")
+{
+    const Vec3 n = Vec3::UnitZ();
+    const Vec3 from{1.0, 1.0, 1.0};
+    const Vec3 to{3.0, 1.0, 1.0};
+    CHECK(fem::geom::threePointBulge(from, {2.0, 1.0, 1.0}, to, n, kTol).error() ==
+          ConstructionError::Collinear);
+    CHECK(fem::geom::threePointBulge(from, {5.0, 1.0, 1.0}, to, n, kTol).error() ==
+          ConstructionError::Collinear);
+    CHECK(fem::geom::threePointBulge(from, {2.0, 2.0, 1.0 + 2.0 * kTol}, to, n, kTol).error() ==
+          ConstructionError::OutOfPlane);
+    CHECK(fem::geom::threePointBulge(from, {2.0, 2.0, 1.0}, {3.0, 1.0, 2.0}, n, kTol).error() ==
+          ConstructionError::OutOfPlane);
+    CHECK(fem::geom::threePointBulge(from, from, to, n, kTol).error() ==
+          ConstructionError::Coincident);
+    CHECK(fem::geom::threePointBulge(from, to, to, n, kTol).error() ==
+          ConstructionError::Coincident);
+    CHECK(fem::geom::threePointBulge(from, {2.0, 2.0, 1.0}, from, n, kTol).error() ==
+          ConstructionError::Coincident);
 }

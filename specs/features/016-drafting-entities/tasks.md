@@ -470,7 +470,7 @@ Regras:
     o arco por três pontos passam pelos pontos, e os arcos por dois pontos
     terminam neles. O mesmo arco sai pelo ângulo, pelo raio e pela direção.
     O erro do ângulo nesses testes é o dos pontos sobre o raio.
-- [ ] **T15** As construções de elipse, retângulo, polígono e bulge:
+- [x] **T15** As construções de elipse, retângulo, polígono e bulge:
   - a elipse pelas pontas do eixo e pelo centro, com a troca dos eixos, e o
     arco de elipse;
   - o retângulo;
@@ -481,6 +481,38 @@ Regras:
 
   Arquivos: `src/geom/construction.cpp`, `tests/unit/geom/test_construction.cpp`.
   Cobre: 06, 09, 11, 12, 13.
+
+  Feito em 2026-12-06:
+  - A elipse (normal +Z, no plano do primeiro ponto): o eixo dado e a
+    metade do outro; o maior vira `majorAxis` e o `ratio` fica em (0, 1].
+    Quando a metade dada é a maior, o eixo maior é a perpendicular ao eixo
+    dado (+Z × eixo). Os mesmos eixos dão o círculo, com razão 1.
+  - `ellipseArc` mede os ângulos a partir do eixo maior da elipse pronta
+    (o parâmetro do DXF) e os guarda como anomalias excêntricas
+    (`eccentricAnomaly`), anti-horários do início ao fim. Ângulos iguais (ou
+    a uma volta) são recusados com `BadAngle`, e uma razão fora de (0, 1],
+    com `BadRatio`.
+  - O retângulo começa no primeiro canto e é anti-horário, os lados em X e
+    Y; um lado ≤ tol é `ZeroLength`.
+  - O polígono (3 a 1024 lados, senão `BadSides`) é anti-horário. Inscrito:
+    o primeiro vértice é o ponto do raio. Circunscrito: o ponto do raio é o
+    meio do primeiro lado, e o raio dos vértices é r / cos(π/n). Por lado:
+    o centro fica à esquerda de a → b, a e b são os dois primeiros
+    vértices, exatos. Os outros vértices giram o primeiro em torno do
+    centro.
+  - `tangentBulge` = tan(θ/2), θ o ângulo da tangente à corda, calculado
+    como (t̂ × d) · n / (|d| + t̂ · d). A corda para trás na direção da
+    tangente é `Collinear`; uma tangente ao longo da normal, `ZeroLength`.
+  - `threePointBulge` = cot(α/2), α o ângulo inscrito no ponto do meio,
+    calculado como (|u||v| + u · v) / |u × v|. É positivo quando o ponto
+    fica à direita da corda (o arco anti-horário).
+  - As duas funções de bulge projetam no plano da normal (pelo `from`). Um
+    ponto fora do plano por mais de tol é `OutOfPlane`.
+  - Os testes verificam cada caso contra a geometria esperada e cada
+    recusa. Para os bulges, há planos inclinados aleatórios em 1e5, contra
+    o `PolylineCurve`: a tangente no início e o ponto do meio sobre o arco.
+    Um valor de teste de lado igual a tol arredondava para cima de tol e foi
+    trocado por tol/2.
 - [ ] **T16** As construções das splines:
   - por pontos de passagem, aberta (Piegl e Tiller 9.2.1, o grau min(3,
     n − 1)) e fechada (periódica);

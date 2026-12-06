@@ -73,4 +73,46 @@ using Constructed = tl::expected<T, ConstructionError>;
 [[nodiscard]] Constructed<ArcEntity> arcStartEndDirection(const Vec3& s, const Vec3& e,
                                                           const Vec3& tangent, double tol);
 
+// REQ-016-09: the ellipse whose one axis goes from `a` to `b`, the other of
+// half length `otherHalf`. The longer of the two is the major axis, so the
+// ratio stays in (0, 1] as in DXF; when `otherHalf` is the longer, the major
+// axis is across a-b.
+[[nodiscard]] Constructed<EllipseEntity> ellipseAxisEnds(const Vec3& a, const Vec3& b,
+                                                         double otherHalf, double tol);
+// The ellipse of center `c` whose one axis ends at `axisEnd`, the other of
+// half length `otherHalf`, with the same swap.
+[[nodiscard]] Constructed<EllipseEntity> ellipseCenter(const Vec3& c, const Vec3& axisEnd,
+                                                       double otherHalf, double tol);
+// The arc of `full` counterclockwise from `startAngle` to `endAngle`
+// (radians from its major axis, as AutoCAD), kept as eccentric anomalies;
+// refused when they make no arc or a full turn.
+[[nodiscard]] Constructed<EllipseEntity> ellipseArc(EllipseEntity full, double startAngle,
+                                                    double endAngle);
+
+// REQ-016-11: the closed polyline of the rectangle of opposite corners
+// `corner` and `opposite`, its sides along X and Y, its vertices
+// counterclockwise from `corner`.
+[[nodiscard]] Constructed<PolylineEntity> rectangle(const Vec3& corner, const Vec3& opposite,
+                                                    double tol);
+
+// REQ-016-12: the regular polygon of 3 to 1024 sides, its vertices
+// counterclockwise.
+enum class PolygonFit : std::uint8_t {
+    Inscribed,     // `radiusPoint` is the first vertex
+    Circumscribed, // `radiusPoint` is the middle of the first side
+};
+[[nodiscard]] Constructed<PolylineEntity>
+polygonCenter(int sides, const Vec3& c, const Vec3& radiusPoint, PolygonFit fit, double tol);
+// The polygon with the side a-b, on the left of a -> b seen from +Z.
+[[nodiscard]] Constructed<PolylineEntity> polygonEdge(int sides, const Vec3& a, const Vec3& b,
+                                                      double tol);
+
+// REQ-016-13: the bulge of the arc from `from` to `to` tangent to `tangent`
+// at `from`, and of the arc through `through`, in the plane of `normal`
+// (through `from`). A point off that plane by more than tol is OutOfPlane.
+[[nodiscard]] Constructed<double> tangentBulge(const Vec3& from, const Vec3& tangent,
+                                               const Vec3& to, const Vec3& normal, double tol);
+[[nodiscard]] Constructed<double> threePointBulge(const Vec3& from, const Vec3& through,
+                                                  const Vec3& to, const Vec3& normal, double tol);
+
 } // namespace fem::geom
