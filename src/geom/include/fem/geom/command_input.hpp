@@ -29,7 +29,7 @@ enum class CommandName : std::uint8_t {
     Layer, // the layer panel (REQ-016-24): a request to the application
 };
 
-struct AbsolutePoint // x,y[,z]
+struct AbsolutePoint // [#]x,y[,z]
 {
     Vec3 point = Vec3::Zero();
 };
@@ -37,7 +37,7 @@ struct RelativePoint // @dx,dy[,dz]
 {
     Vec3 delta = Vec3::Zero();
 };
-struct PolarPoint // [@]d<a, angle in degrees in the XY plane from +X
+struct PolarPoint // [@|#]d<a, angle in degrees in the XY plane from +X
 {
     double distance = 0.0;
     double angleDeg = 0.0;
@@ -60,9 +60,11 @@ using ParsedInput =
 
 // REQ-005-08, 10 to 13: text typed on the command line, or std::nullopt when
 // it is malformed. The decimal separator is the point, whatever the locale.
+// REQ-016-21: a point may start with "#", absolute ("#x,y", "#d<a"), which
+// is the same as no prefix here; the dynamic input relies on it.
 [[nodiscard]] std::optional<ParsedInput> parseInput(std::string_view text);
 
-// REQ-005-05: a command name or alias, in any case.
+// REQ-005-05, REQ-016-07 to 12, 24: a command name or alias, in any case.
 [[nodiscard]] std::optional<CommandName> findCommand(std::string_view text);
 // The full name of a command, upper case.
 [[nodiscard]] std::string_view commandText(CommandName name) noexcept;

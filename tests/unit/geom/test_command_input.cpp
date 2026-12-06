@@ -2,8 +2,11 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <optional>
+#include <string>
 #include <string_view>
 #include <variant>
 
@@ -110,7 +113,7 @@ TEST_CASE("command names, aliases and completion", "[geom][input]")
     CHECK(fem::geom::findCommand("E") == CommandName::Erase);
     CHECK(fem::geom::findCommand("u") == CommandName::Undo);
     CHECK(fem::geom::findCommand("redo") == CommandName::Redo);
-    CHECK_FALSE(fem::geom::findCommand("circle").has_value());
+    CHECK_FALSE(fem::geom::findCommand("hatch").has_value());
     CHECK_FALSE(fem::geom::findCommand("").has_value());
 
     CHECK(fem::geom::commandText(CommandName::Pline) == "PLINE");
@@ -118,4 +121,77 @@ TEST_CASE("command names, aliases and completion", "[geom][input]")
     CHECK(fem::geom::completeCommand("er") == std::optional<std::string_view>("ERASE"));
     CHECK(fem::geom::completeCommand("re") == std::optional<std::string_view>("REDO"));
     CHECK_FALSE(fem::geom::completeCommand("x").has_value());
+}
+
+// Feature 016, T22 (REQ-016-07 to 12, 24): the new names, their aliases
+// and the Tab completion.
+TEST_CASE("the commands of feature 016 by name, alias and Tab", "[geom][input]")
+{
+    struct Name
+    {
+        std::string_view text;
+        std::string_view alias;
+        CommandName name;
+    };
+    for (const Name& n : {Name{.text = "CIRCLE", .alias = "C", .name = CommandName::Circle},
+                          Name{.text = "ARC", .alias = "A", .name = CommandName::Arc},
+                          Name{.text = "ELLIPSE", .alias = "EL", .name = CommandName::Ellipse},
+                          Name{.text = "SPLINE", .alias = "SPL", .name = CommandName::Spline},
+                          Name{.text = "RECTANG", .alias = "REC", .name = CommandName::Rectang},
+                          Name{.text = "POLYGON", .alias = "POL", .name = CommandName::Polygon},
+                          Name{.text = "LAYER", .alias = "LA", .name = CommandName::Layer}}) {
+        INFO("command: " << n.text);
+        CHECK(fem::geom::findCommand(n.text) == n.name);
+        CHECK(fem::geom::findCommand(n.alias) == n.name);
+        std::string lower(n.text);
+        std::ranges::transform(lower, lower.begin(), [](char c) {
+            return static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        });
+        CHECK(fem::geom::findCommand(lower) == n.name);
+        CHECK(fem::geom::commandText(n.name) == n.text);
+    }
+    // The aliases of 005 stay: "CO" is COPY, "PO" is POINT, "PL" is PLINE.
+    CHECK(fem::geom::findCommand("co") == CommandName::Copy);
+    CHECK(fem::geom::findCommand("po") == CommandName::Point);
+    CHECK(fem::geom::findCommand("pl") == CommandName::Pline);
+    CHECK_FALSE(fem::geom::findCommand("rect").has_value());
+
+    // Tab: the first name in order, the commands of 005 first.
+    const auto complete = [](std::string_view prefix) {
+        return fem::geom::completeCommand(prefix).value_or("");
+    };
+    CHECK(complete("ci") == "CIRCLE");
+    CHECK(complete("a") == "ARC");
+    CHECK(complete("el") == "ELLIPSE");
+    CHECK(complete("e") == "ERASE");
+    CHECK(complete("s") == "SPLINE");
+    CHECK(complete("rec") == "RECTANG");
+    CHECK(complete("re") == "REDO");
+    CHECK(complete("pol") == "POLYGON");
+    CHECK(complete("po") == "POINT");
+    CHECK(complete("la") == "LAYER");
+    CHECK(complete("c") == "COPY");
+}
+
+// T22 (REQ-016-21): "#" makes a point absolute, even with a previous one.
+TEST_CASE("a point with # is absolute", "[geom][input]")
+{
+    const Vec3 last(10.0, 10.0, 0.0);
+    const auto cartesian = parsed("#3,4");
+    REQUIRE(std::holds_alternative<AbsolutePoint>(cartesian));
+    CHECK(fem::geom::resolvePoint(cartesian, last, Vec3::UnitX()) == Vec3(3.0, 4.0, 0.0));
+    CHECK(std::get<AbsolutePoint>(parsed(" # 1, 2, 3 ")).point == Vec3(1.0, 2.0, 3.0));
+
+    const auto polar = parsed("#2<90");
+    REQUIRE(std::holds_alternative<PolarPoint>(polar));
+    CHECK_FALSE(std::get<PolarPoint>(polar).relative);
+    const auto point = fem::geom::resolvePoint(polar, last, Vec3::UnitX());
+    REQUIRE(point.has_value());
+    CHECK(near(*point, Vec3(0.0, 2.0, 0.0)));
+
+    // Only points take it.
+    for (const std::string_view bad : {"#", "#5", "#line", "#@1,2", "@#1,2", "##1,2", "#1,"}) {
+        INFO("input: " << bad);
+        CHECK_FALSE(fem::geom::parseInput(bad).has_value());
+    }
 }

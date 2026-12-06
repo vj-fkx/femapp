@@ -724,7 +724,7 @@ Regras:
   - O texto `tr()` do `LockedSkipped` foi para o `drafting_controller`.
   - Os testes ficaram todos em `test_draw_commands.cpp`, porque usam a
     sessão de comandos; o `test_layers.cpp` não mudou.
-- [ ] **T22** [P] A entrada pela linha de comando:
+- [x] **T22** [P] A entrada pela linha de comando:
   - os nomes e os atalhos novos e o Tab;
   - o `#` como coordenada absoluta.
 
@@ -733,6 +733,24 @@ Regras:
   Arquivos: `src/geom/include/fem/geom/command_input.hpp`,
   `src/geom/command_input.cpp`, `tests/unit/geom/test_command_input.cpp`.
   Cobre: 07 a 13, 21.
+
+  Feito em 2026-12-06:
+  - Os nomes novos, com os atalhos do AutoCAD: CIRCLE (C), ARC (A),
+    ELLIPSE (EL), SPLINE (SPL), RECTANG (REC), POLYGON (POL) e LAYER (LA).
+    Os atalhos da 005 continuam (CO, PO, PL...). Dentro de um comando, as
+    opções do pedido vêm antes dos nomes: "C" na LINE é Close, e "A" na
+    PLINE é Arc.
+  - O Tab segue a ordem da tabela, com os comandos da 005 primeiro: "RE"
+    continua REDO, "E" continua ERASE e "C" continua COPY; "CI" dá CIRCLE,
+    "REC" dá RECTANG e "POL" dá POLYGON.
+  - `#` antes de um ponto ("#x,y[,z]" ou "#d<a") o torna absoluto, igual a
+    não ter prefixo. Em qualquer outra entrada (número, palavra, junto com
+    `@`) o `#` é inválido.
+  - Dois testes da 005 usavam "circle" como comando desconhecido
+    (`test_command_input.cpp` e `test_commands.cpp`). Como CIRCLE agora
+    existe, passaram a usar "hatch"; nada mais mudou neles.
+  - LAYER digitado chega ao `app` como pedido (T21), que ainda não faz nada
+    com ele até a tarefa do painel de camadas.
 
 ## Fase 5 — Precisão
 

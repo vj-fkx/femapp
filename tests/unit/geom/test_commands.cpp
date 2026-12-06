@@ -178,7 +178,7 @@ TEST_CASE("session repeats, cancels and reports errors", "[geom][commands]")
     Drawing drawing;
     CommandSession session(drawing);
 
-    session.feedText("circle");
+    session.feedText("hatch");
     CHECK(hasMessage(session.takeMessages(), MessageId::UnknownCommand));
     session.feedText("1,");
     CHECK(hasMessage(session.takeMessages(), MessageId::InvalidInput));

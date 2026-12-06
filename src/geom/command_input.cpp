@@ -20,8 +20,9 @@ struct CommandEntry
     std::array<std::string_view, 2> aliases;
 };
 
-// REQ-005-05, in completion order.
-constexpr std::array<CommandEntry, 8> kCommands = {{
+// REQ-005-05 and REQ-016-07 to 12, 24, in completion order: those of 005
+// first, so that Tab still completes "RE" to REDO and "E" to ERASE.
+constexpr std::array<CommandEntry, 15> kCommands = {{
     {.name = CommandName::Point, .text = "POINT", .aliases = {"PO", ""}},
     {.name = CommandName::Line, .text = "LINE", .aliases = {"L", ""}},
     {.name = CommandName::Pline, .text = "PLINE", .aliases = {"PL", ""}},
@@ -30,6 +31,13 @@ constexpr std::array<CommandEntry, 8> kCommands = {{
     {.name = CommandName::Erase, .text = "ERASE", .aliases = {"E", ""}},
     {.name = CommandName::Undo, .text = "UNDO", .aliases = {"U", ""}},
     {.name = CommandName::Redo, .text = "REDO", .aliases = {"", ""}},
+    {.name = CommandName::Circle, .text = "CIRCLE", .aliases = {"C", ""}},
+    {.name = CommandName::Arc, .text = "ARC", .aliases = {"A", ""}},
+    {.name = CommandName::Ellipse, .text = "ELLIPSE", .aliases = {"EL", ""}},
+    {.name = CommandName::Spline, .text = "SPLINE", .aliases = {"SPL", ""}},
+    {.name = CommandName::Rectang, .text = "RECTANG", .aliases = {"REC", ""}},
+    {.name = CommandName::Polygon, .text = "POLYGON", .aliases = {"POL", ""}},
+    {.name = CommandName::Layer, .text = "LAYER", .aliases = {"LA", ""}},
 }};
 
 std::string_view trim(std::string_view text)
@@ -98,8 +106,10 @@ std::optional<ParsedInput> parseInput(std::string_view text)
         return Empty{};
     }
 
+    // REQ-016-21: "#" makes a point absolute, as it is without a prefix.
+    const bool absolute = text.front() == '#';
     const bool relative = text.front() == '@';
-    const std::string_view body = relative ? trim(text.substr(1)) : text;
+    const std::string_view body = absolute || relative ? trim(text.substr(1)) : text;
 
     // Polar: [@]d<a
     if (const std::size_t angle = body.find('<'); angle != std::string_view::npos) {
@@ -131,8 +141,8 @@ std::optional<ParsedInput> parseInput(std::string_view text)
         return AbsolutePoint{.point = point};
     }
 
-    if (relative) {
-        return std::nullopt;
+    if (relative || absolute) {
+        return std::nullopt; // only points take a prefix
     }
     if (const auto value = parseNumber(body)) {
         return Distance{.value = *value};
