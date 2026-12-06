@@ -735,3 +735,190 @@ TEST_CASE("POLYGON refuses a side count out of 3 to 1024 or not whole", "[geom][
     run.text("1024");
     CHECK(run.prompt() == PromptId::PolygonCenter);
 }
+
+// Feature 016, T19 (design §5.5; REQ-016-06, 10, 14): SPLINE.
+
+namespace {
+
+using fem::geom::SplineEntity;
+
+void feed(Run& run, const std::vector<Vec3>& points)
+{
+    for (const Vec3& p : points) {
+        run.point(p);
+    }
+}
+
+const std::vector<Vec3> kFour{{0.0, 0.0, 0.0}, {1.0, 2.0, 0.0}, {3.0, 2.0, 0.0}, {4.0, 0.0, 0.0}};
+
+} // namespace
+
+TEST_CASE("SPLINE through points, ended by Enter", "[geom][draw_commands]")
+{
+    Run run;
+    run.start(CommandName::Spline);
+    CHECK(run.prompt() == PromptId::FirstFitPoint);
+    CHECK(run.options() == std::vector{OptionId::Method});
+    feed(run, {kFour[0], kFour[1]});
+    CHECK(run.prompt() == PromptId::NextFitPoint);
+    CHECK(run.options() == std::vector{OptionId::Undo});
+    CHECK(run.session.inputKind() == InputKind::PointFromPrevious);
+    feed(run, {kFour[2], kFour[3]});
+    CHECK(run.options() == std::vector{OptionId::Undo, OptionId::Close});
+    CHECK(run.drawing.entities().empty());
+
+    run.text("");
+    const auto& spline = run.only<SplineEntity>();
+    CHECK(spline.degree == 3);
+    CHECK_FALSE(spline.closed);
+    CHECK(spline.fitPoints == kFour);
+    CHECK(run.said(MessageId::SplineCreated));
+    CHECK_FALSE(run.session.isActive());
+    CHECK(run.edits == 1);
+}
+
+TEST_CASE("SPLINE Close makes the periodic spline through the points", "[geom][draw_commands]")
+{
+    Run run;
+    run.start(CommandName::Spline);
+    feed(run, {kFour[0], kFour[1], kFour[2]});
+    run.text("c");
+    const auto& spline = run.only<SplineEntity>();
+    CHECK(spline.closed);
+    CHECK(spline.fitPoints.size() == 3);
+    CHECK(run.edits == 1);
+}
+
+TEST_CASE("SPLINE Undo takes the last point back", "[geom][draw_commands]")
+{
+    Run run;
+    run.start(CommandName::Spline);
+    feed(run, {kFour[0], kFour[1], {9.0, 9.0, 0.0}});
+    run.text("U");
+    CHECK(run.session.referencePoint() == kFour[1]);
+    feed(run, {kFour[2], kFour[3]});
+    run.text("");
+    CHECK(run.only<SplineEntity>().fitPoints == kFour);
+
+    Run back;
+    back.start(CommandName::Spline);
+    back.point(kFour[0]);
+    back.text("u");
+    CHECK(back.prompt() == PromptId::FirstFitPoint);
+}
+
+TEST_CASE("SPLINE CV with the degree", "[geom][draw_commands]")
+{
+    Run run;
+    run.start(CommandName::Spline);
+    run.text("M");
+    CHECK(run.prompt() == PromptId::SplineMethod);
+    CHECK(run.options() == std::vector{OptionId::Fit, OptionId::ControlVertices});
+    CHECK(run.session.inputKind() == InputKind::Text);
+    CHECK_FALSE(run.session.wantsPoint());
+    run.text("cv");
+    CHECK(run.prompt() == PromptId::FirstControlPoint);
+    CHECK(run.options() == std::vector{OptionId::Method, OptionId::Degree});
+
+    SECTION("degree 2, open")
+    {
+        run.text("D");
+        CHECK(run.prompt() == PromptId::SplineDegree);
+        CHECK(run.session.inputKind() == InputKind::Number);
+        run.text("2");
+        CHECK(run.prompt() == PromptId::FirstControlPoint);
+        feed(run, {kFour[0], kFour[1]});
+        CHECK(run.options() == std::vector{OptionId::Undo});
+        run.point(kFour[2]);
+        CHECK(run.options() == std::vector{OptionId::Undo, OptionId::Close});
+        run.text("");
+        const auto& spline = run.only<SplineEntity>();
+        CHECK(spline.degree == 2);
+        CHECK_FALSE(spline.closed);
+        CHECK(spline.controlPoints == std::vector<Vec3>{kFour[0], kFour[1], kFour[2]});
+        CHECK(spline.fitPoints.empty());
+    }
+    SECTION("the default degree 3, closed")
+    {
+        feed(run, kFour);
+        run.text("C");
+        const auto& spline = run.only<SplineEntity>();
+        CHECK(spline.degree == 3);
+        CHECK(spline.closed);
+        CHECK(spline.controlPoints.size() == kFour.size() + 3);
+    }
+    SECTION("a degree out of 1 to 5 or not whole is refused")
+    {
+        run.text("D");
+        for (const std::string_view bad : {"0", "6", "2.5"}) {
+            INFO(bad);
+            run.messages.clear();
+            run.text(bad);
+            CHECK(run.said(MessageId::InvalidInput));
+            CHECK(run.prompt() == PromptId::SplineDegree);
+        }
+        run.text("5");
+        CHECK(run.prompt() == PromptId::FirstControlPoint);
+    }
+    SECTION("back to Fit")
+    {
+        run.text("m");
+        run.text("F");
+        CHECK(run.prompt() == PromptId::FirstFitPoint);
+    }
+}
+
+TEST_CASE("SPLINE refuses too few points and coincident ones, and stays", "[geom][draw_commands]")
+{
+    Run run;
+    run.start(CommandName::Spline);
+    run.point(kFour[0]);
+    run.text("");
+    CHECK(run.said(MessageId::TooFewPoints));
+    CHECK(run.prompt() == PromptId::NextFitPoint);
+    CHECK(run.session.isActive());
+
+    run.point(kFour[0] + Vec3(0.0, 0.0, 3.0)); // the same point on the plane
+    CHECK(run.said(MessageId::Coincident));
+    CHECK(run.session.referencePoint() == kFour[0]);
+
+    run.point(kFour[1]);
+    run.text("C"); // two points cannot close
+    CHECK(run.said(MessageId::TooFewPoints));
+    CHECK(run.session.isActive());
+    CHECK(run.drawing.entities().empty());
+
+    // Enter without points only ends the command.
+    Run empty;
+    empty.start(CommandName::Spline);
+    empty.text("");
+    CHECK_FALSE(empty.session.isActive());
+    CHECK(empty.drawing.entities().empty());
+    CHECK(empty.edits == 0);
+}
+
+TEST_CASE("SPLINE previews the spline with the cursor as the next point", "[geom][draw_commands]")
+{
+    Run run;
+    run.start(CommandName::Spline);
+    CHECK(run.session.preview(Vec3(1.0, 1.0, 0.0)).ghosts.empty());
+    run.point(kFour[0]);
+    auto preview = run.session.preview(kFour[1]);
+    REQUIRE(preview.ghosts.size() == 1);
+    CHECK(std::holds_alternative<SplineEntity>(preview.ghosts.front().shape));
+    // The cursor on the last point: nothing to show.
+    CHECK(run.session.preview(kFour[0]).ghosts.empty());
+
+    Run cv;
+    cv.start(CommandName::Spline);
+    cv.text("M");
+    cv.text("CV");
+    cv.point(kFour[0]);
+    // Two control points are too few for degree 3: only the control polygon.
+    preview = cv.session.preview(kFour[1]);
+    REQUIRE(preview.ghosts.size() == 1);
+    CHECK(std::holds_alternative<PolylineEntity>(preview.ghosts.front().shape));
+    feed(cv, {kFour[1], kFour[2]});
+    CHECK(cv.session.preview(kFour[3]).ghosts.size() == 2);
+    CHECK(cv.drawing.entities().empty());
+}

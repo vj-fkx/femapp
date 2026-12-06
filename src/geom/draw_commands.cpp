@@ -1,5 +1,5 @@
-// The drawing commands of feature 016 (design §5.5; REQ-016-06 to 09, 11,
-// 12, 14): CIRCLE, ARC, ELLIPSE, RECTANG and POLYGON, one state machine
+// The drawing commands of feature 016 (design §5.5; REQ-016-06 to 12, 14):
+// CIRCLE, ARC, ELLIPSE, RECTANG, POLYGON and SPLINE, one state machine
 // each, over the constructions of construction.hpp.
 
 #include "detail/draft_command.hpp"
@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <numbers>
@@ -914,6 +915,201 @@ private:
     Vec3 m_a = Vec3::Zero(); // the center, or the first end of the edge
 };
 
+// REQ-016-10: the points, through them (Fit, the default) or as control
+// points (CV, with Degree 1 to 5, 3 by default); Undo and Close as in
+// PLINE; Enter makes the open spline once there are enough points.
+class SplineCommand final : public DrawCommand
+{
+public:
+    [[nodiscard]] Prompt prompt() const override
+    {
+        switch (m_step) {
+        case Step::Method:
+            return {.id = PromptId::SplineMethod,
+                    .options = {OptionId::Fit, OptionId::ControlVertices}};
+        case Step::Degree:
+            return {.id = PromptId::SplineDegree, .options = {}};
+        case Step::Points:
+            break;
+        }
+        if (m_points.empty()) {
+            return {.id = m_fit ? PromptId::FirstFitPoint : PromptId::FirstControlPoint,
+                    .options = m_fit ? std::vector{OptionId::Method}
+                                     : std::vector{OptionId::Method, OptionId::Degree}};
+        }
+        Prompt next{.id = m_fit ? PromptId::NextFitPoint : PromptId::NextControlPoint,
+                    .options = {OptionId::Undo}};
+        if (m_points.size() >= closeCount()) {
+            next.options.push_back(OptionId::Close);
+        }
+        return next;
+    }
+
+    [[nodiscard]] InputKind inputKind() const override
+    {
+        return m_step == Step::Method ? InputKind::Text : DrawCommand::inputKind();
+    }
+
+    [[nodiscard]] bool wantsPoint() const override { return m_step == Step::Points; }
+
+    [[nodiscard]] std::optional<Vec3> referencePoint() const override
+    {
+        if (m_step != Step::Points || m_points.empty()) {
+            return std::nullopt;
+        }
+        return m_points.back();
+    }
+
+    [[nodiscard]] std::optional<OptionId> optionFor(std::string_view keyword) const override
+    {
+        switch (m_step) {
+        case Step::Method:
+            if (keyword == "F" || keyword == "FIT") {
+                return OptionId::Fit;
+            }
+            return keyword == "CV" ? std::optional(OptionId::ControlVertices) : std::nullopt;
+        case Step::Degree:
+            return std::nullopt;
+        case Step::Points:
+            break;
+        }
+        if (m_points.empty()) {
+            if (keyword == "M" || keyword == "METHOD") {
+                return OptionId::Method;
+            }
+            return !m_fit && (keyword == "D" || keyword == "DEGREE")
+                       ? std::optional(OptionId::Degree)
+                       : std::nullopt;
+        }
+        if (keyword == "U" || keyword == "UNDO") {
+            return OptionId::Undo;
+        }
+        return keyword == "C" || keyword == "CLOSE" ? std::optional(OptionId::Close) : std::nullopt;
+    }
+
+    Outcome option(OptionId option, Context& context) override
+    {
+        switch (option) {
+        case OptionId::Method:
+            m_step = Step::Method;
+            break;
+        case OptionId::Fit:
+        case OptionId::ControlVertices:
+            m_fit = option == OptionId::Fit;
+            m_step = Step::Points;
+            break;
+        case OptionId::Degree:
+            m_step = Step::Degree;
+            break;
+        case OptionId::Undo:
+            m_points.pop_back();
+            break;
+        case OptionId::Close:
+            return make(build(m_points, true, context.drawing().tolerance()),
+                        MessageId::SplineCreated, context);
+        default:
+            break;
+        }
+        return Outcome::Continue;
+    }
+
+    // Enter: the open spline. Without points it only ends the command; with
+    // too few it says so and waits.
+    Outcome enter(Context& context) override
+    {
+        if (m_step != Step::Points) {
+            m_step = Step::Points;
+            return Outcome::Continue;
+        }
+        if (m_points.empty()) {
+            return Outcome::Finished;
+        }
+        return make(build(m_points, false, context.drawing().tolerance()), MessageId::SplineCreated,
+                    context);
+    }
+
+    [[nodiscard]] Preview preview(const std::optional<Vec3>& cursor,
+                                  const Drawing& drawing) const override
+    {
+        Preview result = DrawCommand::preview(cursor, drawing); // the rubber band
+        if (m_step != Step::Points || m_points.empty() || !cursor) {
+            return result;
+        }
+        std::vector<Vec3> points = m_points;
+        points.push_back(*cursor);
+        if (!m_fit) {
+            // The control polygon.
+            result.ghosts.push_back(
+                {.id = EntityId{}, .shape = PolylineEntity{.vertices = points, .closed = false}});
+        }
+        if (auto spline = shown(build(points, false, drawing.tolerance()))) {
+            result.ghosts.push_back({.id = EntityId{}, .shape = std::move(*spline)});
+        }
+        return result;
+    }
+
+protected:
+    [[nodiscard]] Ask ask() const override
+    {
+        return m_step == Step::Degree ? Ask::Number : Ask::Point;
+    }
+
+    Outcome take(const Next& next, Context& context) override
+    {
+        if (m_step == Step::Degree) {
+            const double degree = std::round(next.value);
+            if (degree != next.value || degree < 1.0 || degree > kMaxDegree) {
+                context.message(MessageId::InvalidInput);
+                return Outcome::Continue;
+            }
+            m_degree = static_cast<int>(degree);
+            m_step = Step::Points;
+            return Outcome::Continue;
+        }
+        // A fit point on the last one makes no spline: it is refused now.
+        const double tol = context.drawing().tolerance();
+        if (m_fit && !m_points.empty()) {
+            const Vec3 d = next.point - m_points.back();
+            if (!(std::hypot(d.x(), d.y()) > tol)) {
+                context.message(MessageId::Coincident);
+                return Outcome::Continue;
+            }
+        }
+        m_points.push_back(next.point);
+        return Outcome::Continue;
+    }
+
+    [[nodiscard]] std::optional<EntityShape> ghost(const Next& /*next*/,
+                                                   double /*tol*/) const override
+    {
+        return std::nullopt; // the preview is built above
+    }
+
+private:
+    enum class Step : std::uint8_t { Points, Method, Degree };
+
+    static constexpr int kMaxDegree = 5;
+
+    // The points that Close needs: three through points, or degree + 1
+    // control points.
+    [[nodiscard]] std::size_t closeCount() const
+    {
+        return m_fit ? 3 : static_cast<std::size_t>(m_degree) + 1;
+    }
+
+    [[nodiscard]] Constructed<SplineEntity> build(const std::vector<Vec3>& points, bool closed,
+                                                  double tol) const
+    {
+        return m_fit ? splineThroughPoints(points, closed, tol)
+                     : splineControlPoints(points, m_degree, closed, tol);
+    }
+
+    Step m_step = Step::Points;
+    bool m_fit = true;
+    int m_degree = 3;
+    std::vector<Vec3> m_points;
+};
+
 } // namespace
 
 std::unique_ptr<DraftCommand> makeDrawCommand(CommandName name)
@@ -929,6 +1125,8 @@ std::unique_ptr<DraftCommand> makeDrawCommand(CommandName name)
         return std::make_unique<RectangCommand>();
     case CommandName::Polygon:
         return std::make_unique<PolygonCommand>();
+    case CommandName::Spline:
+        return std::make_unique<SplineCommand>();
     default:
         return nullptr;
     }

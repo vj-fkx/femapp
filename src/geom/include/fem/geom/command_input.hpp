@@ -25,6 +25,7 @@ enum class CommandName : std::uint8_t {
     Ellipse,
     Rectang,
     Polygon,
+    Spline,
 };
 
 struct AbsolutePoint // x,y[,z]

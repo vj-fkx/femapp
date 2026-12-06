@@ -573,6 +573,24 @@ QString DraftingController::promptText() const
     case geom::PromptId::EdgeEnd:
         text = tr("Specify the second end point of the edge");
         break;
+    case geom::PromptId::FirstFitPoint:
+        text = tr("Specify the first fit point");
+        break;
+    case geom::PromptId::NextFitPoint:
+        text = tr("Specify the next fit point or Enter to finish");
+        break;
+    case geom::PromptId::FirstControlPoint:
+        text = tr("Specify the first control point");
+        break;
+    case geom::PromptId::NextControlPoint:
+        text = tr("Specify the next control point or Enter to finish");
+        break;
+    case geom::PromptId::SplineDegree:
+        text = tr("Enter the degree (1 to 5)");
+        break;
+    case geom::PromptId::SplineMethod:
+        text = tr("Enter the method");
+        break;
     }
     if (!prompt.options.empty()) {
         QStringList options;
@@ -622,6 +640,8 @@ QString DraftingController::messageText(const geom::Message& message)
         return tr("Rectangle created.");
     case geom::MessageId::PolygonCreated:
         return tr("Polygon created.");
+    case geom::MessageId::SplineCreated:
+        return tr("Spline created.");
     case geom::MessageId::ZeroLength:
         return tr("The size is zero or too small.");
     case geom::MessageId::Collinear:
@@ -675,6 +695,14 @@ QString DraftingController::optionText(geom::OptionId option)
         return tr("Circumscribed about circle (C)");
     case geom::OptionId::Edge:
         return tr("Edge (E)");
+    case geom::OptionId::Method:
+        return tr("Method (M)");
+    case geom::OptionId::Fit:
+        return tr("Fit (F)");
+    case geom::OptionId::ControlVertices:
+        return tr("CV");
+    case geom::OptionId::Degree:
+        return tr("Degree (D)");
     }
     return {};
 }

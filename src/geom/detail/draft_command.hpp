@@ -77,7 +77,7 @@ public:
 // The command `name`, never UNDO or REDO (the application does those).
 [[nodiscard]] std::unique_ptr<DraftCommand> makeCommand(CommandName name);
 // The drawing commands of feature 016 (draw_commands.cpp): CIRCLE, ARC,
-// ELLIPSE, RECTANG, POLYGON.
+// ELLIPSE, RECTANG, POLYGON, SPLINE.
 [[nodiscard]] std::unique_ptr<DraftCommand> makeDrawCommand(CommandName name);
 
 // REQ-016-06: the message of a refused construction.

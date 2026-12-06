@@ -57,25 +57,36 @@ enum class PromptId : std::uint8_t {
     PolygonRadius,
     EdgeStart,
     EdgeEnd,
+    // SPLINE (REQ-016-10)
+    FirstFitPoint,
+    NextFitPoint,
+    FirstControlPoint,
+    NextControlPoint,
+    SplineDegree,
+    SplineMethod,
 };
 
 // Options of a prompt, typed by their letter (REQ-005-16, 17).
 enum class OptionId : std::uint8_t {
-    Undo,          // U
-    Close,         // C
-    Diameter,      // D (CIRCLE)
-    TwoPoint,      // 2P (CIRCLE)
-    ThreePoint,    // 3P (CIRCLE)
-    Center,        // C (ARC)
-    End,           // E (ARC)
-    Angle,         // A (ARC)
-    Length,        // L (ARC: the chord)
-    Radius,        // R (ARC)
-    Direction,     // D (ARC)
-    Arc,           // A (ELLIPSE)
-    Inscribed,     // I (POLYGON)
-    Circumscribed, // C (POLYGON)
-    Edge,          // E (POLYGON)
+    Undo,            // U
+    Close,           // C
+    Diameter,        // D (CIRCLE)
+    TwoPoint,        // 2P (CIRCLE)
+    ThreePoint,      // 3P (CIRCLE)
+    Center,          // C (ARC)
+    End,             // E (ARC)
+    Angle,           // A (ARC)
+    Length,          // L (ARC: the chord)
+    Radius,          // R (ARC)
+    Direction,       // D (ARC)
+    Arc,             // A (ELLIPSE)
+    Inscribed,       // I (POLYGON)
+    Circumscribed,   // C (POLYGON)
+    Edge,            // E (POLYGON)
+    Method,          // M (SPLINE)
+    Fit,             // F (SPLINE)
+    ControlVertices, // CV (SPLINE)
+    Degree,          // D (SPLINE)
 };
 
 // Messages for the history (REQ-005-08 and the results of the commands).
@@ -96,6 +107,7 @@ enum class MessageId : std::uint8_t {
     EllipseCreated,
     RectangleCreated,
     PolygonCreated,
+    SplineCreated,
     // A construction refused (REQ-016-06), one per ConstructionError.
     ZeroLength,
     Collinear,

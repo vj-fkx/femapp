@@ -378,6 +378,7 @@ std::unique_ptr<DraftCommand> makeCommand(CommandName name)
     case CommandName::Ellipse:
     case CommandName::Rectang:
     case CommandName::Polygon:
+    case CommandName::Spline:
         return makeDrawCommand(name);
     case CommandName::Undo:
     case CommandName::Redo:

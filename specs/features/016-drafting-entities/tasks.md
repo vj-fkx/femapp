@@ -631,11 +631,30 @@ Regras:
   - Os testes cobrem cada forma e opção, números e pontos, a troca dos
     eixos, os ângulos do arco de elipse, as recusas no mesmo passo, a
     pré-visualização e um passo de desfazer.
-- [ ] **T19** O comando SPLINE: Method (Fit e CV), Degree, Undo, Close e
+- [x] **T19** O comando SPLINE: Method (Fit e CV), Degree, Undo, Close e
   Enter, com as mesmas verificações da T17.
 
   Arquivos: `src/geom/draw_commands.cpp`, `tests/unit/geom/test_draw_commands.cpp`.
   Cobre: 06, 10, 14.
+
+  Feito em 2026-12-06:
+  - Primeiro ponto [Method] (Fit) ou [Method/Degree] (CV) → próximo ponto
+    [Undo/Close], com Close a partir de 3 pontos de passagem ou de grau + 1
+    pontos de controle (o C é aceito antes, e a construção diz por que não
+    fecha). Enter faz a spline aberta. Sem pontos, Enter só encerra o
+    comando; com pontos de menos, escreve `TooFewPoints` e espera.
+  - Method pede Fit ou CV num passo de texto. O design não lista um
+    `PromptId` para ele, e foi criado o `SplineMethod`. Degree pede um
+    inteiro de 1 a 5 (`SplineDegree`). Outro valor é `InvalidInput`, porque
+    o `ConstructionError` não tem código para o grau (T16). Enter nesses
+    dois passos volta aos pontos.
+  - Um ponto de passagem sobre o anterior (no plano) é recusado na hora,
+    com `Coincident`, porque a spline nunca o aceitaria; pontos de controle
+    repetidos são válidos.
+  - A pré-visualização é a spline com o cursor como próximo ponto e, em CV,
+    também o polígono de controle (sozinho enquanto faltam pontos).
+  - Os textos `tr()` do `SPLINE` foram para o `drafting_controller`, como
+    na T17 e na T18.
 - [ ] **T20** O modo arco da PLINE:
   - Arc, Line e Second pt;
   - Undo e Close no modo arco;
