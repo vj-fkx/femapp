@@ -878,7 +878,7 @@ Regras:
     `resolvePoint` com essa direção.
   - O `app` ainda põe `ortho` direto; F10, o botão e o uso de `setOrtho` e
     `setPolar` ficam para a T33.
-- [ ] **T27** [P] A `DynamicInput`:
+- [x] **T27** [P] A `DynamicInput`:
   - as caixas por `InputKind`, as letras como texto e o Tab com as
     travas;
   - `constrain` e `accept`, com o relativo por padrão e o `#`.
@@ -889,6 +889,33 @@ Regras:
   Arquivos: `src/geom/include/fem/geom/dynamic_input.hpp`,
   `src/geom/dynamic_input.cpp`, `tests/unit/geom/test_dynamic_input.cpp`.
   Cobre: 20, 21.
+
+  Feito em 2026-12-06:
+  - A interface segue o design, com duas trocas: `lockedMask()` virou
+    `locked(box)`, mais simples de usar, e entrou `empty()` (nada digitado),
+    que o `app` vai usar para decidir o que o Esc faz. O `InputKind` já
+    estava em `command_input.hpp` (T02).
+  - Caixas: x e y (Point), distância e ângulo (PointFromPrevious), uma
+    caixa (Number, Angle, Text). Só entram caracteres ASCII imprimíveis;
+    espaço não. Uma letra digitada primeiro, com tudo vazio, vira uma caixa
+    de texto; apagada até o fim, as caixas do pedido voltam. Depois de
+    dígitos a letra fica na caixa, e "3P" e "2P" continuam valendo como
+    opção.
+  - Tab trava a caixa ativa (destrava se vazia) e passa à próxima; digitar
+    numa caixa travada a recomeça.
+  - `constrain`: x e y travados; com ponto anterior, a distância travada
+    fixa o raio e o ângulo travado a direção (no plano XY, com a cota do
+    cursor). Num pedido de número a caixa travada é a distância; num de
+    ângulo, a direção.
+  - `accept`: "x,y" e "@d<a", com as caixas vazias tiradas do cursor. Uma
+    caixa com um ponto inteiro ("x,y[,z]", "d<a") é relativa ao ponto
+    anterior quando ele existe, com `#` absoluto e `@` relativo (REQ-016-21).
+    Nos pedidos de número, a caixa vazia dá o ponto do cursor (como um
+    clique). Os números saem com `std::to_chars`, que lê de volta o mesmo
+    `double` em qualquer locale.
+  - O teste final desenha LINE, CIRCLE (centro e raio, e 3P) e POLYGON uma
+    vez pelas linhas digitadas e outra pelas caixas, e as entidades saem
+    iguais.
 
 ## Fase 6 — A malha das curvas
 

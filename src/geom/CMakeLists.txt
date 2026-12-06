@@ -33,6 +33,7 @@ femapp_add_module(geom
         curve_length.cpp
         draw_commands.cpp
         drawing.cpp
+        dynamic_input.cpp
         edit_commands.cpp
         ellipse_curve.cpp
         kernel_check.cpp
