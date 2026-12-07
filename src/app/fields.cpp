@@ -1,12 +1,18 @@
 #include "fields.hpp"
 
+#include <fem/geom/curve.hpp>
+#include <fem/geom/curve_algorithms.hpp>
 #include <fem/setup/actions.hpp>
 
 #include <QCoreApplication>
 #include <QLocale>
 
+#include <algorithm>
 #include <array>
 #include <cmath>
+#include <memory>
+#include <numbers>
+#include <optional>
 #include <string>
 #include <type_traits>
 #include <utility>
@@ -767,6 +773,257 @@ std::optional<FieldValue> parseNumber(const QString& input)
 QString formatNumber(double value)
 {
     return QLocale::c().toString(value, 'g', 12);
+}
+
+namespace {
+
+// One shown value of an entity.
+struct EntityDatum
+{
+    QString label;
+    QString text;
+    setup::Quantity quantity;
+};
+
+QString pointText(const geom::Vec3& p)
+{
+    return QStringLiteral("(%1, %2, %3)")
+        .arg(formatNumber(p.x()), formatNumber(p.y()), formatNumber(p.z()));
+}
+
+QString degreesText(double radians)
+{
+    return formatNumber(radians * 180.0 / std::numbers::pi) + QStringLiteral("°");
+}
+
+QString yesNo(bool on)
+{
+    return on ? FieldText::tr("Yes") : FieldText::tr("No");
+}
+
+QString typeText(const geom::EntityShape& shape)
+{
+    return std::visit(
+        [](const auto& s) -> QString {
+            using S = std::decay_t<decltype(s)>;
+            if constexpr (std::is_same_v<S, geom::PointEntity>) {
+                return FieldText::tr("Point");
+            } else if constexpr (std::is_same_v<S, geom::LineEntity>) {
+                return FieldText::tr("Line");
+            } else if constexpr (std::is_same_v<S, geom::PolylineEntity>) {
+                return FieldText::tr("Polyline");
+            } else if constexpr (std::is_same_v<S, geom::CircleEntity>) {
+                return FieldText::tr("Circle");
+            } else if constexpr (std::is_same_v<S, geom::ArcEntity>) {
+                return FieldText::tr("Arc");
+            } else if constexpr (std::is_same_v<S, geom::EllipseEntity>) {
+                return FieldText::tr("Ellipse");
+            } else {
+                return FieldText::tr("Spline");
+            }
+        },
+        shape);
+}
+
+EntityDatum lengthOf(const geom::Entity& entity)
+{
+    const std::unique_ptr<geom::Curve> curve = geom::curveOf(entity);
+    return {.label = FieldText::tr("Length"),
+            .text = curve ? formatNumber(geom::length(*curve)) : QString(),
+            .quantity = q::kLength};
+}
+
+// The data of one entity, in the order shown; the length last (none for a
+// point).
+std::vector<EntityDatum> dataOf(const geom::Entity& entity)
+{
+    std::vector<EntityDatum> data;
+    const auto add = [&](const QString& label, const QString& text, setup::Quantity quantity = {}) {
+        data.push_back({.label = label, .text = text, .quantity = quantity});
+    };
+    std::visit(
+        [&](const auto& s) {
+            using S = std::decay_t<decltype(s)>;
+            if constexpr (std::is_same_v<S, geom::PointEntity>) {
+                add(FieldText::tr("Position"), pointText(s.position), q::kLength);
+            } else if constexpr (std::is_same_v<S, geom::LineEntity>) {
+                add(FieldText::tr("Start"), pointText(s.start), q::kLength);
+                add(FieldText::tr("End"), pointText(s.end), q::kLength);
+            } else if constexpr (std::is_same_v<S, geom::PolylineEntity>) {
+                add(FieldText::tr("Vertices"), QString::number(s.vertices.size()));
+                add(FieldText::tr("Closed"), yesNo(s.closed));
+            } else if constexpr (std::is_same_v<S, geom::CircleEntity>) {
+                add(FieldText::tr("Center"), pointText(s.center), q::kLength);
+                add(FieldText::tr("Radius"), formatNumber(s.radius), q::kLength);
+            } else if constexpr (std::is_same_v<S, geom::ArcEntity>) {
+                add(FieldText::tr("Center"), pointText(s.center), q::kLength);
+                add(FieldText::tr("Radius"), formatNumber(s.radius), q::kLength);
+                add(FieldText::tr("Start angle"), degreesText(s.startAngle));
+                add(FieldText::tr("End angle"), degreesText(s.endAngle));
+            } else if constexpr (std::is_same_v<S, geom::EllipseEntity>) {
+                add(FieldText::tr("Center"), pointText(s.center), q::kLength);
+                add(FieldText::tr("Major axis"), pointText(s.majorAxis), q::kLength);
+                add(FieldText::tr("Ratio"), formatNumber(s.ratio));
+            } else {
+                add(FieldText::tr("Degree"), QString::number(s.degree));
+                add(FieldText::tr("Control points"), QString::number(s.controlPoints.size()));
+                add(FieldText::tr("Fit points"), QString::number(s.fitPoints.size()));
+                add(FieldText::tr("Closed"), yesNo(s.closed));
+            }
+        },
+        entity.shape);
+    if (!std::holds_alternative<geom::PointEntity>(entity.shape)) {
+        data.push_back(lengthOf(entity));
+    }
+    return data;
+}
+
+// The common value of `values`, or none when they differ.
+template <typename T>
+std::optional<T> common(const std::vector<T>& values)
+{
+    if (values.empty() ||
+        std::ranges::any_of(values, [&](const T& v) { return v != values.front(); })) {
+        return std::nullopt;
+    }
+    return values.front();
+}
+
+struct NamedColor
+{
+    const char* name = nullptr;
+    geom::Color color;
+};
+
+// The colors offered by name, as the first seven of the AutoCAD index.
+constexpr std::array<NamedColor, 7> kNamedColors{{
+    {.name = QT_TRANSLATE_NOOP("FieldText", "Red"), .color = {.r = 255, .g = 0, .b = 0}},
+    {.name = QT_TRANSLATE_NOOP("FieldText", "Yellow"), .color = {.r = 255, .g = 255, .b = 0}},
+    {.name = QT_TRANSLATE_NOOP("FieldText", "Green"), .color = {.r = 0, .g = 255, .b = 0}},
+    {.name = QT_TRANSLATE_NOOP("FieldText", "Cyan"), .color = {.r = 0, .g = 255, .b = 255}},
+    {.name = QT_TRANSLATE_NOOP("FieldText", "Blue"), .color = {.r = 0, .g = 0, .b = 255}},
+    {.name = QT_TRANSLATE_NOOP("FieldText", "Magenta"), .color = {.r = 255, .g = 0, .b = 255}},
+    {.name = QT_TRANSLATE_NOOP("FieldText", "White"), .color = {.r = 255, .g = 255, .b = 255}},
+}};
+
+EntityField layerField(const geom::Drawing& drawing,
+                       const std::vector<const geom::Entity*>& entities)
+{
+    EntityField field{.label = FieldText::tr("Layer"), .role = EntityFieldRole::Layer};
+    std::vector<geom::LayerId> of;
+    of.reserve(entities.size());
+    for (const geom::Entity* entity : entities) {
+        of.push_back(entity->layer);
+    }
+    const std::optional<geom::LayerId> shared = common(of);
+    for (const geom::Layer& layer : drawing.layers()) {
+        if (shared && layer.id == *shared) {
+            field.current = static_cast<int>(field.choices.size());
+        }
+        field.choices.append(QString::fromStdString(layer.name));
+        field.layers.push_back(layer.id);
+    }
+    return field;
+}
+
+EntityField colorField(const std::vector<const geom::Entity*>& entities)
+{
+    EntityField field{.label = FieldText::tr("Color"), .role = EntityFieldRole::Color};
+    std::vector<std::optional<geom::Color>> of;
+    of.reserve(entities.size());
+    for (const geom::Entity* entity : entities) {
+        of.push_back(entity->color);
+    }
+    const std::optional<std::optional<geom::Color>> shared = common(of);
+    const auto offer = [&](const QString& name, std::optional<geom::Color> color) {
+        if (shared && *shared == color) {
+            field.current = static_cast<int>(field.choices.size());
+        }
+        field.choices.append(name);
+        field.colors.push_back(color);
+    };
+    offer(FieldText::tr("ByLayer"), std::nullopt);
+    for (const NamedColor& named : kNamedColors) {
+        offer(FieldText::tr(named.name), named.color);
+    }
+    // A color of its own, not among those above.
+    if (shared && field.current < 0) {
+        const geom::Color c = shared->value_or(geom::Color{});
+        offer(QStringLiteral("%1, %2, %3").arg(c.r).arg(c.g).arg(c.b), c);
+    }
+    field.otherIndex = static_cast<int>(field.choices.size());
+    field.choices.append(FieldText::tr("Other..."));
+    return field;
+}
+
+} // namespace
+
+std::vector<EntityField> entityFieldsOf(const geom::Drawing& drawing,
+                                        std::span<const geom::EntityId> ids)
+{
+    std::vector<const geom::Entity*> entities;
+    for (const geom::EntityId id : ids) {
+        if (const geom::Entity* entity = drawing.find(id)) {
+            entities.push_back(entity);
+        }
+    }
+    if (entities.empty()) {
+        return {};
+    }
+    std::vector<QString> types;
+    std::vector<std::vector<EntityDatum>> data;
+    for (const geom::Entity* entity : entities) {
+        types.push_back(typeText(entity->shape));
+        data.push_back(dataOf(*entity));
+    }
+    std::vector<EntityField> fields;
+    fields.push_back({.label = FieldText::tr("Type"),
+                      .role = EntityFieldRole::Type,
+                      .text = common(types).value_or(QString())});
+    fields.push_back(layerField(drawing, entities));
+    fields.push_back(colorField(entities));
+
+    const bool oneKind = common(types).has_value();
+    const bool allCurves = std::ranges::none_of(entities, [](const geom::Entity* e) {
+        return std::holds_alternative<geom::PointEntity>(e->shape);
+    });
+    // The data of the first entity, each kept only where all agree; of
+    // several kinds only the length (the last datum of every curve).
+    std::vector<EntityDatum> shown = data.front();
+    if (!oneKind) {
+        shown = allCurves ? std::vector<EntityDatum>{shown.back()} : std::vector<EntityDatum>{};
+    }
+    for (std::size_t k = 0; k < shown.size(); ++k) {
+        for (const std::vector<EntityDatum>& other : data) {
+            const EntityDatum& datum = oneKind ? other[k] : other.back();
+            if (datum.text != shown[k].text) {
+                shown[k].text.clear();
+            }
+        }
+        fields.push_back({.label = shown[k].label,
+                          .role = EntityFieldRole::Data,
+                          .quantity = shown[k].quantity,
+                          .text = shown[k].text});
+    }
+    return fields;
+}
+
+std::optional<geom::DrawingEdit> entityChoiceEdit(const geom::Drawing& drawing,
+                                                  std::span<const geom::EntityId> ids,
+                                                  const EntityField& field, int index)
+{
+    if (index < 0) {
+        return std::nullopt;
+    }
+    const auto at = static_cast<std::size_t>(index);
+    if (field.role == EntityFieldRole::Layer && at < field.layers.size()) {
+        return geom::assignLayer(drawing, ids, field.layers[at]);
+    }
+    if (field.role == EntityFieldRole::Color && index != field.otherIndex &&
+        at < field.colors.size()) {
+        return geom::assignColor(drawing, ids, field.colors[at]);
+    }
+    return std::nullopt;
 }
 
 } // namespace fem::app

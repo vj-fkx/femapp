@@ -1214,7 +1214,7 @@ Regras:
     `test_drafting_commands.cpp`, LAYER mostra o dock, uma recusa chega ao
     console e o UNDO desfaz a linha, a camada atual e a camada.
   - A aparência do dock fica para o roteiro da T39.
-- [ ] **T36** As propriedades das entidades:
+- [x] **T36** As propriedades das entidades:
   - os descritores de campo (tipo, camada, cor, dados da forma e
     comprimento);
   - os vazios quando diferem;
@@ -1224,6 +1224,37 @@ Regras:
 
   Arquivos: `src/app/fields.*`, `src/app/property_panel.cpp`, `tests/unit/app/`.
   Cobre: 26, 27.
+
+  Feito em 2026-12-07:
+  - `fields.hpp` ganhou `EntityField` (papel Type, Layer, Color ou Data),
+    `entityFieldsOf(drawing, ids)` e `entityChoiceEdit`.
+    - Type, Layer e Color primeiro; depois os dados de cada forma (ponto:
+      posição; linha: início e fim; polilinha: vértices e fechada;
+      círculo: centro e raio; arco: centro, raio e ângulos em graus;
+      elipse: centro, eixo maior e razão; spline: grau, pontos de
+      controle, pontos de passagem e fechada) e o comprimento (de
+      `geom::length` sobre `curveOf`), com a unidade de comprimento.
+    - Várias entidades: de um mesmo tipo, cada campo comum ou vazio; de
+      tipos diferentes, só o comprimento, quando nenhuma é ponto.
+    - A cor oferece ByLayer, as sete cores nomeadas do índice do AutoCAD,
+      a cor própria comum (em "r, g, b") e "Other...", que abre o
+      `QColorDialog` no painel.
+    - Escolher a camada ou a cor vira `assignLayer` ou `assignColor`; a
+      mesma escolha de novo é uma edição vazia, que não empilha nada.
+  - `PropertyPanel` ganhou `setDrawing` e `showEntities`: sem item do
+    modelo, mostra os campos das entidades selecionadas no desenho (a
+    janela segue o `drawingSelectionChanged`). A escolha é um passo na
+    pilha compartilhada, com `DrawingUndoCommand`, e o painel se refaz em
+    cada desfazer ou refazer.
+  - Os rótulos novos ficam em inglês: os contextos `FieldText` e
+    `PropertyPanel` ainda não estão no `.ts` (os campos da 010 também
+    não), então vão para a passada de traduções (REQ-016-38).
+  - Testes: em `test_fields.cpp`, os campos de cada forma, uma seleção de
+    dois círculos, uma mista e uma com ponto, a cor própria e as edições
+    de camada e cor; em `test_drafting_commands.cpp`, uma linha
+    selecionada mostra os campos, a cor escolhida na lista muda a
+    entidade e o UNDO a desfaz.
+  - A aparência do painel fica para o roteiro da T39.
 - [ ] **T37** Os outros usuários do desenho no `app`:
   - o `restore` do `DraftingController` e do `ProjectJob` com as camadas;
   - a seção desenhada com arcos aproximados (design §5.7);

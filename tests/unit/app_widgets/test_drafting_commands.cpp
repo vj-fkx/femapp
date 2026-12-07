@@ -6,7 +6,9 @@
 // viewport with the dynamic input on (F12) draw what the command line draws
 // (REQ-016-20, 21). T35: LAYER shows the layer panel, whose refusals reach
 // the console and whose changes the drafting undo takes back (REQ-016-24,
-// 27). On the offscreen platform.
+// 27). T36: the entities selected show their fields in the properties,
+// where the color picked is one undo step (REQ-016-26, 27). On the
+// offscreen platform.
 
 #include "command_line_widget.hpp"
 #include "drafting_controller.hpp"
@@ -14,6 +16,7 @@
 #include "layer_model.hpp"
 #include "layer_panel.hpp"
 #include "main_window.hpp"
+#include "property_panel.hpp"
 #include "selection_overlay.hpp"
 #include "widgets_application.hpp"
 
@@ -439,4 +442,38 @@ TEST_CASE("LAYER shows the layer panel, which shares the undo of the drawing",
     CHECK(d.controller->drawing().currentLayer() == geom::LayerId{});
     d.controller->undo();
     CHECK(model->rowCount() == 1);
+}
+
+TEST_CASE("the entities selected show their fields, and a color picked is undone",
+          "[app][drafting][window][properties]")
+{
+    const Drafting d;
+    d.controller->enterText(QStringLiteral("line"));
+    d.controller->enterText(QStringLiteral("0,0"));
+    d.controller->enterText(QStringLiteral("3,4"));
+    d.controller->enterText(QString());
+    REQUIRE(d.controller->drawing().entities().size() == 1);
+    const geom::EntityId id = d.controller->drawing().entities().front().id;
+    d.viewport->setDrawingSelection({id});
+
+    auto* panel = d.window->findChild<fem::app::PropertyPanel*>();
+    REQUIRE(panel != nullptr);
+    const auto combos = [&] { return panel->findChildren<QComboBox*>(); };
+    REQUIRE(combos().size() == 2); // the layer and the color
+    QComboBox* color = combos().at(1);
+    CHECK(color->currentText() == QStringLiteral("ByLayer"));
+    const int red = color->findText(QStringLiteral("Red"));
+    REQUIRE(red > 0);
+    emit color->activated(red);
+    CHECK(d.controller->drawing().find(id)->color == geom::Color{.r = 255, .g = 0, .b = 0});
+    // The panel was built again (later) with the new color.
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+    REQUIRE(combos().size() == 2);
+    CHECK(combos().at(1)->currentText() == QStringLiteral("Red"));
+
+    d.controller->undo();
+    CHECK_FALSE(d.controller->drawing().find(id)->color.has_value());
+    // The line itself is still there to undo.
+    d.controller->undo();
+    CHECK(d.controller->drawing().entities().empty());
 }

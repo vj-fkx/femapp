@@ -602,6 +602,13 @@ void MainWindow::createModelUi()
     // NOLINTEND(cppcoreguidelines-owning-memory)
     properties->setObjectName(QStringLiteral("properties"));
     properties->setWidget(m_properties);
+    // REQ-016-26: the entities selected in the drawing, when no item is.
+    m_properties->setDrawing(&m_drafting->editableDrawing());
+    connect(m_viewport, &render::Viewport::drawingSelectionChanged, m_properties, [this] {
+        if (m_viewport) {
+            m_properties->showEntities(m_viewport->drawingSelection());
+        }
+    });
     // REQ-010-05: a solid polygon from the polylines selected in the drawing.
     connect(m_properties, &PropertyPanel::solidFromSelectionRequested, this, [this](quint64 id) {
         const std::vector<geom::EntityId> selected =

@@ -5,6 +5,7 @@
 // only lays the fields out, so the rules live here and are tested without
 // widgets.
 
+#include <fem/geom/drawing.hpp>
 #include <fem/setup/document.hpp>
 #include <fem/setup/units.hpp>
 
@@ -92,5 +93,46 @@ inline constexpr std::array<LoadKind, 8> kLoadKinds{
 // not a number.
 [[nodiscard]] std::optional<std::vector<std::pair<setup::ItemId, double>>>
 termsOf(std::span<const std::pair<setup::ItemId, QString>> typed);
+
+// Feature 016 (design §5.10; REQ-016-26, 27): the fields of the entities
+// selected in the drawing: the type, the layer and the color, which can be
+// chosen, and the data of the shape and the length, only shown. With
+// several entities a field whose values differ is empty.
+enum class EntityFieldRole : std::uint8_t { Type, Layer, Color, Data };
+
+struct EntityField
+{
+    QString label;
+    EntityFieldRole role = EntityFieldRole::Data;
+    // The {} lets designated initializers leave them out without the
+    // -Wmissing-field-initializers of g++.
+    // NOLINTBEGIN(readability-redundant-member-init)
+    setup::Quantity quantity{}; // the unit of a Data number or point
+    QString text{};             // Type and Data: the common text, or empty
+    QStringList choices{};      // Layer and Color
+    int current = -1;           // Layer and Color: the common choice, or -1
+    // Layer: the layer of each choice.
+    std::vector<geom::LayerId> layers{};
+    // Color: the color of each choice (nullopt: ByLayer), and the index of
+    // "Other...", which asks for a color (no entry in `colors`).
+    std::vector<std::optional<geom::Color>> colors{};
+    // NOLINTEND(readability-redundant-member-init)
+    int otherIndex = -1;
+};
+
+// The fields of the entities of `ids` that are in `drawing` (none for no
+// such entity): Type, Layer, Color, then the data. The data of one kind of
+// entity (several of the same kind: each field common or empty); of
+// different kinds, only the length when none is a point.
+[[nodiscard]] std::vector<EntityField> entityFieldsOf(const geom::Drawing& drawing,
+                                                      std::span<const geom::EntityId> ids);
+
+// REQ-016-27: the edit of picking the choice `index` of a Layer or Color
+// field for the entities of `ids` (an empty edit when nothing changes);
+// none for "Other..." or an index out of range.
+[[nodiscard]] std::optional<geom::DrawingEdit> entityChoiceEdit(const geom::Drawing& drawing,
+                                                                std::span<const geom::EntityId> ids,
+                                                                const EntityField& field,
+                                                                int index);
 
 } // namespace fem::app

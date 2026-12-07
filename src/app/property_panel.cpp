@@ -1,5 +1,6 @@
 #include "property_panel.hpp"
 
+#include "drawing_undo_command.hpp"
 #include "field_editor.hpp"
 #include "model_controller.hpp"
 #include "section_view.hpp"
@@ -8,9 +9,12 @@
 #include <fem/setup/editing.hpp>
 #include <fem/setup/units.hpp>
 
+#include <QColorDialog>
+#include <QComboBox>
 #include <QFormLayout>
 #include <QLabel>
 #include <QPushButton>
+#include <QUndoStack>
 #include <QVBoxLayout>
 
 #include <numbers>
@@ -36,6 +40,23 @@ void PropertyPanel::showItem(std::optional<setup::ItemId> id)
     rebuild();
 }
 
+void PropertyPanel::setDrawing(geom::Drawing* drawing)
+{
+    m_drawing = drawing;
+    // An undo or a redo may change the entities shown.
+    connect(m_controller->undoStack(), &QUndoStack::indexChanged, this, [this] {
+        if (!m_entities.empty()) {
+            rebuild();
+        }
+    });
+}
+
+void PropertyPanel::showEntities(std::vector<geom::EntityId> ids)
+{
+    m_entities = std::move(ids);
+    rebuild();
+}
+
 void PropertyPanel::rebuild()
 {
     // The editor that finished the edit may be the sender: delete later.
@@ -49,6 +70,11 @@ void PropertyPanel::rebuild()
     form->setContentsMargins(0, 0, 0, 0);
     layout()->addWidget(m_body);
     const setup::Item* item = m_item ? m_controller->document().find(*m_item) : nullptr;
+    if (item == nullptr && m_drawing != nullptr && !m_entities.empty() &&
+        !entityFieldsOf(*m_drawing, m_entities).empty()) {
+        addEntityFields(form);
+        return;
+    }
     if (item == nullptr) {
         // NOLINTNEXTLINE(cppcoreguidelines-owning-memory): owned by the form.
         form->addRow(new QLabel(tr("Select an item of the model tree."), m_body));
@@ -190,6 +216,71 @@ void PropertyPanel::edit(const Field& field, const FieldValue& value, QWidget* e
     }
     m_controller->push(setup::changeItem(m_controller->document(), changed),
                        tr("edit %1").arg(field.label));
+}
+
+void PropertyPanel::addEntityFields(QFormLayout* form)
+{
+    for (const EntityField& field : entityFieldsOf(*m_drawing, m_entities)) {
+        addEntityField(form, field);
+    }
+}
+
+void PropertyPanel::addEntityField(QFormLayout* form, const EntityField& field)
+{
+    // NOLINTBEGIN(cppcoreguidelines-owning-memory): owned by the body.
+    if (field.role == EntityFieldRole::Type || field.role == EntityFieldRole::Data) {
+        QString text = field.text;
+        const QString unit = QString::fromStdString(
+            setup::unitLabel(m_controller->document().units(), field.quantity));
+        if (!text.isEmpty() && !unit.isEmpty()) {
+            text += QLatin1Char(' ') + unit;
+        }
+        auto* label = new QLabel(text, m_body);
+        label->setTextInteractionFlags(Qt::TextSelectableByMouse);
+        form->addRow(field.label, label);
+        return;
+    }
+    auto* combo = new QComboBox(m_body);
+    combo->addItems(field.choices);
+    // -1 (blank) when the entities differ.
+    combo->setCurrentIndex(field.current);
+    // NOLINTEND(cppcoreguidelines-owning-memory)
+    // NOLINTNEXTLINE(bugprone-exception-escape): only allocation failures can escape.
+    connect(combo, &QComboBox::activated, this, [this, field](int index) {
+        if (m_drawing == nullptr) {
+            return;
+        }
+        if (field.role == EntityFieldRole::Color && index == field.otherIndex) {
+            const QColor chosen = QColorDialog::getColor(Qt::white, this, tr("Entity Color"));
+            if (!chosen.isValid()) {
+                rebuild();
+                return;
+            }
+            const QColor rgb = chosen.toRgb();
+            pushEntityEdit(
+                geom::assignColor(*m_drawing, m_entities,
+                                  geom::Color{.r = static_cast<std::uint8_t>(rgb.red()),
+                                              .g = static_cast<std::uint8_t>(rgb.green()),
+                                              .b = static_cast<std::uint8_t>(rgb.blue())}));
+            return;
+        }
+        if (auto edit = entityChoiceEdit(*m_drawing, m_entities, field, index)) {
+            pushEntityEdit(std::move(*edit));
+        }
+    });
+    form->addRow(field.label, combo);
+}
+
+void PropertyPanel::pushEntityEdit(geom::DrawingEdit edit)
+{
+    if (edit.empty()) {
+        return;
+    }
+    // REQ-016-27: one step of the shared stack, applied by the push.
+    // NOLINTBEGIN(cppcoreguidelines-owning-memory): the stack takes it.
+    m_controller->undoStack()->push(
+        new DrawingUndoCommand(*m_drawing, std::move(edit), tr("edit properties"), false));
+    // NOLINTEND(cppcoreguidelines-owning-memory)
 }
 
 } // namespace fem::app

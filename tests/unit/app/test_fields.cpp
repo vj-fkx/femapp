@@ -1,10 +1,14 @@
 #include "fields.hpp"
 
+#include <QStringList>
+
 #include <catch2/catch_test_macros.hpp>
 
 #include <algorithm>
 #include <cmath>
+#include <numbers>
 #include <optional>
+#include <span>
 #include <string>
 #include <utility>
 #include <variant>
@@ -256,4 +260,214 @@ TEST_CASE("the terms of a combination from the factors typed", "[app][fields]")
           std::vector<std::pair<s::ItemId, double>>{{s::ItemId{1}, 1.4}, {s::ItemId{3}, 1.5}});
     const std::vector<std::pair<s::ItemId, QString>> wrong{{s::ItemId{1}, QStringLiteral("x")}};
     CHECK_FALSE(fem::app::termsOf(wrong).has_value());
+}
+
+// Feature 016, T36 (design §5.10): REQ-016-26, 27. The fields of the
+// entities of the drawing: type, layer, color and the data of each kind;
+// a mixed selection; the layer and color picked as one edit.
+
+namespace {
+
+namespace g = fem::geom;
+using fem::app::EntityField;
+using fem::app::EntityFieldRole;
+
+g::EntityId addEntity(g::Drawing& drawing, g::EntityShape shape, g::LayerId layer = g::LayerId{},
+                      std::optional<g::Color> color = std::nullopt)
+{
+    const g::EntityId id = drawing.nextId();
+    drawing.apply(g::DrawingEdit{
+        .removed = {},
+        .added = {g::Entity{.id = id, .shape = std::move(shape), .layer = layer, .color = color}}});
+    return id;
+}
+
+const EntityField& entityField(const std::vector<EntityField>& fields, const char* label)
+{
+    const auto it = std::ranges::find_if(
+        fields, [&](const EntityField& f) { return f.label.toStdString() == label; });
+    REQUIRE(it != fields.end());
+    return *it;
+}
+
+std::string textOf(const std::vector<EntityField>& fields, const char* label)
+{
+    return entityField(fields, label).text.toStdString();
+}
+
+QStringList labelsOf(const std::vector<EntityField>& fields)
+{
+    QStringList labels;
+    for (const EntityField& f : fields) {
+        labels.append(f.label);
+    }
+    return labels;
+}
+
+} // namespace
+
+TEST_CASE("the fields of each kind of entity", "[app][fields][entities]")
+{
+    g::Drawing drawing;
+    const auto fieldsOf = [&](g::EntityShape shape) {
+        const g::EntityId id = addEntity(drawing, std::move(shape));
+        return fem::app::entityFieldsOf(drawing, std::span(&id, 1));
+    };
+    using L = QStringList;
+    const auto head = [](const L& rest) { return L{"Type", "Layer", "Color"} + rest; };
+
+    const auto point = fieldsOf(g::PointEntity{.position = g::Vec3(1.0, 2.0, 0.0)});
+    CHECK(labelsOf(point) == head({"Position"}));
+    CHECK(textOf(point, "Type") == "Point");
+    CHECK(textOf(point, "Position") == "(1, 2, 0)");
+
+    const auto line =
+        fieldsOf(g::LineEntity{.start = g::Vec3::Zero(), .end = g::Vec3(3.0, 4.0, 0.0)});
+    CHECK(labelsOf(line) == head({"Start", "End", "Length"}));
+    CHECK(textOf(line, "End") == "(3, 4, 0)");
+    CHECK(textOf(line, "Length") == "5");
+    CHECK(entityField(line, "Length").quantity == s::quantity::kLength);
+
+    const auto pline = fieldsOf(g::PolylineEntity{
+        .vertices = {g::Vec3::Zero(), g::Vec3(2.0, 0.0, 0.0), g::Vec3(2.0, 1.0, 0.0)},
+        .closed = true});
+    CHECK(labelsOf(pline) == head({"Vertices", "Closed", "Length"}));
+    CHECK(textOf(pline, "Vertices") == "3");
+    CHECK(textOf(pline, "Closed") == "Yes");
+    CHECK(textOf(pline, "Length").starts_with("5.236067977"));
+
+    const auto circle = fieldsOf(g::CircleEntity{.center = g::Vec3(1.0, 1.0, 0.0), .radius = 2.0});
+    CHECK(labelsOf(circle) == head({"Center", "Radius", "Length"}));
+    CHECK(textOf(circle, "Radius") == "2");
+    CHECK(textOf(circle, "Length") == "12.5663706144");
+
+    const auto arc = fieldsOf(
+        g::ArcEntity{.radius = 1.0, .startAngle = 0.0, .endAngle = std::numbers::pi / 2.0});
+    CHECK(labelsOf(arc) == head({"Center", "Radius", "Start angle", "End angle", "Length"}));
+    CHECK(textOf(arc, "End angle") == "90°");
+    CHECK(textOf(arc, "Length") == "1.57079632679");
+
+    const auto ellipse =
+        fieldsOf(g::EllipseEntity{.majorAxis = g::Vec3(2.0, 0.0, 0.0), .ratio = 0.5});
+    CHECK(labelsOf(ellipse) == head({"Center", "Major axis", "Ratio", "Length"}));
+    CHECK(textOf(ellipse, "Ratio") == "0.5");
+    CHECK(textOf(ellipse, "Length").starts_with("9.68844822"));
+
+    g::SplineEntity spline{.degree = 1,
+                           .controlPoints = {g::Vec3::Zero(), g::Vec3(1.0, 0.0, 0.0)},
+                           .knots = {0.0, 0.0, 1.0, 1.0}};
+    const auto curve = fieldsOf(spline);
+    CHECK(labelsOf(curve) == head({"Degree", "Control points", "Fit points", "Closed", "Length"}));
+    CHECK(textOf(curve, "Degree") == "1");
+    CHECK(textOf(curve, "Control points") == "2");
+    CHECK(textOf(curve, "Closed") == "No");
+    CHECK(textOf(curve, "Length") == "1");
+
+    // The layer and the color of one entity: its layer, and ByLayer.
+    const EntityField& layer = entityField(line, "Layer");
+    CHECK(layer.role == EntityFieldRole::Layer);
+    CHECK(layer.choices == L{"0"});
+    CHECK(layer.current == 0);
+    const EntityField& color = entityField(line, "Color");
+    CHECK(color.current == 0);
+    CHECK(color.choices.front() == QStringLiteral("ByLayer"));
+    CHECK(color.choices.back() == QStringLiteral("Other..."));
+    CHECK(color.otherIndex == color.choices.size() - 1);
+    // No entity: no field.
+    const g::EntityId missing{999};
+    CHECK(fem::app::entityFieldsOf(drawing, std::span(&missing, 1)).empty());
+}
+
+TEST_CASE("the fields of several entities are empty where they differ", "[app][fields][entities]")
+{
+    g::Drawing drawing;
+    const auto beamsEdit = g::addLayer(drawing, "Beams", g::Color{});
+    REQUIRE(beamsEdit.has_value());
+    drawing.apply(*beamsEdit);
+    const g::LayerId beams = beamsEdit->layersAdded.front().id;
+    constexpr g::Color kRed{.r = 255, .g = 0, .b = 0};
+    constexpr g::Color kOdd{.r = 10, .g = 20, .b = 30};
+
+    const g::EntityId a = addEntity(drawing, g::CircleEntity{.radius = 1.0}, beams, kRed);
+    const g::EntityId b = addEntity(
+        drawing, g::CircleEntity{.center = g::Vec3(5.0, 0.0, 0.0), .radius = 1.0}, beams, kRed);
+    const g::EntityId c =
+        addEntity(drawing, g::LineEntity{.start = g::Vec3::Zero(), .end = g::Vec3(1.0, 0.0, 0.0)});
+    const g::EntityId p = addEntity(drawing, g::PointEntity{}, g::LayerId{}, kOdd);
+
+    // Two circles: the same type, layer, color and radius; not the center.
+    const std::vector<g::EntityId> circles{a, b};
+    const auto same = fem::app::entityFieldsOf(drawing, circles);
+    CHECK(textOf(same, "Type") == "Circle");
+    CHECK(textOf(same, "Center").empty());
+    CHECK(textOf(same, "Radius") == "1");
+    CHECK(entityField(same, "Layer").current == 1);
+    const EntityField& red = entityField(same, "Color");
+    REQUIRE(red.current > 0);
+    CHECK(red.choices.at(red.current) == QStringLiteral("Red"));
+
+    // A circle and a line: no type, layer nor color in common; the length
+    // only.
+    const std::vector<g::EntityId> mixed{a, c};
+    const auto both = fem::app::entityFieldsOf(drawing, mixed);
+    CHECK(labelsOf(both) == QStringList{"Type", "Layer", "Color", "Length"});
+    CHECK(textOf(both, "Type").empty());
+    CHECK(textOf(both, "Length").empty());
+    CHECK(entityField(both, "Layer").current == -1);
+    CHECK(entityField(both, "Color").current == -1);
+
+    // With a point: no data at all. A color of its own is offered by value.
+    const std::vector<g::EntityId> withPoint{c, p};
+    CHECK(labelsOf(fem::app::entityFieldsOf(drawing, withPoint)) ==
+          QStringList{"Type", "Layer", "Color"});
+    const auto odd = fem::app::entityFieldsOf(drawing, std::span(&p, 1));
+    const EntityField& own = entityField(odd, "Color");
+    REQUIRE(own.current > 0);
+    CHECK(own.choices.at(own.current) == QStringLiteral("10, 20, 30"));
+    CHECK(own.current + 1 == own.otherIndex);
+}
+
+TEST_CASE("a layer or color picked is one edit of the entities", "[app][fields][entities]")
+{
+    g::Drawing drawing;
+    const auto beamsEdit = g::addLayer(drawing, "Beams", g::Color{});
+    REQUIRE(beamsEdit.has_value());
+    drawing.apply(*beamsEdit);
+    const g::EntityId a =
+        addEntity(drawing, g::LineEntity{.start = g::Vec3::Zero(), .end = g::Vec3::UnitX()});
+    const g::EntityId b =
+        addEntity(drawing, g::LineEntity{.start = g::Vec3::Zero(), .end = g::Vec3::UnitY()});
+    const std::vector<g::EntityId> ids{a, b};
+    const auto fields = fem::app::entityFieldsOf(drawing, ids);
+
+    const auto toBeams = fem::app::entityChoiceEdit(drawing, ids, entityField(fields, "Layer"), 1);
+    REQUIRE(toBeams.has_value());
+    drawing.apply(toBeams.value_or(g::DrawingEdit{}));
+    CHECK(drawing.find(a)->layer == beamsEdit->layersAdded.front().id);
+    CHECK(drawing.find(b)->layer == beamsEdit->layersAdded.front().id);
+    drawing.revert(toBeams.value_or(g::DrawingEdit{}));
+    CHECK(drawing.find(a)->layer == g::LayerId{});
+
+    const EntityField& color = entityField(fields, "Color");
+    const auto blue = fem::app::entityChoiceEdit(drawing, ids, color,
+                                                 static_cast<int>(color.choices.indexOf("Blue")));
+    REQUIRE(blue.has_value());
+    drawing.apply(blue.value_or(g::DrawingEdit{}));
+    CHECK(drawing.find(a)->color == g::Color{.r = 0, .g = 0, .b = 255});
+    // The same again changes nothing; ByLayer takes the color away.
+    CHECK(fem::app::entityChoiceEdit(drawing, ids, color,
+                                     static_cast<int>(color.choices.indexOf("Blue")))
+              .value_or(g::DrawingEdit{.removed = {},
+                                       .added = {},
+                                       .layersRemoved = {},
+                                       .layersAdded = {},
+                                       .current = std::pair(g::LayerId{}, g::LayerId{})})
+              .empty());
+    drawing.apply(fem::app::entityChoiceEdit(drawing, ids, color, 0).value_or(g::DrawingEdit{}));
+    CHECK_FALSE(drawing.find(b)->color.has_value());
+    // "Other..." and out of range: no edit.
+    CHECK_FALSE(fem::app::entityChoiceEdit(drawing, ids, color, color.otherIndex).has_value());
+    CHECK_FALSE(fem::app::entityChoiceEdit(drawing, ids, color, -1).has_value());
+    CHECK_FALSE(
+        fem::app::entityChoiceEdit(drawing, ids, entityField(fields, "Layer"), 5).has_value());
 }

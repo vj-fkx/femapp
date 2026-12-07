@@ -11,6 +11,7 @@
 #include <QWidget>
 
 #include <optional>
+#include <vector>
 
 class QFormLayout;
 
@@ -27,6 +28,11 @@ public:
 
     // The item to show; none for an empty panel.
     void showItem(std::optional<fem::setup::ItemId> id);
+    // Feature 016 (REQ-016-26, 27): the drawing whose entities are shown,
+    // changed through the undo stack of the controller; and the entities
+    // selected in it, shown when no item is.
+    void setDrawing(geom::Drawing* drawing);
+    void showEntities(std::vector<fem::geom::EntityId> ids);
 
 signals:
     // REQ-010-05: the outline of a solid polygon section from the closed
@@ -37,6 +43,10 @@ signals:
 private:
     void rebuild();
     void addField(QFormLayout* form, const Field& field, const setup::Item& item);
+    // REQ-016-26: the fields of the entities shown.
+    void addEntityFields(QFormLayout* form);
+    void addEntityField(QFormLayout* form, const EntityField& field);
+    void pushEntityEdit(geom::DrawingEdit edit);
     // REQ-010-05, 06: what the core computes for a section, its drawing and
     // the editors of the thin-walled and polygon shapes.
     void addSection(QFormLayout* form, const setup::SectionItem& section);
@@ -46,6 +56,8 @@ private:
 
     ModelController* m_controller = nullptr;
     std::optional<setup::ItemId> m_item;
+    geom::Drawing* m_drawing = nullptr;
+    std::vector<geom::EntityId> m_entities;
     QPointer<QWidget> m_body;
 };
 
