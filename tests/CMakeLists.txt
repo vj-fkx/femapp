@@ -385,6 +385,7 @@ catch_discover_tests(test_app DISCOVERY_MODE PRE_TEST)
 # up to the main window (T20): built with every source of the app.
 get_property(FEMAPP_APP_SOURCES GLOBAL PROPERTY FEMAPP_APP_SOURCES)
 add_executable(test_app_widgets
+    unit/app_widgets/test_drafting_commands.cpp
     unit/app_widgets/test_main_window_project.cpp
     unit/app_widgets/test_result_display_bar.cpp
     unit/app_widgets/test_view_state.cpp

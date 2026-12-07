@@ -59,6 +59,12 @@ public:
     // of date (REQ-009-15); otherwise there is no mesh of MESH to warn about.
     void restore(std::vector<geom::Entity> entities, std::uint64_t lastId, bool meshCurrent);
 
+    // REQ-016-38: the translated texts of the prompts (without options),
+    // the messages and the options.
+    [[nodiscard]] static QString promptIdText(geom::PromptId id);
+    [[nodiscard]] static QString messageText(const geom::Message& message);
+    [[nodiscard]] static QString optionText(geom::OptionId option);
+
 public slots:
     // Menus, toolbar and shortcuts.
     void run(fem::geom::CommandName name);
@@ -73,7 +79,10 @@ public slots:
     void setObjectSnap(bool on);
     void setSnapMode(fem::geom::SnapMode mode, bool on);
     void setGridSnap(bool on);
+    // REQ-016-19: ortho and polar tracking turn each other off.
     void setOrtho(bool on);
+    void setPolar(bool on);
+    void setPolarIncrement(double degrees);
     void setGridStep(double step);
     void setAperture(double pixels);
     // REQ-009-15: another mesh (an import) replaced the one of MESH.
@@ -101,8 +110,6 @@ private:
     void sync();
     void updatePreview();
     [[nodiscard]] QString promptText() const;
-    [[nodiscard]] static QString messageText(const geom::Message& message);
-    [[nodiscard]] static QString optionText(geom::OptionId option);
     // Feature 009: the MESH command.
     void startMeshPrompt();
     void cancelMeshPrompt();

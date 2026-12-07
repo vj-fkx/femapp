@@ -256,6 +256,30 @@
         <translation>P&amp;olilinha</translation>
     </message>
     <message>
+        <source>&amp;Circle</source>
+        <translation>&amp;Círculo</translation>
+    </message>
+    <message>
+        <source>&amp;Arc</source>
+        <translation>&amp;Arco</translation>
+    </message>
+    <message>
+        <source>&amp;Ellipse</source>
+        <translation>&amp;Elipse</translation>
+    </message>
+    <message>
+        <source>&amp;Rectangle</source>
+        <translation>&amp;Retângulo</translation>
+    </message>
+    <message>
+        <source>Pol&amp;ygon</source>
+        <translation>Polí&amp;gono</translation>
+    </message>
+    <message>
+        <source>&amp;Spline</source>
+        <translation>&amp;Spline</translation>
+    </message>
+    <message>
         <source>&amp;Modify</source>
         <translation>&amp;Modificar</translation>
     </message>
@@ -300,6 +324,14 @@
         <translation>ORTO</translation>
     </message>
     <message>
+        <source>&amp;Polar Tracking</source>
+        <translation>Rastreamento &amp;polar</translation>
+    </message>
+    <message>
+        <source>POLAR</source>
+        <translation>POLAR</translation>
+    </message>
+    <message>
         <source>Object Snap &amp;Modes</source>
         <translation>&amp;Modos de snap</translation>
     </message>
@@ -314,6 +346,22 @@
     <message>
         <source>&amp;Intersection</source>
         <translation>&amp;Interseção</translation>
+    </message>
+    <message>
+        <source>&amp;Center</source>
+        <translation>&amp;Centro</translation>
+    </message>
+    <message>
+        <source>&amp;Perpendicular</source>
+        <translation>&amp;Perpendicular</translation>
+    </message>
+    <message>
+        <source>&amp;Tangent</source>
+        <translation>&amp;Tangente</translation>
+    </message>
+    <message>
+        <source>&amp;Nearest</source>
+        <translation>Mais pró&amp;ximo</translation>
     </message>
     <message>
         <source>&amp;Drafting Settings...</source>
@@ -522,6 +570,42 @@
     <message>
         <source>Object snap &amp;aperture:</source>
         <translation>&amp;Abertura do snap:</translation>
+    </message>
+    <message>
+        <source>&amp;Polar increment (degrees):</source>
+        <translation>Incremento p&amp;olar (graus):</translation>
+    </message>
+    <message>
+        <source>Object snap modes</source>
+        <translation>Modos de snap</translation>
+    </message>
+    <message>
+        <source>&amp;Endpoint</source>
+        <translation>&amp;Extremidade</translation>
+    </message>
+    <message>
+        <source>&amp;Midpoint</source>
+        <translation>&amp;Meio</translation>
+    </message>
+    <message>
+        <source>&amp;Intersection</source>
+        <translation>&amp;Interseção</translation>
+    </message>
+    <message>
+        <source>&amp;Center</source>
+        <translation>&amp;Centro</translation>
+    </message>
+    <message>
+        <source>Pe&amp;rpendicular</source>
+        <translation>Pe&amp;rpendicular</translation>
+    </message>
+    <message>
+        <source>&amp;Tangent</source>
+        <translation>&amp;Tangente</translation>
+    </message>
+    <message>
+        <source>&amp;Nearest</source>
+        <translation>Mais pró&amp;ximo</translation>
     </message>
 </context>
 </TS>

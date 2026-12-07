@@ -257,8 +257,22 @@ void DraftingController::setGridSnap(bool on)
 
 void DraftingController::setOrtho(bool on)
 {
-    m_settings.ortho = on;
+    m_settings.setOrtho(on);
     emit settingsChanged();
+}
+
+void DraftingController::setPolar(bool on)
+{
+    m_settings.setPolar(on);
+    emit settingsChanged();
+}
+
+void DraftingController::setPolarIncrement(double degrees)
+{
+    if (degrees > 0.0 && degrees <= 360.0) {
+        m_settings.polarIncrementDeg = degrees;
+        emit settingsChanged();
+    }
 }
 
 void DraftingController::setGridStep(double step)
@@ -474,8 +488,24 @@ QString DraftingController::promptText() const
         return meshPrompt();
     }
     const geom::Prompt prompt = m_session.prompt();
+    QString text = promptIdText(prompt.id);
+    if (!prompt.options.empty()) {
+        QStringList options;
+        for (const geom::OptionId option : prompt.options) {
+            options.append(optionText(option));
+        }
+        text += QLatin1Char(' ') + tr("or [%1]").arg(options.join(QLatin1Char('/')));
+    }
+    if (prompt.id != geom::PromptId::Command) {
+        text += QLatin1Char(':');
+    }
+    return text;
+}
+
+QString DraftingController::promptIdText(geom::PromptId id)
+{
     QString text;
-    switch (prompt.id) {
+    switch (id) {
     case geom::PromptId::Command:
         text = tr("Command:");
         break;
@@ -611,16 +641,6 @@ QString DraftingController::promptText() const
     case geom::PromptId::ArcSegmentThird:
         text = tr("Specify the end point of the arc");
         break;
-    }
-    if (!prompt.options.empty()) {
-        QStringList options;
-        for (const geom::OptionId option : prompt.options) {
-            options.append(optionText(option));
-        }
-        text += QLatin1Char(' ') + tr("or [%1]").arg(options.join(QLatin1Char('/')));
-    }
-    if (prompt.id != geom::PromptId::Command) {
-        text += QLatin1Char(':');
     }
     return text;
 }

@@ -1614,6 +1614,13 @@ void MainWindow::createDraftingMenus()
     command(drawMenu, tr("&Point"), CommandName::Point);
     command(drawMenu, tr("&Line"), CommandName::Line);
     command(drawMenu, tr("P&olyline"), CommandName::Pline);
+    // REQ-016-07 to 12
+    command(drawMenu, tr("&Circle"), CommandName::Circle);
+    command(drawMenu, tr("&Arc"), CommandName::Arc);
+    command(drawMenu, tr("&Ellipse"), CommandName::Ellipse);
+    command(drawMenu, tr("&Rectangle"), CommandName::Rectang);
+    command(drawMenu, tr("Pol&ygon"), CommandName::Polygon);
+    command(drawMenu, tr("&Spline"), CommandName::Spline);
 
     // REQ-005-28 to 30
     QMenu* modifyMenu = menuBar()->addMenu(tr("&Modify"));
@@ -1644,38 +1651,58 @@ void MainWindow::createDraftingMenus()
         connect(action, &QAction::toggled, toolButton, &QToolButton::setChecked);
         statusBar()->addPermanentWidget(toolButton);
         m_viewActions.append(action);
+        return action;
     };
     const geom::DraftingSettings& settings = m_drafting->settings();
     toggle(tr("&Object Snap"), tr("SNAP"), Qt::Key_F3, settings.objectSnap,
            &DraftingController::setObjectSnap);
     toggle(tr("&Grid Snap"), tr("GRID"), Qt::Key_F9, settings.gridSnap,
            &DraftingController::setGridSnap);
-    toggle(tr("O&rtho"), tr("ORTHO"), Qt::Key_F8, settings.ortho, &DraftingController::setOrtho);
+    QAction* ortho = toggle(tr("O&rtho"), tr("ORTHO"), Qt::Key_F8, settings.ortho,
+                            &DraftingController::setOrtho);
+    // REQ-016-18, 19
+    QAction* polar = toggle(tr("&Polar Tracking"), tr("POLAR"), Qt::Key_F10, settings.polar,
+                            &DraftingController::setPolar);
+    // REQ-016-19: turning one on turned the other off in the settings.
+    connect(m_drafting, &DraftingController::settingsChanged, this, [this, ortho, polar] {
+        ortho->setChecked(m_drafting->settings().ortho);
+        polar->setChecked(m_drafting->settings().polar);
+    });
 
+    // REQ-016-17: the seven modes, in the order of SnapMode.
     QMenu* modes = toolsMenu->addMenu(tr("Object Snap &Modes"));
-    const std::array<std::pair<geom::SnapMode, QString>, 3> snapModes = {{
-        {geom::SnapMode::Endpoint, tr("&Endpoint")},
-        {geom::SnapMode::Midpoint, tr("&Midpoint")},
-        {geom::SnapMode::Intersection, tr("&Intersection")},
-    }};
-    for (const auto& [mode, text] : snapModes) {
-        QAction* action = modes->addAction(text);
+    const std::array<QString, geom::kSnapModes> modeTexts = {
+        tr("&Endpoint"),      tr("&Midpoint"), tr("&Intersection"), tr("&Center"),
+        tr("&Perpendicular"), tr("&Tangent"),  tr("&Nearest"),
+    };
+    std::array<QAction*, geom::kSnapModes> modeActions{};
+    for (std::size_t i = 0; i < geom::kSnapModes; ++i) {
+        QAction* action = modes->addAction(modeTexts.at(i));
         action->setCheckable(true);
-        action->setChecked(settings.modes.at(static_cast<std::size_t>(mode)));
+        action->setChecked(settings.modes.at(i));
+        const auto mode = static_cast<geom::SnapMode>(i);
         connect(action, &QAction::toggled, m_drafting,
-                [this, mode = mode](bool on) { m_drafting->setSnapMode(mode, on); });
+                [this, mode](bool on) { m_drafting->setSnapMode(mode, on); });
         m_viewActions.append(action);
+        modeActions.at(i) = action;
     }
 
     toolsMenu->addSeparator();
-    QAction* settingsAction = toolsMenu->addAction(tr("&Drafting Settings..."), this, [this] {
-        DraftingSettingsDialog dialog(m_drafting->settings().gridStep,
-                                      m_drafting->settings().aperturePx, this);
-        if (dialog.exec() == QDialog::Accepted) {
-            m_drafting->setGridStep(dialog.gridStep());
-            m_drafting->setAperture(dialog.aperturePx());
-        }
-    });
+    QAction* settingsAction =
+        toolsMenu->addAction(tr("&Drafting Settings..."), this, [this, modeActions] {
+            const geom::DraftingSettings& current = m_drafting->settings();
+            DraftingSettingsDialog dialog(current, this);
+            if (dialog.exec() == QDialog::Accepted) {
+                m_drafting->setGridStep(dialog.gridStep());
+                m_drafting->setAperture(dialog.aperturePx());
+                m_drafting->setPolarIncrement(dialog.polarIncrementDeg());
+                // Through the menu, so that it stays in step.
+                const std::array<bool, geom::kSnapModes> chosen = dialog.modes();
+                for (std::size_t i = 0; i < geom::kSnapModes; ++i) {
+                    modeActions.at(i)->setChecked(chosen.at(i));
+                }
+            }
+        });
     m_viewActions.append(settingsAction);
 
     // REQ-005-24: coordinates of the point a click would give.

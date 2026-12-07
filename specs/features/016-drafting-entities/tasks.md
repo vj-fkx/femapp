@@ -1078,7 +1078,7 @@ Regras:
     entidade e os sete marcadores de snap, todos diferentes e dentro do
     quadrado do marcador. A aparência na tela fica para o roteiro manual
     (T39).
-- [ ] **T33** Os comandos no `app`:
+- [x] **T33** Os comandos no `app`:
   - os pedidos, as opções e as mensagens novas por `tr()`;
   - F10 (POLAR) e o botão na barra de status;
   - os sete modos no menu e no diálogo de configurações, com o incremento
@@ -1089,6 +1089,36 @@ Regras:
   Arquivos: `src/app/drafting_controller.*`, `src/app/main_window.cpp`,
   `src/app/drafting_settings_dialog.*`, `tests/unit/app/`.
   Cobre: 07 a 19, 38.
+
+  Feito em 2026-12-07:
+  - Os textos dos pedidos, das opções e das mensagens já estavam no
+    `drafting_controller` desde a T17. Agora `promptIdText`, `messageText`
+    e `optionText` são públicos (estáticos), para o teste.
+  - O menu Draw ganhou Circle, Arc, Ellipse, Rectangle, Polygon e Spline.
+  - Tools ganhou Polar Tracking (F10), com o botão POLAR na barra de
+    status. O controlador usa `setOrtho` e `setPolar` da
+    `DraftingSettings`. Ligar um desliga o outro, e o menu e os botões
+    acompanham pelo `settingsChanged`.
+  - O submenu dos modos tem os sete, na ordem de `SnapMode`.
+  - O diálogo de configurações recebe a `DraftingSettings` inteira e
+    ganhou os sete modos (caixas de marcar) e o incremento polar: uma
+    lista editável com 90, 45, 30, 22,5, 18, 15, 10 e 5, ou um valor
+    digitado em (0, 360]. Um texto inválido mantém o incremento anterior.
+    Os modos escolhidos passam pelas ações do menu, para ficarem iguais.
+  - O teste ficou em `tests/unit/app_widgets/test_drafting_commands.cpp`,
+    e não em `tests/unit/app/`, porque só o `test_app_widgets` compila o
+    controlador e a janela. Ele confere:
+    - um texto não vazio para cada `PromptId`, `MessageId` e `OptionId`,
+      e opções com textos distintos;
+    - o menu Draw, e um comando iniciado pelo menu;
+    - F10 e o botão POLAR contra o ORTHO;
+    - os sete modos do menu;
+    - o diálogo (modos, incremento da lista, digitado e inválido).
+  - pt_BR: só os itens novos do menu e do diálogo. Os pedidos e as
+    mensagens da 016 seguem para a passada de traduções (REQ-016-38).
+  - Não verificado: as teclas e o menu na tela (T39). No Windows, F10
+    também abre a barra de menus; o atalho da ação deve ter prioridade,
+    mas isso só se vê no roteiro.
 - [ ] **T34** A entrada dinâmica no `app`:
   - F12 (DYN) e o botão;
   - as teclas do viewport à `DynamicInput`;
