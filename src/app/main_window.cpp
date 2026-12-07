@@ -7,6 +7,8 @@
 #include "command_line_widget.hpp"
 #include "drafting_controller.hpp"
 #include "drafting_settings_dialog.hpp"
+#include "layer_model.hpp"
+#include "layer_panel.hpp"
 #include "mesh_import.hpp"
 #include "model_controller.hpp"
 #include "model_dialogs.hpp"
@@ -62,6 +64,7 @@
 #include <QString>
 #include <QStringList>
 #include <QStyle>
+#include <QTableView>
 #include <QTimer>
 #include <QToolButton>
 #include <QTreeView>
@@ -1595,6 +1598,28 @@ void MainWindow::createDraftingUi()
     dock->setFeatures(QDockWidget::DockWidgetMovable | QDockWidget::DockWidgetFloatable);
     addDockWidget(Qt::BottomDockWidgetArea, dock);
 
+    // REQ-016-24: the layers, docked on the right, shown by LAYER.
+    // NOLINTBEGIN(cppcoreguidelines-owning-memory): owned by their Qt parents.
+    m_layerModel = new LayerModel(m_drafting->editableDrawing(), m_drafting->undoStack(), this);
+    m_layerPanel = new LayerPanel(m_layerModel, this);
+    m_layerDock = new QDockWidget(tr("Layers"), this);
+    // NOLINTEND(cppcoreguidelines-owning-memory)
+    m_layerDock->setObjectName(QStringLiteral("layers"));
+    m_layerDock->setWidget(m_layerPanel);
+    addDockWidget(Qt::RightDockWidgetArea, m_layerDock);
+    m_layerDock->hide();
+    connect(m_drafting, &DraftingController::layerPanelRequested, this, [this] {
+        m_layerDock->show();
+        m_layerDock->raise();
+        m_layerPanel->view()->setFocus();
+    });
+    connect(m_drafting, &DraftingController::drawingRestored, m_layerModel, &LayerModel::refresh);
+    // REQ-016-24: a refusal, in the status bar and the console.
+    connect(m_layerModel, &LayerModel::refused, this, [this](const QString& message) {
+        statusBar()->showMessage(message, 5000);
+        m_commandLine->appendHistory(message);
+    });
+
     // Keys typed on the viewport go to the command line (as in AutoCAD).
     m_viewport->installEventFilter(this);
 }
@@ -1621,6 +1646,9 @@ void MainWindow::createDraftingMenus()
     command(drawMenu, tr("&Rectangle"), CommandName::Rectang);
     command(drawMenu, tr("Pol&ygon"), CommandName::Polygon);
     command(drawMenu, tr("&Spline"), CommandName::Spline);
+    drawMenu->addSeparator();
+    // REQ-016-24
+    command(drawMenu, tr("Layers..."), CommandName::Layer);
 
     // REQ-005-28 to 30
     QMenu* modifyMenu = menuBar()->addMenu(tr("&Modify"));

@@ -4,11 +4,15 @@
 // (REQ-016-18, 19); the seven snap modes are in the menu and in the settings
 // dialog, with the polar increment (REQ-016-17, 18). T34: keys typed on the
 // viewport with the dynamic input on (F12) draw what the command line draws
-// (REQ-016-20, 21). On the offscreen platform.
+// (REQ-016-20, 21). T35: LAYER shows the layer panel, whose refusals reach
+// the console and whose changes the drafting undo takes back (REQ-016-24,
+// 27). On the offscreen platform.
 
 #include "command_line_widget.hpp"
 #include "drafting_controller.hpp"
 #include "drafting_settings_dialog.hpp"
+#include "layer_model.hpp"
+#include "layer_panel.hpp"
 #include "main_window.hpp"
 #include "selection_overlay.hpp"
 #include "widgets_application.hpp"
@@ -20,6 +24,7 @@
 #include <QAction>
 #include <QComboBox>
 #include <QCoreApplication>
+#include <QDockWidget>
 #include <QFont>
 #include <QFontMetricsF>
 #include <QKeyEvent>
@@ -27,6 +32,7 @@
 #include <QMenu>
 #include <QPlainTextEdit>
 #include <QSet>
+#include <QTableView>
 #include <QToolButton>
 
 #include <catch2/catch_approx.hpp>
@@ -177,7 +183,7 @@ TEST_CASE("the Draw menu has the new commands", "[app][drafting][window]")
                                QStringLiteral("P&olyline"), QStringLiteral("&Circle"),
                                QStringLiteral("&Arc"), QStringLiteral("&Ellipse"),
                                QStringLiteral("&Rectangle"), QStringLiteral("Pol&ygon"),
-                               QStringLiteral("&Spline")});
+                               QStringLiteral("&Spline"), QStringLiteral("Layers...")});
 
     // A menu command starts its command.
     const auto* controller = window->findChild<DraftingController*>();
@@ -397,4 +403,40 @@ TEST_CASE("the window closes with drafting steps to undo", "[app][drafting][wind
     d.controller->enterText(QStringLiteral("1,1"));
     d.controller->enterText(QString());
     CHECK(d.controller->drawing().entities().size() == 1);
+}
+
+TEST_CASE("LAYER shows the layer panel, which shares the undo of the drawing",
+          "[app][drafting][window][layers]")
+{
+    const Drafting d;
+    auto* dock = d.window->findChild<QDockWidget*>(QStringLiteral("layers"));
+    REQUIRE(dock != nullptr);
+    CHECK(dock->isHidden());
+    d.controller->enterText(QStringLiteral("la"));
+    CHECK_FALSE(dock->isHidden());
+    auto* model = d.window->findChild<fem::app::LayerModel*>();
+    REQUIRE(model != nullptr);
+    CHECK(d.window->findChild<fem::app::LayerPanel*>()->view()->model() == model);
+
+    // A refusal, in the console.
+    CHECK_FALSE(model->deleteLayer(0));
+    CHECK(d.history().contains(QStringLiteral("The layer \"0\" cannot be renamed or deleted.")));
+
+    // A new layer made current: the next line goes to it; UNDO takes back
+    // the line, then the current layer, then the layer.
+    REQUIRE(model->addLayer());
+    REQUIRE(model->setCurrent(1));
+    const geom::LayerId layer = model->layerAt(1);
+    d.controller->enterText(QStringLiteral("line"));
+    d.controller->enterText(QStringLiteral("0,0"));
+    d.controller->enterText(QStringLiteral("1,1"));
+    d.controller->enterText(QString());
+    REQUIRE(d.controller->drawing().entities().size() == 1);
+    CHECK(d.controller->drawing().entities().front().layer == layer);
+    d.controller->undo();
+    CHECK(d.controller->drawing().entities().empty());
+    d.controller->undo();
+    CHECK(d.controller->drawing().currentLayer() == geom::LayerId{});
+    d.controller->undo();
+    CHECK(model->rowCount() == 1);
 }

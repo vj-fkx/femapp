@@ -48,6 +48,8 @@ public:
     [[nodiscard]] QUndoStack* undoStack() const noexcept { return m_undo; }
     [[nodiscard]] const geom::DraftingSettings& settings() const noexcept { return m_settings; }
     [[nodiscard]] const geom::Drawing& drawing() const noexcept { return *m_drawing; }
+    // REQ-016-24: for the layer panel, which changes it through the stack.
+    [[nodiscard]] geom::Drawing& editableDrawing() noexcept { return *m_drawing; }
     [[nodiscard]] bool isCommandActive() const noexcept { return m_session.isActive(); }
     // REQ-011-17: asked first on Esc; true when it took the key (the
     // cancel of a running analysis), and the drawing does not see it.
@@ -101,6 +103,10 @@ public slots:
     void meshReplaced();
 
 signals:
+    // REQ-016-24: LAYER typed, for the window to show the layer panel.
+    void layerPanelRequested();
+    // The drawing was replaced (a project opened): the layers start over.
+    void drawingRestored();
     // REQ-005-24: the point a click would give, for the status bar.
     void cursorPointChanged(const QString& coordinates);
     void settingsChanged();

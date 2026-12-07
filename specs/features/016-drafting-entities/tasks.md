@@ -1175,7 +1175,7 @@ Regras:
   - pt_BR: só o item do menu.
   - Não verificado: o desenho das caixas na tela e o Tab no viewport real
     (T39). No Windows, F12 com um depurador ligado interrompe o programa.
-- [ ] **T35** O painel de camadas:
+- [x] **T35** O painel de camadas:
   - o `LayerModel` e o dock `LayerPanel`, com as colunas, a cor, New,
     Delete e Set Current;
   - as recusas na barra de status e no console;
@@ -1187,6 +1187,33 @@ Regras:
   Arquivos: `src/app/layer_model.*`, `src/app/layer_panel.*`,
   `src/app/main_window.cpp`, `tests/unit/app/test_layer_model.cpp`.
   Cobre: 24, 27, 38.
+
+  Feito em 2026-12-07:
+  - `LayerModel` (`QAbstractTableModel`) com as colunas atual, nome,
+    visível, bloqueada e cor. Nome por `EditRole`; atual, visível e
+    bloqueada por `CheckStateRole`; a cor por `QColor`. Cada mudança chama
+    a função de `geom` e, aceita, vira um passo na pilha compartilhada; uma
+    edição vazia não empilha nada. O modelo segue o `indexChanged` da
+    pilha (desfazer e refazer de qualquer origem).
+  - As recusas saem pelo sinal `refused`, com o texto de `refusalText`
+    (o número de entidades na de `HasEntities`); a janela as põe na barra
+    de status e no console.
+  - Uma camada nova se chama "LayerN", o primeiro N livre, e entra em
+    edição do nome.
+  - `LayerPanel`: a tabela e os botões New, Delete e Set Current; o duplo
+    clique na cor abre o `QColorDialog`.
+  - O dock "Layers" começa escondido. LAYER (ou LA, ou Draw > Layers...)
+    chega ao `DraftingController` como pedido à aplicação e vira o sinal
+    `layerPanelRequested`, que mostra e foca o dock. O sinal
+    `drawingRestored` (um projeto aberto) refaz a tabela.
+  - O `DrawingUndoCommand` foi para `drawing_undo_command.hpp`, com a
+    opção de já aplicado (o comando de desenho) ou não (o painel).
+  - Textos em pt_BR no `.ts`.
+  - Testes: `test_layer_model.cpp` (linhas, cada edição e o desfazer
+    passo a passo, as recusas sem mudança, o refresh) e, em
+    `test_drafting_commands.cpp`, LAYER mostra o dock, uma recusa chega ao
+    console e o UNDO desfaz a linha, a camada atual e a camada.
+  - A aparência do dock fica para o roteiro da T39.
 - [ ] **T36** As propriedades das entidades:
   - os descritores de campo (tipo, camada, cor, dados da forma e
     comprimento);

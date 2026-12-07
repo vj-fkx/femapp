@@ -324,6 +324,7 @@ add_executable(test_app
     unit/app/test_check_issues.cpp
     unit/app/test_cli_options.cpp
     unit/app/test_fields.cpp
+    unit/app/test_layer_model.cpp
     unit/app/test_line_mesh_job.cpp
     unit/app/test_line_mesh_text.cpp
     unit/app/test_model_controller.cpp
@@ -347,6 +348,8 @@ add_executable(test_app
     "${PROJECT_SOURCE_DIR}/src/app/check_issues.cpp"
     "${PROJECT_SOURCE_DIR}/src/app/cli_options.cpp"
     "${PROJECT_SOURCE_DIR}/src/app/fields.cpp"
+    "${PROJECT_SOURCE_DIR}/src/app/layer_model.cpp"
+    "${PROJECT_SOURCE_DIR}/src/app/layer_model.hpp"
     "${PROJECT_SOURCE_DIR}/src/app/line_mesh_job.cpp"
     "${PROJECT_SOURCE_DIR}/src/app/line_mesh_job.hpp"
     "${PROJECT_SOURCE_DIR}/src/app/line_mesh_text.cpp"

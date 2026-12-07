@@ -58,6 +58,8 @@ class ModelSectionView;
 class SectionSink;
 class CommandLineWidget;
 class DraftingController;
+class LayerModel;
+class LayerPanel;
 class ModelController;
 class ModelTree;
 class PropertyPanel;
@@ -300,6 +302,10 @@ private:
     QLabel* m_coordinates = nullptr;
     QPointer<CommandLineWidget> m_commandLine;
     DraftingController* m_drafting = nullptr;
+    // Feature 016: the layer panel (REQ-016-24).
+    LayerModel* m_layerModel = nullptr;
+    LayerPanel* m_layerPanel = nullptr;
+    QDockWidget* m_layerDock = nullptr;
     // Feature 010: the model document and the mesh it is built on.
     ModelController* m_model = nullptr;
     ModelTree* m_tree = nullptr;

@@ -1,6 +1,7 @@
 #include "drafting_controller.hpp"
 
 #include "command_line_widget.hpp"
+#include "drawing_undo_command.hpp"
 #include "line_mesh_job.hpp"
 #include "line_mesh_text.hpp"
 
@@ -8,7 +9,6 @@
 #include <fem/render/viewport.hpp>
 
 #include <QStringList>
-#include <QUndoCommand>
 #include <QUndoStack>
 
 #include <cmath>
@@ -20,34 +20,6 @@
 namespace fem::app {
 
 namespace {
-
-// One finished drafting command in the undo history (REQ-005-31). The
-// command already changed the drawing, so the first redo does nothing.
-class DrawingUndoCommand : public QUndoCommand
-{
-public:
-    DrawingUndoCommand(geom::Drawing& drawing, geom::DrawingEdit edit, const QString& text)
-        : QUndoCommand(text)
-        , m_drawing(drawing)
-        , m_edit(std::move(edit))
-    {}
-
-    void undo() override { m_drawing.revert(m_edit); }
-
-    void redo() override
-    {
-        if (m_first) {
-            m_first = false;
-            return;
-        }
-        m_drawing.apply(m_edit);
-    }
-
-private:
-    geom::Drawing& m_drawing;
-    geom::DrawingEdit m_edit;
-    bool m_first = true;
-};
 
 QString commandName(geom::CommandName name)
 {
@@ -457,6 +429,7 @@ void DraftingController::restore(std::vector<geom::Entity> entities, std::uint64
         m_viewport->clearDrawingSelection();
     }
     sync();
+    emit drawingRestored();
 }
 
 void DraftingController::startMeshPrompt()
@@ -596,7 +569,7 @@ void DraftingController::sync()
     bool finished = false;
     for (geom::DrawingEdit& edit : m_session.takeFinishedEdits()) {
         // NOLINTNEXTLINE(cppcoreguidelines-owning-memory): the stack takes it.
-        m_undo->push(new DrawingUndoCommand(*m_drawing, std::move(edit), tr("drafting")));
+        m_undo->push(new DrawingUndoCommand(*m_drawing, std::move(edit), tr("drafting"), true));
         finished = true;
     }
     if (const auto request = m_session.takeApplicationRequest()) {
@@ -604,6 +577,8 @@ void DraftingController::sync()
             undo();
         } else if (*request == geom::CommandName::Redo) {
             redo();
+        } else if (*request == geom::CommandName::Layer) {
+            emit layerPanelRequested();
         }
     }
     if (m_viewport) {

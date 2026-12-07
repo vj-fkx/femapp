@@ -340,6 +340,14 @@
         <translation>DYN</translation>
     </message>
     <message>
+        <source>Layers</source>
+        <translation>Camadas</translation>
+    </message>
+    <message>
+        <source>Layers...</source>
+        <translation>Camadas...</translation>
+    </message>
+    <message>
         <source>Object Snap &amp;Modes</source>
         <translation>&amp;Modos de snap</translation>
     </message>
@@ -559,6 +567,95 @@
             <numerusform>%n objeto apagado.</numerusform>
             <numerusform>%n objetos apagados.</numerusform>
         </translation>
+    </message>
+</context>
+<context>
+    <name>fem::app::LayerModel</name>
+    <message>
+        <source>Current</source>
+        <translation>Atual</translation>
+    </message>
+    <message>
+        <source>Name</source>
+        <translation>Nome</translation>
+    </message>
+    <message>
+        <source>Visible</source>
+        <translation>Visível</translation>
+    </message>
+    <message>
+        <source>Locked</source>
+        <translation>Bloqueada</translation>
+    </message>
+    <message>
+        <source>Color</source>
+        <translation>Cor</translation>
+    </message>
+    <message>
+        <source>rename layer</source>
+        <translation>renomear camada</translation>
+    </message>
+    <message>
+        <source>change layer</source>
+        <translation>alterar camada</translation>
+    </message>
+    <message>
+        <source>new layer</source>
+        <translation>nova camada</translation>
+    </message>
+    <message>
+        <source>delete layer</source>
+        <translation>apagar camada</translation>
+    </message>
+    <message>
+        <source>set current layer</source>
+        <translation>definir camada atual</translation>
+    </message>
+    <message>
+        <source>A layer needs a name.</source>
+        <translation>Uma camada precisa de um nome.</translation>
+    </message>
+    <message>
+        <source>Another layer already has that name.</source>
+        <translation>Outra camada já tem esse nome.</translation>
+    </message>
+    <message>
+        <source>The layer &quot;0&quot; cannot be renamed or deleted.</source>
+        <translation>A camada &quot;0&quot; não pode ser renomeada nem apagada.</translation>
+    </message>
+    <message>
+        <source>The current layer cannot be deleted, hidden or locked.</source>
+        <translation>A camada atual não pode ser apagada, escondida nem bloqueada.</translation>
+    </message>
+    <message>
+        <source>The layer no longer exists.</source>
+        <translation>A camada não existe mais.</translation>
+    </message>
+    <message numerus="yes">
+        <source>The layer has %n entity(ies) and cannot be deleted.</source>
+        <translation>
+            <numerusform>A camada tem %n entidade e não pode ser apagada.</numerusform>
+            <numerusform>A camada tem %n entidades e não pode ser apagada.</numerusform>
+        </translation>
+    </message>
+</context>
+<context>
+    <name>fem::app::LayerPanel</name>
+    <message>
+        <source>&amp;New</source>
+        <translation>&amp;Nova</translation>
+    </message>
+    <message>
+        <source>&amp;Delete</source>
+        <translation>&amp;Apagar</translation>
+    </message>
+    <message>
+        <source>Set &amp;Current</source>
+        <translation>Tornar a&amp;tual</translation>
+    </message>
+    <message>
+        <source>Layer Color</source>
+        <translation>Cor da camada</translation>
     </message>
 </context>
 <context>

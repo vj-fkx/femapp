@@ -19,10 +19,15 @@ set(FEMAPP_APP_SOURCES
     drafting_controller.hpp
     drafting_settings_dialog.cpp
     drafting_settings_dialog.hpp
+    drawing_undo_command.hpp
     field_editor.cpp
     field_editor.hpp
     fields.cpp
     fields.hpp
+    layer_model.cpp
+    layer_model.hpp
+    layer_panel.cpp
+    layer_panel.hpp
     line_mesh_job.cpp
     line_mesh_job.hpp
     line_mesh_text.cpp
