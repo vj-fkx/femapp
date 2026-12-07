@@ -52,6 +52,23 @@ struct PolarMarker
     double distance = 0.0;
 };
 
+// REQ-016-20: the boxes of the dynamic input next to the cursor, after the
+// prompt. A box shows what was typed or, when nothing was, the value of the
+// cursor.
+struct DynamicBox
+{
+    QString text;
+    bool typed = false;
+    bool active = false;
+    bool locked = false;
+};
+struct DynamicInputMarker
+{
+    Vec3 at = Vec3::Zero();
+    QString prompt;
+    std::vector<DynamicBox> boxes;
+};
+
 // 3D viewport rendered on the GPU through Qt RHI.
 //
 // It picks the graphics backend (see planBackends()), turns mouse input into
@@ -119,6 +136,7 @@ public:
     void setDrawingPreview(geom::Preview preview);
     void setSnapMarker(const std::optional<SnapMarker>& marker);
     void setPolarMarker(const std::optional<PolarMarker>& marker);
+    void setDynamicInput(const std::optional<DynamicInputMarker>& marker);
     void setMouseMode(MouseMode mode);
     [[nodiscard]] MouseMode mouseMode() const;
     // REQ-005-25

@@ -391,7 +391,8 @@ add_executable(test_app_widgets
     unit/app_widgets/test_view_state.cpp
     ${FEMAPP_APP_SOURCES})
 set_target_properties(test_app_widgets PROPERTIES AUTOMOC ON)
-target_include_directories(test_app_widgets PRIVATE "${PROJECT_SOURCE_DIR}/src/app")
+target_include_directories(test_app_widgets PRIVATE "${PROJECT_SOURCE_DIR}/src/app"
+                                                    "${PROJECT_SOURCE_DIR}/src/render")
 target_compile_features(test_app_widgets PRIVATE cxx_std_20)
 target_compile_definitions(test_app_widgets PRIVATE FEMAPP_TEST_DATA_DIR="${PROJECT_SOURCE_DIR}/tests/data")
 target_link_libraries(test_app_widgets PRIVATE fem::core fem::geom fem::mesher fem::io fem::render

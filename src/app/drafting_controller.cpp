@@ -11,6 +11,9 @@
 #include <QUndoCommand>
 #include <QUndoStack>
 
+#include <cmath>
+#include <numbers>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -119,7 +122,12 @@ DraftingController::DraftingController(render::Viewport* viewport, CommandLineWi
     sync();
 }
 
-DraftingController::~DraftingController() = default;
+DraftingController::~DraftingController()
+{
+    // The stack is deleted after the drawing, as a child, and empties itself
+    // then: no one is told, since its commands and the drawing are gone.
+    m_undo->disconnect();
+}
 
 void DraftingController::run(geom::CommandName name)
 {
@@ -170,6 +178,12 @@ void DraftingController::enterText(const QString& text)
 
 void DraftingController::escape()
 {
+    // REQ-016-20: Esc empties the boxes first, then cancels.
+    if (m_dynamicOn && !m_dynamic.empty()) {
+        m_dynamic.reset(m_session.inputKind());
+        refreshCursor();
+        return;
+    }
     if (m_escapeHandler && m_escapeHandler()) {
         return;
     }
@@ -275,6 +289,134 @@ void DraftingController::setPolarIncrement(double degrees)
     }
 }
 
+void DraftingController::setDynamicInput(bool on)
+{
+    m_dynamicOn = on;
+    m_dynamic.reset(m_session.inputKind());
+    refreshCursor();
+    emit settingsChanged();
+}
+
+bool DraftingController::dynamicKey(int key, const QString& text)
+{
+    if (!m_dynamicOn || m_meshPrompt) {
+        return false;
+    }
+    if (key == Qt::Key_Return || key == Qt::Key_Enter || key == Qt::Key_Space) {
+        if (m_dynamic.empty()) {
+            enterText(QString());
+            return true;
+        }
+        const std::optional<std::string> line =
+            m_dynamic.accept(dynamicCursor(), m_session.referencePoint());
+        if (!line) {
+            m_commandLine->appendHistory(
+                messageText(geom::Message{.id = geom::MessageId::InvalidInput}));
+            return true;
+        }
+        // REQ-016-21: in the history, as if typed on the command line.
+        enterText(QString::fromStdString(*line));
+        return true;
+    }
+    if (key == Qt::Key_Tab) {
+        m_dynamic.tab();
+        refreshCursor();
+        return true;
+    }
+    if (key == Qt::Key_Backspace) {
+        m_dynamic.backspace();
+        refreshCursor();
+        return true;
+    }
+    if (!text.isEmpty() && text.at(0).isPrint()) {
+        for (const QChar c : text) {
+            m_dynamic.type(c.unicode());
+        }
+        refreshCursor();
+        return true;
+    }
+    return false;
+}
+
+void DraftingController::refreshCursor()
+{
+    if (m_lastPixel) {
+        cursorMoved(*m_lastPixel);
+    } else {
+        updateDynamic();
+    }
+}
+
+geom::Vec3 DraftingController::dynamicCursor() const
+{
+    if (m_cursor) {
+        return m_cursor->point;
+    }
+    return m_session.referencePoint().value_or(geom::Vec3::Zero());
+}
+
+void DraftingController::updateDynamic()
+{
+    if (!m_viewport) {
+        return;
+    }
+    const bool shown = m_dynamicOn && !m_meshPrompt && (m_session.isActive() || !m_dynamic.empty());
+    const std::optional<geom::Vec3> reference = m_session.referencePoint();
+    const std::optional<geom::Vec3> at =
+        m_cursor ? std::optional<geom::Vec3>(m_cursor->point) : reference;
+    if (!shown || !at) {
+        m_viewport->setDynamicInput(std::nullopt);
+        return;
+    }
+    // The values of the cursor, for the boxes nothing was typed into.
+    const geom::Vec3 cursor = *at;
+    const auto number = [](double value) { return QString::number(value, 'f', 4); };
+    const auto distance = [&]() -> QString {
+        return reference ? number((cursor - *reference).head<2>().norm()) : QString();
+    };
+    const auto angle = [&]() -> QString {
+        if (!reference) {
+            return {};
+        }
+        const geom::Vec3 d = cursor - *reference;
+        double degrees = std::atan2(d.y(), d.x()) * 180.0 / std::numbers::pi;
+        if (degrees < 0.0) {
+            degrees += 360.0;
+        }
+        return number(degrees) + QChar(0x00B0);
+    };
+    std::vector<QString> values;
+    switch (m_dynamic.kind()) {
+    case geom::InputKind::Point:
+        values = {number(cursor.x()), number(cursor.y())};
+        break;
+    case geom::InputKind::PointFromPrevious:
+        values = {distance(), angle()};
+        break;
+    case geom::InputKind::Number:
+        values = {distance()};
+        break;
+    case geom::InputKind::Angle:
+        values = {angle()};
+        break;
+    case geom::InputKind::Text:
+        break;
+    }
+    render::DynamicInputMarker marker{.at = cursor, .prompt = promptText(), .boxes = {}};
+    const auto boxes = m_dynamic.boxes();
+    for (std::size_t i = 0; i < boxes.size(); ++i) {
+        const bool typed = !boxes[i].empty();
+        render::DynamicBox box;
+        box.typed = typed;
+        box.text = typed ? QString::fromStdString(boxes[i])
+                         : (i < values.size() ? values.at(i) : QString());
+        box.active = i == m_dynamic.active();
+        box.locked = m_dynamic.locked(i);
+        marker.boxes.push_back(std::move(box));
+    }
+    m_viewport->setDynamicInput(marker);
+}
+
 void DraftingController::setGridStep(double step)
 {
     if (step > 0.0) {
@@ -326,6 +468,8 @@ void DraftingController::startMeshPrompt()
     }
     m_meshPrompt = true;
     m_commandLine->setPrompt(promptText());
+    m_dynamic.reset(geom::InputKind::Text);
+    updateDynamic();
 }
 
 void DraftingController::cancelMeshPrompt()
@@ -333,6 +477,7 @@ void DraftingController::cancelMeshPrompt()
     m_meshPrompt = false;
     m_commandLine->appendHistory(tr("*Cancel*"));
     m_commandLine->setPrompt(promptText());
+    updateDynamic();
 }
 
 void DraftingController::enterMeshSize(const QString& text)
@@ -354,6 +499,7 @@ void DraftingController::enterMeshSize(const QString& text)
         m_commandLine->appendHistory(meshAlreadyRunning());
     }
     m_commandLine->setPrompt(promptText());
+    updateDynamic();
 }
 
 void DraftingController::warnIfMeshOutdated()
@@ -384,7 +530,17 @@ void DraftingController::cursorMoved(render::Vec2 pixel)
     // Object snaps only while a point is asked for (REQ-005-19).
     geom::DraftingSettings settings = m_settings;
     settings.objectSnap = m_settings.objectSnap && m_session.wantsPoint();
+    m_lastPixel = pixel;
     m_cursor = m_resolver.resolve(*m_drawing, view, settings, m_session.referencePoint());
+    // REQ-016-20: the values locked in the boxes hold the cursor.
+    if (m_cursor && m_dynamicOn && m_session.wantsPoint()) {
+        const geom::Vec3 held = m_dynamic.constrain(m_cursor->point, m_session.referencePoint());
+        if (held != m_cursor->point) {
+            m_cursor->point = held;
+            m_cursor->snap.reset();
+            m_cursor->polar.reset();
+        }
+    }
 
     if (m_cursor) {
         emit cursorPointChanged(QStringLiteral("%1, %2, %3")
@@ -413,6 +569,7 @@ void DraftingController::cursorMoved(render::Vec2 pixel)
     if (m_session.isActive()) {
         updatePreview();
     }
+    updateDynamic();
 }
 
 void DraftingController::pointRequested(render::Vec2 pixel)
@@ -469,6 +626,9 @@ void DraftingController::sync()
     }
     warnIfMeshOutdated();
     m_commandLine->setPrompt(promptText());
+    // Every step of the session starts the boxes over.
+    m_dynamic.reset(m_session.inputKind());
+    updateDynamic();
 }
 
 void DraftingController::updatePreview()

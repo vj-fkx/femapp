@@ -969,6 +969,23 @@ void Viewport::setPolarMarker(const std::optional<PolarMarker>& marker)
                                         locale.toString(marker->angleDeg, 'g', 6)));
 }
 
+void Viewport::setDynamicInput(const std::optional<DynamicInputMarker>& marker)
+{
+    if (!marker) {
+        m_impl->overlay->hideDynamic();
+        return;
+    }
+    const Mat4 clipOf = m_impl->camera.projectionMatrix() * m_impl->camera.viewMatrix();
+    const Eigen::Vector4d clip = clipOf * marker->at.homogeneous();
+    if (!(clip.w() > 0.0)) {
+        m_impl->overlay->hideDynamic();
+        return;
+    }
+    const QPointF pixel((clip.x() / clip.w() + 1.0) * 0.5 * width(),
+                        (1.0 - clip.y() / clip.w()) * 0.5 * height());
+    m_impl->overlay->showDynamic(pixel, marker->prompt, marker->boxes);
+}
+
 void Viewport::setSnapMarker(const std::optional<SnapMarker>& marker)
 {
     if (!marker) {

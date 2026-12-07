@@ -1663,6 +1663,9 @@ void MainWindow::createDraftingMenus()
     // REQ-016-18, 19
     QAction* polar = toggle(tr("&Polar Tracking"), tr("POLAR"), Qt::Key_F10, settings.polar,
                             &DraftingController::setPolar);
+    // REQ-016-20
+    toggle(tr("D&ynamic Input"), tr("DYN"), Qt::Key_F12, m_drafting->dynamicInput(),
+           &DraftingController::setDynamicInput);
     // REQ-016-19: turning one on turned the other off in the settings.
     connect(m_drafting, &DraftingController::settingsChanged, this, [this, ortho, polar] {
         ortho->setChecked(m_drafting->settings().ortho);
@@ -2311,11 +2314,16 @@ void MainWindow::closeEvent(QCloseEvent* event)
 
 bool MainWindow::eventFilter(QObject* watched, QEvent* event)
 {
-    // Text typed with the viewport focused goes to the command line; Enter
-    // and Space send it (REQ-005-04, 06).
+    // Text typed with the viewport focused goes to the command line, or to
+    // the dynamic input when it is on; Enter and Space send it (REQ-005-04,
+    // 06; REQ-016-20).
     if (watched == m_viewport && event->type() == QEvent::KeyPress && m_commandLine) {
         const auto* key = static_cast<QKeyEvent*>(event);
         const bool plain = (key->modifiers() & ~(Qt::ShiftModifier | Qt::KeypadModifier)) == 0;
+        // REQ-016-20: with the dynamic input on, its boxes take the keys.
+        if (plain && m_drafting->dynamicKey(key->key(), key->text())) {
+            return true;
+        }
         if (plain && (key->key() == Qt::Key_Return || key->key() == Qt::Key_Enter ||
                       key->key() == Qt::Key_Space)) {
             m_drafting->enterText(QString());

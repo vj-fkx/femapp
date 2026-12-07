@@ -6,6 +6,7 @@
 #include <QPen>
 #include <QPolygonF>
 
+#include <algorithm>
 #include <cmath>
 
 namespace fem::render {
@@ -16,9 +17,19 @@ const QColor kWindowColor(70, 140, 255);
 const QColor kCrossingColor(80, 200, 110);
 const QColor kSnapColor(255, 220, 60);
 const QColor kPolarColor(120, 200, 255);
+const QColor kBoxColor(40, 44, 52, 230);
+const QColor kBoxBorder(110, 120, 135);
+const QColor kActiveBorder(120, 200, 255);
+const QColor kTypedText(240, 240, 240);
+const QColor kCursorText(150, 155, 165);
+const QColor kLockColor(255, 220, 60);
+constexpr double kBoxPaddingPx = 4.0;
+constexpr double kBoxGapPx = 4.0;
+constexpr double kMinBoxWidthPx = 48.0;
+constexpr double kDynamicOffsetPx = 18.0;
 constexpr int kFillAlpha = 40;
 constexpr double kSnapHalfSizePx = 5.0;
-constexpr double kLabelOffsetPx = 10.0;
+constexpr double kMarkerLabelOffsetPx = 10.0;
 
 } // namespace
 
@@ -72,9 +83,24 @@ void SelectionOverlay::hidePolar()
     }
 }
 
+void SelectionOverlay::showDynamic(const QPointF& cursor, const QString& prompt,
+                                   const std::vector<DynamicBox>& boxes)
+{
+    m_dynamic = Dynamic{.cursor = cursor, .prompt = prompt, .boxes = boxes};
+    refresh();
+}
+
+void SelectionOverlay::hideDynamic()
+{
+    if (m_dynamic) {
+        m_dynamic.reset();
+        refresh();
+    }
+}
+
 void SelectionOverlay::refresh()
 {
-    if (!m_rect && !m_snap && !m_polar) {
+    if (!m_rect && !m_snap && !m_polar && !m_dynamic) {
         hide();
         return;
     }
@@ -113,7 +139,7 @@ void SelectionOverlay::paintEvent(QPaintEvent* /*event*/)
         const QPointF end = length > 0.0 ? m_polar->to + direction * (reach / length) : m_polar->to;
         painter.drawLine(m_polar->from, end);
         painter.setPen(kPolarColor);
-        painter.drawText(m_polar->to + QPointF(kLabelOffsetPx, kLabelOffsetPx + 10.0),
+        painter.drawText(m_polar->to + QPointF(kMarkerLabelOffsetPx, kMarkerLabelOffsetPx + 10.0),
                          m_polar->label);
     }
     if (m_snap) {
@@ -124,8 +150,59 @@ void SelectionOverlay::paintEvent(QPaintEvent* /*event*/)
         painter.setBrush(Qt::NoBrush);
         const QPointF c = m_snap->pixel;
         painter.drawPath(snapMarkerPath(m_snap->mode, c, kSnapHalfSizePx));
-        painter.drawText(c + QPointF(kLabelOffsetPx, -kLabelOffsetPx), m_snap->label);
+        painter.drawText(c + QPointF(kMarkerLabelOffsetPx, -kMarkerLabelOffsetPx), m_snap->label);
     }
+    if (m_dynamic) {
+        painter.setRenderHint(QPainter::Antialiasing, false);
+        const DynamicInputLayout layout = dynamicInputLayout(
+            m_dynamic->cursor, QFontMetricsF(font()), m_dynamic->prompt, m_dynamic->boxes);
+        const auto drawBox = [&](const QRectF& rect, const QColor& border) {
+            painter.setPen(border);
+            painter.setBrush(kBoxColor);
+            painter.drawRect(rect.adjusted(0.0, 0.0, -1.0, -1.0));
+        };
+        if (!m_dynamic->prompt.isEmpty()) {
+            drawBox(layout.prompt, kBoxBorder);
+            painter.setPen(kTypedText);
+            painter.drawText(layout.prompt.adjusted(kBoxPaddingPx, 0.0, -kBoxPaddingPx, 0.0),
+                             Qt::AlignVCenter | Qt::AlignLeft, m_dynamic->prompt);
+        }
+        for (std::size_t i = 0; i < m_dynamic->boxes.size(); ++i) {
+            const DynamicBox& box = m_dynamic->boxes.at(i);
+            const QRectF& rect = layout.boxes.at(i);
+            drawBox(rect, box.active ? kActiveBorder : kBoxBorder);
+            painter.setPen(box.typed ? kTypedText : kCursorText);
+            painter.drawText(rect.adjusted(kBoxPaddingPx, 0.0, -kBoxPaddingPx, 0.0),
+                             Qt::AlignVCenter | Qt::AlignLeft, box.text);
+            if (box.locked) {
+                // A small mark in the corner of a locked box.
+                painter.fillRect(QRectF(rect.right() - 5.0, rect.top() + 1.0, 4.0, 4.0),
+                                 kLockColor);
+            }
+        }
+    }
+}
+
+DynamicInputLayout dynamicInputLayout(const QPointF& cursor, const QFontMetricsF& metrics,
+                                      const QString& prompt, const std::vector<DynamicBox>& boxes)
+{
+    const double height = metrics.height() + 2.0 * kBoxPaddingPx;
+    DynamicInputLayout layout;
+    double x = cursor.x() + kDynamicOffsetPx;
+    const double y = cursor.y() + kDynamicOffsetPx;
+    if (!prompt.isEmpty()) {
+        const double width = metrics.horizontalAdvance(prompt) + 2.0 * kBoxPaddingPx;
+        layout.prompt = QRectF(x, y, width, height);
+        x += width + kBoxGapPx;
+    }
+    layout.boxes.reserve(boxes.size());
+    for (const DynamicBox& box : boxes) {
+        const double width =
+            std::max(kMinBoxWidthPx, metrics.horizontalAdvance(box.text) + 2.0 * kBoxPaddingPx);
+        layout.boxes.emplace_back(x, y, width, height);
+        x += width + kBoxGapPx;
+    }
+    return layout;
 }
 
 QPainterPath snapMarkerPath(geom::SnapMode mode, const QPointF& center, double half)

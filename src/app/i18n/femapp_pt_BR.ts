@@ -332,6 +332,14 @@
         <translation>POLAR</translation>
     </message>
     <message>
+        <source>D&amp;ynamic Input</source>
+        <translation>&amp;Entrada dinâmica</translation>
+    </message>
+    <message>
+        <source>DYN</source>
+        <translation>DYN</translation>
+    </message>
+    <message>
         <source>Object Snap &amp;Modes</source>
         <translation>&amp;Modos de snap</translation>
     </message>

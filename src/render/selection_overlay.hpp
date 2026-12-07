@@ -1,7 +1,9 @@
 #pragma once
 
 #include <fem/geom/point_resolver.hpp>
+#include <fem/render/viewport.hpp>
 
+#include <QFontMetricsF>
 #include <QPainterPath>
 #include <QPointF>
 #include <QRect>
@@ -9,6 +11,7 @@
 #include <QWidget>
 
 #include <optional>
+#include <vector>
 
 namespace fem::render {
 
@@ -18,7 +21,8 @@ namespace fem::render {
 //   dashed green for a crossing;
 // - the object snap marker and its name (REQ-005-20, REQ-016-17): see
 //   snapMarkerPath;
-// - the polar tracking line and its distance and angle (REQ-016-18).
+// - the polar tracking line and its distance and angle (REQ-016-18);
+// - the prompt and the boxes of the dynamic input (REQ-016-20).
 class SelectionOverlay : public QWidget
 {
 public:
@@ -35,6 +39,11 @@ public:
     // edge of the view, and `label` near `to`.
     void showPolar(const QPointF& from, const QPointF& to, const QString& label);
     void hidePolar();
+
+    // REQ-016-20: next to `cursor` (pixels); see dynamicInputLayout.
+    void showDynamic(const QPointF& cursor, const QString& prompt,
+                     const std::vector<DynamicBox>& boxes);
+    void hideDynamic();
 
 protected:
     void paintEvent(QPaintEvent* event) override;
@@ -58,7 +67,27 @@ private:
         QString label;
     };
     std::optional<Polar> m_polar;
+    struct Dynamic
+    {
+        QPointF cursor;
+        QString prompt;
+        std::vector<DynamicBox> boxes;
+    };
+    std::optional<Dynamic> m_dynamic;
 };
+
+// REQ-016-20: where the prompt and the boxes of the dynamic input go: in a
+// row below and to the right of `cursor`, the prompt first, each box wide
+// enough for its text, none overlapping.
+struct DynamicInputLayout
+{
+    QRectF prompt;
+    std::vector<QRectF> boxes;
+};
+[[nodiscard]] DynamicInputLayout dynamicInputLayout(const QPointF& cursor,
+                                                    const QFontMetricsF& metrics,
+                                                    const QString& prompt,
+                                                    const std::vector<DynamicBox>& boxes);
 
 // REQ-005-20, REQ-016-17: the outline of the marker of a snap at `center`,
 // `half` pixels from it to its sides: a square for an endpoint, a triangle

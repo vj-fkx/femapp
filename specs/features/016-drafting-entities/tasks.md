@@ -1119,7 +1119,7 @@ Regras:
   - Não verificado: as teclas e o menu na tela (T39). No Windows, F10
     também abre a barra de menus; o atalho da ação deve ter prioridade,
     mas isso só se vê no roteiro.
-- [ ] **T34** A entrada dinâmica no `app`:
+- [x] **T34** A entrada dinâmica no `app`:
   - F12 (DYN) e o botão;
   - as teclas do viewport à `DynamicInput`;
   - Enter, Tab e Esc;
@@ -1130,6 +1130,51 @@ Regras:
 
   Arquivos: `src/app/drafting_controller.*`, `src/app/main_window.cpp`,
   `src/render/selection_overlay.cpp`, `tests/unit/app/`. Cobre: 20, 21, 38.
+
+  Feito em 2026-12-07:
+  - Tools ganhou Dynamic Input (F12), com o botão DYN na barra de status.
+  - Com DYN ligado, o filtro de teclas do viewport passa as teclas ao
+    `DraftingController::dynamicKey`:
+    - os caracteres imprimíveis vão às caixas, e Backspace e Tab ficam
+      nelas;
+    - Enter ou Espaço mandam a linha do `accept` ao `enterText`, que a
+      escreve no histórico como se fosse digitada (REQ-016-21). Com as
+      caixas vazias, é o Enter de sempre;
+    - uma linha que não se lê dá "Invalid input." e as caixas ficam.
+    Com DYN desligado, e no pedido do MESH, as teclas seguem para a linha
+    de comando como antes.
+  - Esc (a ação de limpar a seleção) primeiro esvazia as caixas e, com
+    elas vazias, cancela.
+  - A cada passo da sessão (`sync`) as caixas recomeçam com o `inputKind`
+    do pedido. Com valores travados, o `constrain` move o cursor; se ele
+    sair do lugar, o snap e o polar daquele ponto são descartados.
+  - As caixas aparecem com DYN ligado e um comando ativo (ou algo
+    digitado), junto ao cursor: o pedido e depois as caixas. Uma caixa
+    vazia mostra, em cinza, o valor do cursor: x e y, ou a distância e o
+    ângulo a partir do ponto anterior. A ativa tem a borda azul, e a
+    travada uma marca amarela no canto.
+  - O `Viewport` ganhou `setDynamicInput` (com `DynamicBox` e
+    `DynamicInputMarker`), e o `SelectionOverlay` ganhou `showDynamic` /
+    `hideDynamic` e a função `dynamicInputLayout`. A constante local
+    `kLabelOffsetPx` do overlay virou `kMarkerLabelOffsetPx`, por
+    conflito com a de `result_display.hpp`.
+  - Correção fora da lista: fechar a janela com passos de desenho para
+    desfazer derrubava o programa. O `QUndoStack`, filho do controlador,
+    se esvazia ao ser destruído e avisava quem estava ligado a ele, depois
+    de o desenho já ter ido embora. O destrutor do `DraftingController`
+    agora desliga os sinais da pilha. O primeiro teste que fechou a janela
+    com uma entidade desenhada mostrou o erro.
+  - Testes em `tests/unit/app_widgets/test_drafting_commands.cpp` (como na
+    T33):
+    - LINE por teclas: 3 Tab 4, 5 Tab 90 e #1,1, com o histórico;
+    - CIRCLE pelo centro e pela caixa do raio;
+    - Backspace, Tab, e Esc em dois tempos;
+    - com DYN desligado, as teclas vão à linha de comando;
+    - a posição das caixas (`dynamicInputLayout`);
+    - fechar a janela com passos para desfazer.
+  - pt_BR: só o item do menu.
+  - Não verificado: o desenho das caixas na tela e o Tab no viewport real
+    (T39). No Windows, F12 com um depurador ligado interrompe o programa.
 - [ ] **T35** O painel de camadas:
   - o `LayerModel` e o dock `LayerPanel`, com as colunas, a cor, New,
     Delete e Set Current;

@@ -2,6 +2,7 @@
 
 #include <fem/geom/commands.hpp>
 #include <fem/geom/drawing.hpp>
+#include <fem/geom/dynamic_input.hpp>
 #include <fem/geom/point_resolver.hpp>
 #include <fem/mesher/line_mesher.hpp>
 #include <fem/render/camera.hpp>
@@ -59,6 +60,16 @@ public:
     // of date (REQ-009-15); otherwise there is no mesh of MESH to warn about.
     void restore(std::vector<geom::Entity> entities, std::uint64_t lastId, bool meshCurrent);
 
+    // REQ-016-20, 21: the dynamic input (F12). While it is on, the keys
+    // typed with the focus on the viewport come here, and not to the command
+    // line: the printable ones fill the boxes, Tab locks a box, Backspace
+    // takes a character back, and Enter or Space sends the line of the boxes
+    // (or nothing, as Enter on the command line, when they are empty). True
+    // when the key was taken.
+    [[nodiscard]] bool dynamicInput() const noexcept { return m_dynamicOn; }
+    [[nodiscard]] const geom::DynamicInput& dynamicBoxes() const noexcept { return m_dynamic; }
+    bool dynamicKey(int key, const QString& text);
+
     // REQ-016-38: the translated texts of the prompts (without options),
     // the messages and the options.
     [[nodiscard]] static QString promptIdText(geom::PromptId id);
@@ -83,6 +94,7 @@ public slots:
     void setOrtho(bool on);
     void setPolar(bool on);
     void setPolarIncrement(double degrees);
+    void setDynamicInput(bool on);
     void setGridStep(double step);
     void setAperture(double pixels);
     // REQ-009-15: another mesh (an import) replaced the one of MESH.
@@ -109,6 +121,11 @@ private:
     // viewport mode and preview.
     void sync();
     void updatePreview();
+    // REQ-016-20: the boxes next to the cursor, or none.
+    void updateDynamic();
+    // The cursor again, at the last pixel, after the boxes changed.
+    void refreshCursor();
+    [[nodiscard]] geom::Vec3 dynamicCursor() const;
     [[nodiscard]] QString promptText() const;
     // Feature 009: the MESH command.
     void startMeshPrompt();
@@ -124,6 +141,9 @@ private:
     geom::DraftingSettings m_settings;
     QUndoStack* m_undo = nullptr;
     std::optional<geom::ResolvedPoint> m_cursor;
+    std::optional<render::Vec2> m_lastPixel;
+    geom::DynamicInput m_dynamic;
+    bool m_dynamicOn = false;
     std::uint64_t m_shownRevision = 0;
     // Feature 009: the size prompt of MESH, its job, and the revision of the
     // drawing in the mesh shown (REQ-009-15).
