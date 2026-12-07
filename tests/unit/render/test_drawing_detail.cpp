@@ -2,15 +2,21 @@
 // and the picking on layers (design 016 §5.7).
 
 #include "drawing_detail.hpp"
+#include "selection_overlay.hpp"
 
 #include <fem/geom/drawing.hpp>
 #include <fem/render/camera.hpp>
 #include <fem/render/drawing_picker.hpp>
 
+#include <QPainterPath>
+#include <QPointF>
+#include <QRectF>
+
 #include <catch2/catch_test_macros.hpp>
 
 #include <Eigen/Geometry>
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <numbers>
 #include <optional>
@@ -217,5 +223,64 @@ TEST_CASE("picking curves and layers", "[render][drawing][layer][curve]")
         CHECK_FALSE(picker.pick(drawing, camera, onLine, kTolerance).has_value());
         const PickRect all{.from = Vec2(0, 0), .to = Vec2(kWidth, kHeight)};
         CHECK(sorted(picker.pickRect(drawing, camera, all)) == std::vector<EntityId>{ring});
+    }
+}
+
+// 016 T32: REQ-016-28 — the markers of a selected entity: its ends, the
+// center of a circle, an arc or an ellipse, the points of a spline.
+TEST_CASE("the markers of selected entities", "[render][drawing][curve]")
+{
+    const auto markers = [](fem::geom::EntityShape shape) {
+        return detail::markersOf({.id = EntityId{1}, .shape = std::move(shape)});
+    };
+    CHECK(markers(fem::geom::PointEntity{.position = Vec3(1, 2, 3)}).empty());
+    CHECK(markers(fem::geom::LineEntity{.start = Vec3(0, 0, 0), .end = Vec3(1, 0, 0)}) ==
+          std::vector<Vec3>{Vec3(0, 0, 0), Vec3(1, 0, 0)});
+    // A closed curve: its start, then its center.
+    const auto circle = markers(fem::geom::CircleEntity{.center = Vec3(1, 1, 0), .radius = 2.0});
+    REQUIRE(circle.size() == 2);
+    CHECK((circle[0] - Vec3(3, 1, 0)).norm() < 1e-12);
+    CHECK(circle[1] == Vec3(1, 1, 0));
+    const auto arc = markers(fem::geom::ArcEntity{.center = Vec3(0, 0, 0),
+                                                  .radius = 1.0,
+                                                  .startAngle = 0.0,
+                                                  .endAngle = std::numbers::pi / 2.0});
+    REQUIRE(arc.size() == 3);
+    CHECK((arc[0] - Vec3(1, 0, 0)).norm() < 1e-12);
+    CHECK((arc[1] - Vec3(0, 1, 0)).norm() < 1e-12);
+    CHECK(arc[2] == Vec3(0, 0, 0));
+    CHECK(markers(fem::geom::EllipseEntity{
+                      .center = Vec3(5, 0, 0), .majorAxis = Vec3(2, 0, 0), .ratio = 0.5})
+              .back() == Vec3(5, 0, 0));
+    // A spline: its fit points when it has them, its control points if not.
+    const std::vector<Vec3> control{Vec3(0, 0, 0), Vec3(1, 2, 0), Vec3(3, -1, 0), Vec3(4, 2, 0)};
+    const auto byControl = markers(fem::geom::SplineEntity{
+        .degree = 3, .controlPoints = control, .knots = {0, 0, 0, 0, 1, 1, 1, 1}});
+    REQUIRE(byControl.size() == 2 + control.size());
+    CHECK(std::equal(control.begin(), control.end(), byControl.begin() + 2));
+}
+
+// 016 T32: REQ-016-17 — a marker for each snap, all different, around the
+// point.
+TEST_CASE("the snap markers", "[render][drawing][snap]")
+{
+    using fem::geom::SnapMode;
+    const std::array modes{SnapMode::Endpoint, SnapMode::Midpoint,      SnapMode::Intersection,
+                           SnapMode::Center,   SnapMode::Perpendicular, SnapMode::Tangent,
+                           SnapMode::Nearest};
+    const QPointF center(100.0, 50.0);
+    const double half = 5.0;
+    std::vector<QPainterPath> paths;
+    for (const SnapMode mode : modes) {
+        CAPTURE(static_cast<int>(mode));
+        const QPainterPath path = fem::render::snapMarkerPath(mode, center, half);
+        CHECK_FALSE(path.isEmpty());
+        const QRectF around(center.x() - half - 1e-9, center.y() - half - 1e-9, 2 * half + 2e-9,
+                            2 * half + 2e-9);
+        CHECK(around.contains(path.boundingRect()));
+        for (const QPainterPath& other : paths) {
+            CHECK_FALSE(other == path);
+        }
+        paths.push_back(path);
     }
 }

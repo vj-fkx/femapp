@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <type_traits>
 #include <variant>
 
 namespace fem::render::detail {
@@ -15,6 +16,29 @@ bool straightEntity(const geom::Entity& entity)
     }
     return std::holds_alternative<geom::PointEntity>(entity.shape) ||
            std::holds_alternative<geom::LineEntity>(entity.shape);
+}
+
+std::vector<geom::Vec3> markersOf(const geom::Entity& entity)
+{
+    if (std::holds_alternative<geom::PointEntity>(entity.shape)) {
+        return {};
+    }
+    std::vector<geom::Vec3> markers = geom::verticesOf(entity);
+    std::visit(
+        [&](const auto& shape) {
+            using Shape = std::decay_t<decltype(shape)>;
+            if constexpr (std::is_same_v<Shape, geom::CircleEntity> ||
+                          std::is_same_v<Shape, geom::ArcEntity> ||
+                          std::is_same_v<Shape, geom::EllipseEntity>) {
+                markers.push_back(shape.center);
+            } else if constexpr (std::is_same_v<Shape, geom::SplineEntity>) {
+                const auto& defining =
+                    shape.fitPoints.empty() ? shape.controlPoints : shape.fitPoints;
+                markers.insert(markers.end(), defining.begin(), defining.end());
+            }
+        },
+        entity.shape);
+    return markers;
 }
 
 double pixelSizeAt(const Camera& camera, const geom::Box& box)

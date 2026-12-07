@@ -1047,13 +1047,37 @@ Regras:
     escondida.
   - Não verificado aqui: a aparência na tela e o custo do NFR-016-04, que
     ficam para o roteiro manual (T39).
-- [ ] **T32** Os marcadores:
+- [x] **T32** Os marcadores:
   - na seleção, o centro, as pontas e os pontos de passagem ou de controle;
   - dos snaps novos;
   - a linha e o texto do rastreamento polar no `SelectionOverlay`.
 
   Arquivos: `src/render/drawing_gpu.cpp`, `src/render/selection_overlay.cpp`,
   `src/render/viewport.cpp`. Cobre: 17, 18, 28.
+
+  Feito em 2026-12-07:
+  - Seleção: `detail::markersOf` (em `drawing_detail`) dá as pontas (os
+    `verticesOf`), o centro de círculo, arco e elipse, e os pontos de
+    passagem da spline (os de controle quando ela não os tem). O
+    `DrawingGpu` marca esses pontos nas entidades selecionadas.
+  - Snaps: o desenho de cada marcador virou a função `snapMarkerPath`
+    (para testar sem janela): círculo no centro, ângulo reto (um L com o
+    quadradinho) na perpendicular, um círculo sob uma reta que o toca na
+    tangente e uma ampulheta no mais próximo. Os de 005 seguem iguais.
+  - Polar: `Viewport::setPolarMarker` (com `PolarMarker`: de, até, ângulo e
+    distância) e `SelectionOverlay::showPolar` desenham a linha tracejada
+    do ponto anterior através do cursor até a borda da vista e o texto
+    "Polar: d < a°". Para ela aparecer, o `DraftingController` passou a
+    chamá-lo quando o `ResolvedPoint` vem com `polar` (fora da lista de
+    arquivos, mas sem isso a linha nunca seria mostrada); ela some com o
+    marcador do snap. Ligar o polar (F10, o botão) segue na T33.
+  - Os rótulos novos do `Viewport` (Center, Perpendicular, Tangent,
+    Nearest, que vinham da T23, e o texto do polar) ganharam a tradução
+    pt_BR.
+  - Testes em `test_drawing_detail.cpp`: os marcadores da seleção de cada
+    entidade e os sete marcadores de snap, todos diferentes e dentro do
+    quadrado do marcador. A aparência na tela fica para o roteiro manual
+    (T39).
 - [ ] **T33** Os comandos no `app`:
   - os pedidos, as opções e as mensagens novas por `tr()`;
   - F10 (POLAR) e o botão na barra de status;

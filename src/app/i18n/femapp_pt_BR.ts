@@ -362,6 +362,26 @@
         <source>Intersection</source>
         <translation>Interseção</translation>
     </message>
+    <message>
+        <source>Center</source>
+        <translation>Centro</translation>
+    </message>
+    <message>
+        <source>Perpendicular</source>
+        <translation>Perpendicular</translation>
+    </message>
+    <message>
+        <source>Tangent</source>
+        <translation>Tangente</translation>
+    </message>
+    <message>
+        <source>Nearest</source>
+        <translation>Mais próximo</translation>
+    </message>
+    <message>
+        <source>Polar: %1 &lt; %2°</source>
+        <translation>Polar: %1 &lt; %2°</translation>
+    </message>
 </context>
 <context>
     <name>fem::app::DraftingController</name>

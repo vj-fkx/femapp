@@ -2,8 +2,11 @@
 
 #include <QColor>
 #include <QPainter>
+#include <QPainterPath>
 #include <QPen>
 #include <QPolygonF>
+
+#include <cmath>
 
 namespace fem::render {
 
@@ -12,6 +15,7 @@ namespace {
 const QColor kWindowColor(70, 140, 255);
 const QColor kCrossingColor(80, 200, 110);
 const QColor kSnapColor(255, 220, 60);
+const QColor kPolarColor(120, 200, 255);
 constexpr int kFillAlpha = 40;
 constexpr double kSnapHalfSizePx = 5.0;
 constexpr double kLabelOffsetPx = 10.0;
@@ -54,9 +58,23 @@ void SelectionOverlay::hideSnap()
     }
 }
 
+void SelectionOverlay::showPolar(const QPointF& from, const QPointF& to, const QString& label)
+{
+    m_polar = Polar{.from = from, .to = to, .label = label};
+    refresh();
+}
+
+void SelectionOverlay::hidePolar()
+{
+    if (m_polar) {
+        m_polar.reset();
+        refresh();
+    }
+}
+
 void SelectionOverlay::refresh()
 {
-    if (!m_rect && !m_snap) {
+    if (!m_rect && !m_snap && !m_polar) {
         hide();
         return;
     }
@@ -82,6 +100,22 @@ void SelectionOverlay::paintEvent(QPaintEvent* /*event*/)
         painter.setBrush(fill);
         painter.drawRect(m_rect->adjusted(0, 0, -1, -1));
     }
+    if (m_polar) {
+        painter.setRenderHint(QPainter::Antialiasing);
+        QPen pen(kPolarColor);
+        pen.setWidthF(1.0);
+        pen.setStyle(Qt::DashLine);
+        painter.setPen(pen);
+        // Through the cursor to the edge of the view.
+        const QPointF direction = m_polar->to - m_polar->from;
+        const double length = std::hypot(direction.x(), direction.y());
+        const double reach = std::hypot(width(), height());
+        const QPointF end = length > 0.0 ? m_polar->to + direction * (reach / length) : m_polar->to;
+        painter.drawLine(m_polar->from, end);
+        painter.setPen(kPolarColor);
+        painter.drawText(m_polar->to + QPointF(kLabelOffsetPx, kLabelOffsetPx + 10.0),
+                         m_polar->label);
+    }
     if (m_snap) {
         painter.setRenderHint(QPainter::Antialiasing);
         QPen pen(kSnapColor);
@@ -89,29 +123,57 @@ void SelectionOverlay::paintEvent(QPaintEvent* /*event*/)
         painter.setPen(pen);
         painter.setBrush(Qt::NoBrush);
         const QPointF c = m_snap->pixel;
-        const double h = kSnapHalfSizePx;
-        switch (m_snap->mode) {
-        case geom::SnapMode::Endpoint:
-            painter.drawRect(QRectF(c.x() - h, c.y() - h, 2 * h, 2 * h));
-            break;
-        case geom::SnapMode::Midpoint:
-            painter.drawPolygon(QPolygonF({QPointF(c.x(), c.y() - h), QPointF(c.x() + h, c.y() + h),
-                                           QPointF(c.x() - h, c.y() + h)}));
-            break;
-        case geom::SnapMode::Intersection:
-            painter.drawLine(QPointF(c.x() - h, c.y() - h), QPointF(c.x() + h, c.y() + h));
-            painter.drawLine(QPointF(c.x() - h, c.y() + h), QPointF(c.x() + h, c.y() - h));
-            break;
-        case geom::SnapMode::Center:
-        case geom::SnapMode::Perpendicular:
-        case geom::SnapMode::Tangent:
-        case geom::SnapMode::Nearest:
-            // REQ-016-17: each gets its own marker in 016 T32.
-            painter.drawEllipse(c, h, h);
-            break;
-        }
+        painter.drawPath(snapMarkerPath(m_snap->mode, c, kSnapHalfSizePx));
         painter.drawText(c + QPointF(kLabelOffsetPx, -kLabelOffsetPx), m_snap->label);
     }
+}
+
+QPainterPath snapMarkerPath(geom::SnapMode mode, const QPointF& center, double half)
+{
+    const double x = center.x();
+    const double y = center.y();
+    const double h = half;
+    QPainterPath path;
+    switch (mode) {
+    case geom::SnapMode::Endpoint:
+        path.addRect(QRectF(x - h, y - h, 2 * h, 2 * h));
+        break;
+    case geom::SnapMode::Midpoint:
+        path.addPolygon(QPolygonF(
+            {QPointF(x, y - h), QPointF(x + h, y + h), QPointF(x - h, y + h), QPointF(x, y - h)}));
+        break;
+    case geom::SnapMode::Intersection:
+        path.moveTo(x - h, y - h);
+        path.lineTo(x + h, y + h);
+        path.moveTo(x - h, y + h);
+        path.lineTo(x + h, y - h);
+        break;
+    case geom::SnapMode::Center:
+        path.addEllipse(center, h, h);
+        break;
+    case geom::SnapMode::Perpendicular:
+        // An L, with the small square of a right angle in its corner.
+        path.moveTo(x - h, y - h);
+        path.lineTo(x - h, y + h);
+        path.lineTo(x + h, y + h);
+        path.moveTo(x - h, y);
+        path.lineTo(x, y);
+        path.lineTo(x, y + h);
+        break;
+    case geom::SnapMode::Tangent:
+        // A circle under a line that touches it.
+        path.addEllipse(QPointF(x, y + 0.25 * h), 0.75 * h, 0.75 * h);
+        path.moveTo(x - h, y - 0.5 * h);
+        path.lineTo(x + h, y - 0.5 * h);
+        break;
+    case geom::SnapMode::Nearest:
+        // An hourglass: two triangles meeting at the point.
+        path.addPolygon(
+            QPolygonF({QPointF(x - h, y - h), QPointF(x + h, y - h), QPointF(x - h, y + h),
+                       QPointF(x + h, y + h), QPointF(x - h, y - h)}));
+        break;
+    }
+    return path;
 }
 
 } // namespace fem::render

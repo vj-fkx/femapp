@@ -386,6 +386,16 @@ void DraftingController::cursorMoved(render::Vec2 pixel)
     } else {
         m_viewport->setSnapMarker(std::nullopt);
     }
+    // REQ-016-18: the tracking line from the previous point.
+    const auto reference = m_session.referencePoint();
+    if (m_cursor && m_cursor->polar && reference) {
+        m_viewport->setPolarMarker(render::PolarMarker{.from = *reference,
+                                                       .to = m_cursor->point,
+                                                       .angleDeg = m_cursor->polar->angleDeg,
+                                                       .distance = m_cursor->polar->distance});
+    } else {
+        m_viewport->setPolarMarker(std::nullopt);
+    }
     if (m_session.isActive()) {
         updatePreview();
     }
@@ -439,6 +449,7 @@ void DraftingController::sync()
         m_viewport->setCommandSelection(m_session.wantsSelection());
         if (!m_session.wantsPoint()) {
             m_viewport->setSnapMarker(std::nullopt);
+            m_viewport->setPolarMarker(std::nullopt);
         }
         updatePreview();
     }

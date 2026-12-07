@@ -42,6 +42,16 @@ struct SnapMarker
     geom::SnapMode mode = geom::SnapMode::Endpoint;
 };
 
+// REQ-016-18: polar tracking shown from the previous point through the
+// tracked one, with its distance and angle.
+struct PolarMarker
+{
+    Vec3 from = Vec3::Zero();
+    Vec3 to = Vec3::Zero();
+    double angleDeg = 0.0;
+    double distance = 0.0;
+};
+
 // 3D viewport rendered on the GPU through Qt RHI.
 //
 // It picks the graphics backend (see planBackends()), turns mouse input into
@@ -108,6 +118,7 @@ public:
     // REQ-005-18: elastic line and ghosts of the running command.
     void setDrawingPreview(geom::Preview preview);
     void setSnapMarker(const std::optional<SnapMarker>& marker);
+    void setPolarMarker(const std::optional<PolarMarker>& marker);
     void setMouseMode(MouseMode mode);
     [[nodiscard]] MouseMode mouseMode() const;
     // REQ-005-25

@@ -6,6 +6,8 @@
 #include <fem/geom/drawing.hpp>
 #include <fem/render/camera.hpp>
 
+#include <vector>
+
 namespace fem::render::detail {
 
 // The sag of segmentsOf(entity) without one (015): 1e-3 of the diagonal of
@@ -17,6 +19,12 @@ inline constexpr int kMaxCurveLevel = 20;
 // Whether the entity is drawn from its own vertices: a point, a line or a
 // polyline without arc pieces. The others are curves, with a level of detail.
 [[nodiscard]] bool straightEntity(const geom::Entity& entity);
+
+// REQ-016-28: the points a selected entity is marked at: its vertices (the
+// ends of a curve), the center of a circle, an arc or an ellipse, and the
+// fit points of a spline (its control points without them). None for a
+// point.
+[[nodiscard]] std::vector<geom::Vec3> markersOf(const geom::Entity& entity);
 
 // REQ-016-30: the size of a pixel, in world units, at the point of `box`
 // closest to the eye; with an orthographic camera, the scale of the view.

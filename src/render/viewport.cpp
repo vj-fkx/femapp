@@ -9,6 +9,7 @@
 
 #include <QElapsedTimer>
 #include <QGuiApplication>
+#include <QLocale>
 #include <QLoggingCategory>
 #include <QMouseEvent>
 #include <QPalette>
@@ -878,6 +879,7 @@ void Viewport::wheelEvent(QWheelEvent* event)
     }
     m_impl->camera.zoomAt(cursor, steps, anchor);
     m_impl->overlay->hideSnap();
+    m_impl->overlay->hidePolar();
     event->accept();
     update();
     emit cursorMoved(cursor);
@@ -938,6 +940,35 @@ void Viewport::setDrawingPreview(geom::Preview preview)
     update();
 }
 
+void Viewport::setPolarMarker(const std::optional<PolarMarker>& marker)
+{
+    if (!marker) {
+        m_impl->overlay->hidePolar();
+        return;
+    }
+    const Mat4 clipOf = m_impl->camera.projectionMatrix() * m_impl->camera.viewMatrix();
+    const auto pixelOf = [&](const Vec3& p) -> std::optional<QPointF> {
+        const Eigen::Vector4d clip = clipOf * p.homogeneous();
+        if (!(clip.w() > 0.0)) {
+            return std::nullopt;
+        }
+        return QPointF((clip.x() / clip.w() + 1.0) * 0.5 * width(),
+                       (1.0 - clip.y() / clip.w()) * 0.5 * height());
+    };
+    const auto from = pixelOf(marker->from);
+    const auto to = pixelOf(marker->to);
+    if (!from || !to) {
+        m_impl->overlay->hidePolar();
+        return;
+    }
+    // REQ-016-18: "Polar: <distance> < <angle>°".
+    const QLocale locale;
+    m_impl->overlay->showPolar(*from, *to,
+                               tr("Polar: %1 < %2°")
+                                   .arg(locale.toString(marker->distance, 'g', 6),
+                                        locale.toString(marker->angleDeg, 'g', 6)));
+}
+
 void Viewport::setSnapMarker(const std::optional<SnapMarker>& marker)
 {
     if (!marker) {
@@ -985,6 +1016,7 @@ void Viewport::setMouseMode(MouseMode mode)
     m_impl->mouseMode = mode;
     if (mode == MouseMode::Select) {
         m_impl->overlay->hideSnap();
+        m_impl->overlay->hidePolar();
     }
 }
 

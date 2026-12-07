@@ -364,12 +364,10 @@ bool DrawingGpu::prepare(QRhiResourceUpdateBatch* updates, const DrawingFrame& f
                                                          detail::pixelSizeAt(camera, curveBox))});
                     }
                 }
-                // REQ-005-25: the vertices of a selected line or polyline.
-                if (isSelected && std::holds_alternative<geom::PointEntity>(entity.shape)) {
-                    continue;
-                }
+                // REQ-005-25, REQ-016-28: the points that define a selected
+                // entity.
                 if (isSelected) {
-                    for (const auto& vertex : geom::verticesOf(entity)) {
+                    for (const auto& vertex : detail::markersOf(entity)) {
                         geometry.add(
                             {.id = entity.id, .shape = geom::PointEntity{.position = vertex}},
                             d.origin, kEntityColor | kSelectedFlag);
