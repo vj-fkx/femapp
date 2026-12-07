@@ -1,12 +1,19 @@
 #include "drawing_gpu.hpp"
 
+#include "drawing_detail.hpp"
 #include "rhi_util.hpp"
+
+#include <fem/geom/curve.hpp>
+#include <fem/render/viewport.hpp>
 
 #include <rhi/qrhi.h>
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstddef>
+#include <optional>
+#include <variant>
 #include <vector>
 
 namespace fem::render {
@@ -35,8 +42,15 @@ constexpr Rgba rgb(std::uint32_t r, std::uint32_t g, std::uint32_t b) noexcept
     return r | (g << 8U) | (b << 16U);
 }
 
-// Design 005 §5.5: off-white entities, a dimmer preview.
-constexpr Rgba kEntityColor = rgb(232, 236, 240);
+constexpr Rgba rgb(const geom::Color& c) noexcept
+{
+    return rgb(c.r, c.g, c.b);
+}
+
+// Design 005 §5.5: off-white entities, a dimmer preview. 016 §5.7: the
+// white of the layer "0" keeps that color.
+constexpr geom::Color kEntityWhite{.r = 232, .g = 236, .b = 240};
+constexpr Rgba kEntityColor = rgb(kEntityWhite);
 constexpr Rgba kPreviewColor = rgb(150, 160, 175);
 
 constexpr std::array<float, 4> kEdgeColor = {0.12F, 0.13F, 0.15F, 1.0F};
@@ -62,13 +76,15 @@ struct Geometry
     std::vector<Rgba> lineColors;
     std::vector<PointInstance> points;
 
-    void add(const geom::Entity& entity, const Eigen::Vector3d& origin, Rgba color)
+    // A curve with the chords of `sag`; the others from their vertices.
+    void add(const geom::Entity& entity, const Eigen::Vector3d& origin, Rgba color,
+             std::optional<double> sag = std::nullopt)
     {
         const auto relative = [&](const geom::Vec3& p) {
             const Eigen::Vector3f r = (p - origin).cast<float>();
             return std::array<float, 3>{r.x(), r.y(), r.z()};
         };
-        const auto segments = geom::segmentsOf(entity);
+        const auto segments = sag ? geom::segmentsOf(entity, *sag) : geom::segmentsOf(entity);
         if (segments.empty()) {
             for (const auto& p : geom::verticesOf(entity)) {
                 points.push_back({.position = relative(p), .color = color});
@@ -111,8 +127,21 @@ struct DrawingGpu::Impl
         quint32 lineVertices = 0;
         quint32 pointCount = 0;
     };
-    Buffers entities;
+    Buffers entities; // points, lines and straight polylines
+    Buffers curves;   // REQ-016-30: the other curves, by their level of detail
     Buffers preview;
+
+    // A curve drawn in `curves`: its entity (index in the drawing), box,
+    // sag without a level, color and level.
+    struct DrawnCurve
+    {
+        std::size_t entity = 0;
+        geom::Box box;
+        double relativeSag = 0.0;
+        Rgba color = 0;
+        int level = 0;
+    };
+    std::vector<DrawnCurve> drawnCurves;
 
     const geom::Drawing* drawing = nullptr;
     std::uint64_t revision = 0;
@@ -296,16 +325,50 @@ bool DrawingGpu::prepare(QRhiResourceUpdateBatch* updates, const DrawingFrame& f
                          frame.selectionVersion != d.selectionVersion;
     if (changed) {
         Geometry geometry;
+        d.drawnCurves.clear();
         if (drawing != nullptr) {
             const auto box = drawing->bounds();
             d.origin = box ? Eigen::Vector3d(0.5 * (box->min + box->max)) : Eigen::Vector3d::Zero();
+            const geom::Color background{
+                .r = static_cast<std::uint8_t>(kViewportBackground.red()),
+                .g = static_cast<std::uint8_t>(kViewportBackground.green()),
+                .b = static_cast<std::uint8_t>(kViewportBackground.blue())};
             const auto& selected = frame.selection;
-            for (const geom::Entity& entity : drawing->entities()) {
+            const auto entities = drawing->entities();
+            for (std::size_t e = 0; e < entities.size(); ++e) {
+                const geom::Entity& entity = entities[e];
+                // 016 §5.7: the hidden layers are not drawn, the locked ones
+                // dimmed.
+                if (!drawing->visible(entity)) {
+                    continue;
+                }
                 const bool isSelected = selected != nullptr &&
                                         std::ranges::find(*selected, entity.id) != selected->end();
-                geometry.add(entity, d.origin, kEntityColor | (isSelected ? kSelectedFlag : 0U));
+                const Rgba color =
+                    rgb(detail::displayColor(drawing->colorOf(entity), !drawing->editable(entity),
+                                             kEntityWhite, background)) |
+                    (isSelected ? kSelectedFlag : 0U);
+                if (detail::straightEntity(entity)) {
+                    geometry.add(entity, d.origin, color);
+                } else if (const auto curve = geom::curveOf(entity)) {
+                    const geom::Box curveBox = curve->box();
+                    const double relativeSag =
+                        detail::kRelativeSag * (curveBox.max - curveBox.min).norm();
+                    if (relativeSag > 0.0 && std::isfinite(relativeSag)) {
+                        d.drawnCurves.push_back(
+                            {.entity = e,
+                             .box = curveBox,
+                             .relativeSag = relativeSag,
+                             .color = color,
+                             .level = detail::curveLevel(relativeSag,
+                                                         detail::pixelSizeAt(camera, curveBox))});
+                    }
+                }
                 // REQ-005-25: the vertices of a selected line or polyline.
-                if (isSelected && !geom::segmentsOf(entity).empty()) {
+                if (isSelected && std::holds_alternative<geom::PointEntity>(entity.shape)) {
+                    continue;
+                }
+                if (isSelected) {
                     for (const auto& vertex : geom::verticesOf(entity)) {
                         geometry.add(
                             {.id = entity.id, .shape = geom::PointEntity{.position = vertex}},
@@ -321,6 +384,31 @@ bool DrawingGpu::prepare(QRhiResourceUpdateBatch* updates, const DrawingFrame& f
         d.revision = drawing != nullptr ? drawing->revision() : 0;
         d.selectionVersion = frame.selectionVersion;
         d.previewVersion = frame.previewVersion + 1; // origin may have moved
+    }
+    // REQ-016-30: the curves again when the level of one on the screen
+    // changes; those off the screen keep theirs.
+    bool levelChanged = changed;
+    for (Impl::DrawnCurve& curve : d.drawnCurves) {
+        if (!detail::boxMayBeOnScreen(camera, curve.box)) {
+            continue;
+        }
+        const int level =
+            detail::curveLevel(curve.relativeSag, detail::pixelSizeAt(camera, curve.box));
+        levelChanged = levelChanged || level != curve.level;
+        curve.level = level;
+    }
+    if (levelChanged) {
+        Geometry geometry;
+        if (drawing != nullptr) {
+            const auto entities = drawing->entities();
+            for (const Impl::DrawnCurve& curve : d.drawnCurves) {
+                geometry.add(entities[curve.entity], d.origin, curve.color,
+                             detail::levelSag(curve.relativeSag, curve.level));
+            }
+        }
+        if (!d.upload(d.curves, geometry, updates, error)) {
+            return false;
+        }
     }
     if (d.previewVersion != frame.previewVersion) {
         Geometry geometry;
@@ -379,6 +467,7 @@ void DrawingGpu::draw(QRhiCommandBuffer* commandBuffer, const QRhiViewport& view
         return;
     }
     d.drawBuffers(commandBuffer, viewport, d.entities, d.linePipeline.get(), d.pointPipeline.get());
+    d.drawBuffers(commandBuffer, viewport, d.curves, d.linePipeline.get(), d.pointPipeline.get());
     d.drawBuffers(commandBuffer, viewport, d.preview, d.previewLinePipeline.get(),
                   d.previewPointPipeline.get());
 }

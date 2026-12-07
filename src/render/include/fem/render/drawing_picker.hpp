@@ -15,13 +15,15 @@ class DrawingPicker
 {
 public:
     // The entity under `pixel` closest to the camera: a line or polyline
-    // piece, or a point, within `tolerancePx`.
+    // piece, a curve, or a point, within `tolerancePx`. Entities on hidden or
+    // locked layers are left out (REQ-016-25).
     [[nodiscard]] std::optional<geom::EntityId> pick(const geom::Drawing& drawing,
                                                      const Camera& camera, const Vec2& pixel,
                                                      double tolerancePx) const;
 
-    // Window (all vertices inside) or crossing (a vertex inside or a piece
-    // crossing the rectangle), hidden or not. In drawing order.
+    // Window (all vertices inside; all of a curve) or crossing (a vertex
+    // inside or a piece crossing the rectangle), occluded or not, without
+    // the hidden and locked layers. In drawing order.
     [[nodiscard]] std::vector<geom::EntityId>
     pickRect(const geom::Drawing& drawing, const Camera& camera, const PickRect& rect) const;
 };

@@ -12,6 +12,8 @@ femapp_add_module(render
         diagram_layer.cpp
         diagram_layer.hpp
         diagram_scene.cpp
+        drawing_detail.cpp
+        drawing_detail.hpp
         drawing_gpu.cpp
         drawing_gpu.hpp
         drawing_picker.cpp

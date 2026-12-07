@@ -1002,7 +1002,7 @@ Regras:
 
 ## Fase 7 — Tela e interface
 
-- [ ] **T31** O desenho na tela (design §5.7):
+- [x] **T31** O desenho na tela (design §5.7):
   - a cor por `colorOf`, com o branco na cor de hoje;
   - as camadas bloqueadas esmaecidas e as invisíveis fora;
   - o buffer separado das curvas com o nível de detalhe;
@@ -1013,6 +1013,40 @@ Regras:
 
   Arquivos: `src/render/drawing_gpu.cpp`, `src/render/drawing_picker.cpp`,
   `tests/unit/render/`. Cobre: 25, 30.
+
+  Feito em 2026-12-07:
+  - O que o `DrawingGpu` e o `DrawingPicker` dividem ficou num arquivo
+    novo, privado do `render` e sem Qt: `src/render/drawing_detail.hpp` e
+    `.cpp` (`straightEntity`, `pixelSizeAt`, `curveLevel`, `levelSag`,
+    `boxMayBeOnScreen`, `displayColor`). Ele não estava na lista de
+    arquivos; separado, dá para testar sem GPU.
+  - O pixel na curva: na perspectiva, o tamanho do pixel no alvo vezes a
+    profundidade do ponto da caixa mais próximo do olho sobre a distância
+    (zero com o olho dentro da caixa, o que dá o nível 20); na ortográfica,
+    a escala da vista. A flecha sem nível é a da 015 (1e-3 da diagonal da
+    caixa da curva).
+  - O `DrawingGpu` tem um segundo buffer para as curvas (tudo que não é
+    ponto, reta ou polilinha sem arcos). Ele é refeito com a revisão, a
+    seleção, ou quando o nível de alguma curva que pode estar na tela muda
+    (os oito cantos da caixa não ficam todos além de um mesmo plano da
+    vista); as outras ficam com o nível que tinham.
+  - As cores: `colorOf`, com o branco da camada "0" na cor de hoje; nas
+    camadas bloqueadas, a média com `kViewportBackground`; as invisíveis
+    não são desenhadas. A seleção segue com a cor de realce, e os
+    marcadores da seleção seguem nas pontas (os novos são da T32).
+  - O `DrawingPicker` deixa de fora as camadas invisíveis e as bloqueadas
+    (`editable`), no clique e no retângulo. No clique, a curva usa
+    `segmentsOf(entity, sag)` com ¼ da tolerância em pixels no mundo, só se
+    a caixa na tela fica a menos da tolerância do clique. No retângulo, a
+    curva usa cordas de meio pixel e só se a caixa toca o retângulo; na
+    janela, a curva toda tem de estar dentro (antes só as pontas contavam).
+  - Testes em `tests/unit/render/test_drawing_detail.cpp`: o nível e a
+    flecha (sempre até meio pixel e acima de ¼), o pixel na perspectiva e
+    na ortográfica, as caixas fora da tela, as cores, e o picker com o
+    círculo (clique, janela, cruzamento) e com a camada bloqueada e
+    escondida.
+  - Não verificado aqui: a aparência na tela e o custo do NFR-016-04, que
+    ficam para o roteiro manual (T39).
 - [ ] **T32** Os marcadores:
   - na seleção, o centro, as pontas e os pontos de passagem ou de controle;
   - dos snaps novos;

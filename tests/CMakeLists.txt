@@ -138,6 +138,7 @@ femapp_add_test(render SOURCES
     test_camera.cpp
     test_colormap.cpp
     test_diagram_scene.cpp
+    test_drawing_detail.cpp
     test_drawing_picker.cpp
     test_grid_spacing.cpp
     test_mesh_picker.cpp
