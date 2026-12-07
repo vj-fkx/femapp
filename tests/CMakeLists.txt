@@ -106,11 +106,14 @@ femapp_add_test(setup SOURCES
     test_analysis.cpp
     test_build.cpp
     test_convert.cpp
+    test_curved_frame.cpp
     test_document.cpp
     test_editing.cpp
     test_library.cpp
     test_units.cpp)
-target_include_directories(test_setup PRIVATE "${PROJECT_SOURCE_DIR}/src/setup")
+# 016: the curved frame against the arc reference of 008b (tests/unit/core).
+target_include_directories(test_setup PRIVATE "${PROJECT_SOURCE_DIR}/src/setup"
+                                              "${PROJECT_SOURCE_DIR}/tests/unit/core")
 femapp_add_test(io SOURCES
     test_binary_format.cpp
     test_crc32.cpp

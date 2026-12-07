@@ -978,13 +978,27 @@ Regras:
     e graduado com `Line3`, o círculo sozinho, com um T e já dividido, a
     elipse, a spline e a polilinha com arco em `Line2` e `Line3`, e o
     determinismo com 1, 4 e todas as threads.
-- [ ] **T30** O arco de 180° de ponta a ponta (AC-7): desenhado, malhado com
+- [x] **T30** O arco de 180° de ponta a ponta (AC-7): desenhado, malhado com
   `Line3`, com a seção, os apoios e a carga pelo documento da 010, montado e
   resolvido. O empuxo e o momento são conferidos contra a referência do
   "two-hinged half circle arch" da 008b, nas tolerâncias daquele teste.
 
   Arquivos: `tests/unit/setup/test_curved_frame.cpp`, `tests/CMakeLists.txt`.
   Cobre: 34.
+
+  Feito em 2026-12-06:
+  - O arco (raio 5, de 0 a 180°) e um ponto em cada ponta para as
+    rótulas; malhado com `Line3` em 2 e em 8 elementos. O documento recebe
+    o aço e a seção genérica da 008b, a barra como viga 2D de Timoshenko
+    com o arco exato, as rótulas (U e V) e a carga uniforme global de
+    -4 kN/m; o `buildModel` monta o modelo e o `runLinearStatic` resolve.
+  - A referência é a do teste da 008b (o mesmo `ArcReference`, pelo
+    método das forças): o empuxo na rótula em 180°, a flecha da coroa e o
+    momento na coroa (no fim do elemento que chega nela e no início do
+    seguinte), com a tolerância de 1e-8 daquele teste. A flecha não era
+    pedida; entrou por sair da mesma referência.
+  - O `test_setup` passou a incluir `tests/unit/core`, para usar o
+    `arc_reference.hpp` e o `beam_models.hpp` sem copiá-los.
 
 ## Fase 7 — Tela e interface
 
