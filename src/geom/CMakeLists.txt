@@ -43,6 +43,7 @@ femapp_add_module(geom
         pline_command.cpp
         point_resolver.cpp
         segment_contact.cpp
+        transform.cpp
     PUBLIC_DEPS
         Eigen3::Eigen
         tl::expected

@@ -1,0 +1,146 @@
+#include <fem/geom/modify.hpp>
+#include <fem/geom/plane_frame.hpp>
+
+#include <Eigen/Geometry>
+#include <cmath>
+#include <numbers>
+#include <optional>
+#include <type_traits>
+#include <variant>
+#include <vector>
+
+namespace fem::geom {
+
+namespace {
+
+constexpr double kTwoPi = 2.0 * std::numbers::pi;
+
+// The angle of `direction` in planeFrame(normal), in [0, 2 pi).
+double angleIn(const PlaneFrame& frame, const Vec3& direction)
+{
+    const double angle = std::atan2(direction.dot(frame.y), direction.dot(frame.x));
+    return angle < 0.0 ? angle + kTwoPi : angle;
+}
+
+// `angle` turned into [0, 2 pi) by whole turns, and `other` by the same.
+void shiftIntoTurn(double& angle, double& other)
+{
+    const double turns = std::floor(angle / kTwoPi);
+    angle -= turns * kTwoPi;
+    other -= turns * kTwoPi;
+}
+
+} // namespace
+
+Similarity Similarity::rotationZ(const Vec3& base, double radians)
+{
+    Similarity result;
+    result.q = Eigen::AngleAxisd(radians, Vec3::UnitZ()).toRotationMatrix();
+    result.base = base;
+    return result;
+}
+
+Similarity Similarity::scaling(const Vec3& base, double factor)
+{
+    Similarity result;
+    result.scale = factor;
+    result.base = base;
+    return result;
+}
+
+std::optional<Similarity> Similarity::mirror(const Vec3& a, const Vec3& b, double tol)
+{
+    const Vec3 along(b.x() - a.x(), b.y() - a.y(), 0.0);
+    const double length = along.norm();
+    if (!(length > tol)) {
+        return std::nullopt;
+    }
+    // Q = I - 2 m m^T, m the horizontal unit vector across the line.
+    const Vec3 m = Vec3(-along.y(), along.x(), 0.0) / length;
+    Similarity result;
+    result.q = Eigen::Matrix3d::Identity() - 2.0 * m * m.transpose();
+    result.base = a;
+    return result;
+}
+
+Vec3 Similarity::apply(const Vec3& x) const
+{
+    return scale * (q * (x - base)) + base + shift;
+}
+
+bool Similarity::reflects() const
+{
+    return q.determinant() < 0.0;
+}
+
+Entity transformed(const Entity& entity, const Similarity& s, EntityId id)
+{
+    // REQ-016-29: the layer and the color go with it.
+    Entity result{.id = id, .shape = entity.shape, .layer = entity.layer, .color = entity.color};
+    const bool reflects = s.reflects();
+    const auto map = [&](std::vector<Vec3>& points) {
+        for (Vec3& p : points) {
+            p = s.apply(p);
+        }
+    };
+    std::visit(
+        [&](auto& shape) {
+            using Shape = std::decay_t<decltype(shape)>;
+            if constexpr (std::is_same_v<Shape, PointEntity>) {
+                shape.position = s.apply(shape.position);
+            } else if constexpr (std::is_same_v<Shape, LineEntity>) {
+                shape.start = s.apply(shape.start);
+                shape.end = s.apply(shape.end);
+            } else if constexpr (std::is_same_v<Shape, PolylineEntity>) {
+                map(shape.vertices);
+                shape.normal = s.q * shape.normal;
+                if (reflects) {
+                    for (double& bulge : shape.bulges) {
+                        bulge = -bulge;
+                    }
+                }
+            } else if constexpr (std::is_same_v<Shape, SplineEntity>) {
+                // Knots and weights do not change: a NURBS is affine
+                // invariant.
+                map(shape.controlPoints);
+                map(shape.fitPoints);
+            } else if constexpr (std::is_same_v<Shape, CircleEntity>) {
+                shape.center = s.apply(shape.center);
+                shape.radius *= s.scale;
+                shape.normal = s.q * shape.normal;
+            } else if constexpr (std::is_same_v<Shape, ArcEntity>) {
+                // The ends are found again in the frame of the new normal,
+                // which need not be the image of the old frame.
+                const PlaneFrame from = planeFrame(shape.normal);
+                const auto direction = [&](double angle) {
+                    return Vec3(std::cos(angle) * from.x + std::sin(angle) * from.y);
+                };
+                const Vec3 start = s.q * direction(shape.startAngle);
+                const Vec3 end = s.q * direction(shape.endAngle);
+                shape.center = s.apply(shape.center);
+                shape.radius *= s.scale;
+                shape.normal = s.q * shape.normal;
+                const PlaneFrame to = planeFrame(shape.normal);
+                // A reflection turns counterclockwise into clockwise: the
+                // image runs from the image of the end to that of the start.
+                shape.startAngle = angleIn(to, reflects ? end : start);
+                shape.endAngle = angleIn(to, reflects ? start : end);
+            } else if constexpr (std::is_same_v<Shape, EllipseEntity>) {
+                shape.center = s.apply(shape.center);
+                shape.majorAxis = s.scale * (s.q * shape.majorAxis);
+                shape.normal = s.q * shape.normal;
+                if (reflects) {
+                    // The minor axis n' x a' is -Q (n x a): t becomes -t.
+                    double start = -shape.endParameter;
+                    double end = -shape.startParameter;
+                    shiftIntoTurn(start, end);
+                    shape.startParameter = start;
+                    shape.endParameter = end;
+                }
+            }
+        },
+        result.shape);
+    return result;
+}
+
+} // namespace fem::geom

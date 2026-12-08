@@ -75,7 +75,7 @@ Regras:
 
 ## Fase 2 — A geometria da edição (`modify.hpp`)
 
-- [ ] **T03** `Similarity` e `transformed` (design §5.1):
+- [x] **T03** `Similarity` e `transformed` (design §5.1):
   - `rotationZ`, `scaling`, `mirror` (a recusa da linha vertical ou nula);
   - cada forma: pontos, normais, raios, eixos; no espelho, as pontas do
     arco trocadas, os bulges com o sinal trocado, os parâmetros da elipse
@@ -87,6 +87,22 @@ Regras:
   Arquivos: `src/geom/include/fem/geom/modify.hpp`, `src/geom/transform.cpp`,
   `tests/unit/geom/test_transform.cpp`.
   Cobre: 05, 09, N01.
+
+  Feito em 2026-12-08:
+  - `mirror` devolve `std::optional<Similarity>` e recebe a tolerância
+    (nullopt quando os dois pontos estão a menos de tol em XY), em vez da
+    `Similarity` do design §4.2: assim a recusa fica na função, e o comando
+    só a traduz em `ZeroLength`;
+  - no arco, as pontas novas são os ângulos, no `planeFrame` da normal
+    nova, das imagens das direções antigas (o referencial novo não é a
+    imagem do antigo quando a normal não é +Z); ficam em [0, 2π);
+  - na elipse espelhada, os parâmetros −fim e −início são levados a
+    [0, 2π) por voltas inteiras (a elipse inteira continua 0 a 2π);
+  - testes: 12 formas (no plano XY, inclinadas, pela emenda, com normal
+    −Z, a spline fechada), cada uma girada, escalada, encolhida, espelhada
+    e girada com deslocamento, perto da origem e em 1e6: o mesmo tipo, as
+    201 amostras de cada curva sobre a outra nos dois sentidos, e o
+    comprimento vezes s; 918 testes, clang-tidy e g++ limpos.
 - [ ] **T04** A inserção de nós da NURBS (design §5.2):
   - Boehm em coordenadas homogêneas, até a multiplicidade p;
   - a periódica fechada convertida em aberta presa;

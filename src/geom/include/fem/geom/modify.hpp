@@ -1,0 +1,45 @@
+#pragma once
+
+// Feature 017 (design §4.2, §5): the geometry of the drafting edits, as
+// pure functions on entities. The commands (modify_commands.cpp) only ask
+// for the input and fold the results into one DrawingEdit.
+
+#include <fem/geom/drawing.hpp>
+
+#include <Eigen/Core>
+#include <optional>
+
+namespace fem::geom {
+
+// REQ-017-05, 09: x -> s * Q * (x - base) + base + shift, Q orthogonal
+// (a rotation about Z, or a reflection in a vertical plane), s > 0.
+struct Similarity
+{
+    Eigen::Matrix3d q = Eigen::Matrix3d::Identity();
+    double scale = 1.0;
+    Vec3 base = Vec3::Zero();
+    Vec3 shift = Vec3::Zero();
+
+    // A turn of `radians` counterclockwise about the vertical axis through
+    // `base`.
+    [[nodiscard]] static Similarity rotationZ(const Vec3& base, double radians);
+    // A scaling by `factor` (> 0) about `base`.
+    [[nodiscard]] static Similarity scaling(const Vec3& base, double factor);
+    // The reflection in the vertical plane through a and b; std::nullopt
+    // when a and b are within `tol` of each other in XY (the line is
+    // vertical or has no length).
+    [[nodiscard]] static std::optional<Similarity> mirror(const Vec3& a, const Vec3& b, double tol);
+
+    [[nodiscard]] Vec3 apply(const Vec3& x) const;
+    [[nodiscard]] bool reflects() const; // det(q) < 0
+};
+
+// REQ-017-05, 09 (design §5.1): the image of `entity` under `s`, of the
+// same kind, with the id `id` and the same layer and color. Normals turn
+// with Q, radii and axes scale with s; after a reflection the arcs swap
+// their ends, the bulges change sign and the ellipse parameters are
+// negated, so that every point of the curve is the image of a point of the
+// original.
+[[nodiscard]] Entity transformed(const Entity& entity, const Similarity& s, EntityId id);
+
+} // namespace fem::geom
