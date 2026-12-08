@@ -1373,13 +1373,26 @@ Regras:
   - os FPS com o desenho misto.
 
   Cobre: 07 a 30, N04.
-- [ ] **T40** A documentação:
+- [x] **T40** A documentação:
   - `architecture.md`: §3a com as entidades, camadas, construções e
     comandos; §5 com o painel de camadas, as propriedades e a entrada
     dinâmica; §6 com a versão 2;
   - o README, se os atalhos mudarem.
 
   Arquivos: `specs/architecture.md`.
+
+  Feito em 2026-12-08:
+  - `architecture.md` §3a: as curvas novas e os caminhos exatos dos arcos,
+    e um "Já implementado (feature 016)" com as entidades, as camadas, as
+    construções, os comandos, os snaps e a `DynamicInput`.
+  - §3b: um parágrafo sobre os pedaços curvos do `meshLines`, que o
+    `design.md` §5.8 mudou e a lista da tarefa não citava.
+  - §5: a barra de status com POLAR e DYN, e um item da 016 com os
+    comandos, a tela, o painel de camadas, as propriedades, a entrada
+    dinâmica e os outros usuários. O §6 já tinha a versão 2 (T06).
+  - README: os sete comandos novos e a opção de arco da PLINE, o `#`, uma
+    tabela das teclas F3, F8, F9, F10 e F12, os modos de snap, o painel de
+    camadas e as propriedades, e as curvas no `MESH`.
 
 ## Fase 9 — Fechamento
 

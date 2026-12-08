@@ -287,13 +287,16 @@ desenho (`1e-9 × diagonal`):
 
 - `Curve` (`curve.hpp`): a interface de toda curva paramétrica, com domínio,
   ponto e derivadas, caixa, `breaks` e `piece(a, b)`. `LineCurve` e
-  `PolylineCurve` são as de hoje, e `curveOf` dá a curva de uma entidade.
-  Arcos, círculos, elipses e splines entram da 016 em diante.
+  `PolylineCurve` (com pedaços em arco desde a 016), `ArcCurve` (círculo
+  e arco), `EllipseCurve` e `NurbsCurve` (de Boor e Piegl e Tiller, sem
+  OCCT), e `curveOf` dá a curva de uma entidade.
 - Os algoritmos (`curve_algorithms.hpp`): comprimento e parâmetro por
   comprimento, ponto mais próximo, interseção e autointerseção, divisão por
   frações graduadas e aproximação poligonal por flecha. As retas e as
-  polilinhas têm caminhos exatos. As outras curvas usam a aproximação e
-  Gauss-Newton, verificados contra curvas analíticas de teste.
+  polilinhas têm caminhos exatos, e os arcos também (comprimento, ponto
+  mais próximo, interseção com retas e arcos). A elipse e a spline usam a
+  aproximação e Gauss-Newton, verificados contra curvas analíticas de
+  teste.
   `intersectLines` é a interseção de duas retas sem alocação, para a malha.
 - `BoxTree` (`box_tree.hpp`): o índice espacial de caixas, com os pares em
   paralelo (oneTBB) e a busca por raio. É usado pela malha de linhas.
@@ -324,6 +327,44 @@ de uma projeção de tela passada como matriz); `CommandSession` (POINT, LINE,
 PLINE, MOVE, COPY, ERASE, um `DrawingEdit` por comando). Os pedidos e as
 mensagens saem como IDs e são traduzidos no `app`. O desenho não usa o OCCT
 (ADR 0014).
+
+**Já implementado (feature 016):**
+
+- **Entidades.** Círculo, arco, elipse (e arco de elipse), spline (NURBS,
+  por pontos de passagem ou de controle) e a polilinha com arcos
+  (*bulge*). Os dados ficam no formato do DXF: centro, raio, a normal e os
+  ângulos no sistema da entidade (`planeFrame`, o *arbitrary axis*), e a
+  NURBS com nós e pesos.
+- **Camadas.** O `Drawing` tem uma tabela de camadas com IDs estáveis
+  (nome, cor, visível, bloqueada) e a camada atual; a camada "0" sempre
+  existe. Cada entidade aponta para uma camada e tem uma cor opcional
+  (`colorOf` resolve o "ByLayer"). Criar, apagar, renomear e mudar
+  camadas, e trocar a camada ou a cor de entidades, viajam no mesmo
+  `DrawingEdit`, então desfazem como as outras edições. Apagar uma camada
+  com entidades é recusado.
+- **Construções** (`construction.hpp`): funções puras para o círculo (por
+  dois e três pontos), o arco (pelas combinações de início, centro, fim,
+  ângulo, corda, direção e raio), a elipse, o retângulo, o polígono, a
+  spline e o arco da polilinha, com as recusas como `MessageId`.
+- **Comandos.** O `CommandSession` guarda a parte comum (o comando ativo,
+  a repetição, a seleção e o último ponto) e delega a uma `DraftCommand`
+  por comando, uma máquina de estados com pedido, tipo de entrada e
+  pré-visualização. Os novos são CIRCLE, ARC, ELLIPSE, SPLINE, RECTANG,
+  POLYGON, o modo arco da PLINE e LAYER. As entidades novas vão para a
+  camada atual; os comandos de edição deixam de fora as de camadas
+  bloqueadas ou invisíveis.
+- **Snaps.** O `PointResolver` tem sete modos (extremidade, meio,
+  interseção, centro, perpendicular, tangente e mais próximo; os quatro
+  primeiros ligados por padrão), o rastreamento polar (exclusivo com o
+  ortogonal) e ignora as camadas invisíveis. Por revisão do desenho, ele
+  guarda a aproximação de cada curva com os meios e os centros de cada
+  pedaço; a cada movimento, uma curva só é examinada se a caixa dela, na
+  tela, chega perto do cursor. O snap no desenho misto de referência fica
+  abaixo de 5 ms (`bench_drafting`).
+- **`DynamicInput`**: as caixas junto ao cursor (x e y, distância e
+  ângulo, um número ou texto), com Tab para travar, e o `accept` que monta
+  a linha da sintaxe da linha de comando. O prefixo `#` marca um ponto
+  absoluto nas duas.
 
 ## 3b. Geração de malha (`mesher`)
 
@@ -367,6 +408,15 @@ relatório. Os erros saem como dados, e o `app` os escreve. O comando `MESH`
 - o `DraftingController` faz o pedido de tamanho;
 - o `LineMeshJob` gera a malha e a cena numa thread de trabalho;
 - o `line_mesh_text` tem os textos, em inglês por ora.
+
+**Curvas (feature 016):** os arcos das polilinhas, os círculos, os arcos, as
+elipses e as splines entram como pedaços curvos. As interseções delas usam
+o `intersect` das curvas (exato nos arcos), cada estirão curvo é dividido
+pelo comprimento ao longo da curva (`divide`), e o nó do meio de um `Line3`
+fica no meio do elemento medido na curva. Uma curva fechada que daria menos
+de três elementos ganha divisões até três, e o relatório lista as
+entidades (`closedCurvesRaised`). As retas seguem o caminho de antes, com
+os mesmos resultados.
 
 Ainda não há progresso nem cancelamento: a geração de 100 mil trechos leva
 0,68 s (0,64 s antes da 015).
@@ -515,7 +565,7 @@ Qt) guarda o que o usuário prepara sobre o desenho e a malha, e monta dele o
   ao `PointResolver` (o `SnapEngine` desta seção); desenha pré-visualização
   elástica e marcadores de snap (grips na feature 017). O `Viewport` tem o modo
   "pedir ponto" e o alvo da seleção (desenho ou malha).
-- **Painel de camadas** e barra de status com alternadores (snap, grade, orto, polar).
+- **Barra de status** com alternadores (SNAP, GRID, ORTHO, POLAR, DYN).
 - **Modelo (feature 010)**:
   - O `ModelController` guarda o `setup::Document` e a malha corrente
     (com a geração e o mapa do `MESH`). Cada edição vai para a pilha de
@@ -626,6 +676,39 @@ Qt) guarda o que o usuário prepara sobre o desenho e a malha, e monta dele o
     (salvar, onde, recuperar) passam pela interface `ProjectPrompts`, que
     os testes respondem. A linha de comando e o arrastar abrem `.femapp` e
     `.femapp.json`.
+- **Entidades do desenho (feature 016)**:
+  - **Comandos.** O menu Draw ganha Circle, Arc, Ellipse, Rectangle,
+    Polygon, Spline e Layers; os pedidos e as opções vêm de `geom` como
+    IDs e são traduzidos no `DraftingController`. O menu Tools tem os sete
+    modos de snap (Object Snap Modes), Polar Tracking (F10) e Dynamic Input
+    (F12); o diálogo Drafting Settings ganha os modos e o incremento polar.
+  - **Tela.** O `DrawingGpu` separa as retas (um buffer por revisão) das
+    curvas (um segundo buffer, aproximadas com o nível de detalhe da vista:
+    a flecha cai pela metade a cada nível, então só um zoom por um fator 2
+    refaz o buffer). Cada linha leva a cor da entidade ou da camada; as
+    camadas bloqueadas saem esmaecidas e as invisíveis ficam de fora. A
+    seleção (`DrawingPicker`) ignora as duas, e os snaps, as invisíveis. O `SelectionOverlay`
+    pinta os marcadores novos (centro, perpendicular, tangente, mais
+    próximo), a linha polar e as caixas da entrada dinâmica.
+  - **Painel de camadas.** O dock `LayerPanel` mostra o `LayerModel`
+    (`QAbstractTableModel`): atual, nome, visível, bloqueada e cor, com New,
+    Delete e Set Current. Cada mudança é um `DrawingEdit` na pilha de
+    desfazer compartilhada; uma recusa (nome repetido, camada com
+    entidades, a camada "0" ou a atual) vai para a barra de status e o
+    console. O comando LAYER mostra e foca o dock.
+  - **Propriedades.** Com entidades selecionadas e nenhum item do modelo, o
+    `PropertyPanel` mostra o tipo, a camada e a cor (editáveis, viram
+    `assignLayer` e `assignColor`) e os dados da forma e o comprimento,
+    somente leitura. Com várias entidades, os campos que diferem ficam
+    vazios.
+  - **Entrada dinâmica.** Com DYN ligado e o foco no viewport, o
+    `DraftingController` manda as teclas à `geom::DynamicInput`: Enter
+    aceita e manda a linha à sessão (e ao histórico da linha de comando),
+    Tab trava a caixa, e Esc limpa as caixas e depois cancela.
+  - **Os outros usuários.** Abrir um projeto restaura as camadas e a atual.
+    A seção desenhada (010) aproxima os arcos das polilinhas com flecha de
+    1e-5 × a diagonal. O relatório do `MESH` lista as curvas fechadas que
+    ganharam elementos.
 - **`MeshRunner`**: mesma mecânica do `AnalysisJob`, para os geradores de malha.
 - Internacionalização com `tr()` + arquivos `.ts`.
 

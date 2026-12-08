@@ -109,15 +109,22 @@ Mouse no viewport:
 | Shift + clique ou arrasto | Retira da seleção |
 | Esc ou clique fora da malha | Limpa a seleção (sem comando ativo) |
 
-Desenho (feature 005), pela linha de comando na parte de baixo da janela ou
-pelos menus Desenho e Modificar. Os comandos ficam em inglês, como no
+Desenho (features 005 e 016), pela linha de comando na parte de baixo da
+janela ou pelos menus Draw e Modify. Os comandos ficam em inglês, como no
 AutoCAD:
 
 | Comando | Atalho | Efeito |
 |---------|--------|--------|
 | `POINT` | `PO` | Pontos |
 | `LINE` | `L` | Linhas; opções `U` (desfazer o último trecho) e `C` (fechar) |
-| `PLINE` | `PL` | Uma polilinha; opções `U` e `C` |
+| `PLINE` | `PL` | Uma polilinha; opções `U`, `C` e `A` (trechos em arco; `L` volta às retas, `S` dá o segundo ponto do arco) |
+| `CIRCLE` | `C` | Círculo pelo centro e o raio (`D`: diâmetro), ou `3P` e `2P` |
+| `ARC` | `A` | Arco por três pontos, ou com `C` (centro), `E` (fim), `A` (ângulo), `L` (corda), `D` (direção) e `R` (raio) |
+| `ELLIPSE` | `EL` | Elipse pelas pontas de um eixo e a metade do outro; `C` começa pelo centro e `A` faz um arco de elipse |
+| `RECTANG` | `REC` | Retângulo por dois cantos (uma polilinha fechada) |
+| `POLYGON` | `POL` | Polígono regular de 3 a 1024 lados, inscrito (`I`) ou circunscrito (`C`), ou pelo lado (`E`) |
+| `SPLINE` | `SPL` | Spline por pontos de passagem ou de controle (`M`), com o grau (`D`), `U` e `C`; Enter encerra |
+| `LAYER` | `LA` | Mostra o painel de camadas |
 | `MOVE` | `M` | Move os objetos selecionados (ponto base e segundo ponto) |
 | `COPY` | `CO` | Copia, quantas vezes quiser, até Enter |
 | `ERASE` | `E` ou Delete | Apaga os objetos selecionados |
@@ -126,19 +133,41 @@ AutoCAD:
 
 Pontos digitados: `x,y` ou `x,y,z` (absoluto), `@dx,dy[,dz]` (relativo ao
 último ponto), `d<ângulo` e `@d<ângulo` (polar, ângulo em graus a partir de
-+X), ou só uma distância, na direção do cursor. Decimal com ponto. Enter ou
-Espaço repetem o último comando; Esc ou o botão direito cancelam; Tab
-completa o nome; as setas percorrem o histórico. F3 liga o snap a objetos
-(extremidade, meio, interseção), F9 o encaixe na grade (passo em Ferramentas
-▸ Configurações de desenho) e F8 o modo ortogonal. O mouse marca pontos no
-plano Z = 0. Editar ▸ Alvo da seleção escolhe se a seleção sem comando pega o
-desenho ou a malha.
++X), ou só uma distância, na direção do cursor; `#x,y` é absoluto mesmo
+com um ponto anterior. Decimal com ponto. Enter ou Espaço repetem o último
+comando; Esc ou o botão direito cancelam; Tab completa o nome; as setas
+percorrem o histórico.
+
+Teclas do desenho (menu Tools e botões na barra de status):
+
+| Tecla | Efeito |
+|-------|--------|
+| F3 | Snap a objetos; os modos ficam em Tools ▸ Object Snap Modes: extremidade, meio, interseção e centro ligados, perpendicular, tangente e mais próximo desligados |
+| F8 | Modo ortogonal (desliga o polar) |
+| F9 | Encaixe na grade |
+| F10 | Rastreamento polar, nos múltiplos do incremento (desliga o ortogonal) |
+| F12 | Entrada dinâmica: caixas junto ao cursor; Tab trava o valor e passa à próxima caixa, Enter aceita, Esc limpa e depois cancela |
+
+O passo da grade, a abertura do snap, os modos e o incremento polar ficam em
+Tools ▸ Drafting Settings. No macOS, F10 e F12 podem pedir a tecla Fn. O
+mouse marca pontos no plano Z = 0. Editar ▸ Alvo da seleção escolhe se a
+seleção sem comando pega o desenho ou a malha.
+
+O painel Layers (comando `LAYER` ou Draw ▸ Layers) cria, apaga e torna
+atual uma camada, e muda o nome, a cor e se ela está visível ou bloqueada;
+tudo isso se desfaz com Ctrl+Z. As entidades novas vão para a camada atual.
+As camadas bloqueadas aparecem esmaecidas e ficam fora da seleção; as
+invisíveis somem da tela e dos snaps. Com entidades selecionadas, o painel
+de propriedades mostra o tipo, a forma e o comprimento, e muda a camada e a
+cor delas.
 
 O `MESH` pede o tamanho dos elementos (Enter: um elemento por trecho, o que
 basta para as vigas exatas) e gera a malha do desenho inteiro fora da thread
-da interface. As linhas e polilinhas viram barras, os pontos viram nós, e os
+da interface. As linhas, polilinhas e curvas viram barras, os pontos viram nós, e os
 nós coincidentes se fundem. As linhas se dividem onde outra termina no meio
-delas (nó em T), onde se cruzam e onde há um ponto sobre elas. Linhas
+delas (nó em T), onde se cruzam e onde há um ponto sobre elas. Os arcos,
+círculos, elipses e splines são divididos ao longo da curva, e uma curva
+fechada fica com pelo menos três elementos. Linhas
 sobrepostas são recusadas. A malha aparece com o desenho, o relatório vai
 para a linha de comando, e uma edição depois da malha avisa que ela ficou
 desatualizada. Cada entidade vira um grupo da malha chamado `entity <id>`.
