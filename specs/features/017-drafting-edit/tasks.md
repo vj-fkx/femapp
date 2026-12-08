@@ -1,0 +1,379 @@
+# Tarefas — 017 drafting-edit
+
+Status: aprovado
+Design: [design.md](design.md) · Requisitos: [requirements.md](requirements.md)
+
+Regras:
+- Uma tarefa = uma mudança pequena, compilável e testável.
+- Testes vêm antes ou junto da implementação que verificam.
+- `[P]` marca tarefas que podem ser feitas em paralelo com a anterior.
+- `[M]` marca roteiros manuais na interface.
+- Marque `[x]` somente com build e testes passando.
+- Os IDs abaixo omitem o prefixo: `01` significa `REQ-017-01`; `N01`
+  significa `NFR-017-01`.
+- Em toda tarefa, as suítes da 001 a 016 continuam passando sem mudar o que
+  verificam, inclusive os testes de comandos da 005 e da 016 e as
+  impressões digitais da malha.
+- Antes de cada push: o g++ 13 com `-Wall -Wextra -Wpedantic -Werror -O2` e o
+  clang-tidy nos arquivos alterados.
+- As tolerâncias são as do design §8: exatas a 1e-12 relativo (1e-9 × a
+  diagonal com o desenho transladado para 1e6 e escalado); o offset
+  aproximado a 1e-6 × a diagonal da curva.
+
+## Fase 1 — Base
+
+- [ ] **T01** A linhagem no `DrawingEdit` (design §4.1, ADR 0015):
+  - `Derivation` (Piece, Joined, Bridge) e `DrawingEdit::derived`;
+  - `append` concatena as linhagens; `apply` e `revert` as ignoram;
+  - `empty()` continua olhando só as entidades e as camadas, porque uma
+    linhagem sempre acompanha entidades acrescentadas ou retiradas.
+
+  Arquivos: `src/geom/include/fem/geom/drawing.hpp`, `src/geom/drawing.cpp`,
+  `tests/unit/geom/test_drawing.cpp`.
+  Cobre: 29, 30, 31.
+- [ ] **T02** As entradas novas da sessão (design §4.3):
+  - `Ray`, `InputKind::Pick` e `InputKind::Ray`;
+  - `CommandSession::feedPick` e `feedRay`, e na `DraftCommand` as
+    versões padrão que recusam (`InvalidInput`), como `feedNumber`;
+  - o `EditDefaults` da sessão (a distância do offset, o raio, as
+    distâncias do chanfro, as do RECTANG e os números da matriz).
+
+  Testes: um pick ou um raio fora de um pedido que os aceita dá
+  `InvalidInput` e não muda o comando.
+  Arquivos: `commands.hpp`, `commands.cpp`, `detail/draft_command.hpp`,
+  `command_input.hpp`, `tests/unit/geom/test_draw_commands.cpp`.
+  Cobre: 14, 15 (a base).
+
+## Fase 2 — A geometria da edição (`modify.hpp`)
+
+- [ ] **T03** `Similarity` e `transformed` (design §5.1):
+  - `rotationZ`, `scaling`, `mirror` (a recusa da linha vertical ou nula);
+  - cada forma: pontos, normais, raios, eixos; no espelho, as pontas do
+    arco trocadas, os bulges com o sinal trocado, os parâmetros da elipse
+    negados;
+  - teste: cada forma girada, escalada e espelhada tem os pontos da curva
+    (200 parâmetros) sobre a imagem dos da original, e o mesmo tipo;
+    também transladada para 1e6.
+
+  Arquivos: `src/geom/include/fem/geom/modify.hpp`, `src/geom/transform.cpp`,
+  `tests/unit/geom/test_transform.cpp`.
+  Cobre: 05, 09, N01.
+- [ ] **T04** A inserção de nós da NURBS (design §5.2):
+  - Boehm em coordenadas homogêneas, até a multiplicidade p;
+  - a periódica fechada convertida em aberta presa;
+  - teste: os pontos da curva iguais aos da original em 200 parâmetros,
+    também racional (o círculo de pesos √2/2) e periódica.
+
+  Arquivos: `src/geom/nurbs_curve.cpp`, `src/geom/curve.hpp` (se o detalhe
+  precisar), `tests/unit/geom/test_nurbs_curve.cpp`.
+  Cobre: 17.
+- [ ] **T05** `pieceOf` de cada forma (design §5.2):
+  - linha, arco, círculo (vira arco), elipse, polilinha (o bulge do trecho
+    cortado; a fechada aberta a partir de a), spline (sem os pontos de
+    passagem);
+  - na fechada, b < a passa pela emenda;
+  - teste: a peça coincide com `curveOf(entity)` em [a, b] (pontos densos)
+    e tem o tipo esperado.
+
+  Arquivos: `src/geom/entity_piece.cpp`, `tests/unit/geom/test_entity_piece.cpp`.
+  Cobre: 17, 29.
+- [ ] **T06** `pickParameter` (design §5.4): o ponto da curva mais próximo
+  de um raio, pelos trechos da aproximação e Newton. Teste: raios de vistas
+  ortográficas e em perspectiva sobre cada forma, contra o mínimo por busca
+  densa.
+
+  Arquivos: `src/geom/trim_extend.cpp`, `tests/unit/geom/test_trim_extend.cpp`.
+  Cobre: 14, 15.
+- [ ] **T07** `EdgeSet` e `trimAt` (design §5.4):
+  - o `BoxTree` das arestas, a lista ao lado para as mudanças e o refazer
+    acima de 1024;
+  - os cortes reais em 3D, a sobreposição nas duas pontas, a fusão a
+    menos de tol;
+  - aberta: uma ou duas peças; fechada: dois cortes ou `OneCutOnClosed`;
+    sem corte, `NoCut`;
+  - testes: cortes de cada forma com cada forma, a divisão em duas, a
+    fechada aberta, as curvas que só se cruzam na vista não cortam.
+
+  Arquivos: `src/geom/trim_extend.cpp`, `tests/unit/geom/test_trim_extend.cpp`.
+  Cobre: 14, 16, 17, 18.
+- [ ] **T08** `extendAt` (design §5.4): linha, arco, arco de elipse e o
+  trecho da ponta da polilinha (reto e em arco); o limite da reta pela
+  caixa; `NoBoundary` e `NotExtendable`. Testes contra os pontos exatos.
+
+  Arquivos: `src/geom/trim_extend.cpp`, `tests/unit/geom/test_trim_extend.cpp`.
+  Cobre: 15, 16, 18.
+- [ ] **T09** `fenceCrossings` (design §5.4): a superfície entre dois raios,
+  paralelogramo na ortográfica e triângulo na perspectiva; as entidades
+  cruzadas com o parâmetro, em ordem de desenho. Testes nas duas vistas.
+
+  Arquivos: `src/geom/trim_extend.cpp`, `tests/unit/geom/test_trim_extend.cpp`.
+  Cobre: 14, 15.
+- [ ] **T10** O offset exato de linhas, arcos e círculos (design §5.3): o
+  plano da linha com o lado, r ± d, `OnTheCurve`, `Vanishes`,
+  `ZeroDistance`, e `offsetThrough`. Testes contra a geometria exata, com a
+  linha em 3D.
+
+  Arquivos: `src/geom/offset.cpp`, `tests/unit/geom/test_offset.cpp`.
+  Cobre: 10, 11, 13, N01.
+- [ ] **T11** O offset de polilinhas (design §5.3):
+  1. o plano (normal, melhor plano, `NotPlanar`);
+  2. o offset bruto, os cantos estendidos ou ligados por arco;
+  3. a limpeza pelas autointerseções e pela distância à original;
+  4. o encadeamento em uma ou mais polilinhas.
+
+  Testes: cantos convexos e côncavos, com arcos, trechos que somem, a
+  fechada côncava que se divide em duas, e uma bateria de 200 polilinhas
+  aleatórias (semente fixa) em que cada ponto do resultado fica a d da
+  original.
+  Arquivos: `src/geom/offset.cpp`, `tests/unit/geom/test_offset.cpp`.
+  Cobre: 11, 13, N01.
+- [ ] **T12** O offset aproximado de elipses e splines (design §5.3): a
+  normal no plano, a amostragem que dobra até a tolerância, a spline por
+  pontos de passagem (fechada se a curva for), a recusa no raio de
+  curvatura e no limite de 2¹⁴ amostras. Testes contra a paralela exata
+  densa, também uma elipse fina.
+
+  Arquivos: `src/geom/offset.cpp`, `tests/unit/geom/test_offset.cpp`.
+  Cobre: 12, 13, N02.
+- [ ] **T13** Concordância e chanfro entre duas entidades (design §5.5):
+  - o plano comum (`NotCoplanar`), as paralelas (`Parallel`);
+  - linha com linha pelos quadrantes dos cliques; com arcos pelas
+    paralelas a r; raio 0 até o canto; o chanfro por distâncias e por
+    ângulo; `TooLarge`; elipses e splines dão `NotSupported`;
+  - a ponta da polilinha como uma das entidades (o trecho do meio dá
+    `NotAdjacent`).
+
+  Testes: a tangência (|distância do centro − r| ≤ tol), os quatro
+  quadrantes, os ângulos agudos e obtusos, as recusas.
+  Arquivos: `src/geom/fillet_chamfer.cpp`, `tests/unit/geom/test_fillet_chamfer.cpp`.
+  Cobre: 19, 20, 22, N01.
+- [ ] **T14** Os cantos dentro da polilinha (design §5.5): `filletInside`,
+  `filletAll` e `chamferAll`, com a contagem dos curtos, e os cantos do
+  RECTANG (recusado se algum não couber). Testes: o bulge do arco
+  inserido, os trechos vizinhos, `NotAdjacent`, o retângulo com cantos.
+
+  Arquivos: `src/geom/fillet_chamfer.cpp`, `tests/unit/geom/test_fillet_chamfer.cpp`.
+  Cobre: 19, 20, 21, 23.
+- [ ] **T15** [P] As colocações das matrizes (design §5.6): retangular com
+  níveis e polar com e sem Rotate (o ponto de referência da seleção), Δ
+  para 360° e para os outros ângulos. Testes contra as posições exatas.
+
+  Arquivos: `src/geom/array_join.cpp`, `tests/unit/geom/test_array_join.cpp`.
+  Cobre: 24, 25.
+- [ ] **T16** [P] `exploded` e `joined` (design §5.6):
+  - a polilinha em linhas e arcos (a soma dos comprimentos igual);
+  - a cadeia pelas pontas, os ramos pela ordem da seleção, a linha, o
+    arco, o círculo, a polilinha aberta, fechada e 3D, o plano com arcos,
+    `leftOut`.
+
+  Arquivos: `src/geom/array_join.cpp`, `tests/unit/geom/test_array_join.cpp`.
+  Cobre: 26, 27, 28.
+- [ ] **T17** `gripsOf` e `stretchGrip` (design §5.7): os grips de cada
+  forma e o esticar de cada um (o arco pelo ponto do meio, o raio pelo
+  quadrante, os eixos da elipse com a troca acima de 1, a spline por
+  ponto de passagem e de controle); as recusas mantêm a entidade.
+
+  Arquivos: `src/geom/grips.cpp`, `tests/unit/geom/test_grips.cpp`.
+  Cobre: 34.
+
+## Fase 3 — Os comandos
+
+Cada comando entra com o nome e o atalho em `command_input.cpp`, os
+pedidos, as opções e as mensagens nos enums (design §4.3), a
+pré-visualização e os testes de sequência em
+`tests/unit/geom/test_modify_commands.cpp`: as opções, Enter, Esc, um passo
+de desfazer com os IDs restaurados, as camadas bloqueadas de fora
+(`LockedSkipped`), a camada das entidades novas e a linhagem.
+
+- [ ] **T18** ROTATE, SCALE e MIRROR (design §5.1):
+  - Reference e Copy; o número ou o ponto nos pedidos de ângulo, fator e
+    comprimento;
+  - o MIRROR com Yes no lugar (os mesmos IDs) e com No como cópias.
+
+  Arquivos: `src/geom/modify_commands.cpp`, `commands.hpp`,
+  `command_input.cpp`, `tests/unit/geom/test_modify_commands.cpp`,
+  `tests/unit/geom/test_command_input.cpp`.
+  Cobre: 01, 02, 03, 04, 05, 06, 07, 08, 40.
+- [ ] **T19** OFFSET (design §5.3): a distância repetida (`EditDefaults`),
+  Through, Erase (a primeira peça com o ID, as outras com Piece), o pick e
+  o lado, a pré-visualização com o cursor como lado, as recusas mantendo o
+  pedido.
+
+  Arquivos: `src/geom/offset_commands.cpp`, `tests/unit/geom/test_modify_commands.cpp`.
+  Cobre: 02, 03, 10, 13.
+- [ ] **T20** TRIM e EXTEND (design §5.4): as arestas (Enter: todas as
+  visíveis, com as bloqueadas), o pick, Fence com os dois raios, Undo
+  dentro do comando, os avisos, as peças com Piece; o comando inteiro como
+  um passo.
+
+  Arquivos: `src/geom/trim_commands.cpp`, `tests/unit/geom/test_modify_commands.cpp`.
+  Cobre: 01, 14, 15, 17, 18.
+- [ ] **T21** FILLET, CHAMFER e o RECTANG com cantos (design §5.5): Radius,
+  Distance, Angle e Polyline; os dois picks; a ponte na camada da primeira
+  com Bridge; os cantos curtos contados; Fillet e Chamfer no primeiro
+  canto do RECTANG.
+
+  Arquivos: `src/geom/offset_commands.cpp`, `src/geom/draw_commands.cpp`,
+  `tests/unit/geom/test_modify_commands.cpp`, `tests/unit/geom/test_draw_commands.cpp`.
+  Cobre: 02, 19, 20, 21, 22, 23.
+- [ ] **T22** ARRAYRECT e ARRAYPOLAR (design §5.6): os pedidos com os
+  valores repetidos, a célula por dois pontos, os padrões, a
+  pré-visualização limitada a 2 000 entidades, `TooManyCopies`, as cópias
+  na camada da original e sem linhagem.
+
+  Arquivos: `src/geom/modify_commands.cpp`, `tests/unit/geom/test_modify_commands.cpp`.
+  Cobre: 02, 03, 24, 25.
+- [ ] **T23** EXPLODE e JOIN (design §5.6): as polilinhas explodidas com a
+  primeira peça no ID e Piece nas outras; o JOIN com o ID da primeira
+  escolhida, Joined, e as mensagens das que ficaram de fora.
+
+  Arquivos: `src/geom/modify_commands.cpp`, `tests/unit/geom/test_modify_commands.cpp`.
+  Cobre: 26, 27, 28, 29, 30.
+- [ ] **T24** Os grips na sessão (design §5.7): `startGrip`, `gripActive`,
+  o `GripCommand` com os cinco modos por Espaço ou Enter, os grips
+  coincidentes esticados juntos, Copy, Base point, Esc sem mudar nada, um
+  passo por edição.
+
+  Arquivos: `src/geom/grip_command.cpp`, `commands.cpp`,
+  `tests/unit/geom/test_grips.cpp`.
+  Cobre: 33, 34, 35, 36, 37.
+
+## Fase 4 — Os alvos do modelo
+
+- [ ] **T25** `setup::followEntities` (design §5.8): Piece, Joined e Bridge
+  sobre itens de cada tipo, a ordem dos IDs, os avisos (`lostAssignments`,
+  `endDetails`), e o `apply` e o `revert` da `DocumentEdit` que voltam o
+  documento.
+
+  Arquivos: `src/setup/include/fem/setup/follow_entities.hpp`,
+  `src/setup/follow_entities.cpp`, `tests/unit/setup/test_follow_entities.cpp`.
+  Cobre: 29, 30, 31, 32.
+
+## Fase 5 — `render` e `app`
+
+- [ ] **T26** O viewport (design §4.5):
+  - `MouseMode::PickEntity`, com `entityPicked(id, ray)`, e `rayAt(pixel)`;
+  - `markersOf` pelos `gripsOf`, o grip quente cheio;
+  - sem comando, `gripClicked(point)` a menos da abertura de um grip de
+    uma entidade editável selecionada.
+
+  Testes do `render`: o raio de um pixel nas duas projeções, o pick com o
+  raio, o clique num grip e fora dele.
+  Arquivos: `src/render/viewport.*`, `src/render/selection_overlay.cpp`,
+  `src/render/drawing_detail.*`, `tests/unit/render/…`.
+  Cobre: 14, 33.
+- [ ] **T27** Os comandos no `app`:
+  - o menu Modify com Rotate, Mirror, Scale, Offset, Trim, Extend, Fillet,
+    Chamfer, Array (Rectangular, Polar), Explode e Join;
+  - os textos dos pedidos, opções e mensagens novos por `tr()`;
+  - o `DraftingController` com o pick, o raio da cerca e os grips (Espaço e
+    Enter vão à sessão durante um grip).
+
+  Testes do `app`: cada ação do menu começa o comando; os textos de todos
+  os IDs novos existem.
+  Arquivos: `src/app/drafting_controller.*`, `src/app/main_window.cpp`,
+  `tests/unit/app/…`.
+  Cobre: 33, 40.
+- [ ] **T28** O passo composto e os avisos (design §4.5, §5.8):
+  - `setFollowTargets` ligado ao `ModelController::followEntities`;
+  - o `DrawingUndoCommand` pai com o filho do documento quando há
+    linhagem;
+  - o relatório na linha de comando e no console.
+
+  Teste (`test_drafting_edit.cpp`, a AC-6): o pórtico com seção, apoio e
+  carga numa barra; TRIM no meio, EXPLODE e JOIN pela sessão; as
+  atribuições nas peças; desfazer e refazer três vezes voltam o desenho e o
+  documento; a análise das peças igual à da barra inteira; o projeto salvo
+  depois das edições continua na versão 2.
+  Arquivos: `src/app/drawing_undo_command.hpp`, `src/app/drafting_controller.*`,
+  `src/app/model_controller.*`, `src/app/main_window.cpp`,
+  `tests/unit/app/test_drafting_edit.cpp`.
+  Cobre: 29, 30, 31, 32, 37, 39.
+
+## Fase 6 — Medidas, roteiro e documentação
+
+- [ ] **T29** Os benchmarks em Release, o melhor de três:
+  - `bench_drafting`: o clique do TRIM e do EXTEND com todas as arestas nos
+    100 mil trechos (o `EdgeSet` montado fora da medida e também dentro);
+    a matriz 100 × 100 de um vão de 10 entidades, com o `apply`;
+  - o snap de antes (NFR-016-01) sem piora;
+  - os números registrados aqui.
+
+  Arquivos: `tests/perf/bench_drafting.cpp`.
+  Cobre: N03, N04.
+- [ ] **T30** [M] Roteiro manual (AC-8):
+  - editar um pórtico com todos os comandos novos pelo mouse, pela linha
+    de comando e pela entrada dinâmica;
+  - TRIM e EXTEND num pórtico 3D, com a cerca;
+  - os grips nos cinco modos, com Copy, e os nós ligados que seguem
+    juntos;
+  - as camadas bloqueadas intocadas;
+  - malhar e analisar depois das edições, e os avisos das atribuições.
+
+  Cobre: 01 a 40.
+- [ ] **T31** A documentação:
+  - `architecture.md`: §3a com a edição, os grips e a linhagem; §3c com o
+    `followEntities`; §5 com o menu Modify, o pick e o passo composto;
+  - o README com os comandos novos e os grips.
+
+  Arquivos: `specs/architecture.md`, `README.md`.
+
+## Fase 9 — Fechamento
+
+- [ ] **T90** Build e testes verdes nos presets das três plataformas (CI)
+- [ ] **T91** `clang-format` e `clang-tidy` sem pendências; `core`, `geom`,
+  `mesher`, `setup` e `io` sem headers do Qt (`check_no_qt_includes`) e
+  `geom` sem OCCT nos headers (`check_no_occt_in_public_headers`). Cobre: 38.
+- [ ] **T92** Conferir todos os critérios de aceite de `requirements.md`,
+  com a cobertura de `geom` ≥ 80% no CI. Cobre: N05.
+- [ ] **T93** Atualizar `specs/roadmap.md` (status) e documentação afetada
+
+## Matriz de rastreabilidade
+
+| Requisito | Tarefas | Testes |
+|-----------|---------|--------|
+| REQ-017-01 | T18, T20 | `test_modify_commands.cpp`; T30 |
+| REQ-017-02 | T18, T19, T21, T22 | `test_modify_commands.cpp` |
+| REQ-017-03 | T18, T19, T22 | `test_modify_commands.cpp` (pré-visualização); T30 |
+| REQ-017-04 | T18 | `test_modify_commands.cpp` |
+| REQ-017-05 | T03, T18 | `test_transform.cpp`, `test_modify_commands.cpp` |
+| REQ-017-06 | T18 | `test_modify_commands.cpp` |
+| REQ-017-07 | T18 | `test_modify_commands.cpp` |
+| REQ-017-08 | T18 | `test_modify_commands.cpp` |
+| REQ-017-09 | T03 | `test_transform.cpp` |
+| REQ-017-10 | T10, T19 | `test_offset.cpp`, `test_modify_commands.cpp` |
+| REQ-017-11 | T10, T11 | `test_offset.cpp` |
+| REQ-017-12 | T12 | `test_offset.cpp` |
+| REQ-017-13 | T10, T11, T12, T19 | `test_offset.cpp`, `test_modify_commands.cpp` |
+| REQ-017-14 | T02, T06, T07, T09, T20, T26 | `test_trim_extend.cpp`, `test_modify_commands.cpp`, testes do `render` |
+| REQ-017-15 | T02, T06, T08, T09, T20 | `test_trim_extend.cpp`, `test_modify_commands.cpp` |
+| REQ-017-16 | T07, T08 | `test_trim_extend.cpp` |
+| REQ-017-17 | T04, T05, T07, T20 | `test_nurbs_curve.cpp`, `test_entity_piece.cpp`, `test_trim_extend.cpp` |
+| REQ-017-18 | T07, T08, T20 | `test_trim_extend.cpp`, `test_modify_commands.cpp` |
+| REQ-017-19 | T13, T14, T21 | `test_fillet_chamfer.cpp`, `test_modify_commands.cpp` |
+| REQ-017-20 | T13, T14, T21 | idem |
+| REQ-017-21 | T14, T21 | idem |
+| REQ-017-22 | T13, T21 | idem |
+| REQ-017-23 | T14, T21 | `test_fillet_chamfer.cpp`, `test_draw_commands.cpp` |
+| REQ-017-24 | T15, T22 | `test_array_join.cpp`, `test_modify_commands.cpp` |
+| REQ-017-25 | T15, T22 | idem |
+| REQ-017-26 | T16, T23 | idem |
+| REQ-017-27 | T16, T23 | idem |
+| REQ-017-28 | T16, T23 | idem |
+| REQ-017-29 | T01, T05, T23, T25, T28 | `test_drawing.cpp`, `test_entity_piece.cpp`, `test_follow_entities.cpp`, `test_drafting_edit.cpp` |
+| REQ-017-30 | T01, T23, T25, T28 | `test_follow_entities.cpp`, `test_drafting_edit.cpp` |
+| REQ-017-31 | T01, T25, T28 | idem |
+| REQ-017-32 | T25, T28 | `test_follow_entities.cpp`, `test_drafting_edit.cpp` |
+| REQ-017-33 | T24, T26, T27 | `test_grips.cpp`, testes do `render` e do `app`; T30 |
+| REQ-017-34 | T17, T24 | `test_grips.cpp` |
+| REQ-017-35 | T24 | `test_grips.cpp` |
+| REQ-017-36 | T24 | `test_grips.cpp` |
+| REQ-017-37 | T24, T28 | `test_grips.cpp`, `test_drafting_edit.cpp` |
+| REQ-017-38 | T91 | `check_no_qt_includes`, `check_no_occt_in_public_headers` |
+| REQ-017-39 | T28 | `test_drafting_edit.cpp` |
+| REQ-017-40 | T18, T27 | `test_command_input.cpp`, testes do `app` |
+| NFR-017-01 | T03, T10, T11, T13 | `test_transform.cpp`, `test_offset.cpp`, `test_fillet_chamfer.cpp` |
+| NFR-017-02 | T12 | `test_offset.cpp` |
+| NFR-017-03 | T29 | `bench_drafting` |
+| NFR-017-04 | T29 | `bench_drafting` |
+| NFR-017-05 | T92 | cobertura no CI |
