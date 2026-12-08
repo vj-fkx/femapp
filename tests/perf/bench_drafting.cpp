@@ -3,6 +3,9 @@
 //
 // Usage: bench_drafting [segments] [--mixed]   (default 100000)
 //   --mixed: a quarter of the entities are circles and arcs (NFR-016-01).
+// The moves are measured twice: with the default snaps and no previous
+// point (NFR-005-01, as before), and with every snap on and a previous point,
+// so that perpendicular and tangent are searched too (NFR-016-01).
 
 #include "mixed_drawing.hpp"
 
@@ -18,6 +21,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 
 namespace {
 
@@ -80,20 +84,31 @@ int run(int argc, char** argv)
     (void)resolver.resolve(drawing, topView(500.0, 500.0), settings, std::nullopt);
     const double first = std::chrono::duration<double>(Clock::now() - start).count();
 
-    int snapped = 0;
-    start = Clock::now();
-    for (int i = 0; i < kMoves; ++i) {
-        const double t = static_cast<double>(i) / kMoves;
-        const auto point = resolver.resolve(drawing, topView(200.0 + 600.0 * t, 300.0 + 400.0 * t),
-                                            settings, std::nullopt);
-        snapped += point && point->snap ? 1 : 0;
-    }
-    const double each = std::chrono::duration<double>(Clock::now() - start).count() / kMoves;
+    // The time per move along a diagonal of the drawing, and how many moves
+    // snapped.
+    const auto moves = [&](const fem::geom::DraftingSettings& with,
+                           const std::optional<Vec3>& last) {
+        int snapped = 0;
+        const auto begin = Clock::now();
+        for (int i = 0; i < kMoves; ++i) {
+            const double t = static_cast<double>(i) / kMoves;
+            const auto point = resolver.resolve(
+                drawing, topView(200.0 + 600.0 * t, 300.0 + 400.0 * t), with, last);
+            snapped += point && point->snap ? 1 : 0;
+        }
+        return std::pair{std::chrono::duration<double>(Clock::now() - begin).count() / kMoves,
+                         snapped};
+    };
+    const auto [each, snapped] = moves(settings, std::nullopt);
+    fem::geom::DraftingSettings everything;
+    everything.modes.fill(true);
+    const auto [eachAll, snappedAll] = moves(everything, Vec3(0.5 * kSize, 0.4 * kSize, 0.0));
 
     std::printf("%d %s\n  first resolve (builds the cache) %.2f ms\n"
-                "  resolve per mouse move %.2f ms (%d of %d moves snapped)\n",
+                "  resolve per mouse move %.2f ms (%d of %d moves snapped)\n"
+                "  every snap, from a previous point: %.2f ms (%d of %d moves snapped)\n",
                 segments, mixed ? "entities (mixed)" : "segments", first * 1e3, each * 1e3, snapped,
-                kMoves);
+                kMoves, eachAll * 1e3, snappedAll, kMoves);
     return EXIT_SUCCESS;
 }
 

@@ -6,6 +6,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <Eigen/Geometry>
 #include <array>
 #include <cmath>
 #include <numbers>
@@ -493,6 +494,47 @@ TEST_CASE("the curves far from the cursor do not hide the snaps", "[geom][snap]"
     }
     // Between the curves, nothing.
     CHECK_FALSE(snapAt(drawing, 1.25, 1.25).has_value());
+}
+
+TEST_CASE("the curves far from the cursor in a turned orthographic view", "[geom][snap]")
+{
+    // NFR-016-01: an orthographic view that is not from above (turned about
+    // x, then about z), where the box of each curve goes to the screen in
+    // one step. Arcs standing in vertical planes, in a row.
+    const Eigen::Matrix3d turn =
+        (Eigen::AngleAxisd(0.6, Vec3::UnitX()) * Eigen::AngleAxisd(-0.4, Vec3::UnitZ()))
+            .toRotationMatrix();
+    ScreenView base = topView(0, 0);
+    Eigen::Matrix4d rotate = Eigen::Matrix4d::Identity();
+    rotate.topLeftCorner<3, 3>() = turn;
+    base.viewProjection = base.viewProjection * rotate;
+    base.rayDirection = turn.transpose() * -Vec3::UnitZ();
+    // The view with the cursor over the world point p.
+    const auto viewAt = [&](const Vec3& p) {
+        ScreenView view = base;
+        const Eigen::Vector4d clip = view.viewProjection * Eigen::Vector4d(p.x(), p.y(), p.z(), 1);
+        view.cursor = {(clip.x() + 1.0) * 0.5 * kWidth, (1.0 - clip.y()) * 0.5 * kHeight};
+        view.rayOrigin = p - 100.0 * view.rayDirection;
+        return view;
+    };
+    Drawing drawing;
+    std::vector<EntityShape> shapes;
+    for (int i = -3; i <= 3; ++i) {
+        shapes.emplace_back(ArcEntity{.center = Vec3(2.5 * i, 0, 1),
+                                      .radius = 1.0,
+                                      .normal = Vec3::UnitY(),
+                                      .startAngle = 0.0,
+                                      .endAngle = kPi});
+    }
+    addShapes(drawing, shapes);
+    for (const Entity& entity : drawing.entities()) {
+        for (const Vec3& end : fem::geom::verticesOf(entity)) {
+            INFO("end at " << end.transpose());
+            const auto p = resolved(drawing, viewAt(end));
+            CHECK(p.snap == SnapMode::Endpoint);
+            CHECK(near(p.point, end, 1e-12));
+        }
+    }
 }
 
 // T24 (REQ-016-16, 17): the center and nearest snaps.

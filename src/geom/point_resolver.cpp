@@ -18,6 +18,8 @@ namespace {
 using Vec2 = Eigen::Vector2d;
 
 constexpr double kTiny = 1e-12;
+// No midpoint or center for a piece.
+constexpr std::uint32_t kNoIndex = std::numeric_limits<std::uint32_t>::max();
 
 // Pixel of a world point, or std::nullopt behind a perspective camera.
 std::optional<Vec2> project(const ScreenView& view, const Vec3& p)
@@ -104,9 +106,28 @@ std::vector<Vec3> tangentPoints(const ArcCurve& arc, const Vec3& from, double to
 
 // NFR-016-01: whether a box can come within `aperture` pixels of the cursor.
 // The projections of its corners bound its own, when they are all in front
-// of the eye; otherwise there is no bound, and the answer is yes.
+// of the eye; otherwise there is no bound, and the answer is yes. An affine
+// projection gives the same bound in one step.
 bool mayReach(const ScreenView& view, const Box& box, double aperture)
 {
+    const Eigen::Matrix4d& m = view.viewProjection;
+    const double w = m(3, 3);
+    if (m.row(3).head<3>().isZero(0.0) && w > kTiny) {
+        // An affine projection (orthographic): the box on the screen is the
+        // projection of its center, give or take the projection of its
+        // half-size through the absolute values of the matrix, in one step
+        // instead of eight corners (NFR-016-01).
+        const Vec3 center = 0.5 * (box.min + box.max);
+        const Vec3 half = 0.5 * (box.max - box.min);
+        const Eigen::Matrix<double, 2, 3> linear = m.topLeftCorner<2, 3>();
+        const Vec2 mid = (linear * center + m.topRightCorner<2, 1>()) / w;
+        const Vec2 reach = (linear.cwiseAbs() * half) / w;
+        const Vec2 pixel((mid.x() + 1.0) * 0.5 * view.width, (1.0 - mid.y()) * 0.5 * view.height);
+        const Vec2 extent(reach.x() * 0.5 * view.width + aperture,
+                          reach.y() * 0.5 * view.height + aperture);
+        return std::abs(view.cursor.x() - pixel.x()) <= extent.x() &&
+               std::abs(view.cursor.y() - pixel.y()) <= extent.y();
+    }
     Vec2 low = Vec2::Constant(std::numeric_limits<double>::infinity());
     Vec2 high = -low;
     for (int k = 0; k < 8; ++k) {
@@ -167,6 +188,8 @@ void PointResolver::refresh(const Drawing& drawing) const
     m_centers.clear();
     m_curves.clear();
     m_segmentCurve.clear();
+    m_pieceMidpoint.clear();
+    m_pieceCenter.clear();
     for (const Entity& entity : drawing.entities()) {
         // REQ-016-25: no snaps on a hidden layer (a locked one keeps them).
         if (!drawing.visible(entity)) {
@@ -185,6 +208,9 @@ void PointResolver::refresh(const Drawing& drawing) const
         addCurve(curveOf(entity), segments, base, centersOf(entity));
     }
     m_tolerance = drawing.tolerance();
+    m_near.assign(m_segments.size(), 0);
+    m_lastNear.clear();
+    m_centerUnder.assign(m_centers.size(), 0);
 }
 
 void PointResolver::addCurve(std::unique_ptr<Curve> owned, const std::vector<Segment>& segments,
@@ -212,6 +238,13 @@ void PointResolver::addCurve(std::unique_ptr<Curve> owned, const std::vector<Seg
         m_segments.push_back({base + k, base + (k + 1) % count});
         m_segmentCurve.push_back(index);
     }
+    m_pieceMidpoint.resize(m_segments.size(), kNoIndex);
+    m_pieceCenter.resize(m_segments.size(), kNoIndex);
+    // The pieces [first, end) belong to the midpoint or center `i`.
+    const auto mark = [](std::vector<std::uint32_t>& of, std::uint32_t first, std::uint32_t end,
+                         std::size_t i) {
+        std::fill(of.begin() + first, of.begin() + end, static_cast<std::uint32_t>(i));
+    };
 
     // The breaks are among the points of the approximation, in order: the
     // point at each one, found from the previous one on. The end of a closed
@@ -246,6 +279,7 @@ void PointResolver::addCurve(std::unique_ptr<Curve> owned, const std::vector<Seg
         } else {
             mid.point = 0.5 * (points[at[k]] + points[at[k + 1] % count]);
         }
+        mark(m_pieceMidpoint, mid.first, mid.end, m_midpoints.size());
         m_midpoints.push_back(mid);
     }
 
@@ -256,6 +290,8 @@ void PointResolver::addCurve(std::unique_ptr<Curve> owned, const std::vector<Seg
         std::size_t next = 0;
         for (std::size_t k = 0; k + 1 < at.size() && next < centers.size(); ++k) {
             if (!polyline.straight(k)) {
+                mark(m_pieceCenter, firstSegment + at[k], firstSegment + at[k + 1],
+                     m_centers.size());
                 m_centers.push_back({.point = centers[next++],
                                      .first = firstSegment + at[k],
                                      .end = firstSegment + at[k + 1],
@@ -264,6 +300,8 @@ void PointResolver::addCurve(std::unique_ptr<Curve> owned, const std::vector<Seg
             }
         }
     } else if (!centers.empty()) {
+        mark(m_pieceCenter, firstSegment, static_cast<std::uint32_t>(m_segments.size()),
+             m_centers.size());
         m_centers.push_back({.point = centers.front(),
                              .first = firstSegment,
                              .end = firstSegment + static_cast<std::uint32_t>(segments.size()),
@@ -275,6 +313,8 @@ void PointResolver::addCurve(std::unique_ptr<Curve> owned, const std::vector<Seg
                         .straight = straight,
                         .first = base,
                         .end = base + count,
+                        .firstPiece = firstSegment,
+                        .endPiece = firstSegment + static_cast<std::uint32_t>(segments.size()),
                         .box = box});
 }
 
@@ -315,10 +355,13 @@ std::optional<ResolvedPoint> PointResolver::resolve(const Drawing& drawing, cons
 
         // Every vertex projected once (NFR-005-01), but those of a curve
         // that is not straight only when its box comes near the cursor
-        // (NFR-016-01); the others are left out as if behind the eye.
+        // (NFR-016-01); the others are left out as if behind the eye, and
+        // their pieces are not searched.
         m_screen.resize(m_points.size());
         m_visible.resize(m_points.size());
+        m_search.clear();
         std::size_t next = 0;
+        std::uint32_t nextPiece = 0;
         for (const CachedCurve& c : m_curves) {
             if (c.straight) {
                 continue;
@@ -328,10 +371,15 @@ std::optional<ResolvedPoint> PointResolver::resolve(const Drawing& drawing, cons
                 projectRange(view, c.first, c.end);
             } else {
                 std::fill(m_visible.begin() + c.first, m_visible.begin() + c.end, std::uint8_t{0});
+                if (nextPiece < c.firstPiece) {
+                    m_search.push_back({nextPiece, c.firstPiece});
+                }
+                nextPiece = c.endPiece;
             }
             next = c.end;
         }
         projectRange(view, next, m_points.size());
+        m_search.push_back({nextPiece, static_cast<std::uint32_t>(m_segments.size())});
 
         Best best;
         if (settings.isOn(SnapMode::Endpoint)) {
@@ -344,27 +392,44 @@ std::optional<ResolvedPoint> PointResolver::resolve(const Drawing& drawing, cons
 
         // Only the pieces passing under the cursor can have their midpoint or
         // an intersection there.
+        // The flags of the last call cleared through its list, not all of
+        // them (NFR-016-01).
+        for (const std::uint32_t k : m_lastNear) {
+            m_near[k] = 0;
+        }
         std::vector<std::uint32_t> near;
-        m_near.assign(m_segments.size(), 0);
-        for (std::uint32_t k = 0; k < m_segments.size(); ++k) {
-            const auto a = m_segments[k][0];
-            const auto b = m_segments[k][1];
-            if (m_visible[a] != 0 && m_visible[b] != 0 &&
-                distanceToSegment(view.cursor, m_screen[a], m_screen[b]) <= aperture) {
-                near.push_back(k);
-                m_near[k] = 1;
+        for (const auto& [from, to] : m_search) {
+            for (std::uint32_t k = from; k < to; ++k) {
+                const auto a = m_segments[k][0];
+                const auto b = m_segments[k][1];
+                if (m_visible[a] != 0 && m_visible[b] != 0 &&
+                    distanceToSegment(view.cursor, m_screen[a], m_screen[b]) <= aperture) {
+                    near.push_back(k);
+                    m_near[k] = 1;
+                }
             }
         }
-        // Whether a piece in [first, end) passes under the cursor.
-        const auto under = [&](const auto& range) {
-            const auto end = m_near.begin() + range.end;
-            return std::find(m_near.begin() + range.first, end, std::uint8_t{1}) != end;
-        };
+        m_lastNear = near;
+        // The midpoints and the centers of the pieces under the cursor, each
+        // once and in their order.
+        std::vector<std::uint32_t> midpoints;
+        std::vector<std::uint32_t> centers;
+        for (const std::uint32_t k : near) {
+            if (m_pieceMidpoint[k] != kNoIndex) {
+                midpoints.push_back(m_pieceMidpoint[k]);
+            }
+            if (m_pieceCenter[k] != kNoIndex) {
+                centers.push_back(m_pieceCenter[k]);
+            }
+        }
+        for (std::vector<std::uint32_t>* list : {&midpoints, &centers}) {
+            std::ranges::sort(*list);
+            const auto repeated = std::ranges::unique(*list);
+            list->erase(repeated.begin(), repeated.end());
+        }
         if (settings.isOn(SnapMode::Midpoint)) {
-            for (const Midpoint& mid : m_midpoints) {
-                if (under(mid)) {
-                    best.offer(view, mid.point, SnapMode::Midpoint, aperture);
-                }
+            for (const std::uint32_t i : midpoints) {
+                best.offer(view, m_midpoints[i].point, SnapMode::Midpoint, aperture);
             }
         }
         if (settings.isOn(SnapMode::Center)) {
@@ -372,9 +437,15 @@ std::optional<ResolvedPoint> PointResolver::resolve(const Drawing& drawing, cons
             // it is (the closest point still wins); or a center within the
             // aperture.
             constexpr double kAnywhere = std::numeric_limits<double>::infinity();
-            for (const Center& center : m_centers) {
-                best.offer(view, center.point, SnapMode::Center,
-                           under(center) ? kAnywhere : aperture);
+            for (const std::uint32_t i : centers) {
+                m_centerUnder[i] = 1;
+            }
+            for (std::size_t i = 0; i < m_centers.size(); ++i) {
+                best.offer(view, m_centers[i].point, SnapMode::Center,
+                           m_centerUnder[i] != 0 ? kAnywhere : aperture);
+            }
+            for (const std::uint32_t i : centers) {
+                m_centerUnder[i] = 0;
             }
         }
         // REQ-016-16 (design §5.6): perpendicular and tangent, from the
@@ -410,10 +481,8 @@ std::optional<ResolvedPoint> PointResolver::resolve(const Drawing& drawing, cons
             }
         }
         if (last && settings.isOn(SnapMode::Tangent)) {
-            for (const Center& center : m_centers) {
-                if (!under(center)) {
-                    continue;
-                }
+            for (const std::uint32_t i : centers) {
+                const Center& center = m_centers[i];
                 const Curve& curve = *m_curves[center.curve].curve;
                 if (curve.kind() == CurveKind::Ellipse) {
                     // ((C(t) - last) x C'(t)) . n = 0 by Newton, on each
@@ -460,11 +529,9 @@ std::optional<ResolvedPoint> PointResolver::resolve(const Drawing& drawing, cons
                     const std::uint32_t ci = m_segmentCurve[near[i]];
                     const std::uint32_t cj = m_segmentCurve[near[j]];
                     if (!m_curves[ci].straight || !m_curves[cj].straight) {
-                        // REQ-016-15: the curves themselves, below.
-                        const std::pair pair{std::min(ci, cj), std::max(ci, cj)};
-                        if (std::ranges::find(m_pairs, pair) == m_pairs.end()) {
-                            m_pairs.emplace_back(pair);
-                        }
+                        // REQ-016-15: the curves themselves, below, each
+                        // pair once.
+                        m_pairs.emplace_back(std::min(ci, cj), std::max(ci, cj));
                         continue;
                     }
                     // REQ-015-12, 15: the closest points relative to the
@@ -481,7 +548,11 @@ std::optional<ResolvedPoint> PointResolver::resolve(const Drawing& drawing, cons
             }
             // REQ-015-04, 016-15: where the curves under the cursor meet, not
             // where their approximations do; a curve with itself, where it
-            // crosses itself.
+            // crosses itself. Sorted, so that each pair is intersected once
+            // without a search per pair (NFR-016-01).
+            std::ranges::sort(m_pairs);
+            const auto repeated = std::ranges::unique(m_pairs);
+            m_pairs.erase(repeated.begin(), repeated.end());
             for (const auto& [ci, cj] : m_pairs) {
                 const Curve& a = *m_curves[ci].curve;
                 const CurveIntersection found =

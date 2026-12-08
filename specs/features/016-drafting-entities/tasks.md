@@ -1290,13 +1290,78 @@ Regras:
 
 ## Fase 8 — Medidas e documentação
 
-- [ ] **T38** Os benchmarks depois, em Release, o melhor de três:
+- [x] **T38** Os benchmarks depois, em Release, o melhor de três:
   - `bench_drafting` com só retas e com `--mixed`;
   - `bench_line_mesh` com só retas e com `--mixed`.
 
   Os números ficam aqui, contra os da T01 e os limites do NFR-016-01 e 02.
 
   Arquivos: `tests/perf/`. Cobre: N01, N02.
+
+  Feito em 2026-12-08, depois da T38a (a primeira medida, de 2026-12-07,
+  deu 21,7 ms no snap do desenho misto e levou à T38a):
+  - Release, MSVC, Windows 11, o melhor de três:
+
+    | Benchmark | Medida | T01 | Agora | Limite |
+    |-----------|--------|-----|-------|--------|
+    | `bench_drafting` (100 mil retas) | snap por movimento, os modos padrão | 3,15 ms | 2,23 ms | 5 ms |
+    | | todos os modos, com ponto anterior | — | 2,31 ms | 5 ms |
+    | | primeira busca (monta o cache) | 59,1 ms | 71,4 ms | — |
+    | `bench_drafting --mixed` | snap por movimento, os modos padrão | — | 3,45 ms | 5 ms |
+    | | todos os modos, com ponto anterior | — | 4,42 ms | 5 ms |
+    | | primeira busca (monta o cache) | — | 165,6 ms | — |
+    | `bench_line_mesh` (o prédio, 101.817 trechos) | `meshLines` | 0,719 s | 0,703 s | 2 s |
+    | `bench_line_mesh --random` (100 mil retas) | `meshLines` | 0,636 s | 0,599 s | 2 s |
+    | `bench_line_mesh --mixed` | `meshLines` | — | 1,055 s | 4 s |
+
+  - Todos dentro dos limites. A folga do snap misto com todos os modos é
+    pequena (cerca de 12%); o que resta é sobretudo projetar os pontos das
+    75 mil retas, a perpendicular nas curvas e a interseção.
+  - A primeira busca das retas subiu de 59 para 71 ms já antes da T38a (a
+    primeira rodada deu 68 a 75 ms): o cache da 016 monta uma curva por
+    entidade. Ela só acontece quando o desenho muda.
+  - As malhas foram medidas na primeira rodada (a T38a não mexe nelas).
+- [x] **T38a** A busca de snap no desenho misto (NFR-016-01), que a T38
+  mediu em 21,7 ms por movimento do mouse, contra 5 ms:
+  - os pares de curvas da interseção juntados e depois ordenados e sem
+    repetição (`sort` e `unique`), em vez da busca linear a cada par;
+  - os trechos das curvas que a caixa já descartou (`mayReach`) ficam fora
+    da varredura dos trechos sob o cursor;
+  - numa projeção afim (a ortográfica), o `mayReach` leva a caixa à tela
+    num passo (o centro e a meia-caixa pelos valores absolutos da matriz),
+    em vez de projetar os oito cantos;
+  - o ponto médio e o centro de cada trecho guardados por trecho, para
+    achar os dos trechos sob o cursor sem percorrer todos; as marcas dos
+    trechos sob o cursor apagadas pela lista da chamada anterior;
+  - o `bench_drafting` mede também com todos os modos ligados e com um
+    ponto anterior (perpendicular e tangente), como pede o NFR-016-01.
+
+  Os testes do `PointResolver` passam sem alteração, mais um com a vista
+  ortográfica girada. Acrescentada em
+  2026-12-08, com aprovação do mantenedor.
+
+  Arquivos: `src/geom/point_resolver.cpp`,
+  `src/geom/include/fem/geom/point_resolver.hpp`,
+  `tests/perf/bench_drafting.cpp`, `tests/unit/geom/test_point_resolver.cpp`.
+  Cobre: N01.
+
+  Feito em 2026-12-08:
+  - O snap do desenho misto, por movimento do mouse (Release, o melhor de
+    três), passo a passo:
+
+    | Passo | Modos padrão | Todos os modos |
+    |-------|--------------|----------------|
+    | Antes (T38) | 21,7 ms | — |
+    | Pares por `sort` e `unique` e trechos descartados fora da varredura | 4,95 ms | 6,14 ms |
+    | `mayReach` num passo na projeção afim | 4,20 ms | 5,38 ms |
+    | Ponto médio e centro por trecho, marcas pela lista | 3,45 ms | 4,42 ms |
+
+  - A busca linear de cada par de curvas em `m_pairs` custava cerca de 19
+    ms: sob o cursor ficam de 200 a 500 trechos e até 900 pares.
+  - A ordem das ofertas não muda (os pares, os pontos médios e os centros
+    seguem a ordem dos índices), e os testes do `PointResolver` passam
+    sem alteração. O teste novo usa uma vista ortográfica girada, com arcos
+    em planos verticais: as pontas de todos são achadas.
 - [ ] **T39** [M] Roteiro manual (AC-9 e NFR-016-04):
   - desenhar o pórtico com arco, anel, elipse, spline, retângulos e
     polígonos pelo mouse, pela linha de comando e pela entrada dinâmica;
@@ -1368,7 +1433,7 @@ Regras:
 | REQ-016-36 | T06, T37 | `test_project_*.cpp` |
 | REQ-016-37 | T02, T91 | `check_no_qt_includes`, `check_no_occt_in_public_headers` |
 | REQ-016-38 | T33 a T35 | testes do `app` (os textos por `tr()`) |
-| NFR-016-01 | T01, T23, T38 | `bench_drafting` |
+| NFR-016-01 | T01, T23, T38, T38a | `bench_drafting` |
 | NFR-016-02 | T01, T38 | `bench_line_mesh` |
 | NFR-016-03 | T07 a T12 | os testes das curvas, transladados e escalados |
 | NFR-016-04 | T39 | roteiro manual |

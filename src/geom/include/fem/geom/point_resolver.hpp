@@ -121,14 +121,18 @@ private:
     [[nodiscard]] PieceParameters parametersOf(std::uint32_t k, const Vec3& near) const;
 
     // A curve of the drawing, with the points of its approximation:
-    // [first, end) in m_points. The box of a curve that is not straight lets
-    // its points go unprojected when the cursor is far (NFR-016-01).
+    // [first, end) in m_points, and its pieces: [firstPiece, endPiece) in
+    // m_segments. The box of a curve that is not straight lets its points go
+    // unprojected, and its pieces unsearched, when the cursor is far
+    // (NFR-016-01).
     struct CachedCurve
     {
         std::unique_ptr<Curve> curve;
         bool straight = true; // a line, or a polyline without arcs
         std::uint32_t first = 0;
         std::uint32_t end = 0;
+        std::uint32_t firstPiece = 0;
+        std::uint32_t endPiece = 0;
         Box box;
     };
 
@@ -170,7 +174,17 @@ private:
     mutable double m_tolerance = 0.0;
     mutable std::vector<Eigen::Vector2d> m_screen; // per call, reused
     mutable std::vector<std::uint8_t> m_visible;
-    mutable std::vector<std::uint8_t> m_near; // per piece, under the cursor
+    // Per piece: the midpoint and the center it belongs to, if any (indices
+    // in m_midpoints and m_centers), so that those of the pieces under the
+    // cursor are found without going through all (NFR-016-01).
+    mutable std::vector<std::uint32_t> m_pieceMidpoint;
+    mutable std::vector<std::uint32_t> m_pieceCenter;
+    mutable std::vector<std::uint8_t> m_near;        // per piece, under the cursor
+    mutable std::vector<std::uint32_t> m_lastNear;   // the pieces flagged in m_near
+    mutable std::vector<std::uint8_t> m_centerUnder; // per center, within a call
+    // Per call: the ranges of m_segments left after the curves far from the
+    // cursor (NFR-016-01).
+    mutable std::vector<std::array<std::uint32_t, 2>> m_search;
     mutable std::vector<std::pair<std::uint32_t, std::uint32_t>> m_pairs; // curves to intersect
 };
 
