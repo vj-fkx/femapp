@@ -133,6 +133,11 @@ QStringList meshReportLines(const mesher::LineMeshReport& report, int maxSplits)
     if (splits > maxSplits) {
         lines.append(LineMeshText::tr("  ... and %n more.", nullptr, splits - maxSplits));
     }
+    // REQ-016-33: the closed curves that had fewer than three elements.
+    if (!report.closedCurvesRaised.empty()) {
+        lines.append(LineMeshText::tr("Closed curves raised to three elements: entities %1.")
+                         .arg(ids(report.closedCurvesRaised)));
+    }
     return lines;
 }
 

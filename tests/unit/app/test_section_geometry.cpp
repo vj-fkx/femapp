@@ -114,6 +114,54 @@ TEST_CASE("a solid polygon from closed polylines", "[app][section]")
     CHECK(std::holds_alternative<std::string>(fem::app::solidFromPolylines(drawing, {})));
 }
 
+TEST_CASE("a solid polygon from closed polylines with arcs", "[app][section]")
+{
+    // REQ-016-04, design 016 §5.7: the arcs by chords, the area within 1e-4.
+    fem::geom::Drawing drawing;
+    const auto add = [&](std::vector<fem::geom::Vec3> vertices, std::vector<double> bulges) {
+        const fem::geom::EntityId id = drawing.nextId();
+        fem::geom::DrawingEdit edit;
+        edit.added.push_back(fem::geom::Entity{
+            .id = id,
+            .shape = fem::geom::PolylineEntity{
+                .vertices = std::move(vertices), .closed = true, .bulges = std::move(bulges)}});
+        drawing.apply(edit);
+        return id;
+    };
+    // A circle of radius 0.15 about (0.3, 0.2), by three arcs of 120°, and
+    // a hole of radius 0.05 by four quarters.
+    const auto on = [](double r, double degrees) {
+        const double a = degrees * std::numbers::pi / 180.0;
+        return fem::geom::Vec3(0.3 + r * std::cos(a), 0.2 + r * std::sin(a), 0.0);
+    };
+    const double third = std::tan(std::numbers::pi / 6);
+    const auto circle =
+        add({on(0.15, 0.0), on(0.15, 120.0), on(0.15, 240.0)}, {third, third, third});
+    const double quarter = std::tan(std::numbers::pi / 8);
+    const auto hole = add({{0.25, 0.2, 0}, {0.3, 0.15, 0}, {0.35, 0.2, 0}, {0.3, 0.25, 0}},
+                          {quarter, quarter, quarter, quarter});
+    const auto chord = add({{0, 0, 0}, {1, 0, 0}}, {1.0, 1.0});
+
+    const std::array<fem::geom::EntityId, 1> alone{circle};
+    const auto disk = fem::app::solidFromPolylines(drawing, alone);
+    REQUIRE(std::holds_alternative<c::SolidPolygon>(disk));
+    const double full = std::numbers::pi * 0.15 * 0.15;
+    CHECK(std::abs(coreArea(std::get<c::SolidPolygon>(disk)) - full) <= 1e-4 * full);
+
+    const std::array<fem::geom::EntityId, 2> both{hole, circle};
+    const auto ring = fem::app::solidFromPolylines(drawing, both);
+    REQUIRE(std::holds_alternative<c::SolidPolygon>(ring));
+    const auto& solid = std::get<c::SolidPolygon>(ring);
+    REQUIRE(solid.regions.size() == 1);
+    CHECK(solid.regions.front().holes.size() == 1);
+    const double annulus = std::numbers::pi * (0.15 * 0.15 - 0.05 * 0.05);
+    CHECK(std::abs(coreArea(solid) - annulus) <= 1e-4 * annulus);
+
+    // Two vertices never close (015), even with arcs.
+    const std::array<fem::geom::EntityId, 1> wrong{chord};
+    CHECK(std::holds_alternative<std::string>(fem::app::solidFromPolylines(drawing, wrong)));
+}
+
 TEST_CASE("a new section of each shape is valid, in the units of the model", "[app][section]")
 {
     // Feature 010, T17: REQ-010-05.

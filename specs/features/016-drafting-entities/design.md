@@ -635,8 +635,11 @@ primeiro ponto (REQ-015-15).
 - **Os marcadores dos snaps novos e a linha polar** são pintados pelo
   `SelectionOverlay`, como os de hoje. As caixas da entrada dinâmica também.
 - **A seção desenhada (010)** lia os vértices das polilinhas fechadas. Com
-  arcos, ela passa a usar a aproximação com flecha de 1e-4 × a diagonal: a
-  área de um círculo assim fica a menos de 1e-4 relativo da exata.
+  arcos, ela passa a usar a aproximação com flecha de 1e-5 × a diagonal: o
+  erro relativo da área de um polígono inscrito é cerca de 4/3 × flecha /
+  raio, e a diagonal da caixa de um círculo é 2√2 × o raio, então a área
+  fica a cerca de 4e-5 da exata, abaixo de 1e-4. *(Alterado em 2026-12-07,
+  na T37: com 1e-4 × a diagonal o erro medido foi 3,6e-4.)*
 
 ### 5.8 A malha das curvas
 
@@ -853,3 +856,5 @@ interpolação.
 
 - 2026-12-05: criado.
 - 2026-12-05: aprovado pelo mantenedor, com as três decisões da §12.
+- 2026-12-07: §5.7, a flecha da seção desenhada passa de 1e-4 a 1e-5 × a
+  diagonal (T37). Aprovado pelo mantenedor.

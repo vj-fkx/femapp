@@ -410,8 +410,7 @@ void DraftingController::meshReplaced()
     m_meshedRevision.reset();
 }
 
-void DraftingController::restore(std::vector<geom::Entity> entities, std::uint64_t lastId,
-                                 bool meshCurrent)
+void DraftingController::restore(const geom::Drawing& drawing, bool meshCurrent)
 {
     m_meshPrompt = false;
     if (m_session.isActive()) {
@@ -421,7 +420,9 @@ void DraftingController::restore(std::vector<geom::Entity> entities, std::uint64
         static_cast<void>(m_session.takeFinishedEdits());
     }
     m_undo->clear();
-    m_drawing->restore(std::move(entities), lastId);
+    m_drawing->restore({drawing.entities().begin(), drawing.entities().end()},
+                       {drawing.layers().begin(), drawing.layers().end()}, drawing.currentLayer(),
+                       drawing.lastId());
     m_meshedRevision = meshCurrent ? std::optional(m_drawing->revision()) : std::nullopt;
     m_outdatedWarned = false;
     m_cursor.reset();

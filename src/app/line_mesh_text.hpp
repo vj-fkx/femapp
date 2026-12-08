@@ -36,7 +36,8 @@ struct MeshSize
 [[nodiscard]] QString meshOutOfDate();
 
 // REQ-009-11, 13: the report, its first line the counts, then one line per
-// split up to `maxSplits` and a line with how many more.
+// split up to `maxSplits` and a line with how many more; REQ-016-33: a
+// line with the closed curves raised to three elements, if any.
 [[nodiscard]] QStringList meshReportLines(const mesher::LineMeshReport& report, int maxSplits = 20);
 // REQ-009-14: why the drawing could not be meshed, one line per overlap.
 [[nodiscard]] QStringList meshErrorLines(const mesher::LineMeshError& error);

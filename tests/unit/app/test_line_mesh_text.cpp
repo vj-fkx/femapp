@@ -70,9 +70,18 @@ TEST_CASE("the report of a mesh", "[app][mesh]")
     CHECK(text(lines[3]) == "  Crossing at (2, 2.5, 0): entities 3, 7");
     CHECK(text(lines.back()).find("3 more") != std::string::npos);
     // Without splits: only the counts.
-    CHECK(fem::app::meshReportLines(
-              {.nodes = 2, .elements = 1, .splits = {}, .mergedNodes = 0, .ignored = {}})
+    CHECK(fem::app::meshReportLines({.nodes = 2,
+                                     .elements = 1,
+                                     .splits = {},
+                                     .mergedNodes = 0,
+                                     .ignored = {},
+                                     .closedCurvesRaised = {}})
               .size() == 2);
+    // REQ-016-33: the closed curves raised to three elements, last.
+    report.closedCurvesRaised = {EntityId{9}, EntityId{12}};
+    const QStringList raised = fem::app::meshReportLines(report, 20);
+    REQUIRE(raised.size() == lines.size() + 1);
+    CHECK(text(raised.back()) == "Closed curves raised to three elements: entities 9, 12.");
 }
 
 TEST_CASE("why a drawing could not be meshed", "[app][mesh]")

@@ -1,5 +1,7 @@
 #include "section_geometry.hpp"
 
+#include <fem/geom/curve.hpp>
+
 #include <algorithm>
 #include <cmath>
 #include <numbers>
@@ -10,6 +12,10 @@ namespace fem::app {
 namespace {
 
 using V = Eigen::Vector2d;
+
+// The sag of the chords of the arcs of a drawn section, relative to the
+// diagonal of the box of its polyline (design 016 §5.7).
+constexpr double kSectionSag = 1e-5;
 
 // The rectangle y0 <= y <= y1, z0 <= z <= z1 (the rect() of core).
 Ring rect(double y0, double y1, double z0, double z1, bool hole = false)
@@ -192,9 +198,19 @@ solidFromPolylines(const geom::Drawing& drawing, std::span<const geom::EntityId>
                    " is not a closed polyline of three or more vertices.";
         }
         std::vector<V> ring;
-        ring.reserve(polyline->vertices.size());
-        for (const geom::Vec3& p : polyline->vertices) {
-            ring.emplace_back(p.x(), p.y());
+        if (std::ranges::any_of(polyline->bulges, [](double bulge) { return bulge != 0.0; })) {
+            // Design 016 §5.7: the arcs by chords within a sag of the
+            // diagonal of the polyline's box.
+            const geom::Box box = geom::curveOf(*entity)->box();
+            const double sag = kSectionSag * (box.max - box.min).norm();
+            for (const geom::Segment& segment : geom::segmentsOf(*entity, sag)) {
+                ring.emplace_back(segment.a.x(), segment.a.y());
+            }
+        } else {
+            ring.reserve(polyline->vertices.size());
+            for (const geom::Vec3& p : polyline->vertices) {
+                ring.emplace_back(p.x(), p.y());
+            }
         }
         rings.push_back(std::move(ring));
     }

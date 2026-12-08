@@ -2228,8 +2228,7 @@ void MainWindow::showProject(const io::Project& project,
     const io::ProjectMesh* mesh = project.mesh && *project.mesh < project.meshes.size()
                                       ? &project.meshes.at(*project.mesh)
                                       : nullptr;
-    m_drafting->restore({project.drawing.entities().begin(), project.drawing.entities().end()},
-                        project.drawing.lastId(),
+    m_drafting->restore(project.drawing,
                         project.meshCurrent && mesh != nullptr && mesh->map != nullptr);
     m_model->restore(project, scene);
     if (m_viewport) {

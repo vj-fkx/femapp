@@ -55,12 +55,12 @@ public:
     // cancel of a running analysis), and the drawing does not see it.
     void setEscapeHandler(std::function<bool()> handler) { m_escapeHandler = std::move(handler); }
 
-    // REQ-014-03 (design §5.4): the drawing of an opened project, with its
-    // ids, in place of this one. A command or the MESH prompt is cancelled
-    // and the undo stack is cleared. `meshCurrent`: the project's mesh is of
-    // MESH and was in step with the drawing, so an edit warns that it is out
-    // of date (REQ-009-15); otherwise there is no mesh of MESH to warn about.
-    void restore(std::vector<geom::Entity> entities, std::uint64_t lastId, bool meshCurrent);
+    // REQ-014-03 (design §5.4), 016-35: the drawing of an opened project,
+    // with its ids, layers and current layer, in place of this one. A command or the MESH prompt is
+    // cancelled and the undo stack is cleared. `meshCurrent`: the project's mesh is of MESH and was
+    // in step with the drawing, so an edit warns that it is out of date (REQ-009-15); otherwise
+    // there is no mesh of MESH to warn about.
+    void restore(const geom::Drawing& drawing, bool meshCurrent);
 
     // REQ-016-20, 21: the dynamic input (F12). While it is on, the keys
     // typed with the focus on the viewport come here, and not to the command

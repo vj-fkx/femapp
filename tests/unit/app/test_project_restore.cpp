@@ -126,8 +126,10 @@ fem::io::Project throughFile(const fem::io::Project& project)
 // What DraftingController::restore does to the drawing of the window.
 void restoreDrawing(Drawing& drawing, const fem::io::Project& project)
 {
-    drawing.restore({project.drawing.entities().begin(), project.drawing.entities().end()},
-                    project.drawing.lastId());
+    const Drawing& saved = project.drawing;
+    drawing.restore({saved.entities().begin(), saved.entities().end()},
+                    {saved.layers().begin(), saved.layers().end()}, saved.currentLayer(),
+                    saved.lastId());
 }
 
 // A step on the stack that must go.

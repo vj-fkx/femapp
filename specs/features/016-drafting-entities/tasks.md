@@ -1255,7 +1255,7 @@ Regras:
     selecionada mostra os campos, a cor escolhida na lista muda a
     entidade e o UNDO a desfaz.
   - A aparência do painel fica para o roteiro da T39.
-- [ ] **T37** Os outros usuários do desenho no `app`:
+- [x] **T37** Os outros usuários do desenho no `app`:
   - o `restore` do `DraftingController` e do `ProjectJob` com as camadas;
   - a seção desenhada com arcos aproximados (design §5.7);
   - a linha de `closedCurvesRaised` no relatório da malha.
@@ -1266,6 +1266,27 @@ Regras:
   Arquivos: `src/app/drafting_controller.cpp`, `src/app/project_job.cpp`,
   `src/app/section_geometry.cpp`, `src/app/line_mesh_text.cpp`,
   `tests/unit/app/`. Cobre: 33, 35, 36.
+
+  Feito em 2026-12-07:
+  - `DraftingController::restore(const geom::Drawing&, meshCurrent)` passa
+    as entidades, as camadas, a camada atual e o último id ao
+    `Drawing::restore` completo; antes as entidades iam todas para a camada
+    "0". O `ProjectJob` não mudou: o `loadProject` já lia as camadas.
+  - `solidFromPolylines` aproxima as polilinhas fechadas com arcos por
+    `segmentsOf` com flecha de 1e-5 × a diagonal da caixa; as retas seguem
+    com os vértices, com os mesmos bits. Duas pontas continuam sem fechar
+    (regra da 015), mesmo com arcos. O design §5.7 dizia 1e-4, o que dá
+    3,6e-4 de erro na área; corrigido para 1e-5 com aprovação do
+    mantenedor.
+  - `meshReportLines` ganhou a última linha "Closed curves raised to three
+    elements: entities ..." quando `closedCurvesRaised` não está vazio.
+  - Testes: `test_section_geometry.cpp` (um círculo de três arcos, sozinho e
+    com um furo de quatro quartos, área a 1e-4; duas pontas com arcos
+    recusadas); `test_line_mesh_text.cpp` (a linha nova);
+    `test_main_window_project.cpp` (abrir `frame_v2.femapp`: as quatro
+    camadas, a atual "Curves", as entidades com camada e cor).
+    `test_project_restore.cpp` passa a restaurar com as camadas.
+  - O texto novo do relatório fica para a passagem de tradução (REQ-016-38).
 
 ## Fase 8 — Medidas e documentação
 

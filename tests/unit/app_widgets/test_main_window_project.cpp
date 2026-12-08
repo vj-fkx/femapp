@@ -10,6 +10,7 @@
 #include "recent_files.hpp"
 #include "widgets_application.hpp"
 
+#include <fem/geom/drawing.hpp>
 #include <fem/io/project.hpp>
 
 #include <QAction>
@@ -27,6 +28,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
 #include <chrono>
 #include <cstddef>
 #include <deque>
@@ -308,6 +310,31 @@ TEST_CASE("the window opens a project with its file, format and title", "[app][p
     w.window->openProject(dataFile("frame_v1.femapp.json"));
     CHECK(w.waitForJobs() == "opened");
     CHECK(w.session().format() == ProjectFormat::Text);
+}
+
+TEST_CASE("a project of version 2 opens with its layers", "[app][project][window]")
+{
+    // REQ-016-35: the curves, the layers, the current layer and the colors.
+    const Window w;
+    w.window->openProject(dataFile("frame_v2.femapp"));
+    REQUIRE(w.waitForJobs() == "opened");
+    const auto saved =
+        fem::io::loadProject(std::filesystem::path(dataFile("frame_v2.femapp").toStdU16String()));
+    REQUIRE(saved.has_value());
+    const fem::geom::Drawing& expected = saved->project.drawing;
+    const fem::geom::Drawing& drawing = w.model().drawing();
+    const auto sameEntity = [](const fem::geom::Entity& a, const fem::geom::Entity& b) {
+        return a.id == b.id && a.layer == b.layer && a.color == b.color &&
+               a.shape.index() == b.shape.index();
+    };
+    CHECK(std::ranges::equal(drawing.entities(), expected.entities(), sameEntity));
+    CHECK(std::ranges::equal(drawing.layers(), expected.layers()));
+    CHECK(drawing.layers().size() == 4);
+    CHECK(drawing.currentLayer() == expected.currentLayer());
+    const fem::geom::Layer* current = drawing.findLayer(drawing.currentLayer());
+    REQUIRE(current != nullptr);
+    CHECK(current->name == "Curves");
+    CHECK(drawing.lastId() == expected.lastId());
 }
 
 TEST_CASE("Cancel keeps everything as it was", "[app][project][window]")
