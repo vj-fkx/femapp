@@ -240,6 +240,138 @@ std::vector<double> NurbsCurve::breaks() const
     return out;
 }
 
+namespace {
+
+// The number of knots equal to u.
+std::size_t multiplicity(std::span<const double> knots, double u)
+{
+    return static_cast<std::size_t>(std::ranges::count(knots, u));
+}
+
+} // namespace
+
+SplineEntity insertKnot(const SplineEntity& spline, double u, int times)
+{
+    const auto p = static_cast<std::size_t>(spline.degree);
+    const std::vector<double>& knots = spline.knots;
+    const std::size_t m = knots.size() - 1;
+    const bool inDomain = knots[p] <= u && u <= knots[m - p]; // false for NaN
+    if (!inDomain) {
+        throw std::invalid_argument("insertKnot: the knot must be in the domain");
+    }
+    const std::size_t s = multiplicity(knots, u);
+    if (times <= 0 || s >= p) {
+        SplineEntity out = spline;
+        out.fitPoints.clear();
+        return out;
+    }
+    const std::size_t r = std::min(static_cast<std::size_t>(times), p - s);
+    // The span k: u_k <= u < u_{k+1}; it exists since u is not a clamped end
+    // (there the multiplicity is p + 1).
+    const auto after = std::ranges::upper_bound(knots, u);
+    const auto k = static_cast<std::size_t>(std::distance(knots.begin(), after)) - 1;
+
+    // Homogeneous points (w (P - origin), w), relative to the first point
+    // for precision far from the origin.
+    const Vec3 origin = spline.controlPoints.front();
+    const std::size_t n = spline.controlPoints.size();
+    std::vector<Vec4> pw(n);
+    for (std::size_t i = 0; i < n; ++i) {
+        const double w = spline.weights.empty() ? 1.0 : spline.weights[i];
+        const Vec3 q = w * (spline.controlPoints[i] - origin);
+        pw[i] = Vec4(q.x(), q.y(), q.z(), w);
+    }
+
+    // Piegl and Tiller, A5.1.
+    std::vector<double> uq(knots.size() + r);
+    std::copy_n(knots.begin(), k + 1, uq.begin());
+    std::fill_n(uq.begin() + static_cast<std::ptrdiff_t>(k + 1), r, u);
+    std::copy(knots.begin() + static_cast<std::ptrdiff_t>(k + 1), knots.end(),
+              uq.begin() + static_cast<std::ptrdiff_t>(k + 1 + r));
+    std::vector<Vec4> qw(n + r);
+    for (std::size_t i = 0; i + p <= k; ++i) {
+        qw[i] = pw[i];
+    }
+    for (std::size_t i = k - s; i < n; ++i) {
+        qw[i + r] = pw[i];
+    }
+    std::array<Vec4, kMaxDegree + 1> rw;
+    for (std::size_t i = 0; i <= p - s; ++i) {
+        rw[i] = pw[k - p + i];
+    }
+    for (std::size_t j = 1; j <= r; ++j) {
+        const std::size_t l = k - p + j;
+        for (std::size_t i = 0; i + j + s <= p; ++i) {
+            const double alpha = (u - knots[l + i]) / (knots[i + k + 1] - knots[l + i]);
+            rw[i] = alpha * rw[i + 1] + (1.0 - alpha) * rw[i];
+        }
+        qw[l] = rw[0];
+        qw[k + r - j - s] = rw[p - j - s];
+    }
+    const std::size_t l = k - p + r;
+    for (std::size_t i = l + 1; i < k - s; ++i) {
+        qw[i] = rw[i - l];
+    }
+
+    SplineEntity out{.degree = spline.degree,
+                     .controlPoints = {},
+                     .knots = std::move(uq),
+                     .weights = {},
+                     .fitPoints = {},
+                     .closed = spline.closed};
+    out.controlPoints.reserve(qw.size());
+    for (const Vec4& q : qw) {
+        out.controlPoints.emplace_back(origin + q.head<3>() / q.w());
+    }
+    if (!spline.weights.empty()) {
+        out.weights.reserve(qw.size());
+        for (const Vec4& q : qw) {
+            out.weights.push_back(q.w());
+        }
+    }
+    return out;
+}
+
+SplineEntity clampedPart(const SplineEntity& spline, double a, double b)
+{
+    const auto p = static_cast<std::size_t>(spline.degree);
+    const std::size_t m = spline.knots.size() - 1;
+    const bool inDomain = spline.knots[p] <= a && a < b && b <= spline.knots[m - p];
+    if (!inDomain) {
+        throw std::invalid_argument("clampedPart: [a, b] must be a nonempty part of the domain");
+    }
+    const int pi = spline.degree;
+    const SplineEntity full = insertKnot(insertKnot(spline, a, pi), b, pi);
+    const std::vector<double>& knots = full.knots;
+    // a now has at least p copies; the last p of them end at lastA. The
+    // first p copies of b start at firstB. At a only the basis function
+    // lastA - p is one, at b only firstB - 1.
+    const auto lastA = static_cast<std::size_t>(
+        std::distance(knots.begin(), std::ranges::upper_bound(knots, a)) - 1);
+    const auto firstB =
+        static_cast<std::size_t>(std::distance(knots.begin(), std::ranges::lower_bound(knots, b)));
+    const std::size_t first = lastA - p;
+    const std::size_t last = firstB - 1;
+
+    SplineEntity out{.degree = spline.degree,
+                     .controlPoints = {},
+                     .knots = {},
+                     .weights = {},
+                     .fitPoints = {},
+                     .closed = false};
+    const auto from = static_cast<std::ptrdiff_t>(first);
+    const auto to = static_cast<std::ptrdiff_t>(last + 1);
+    out.controlPoints.assign(full.controlPoints.begin() + from, full.controlPoints.begin() + to);
+    if (!full.weights.empty()) {
+        out.weights.assign(full.weights.begin() + from, full.weights.begin() + to);
+    }
+    out.knots.assign(p + 1, a);
+    out.knots.insert(out.knots.end(), knots.begin() + static_cast<std::ptrdiff_t>(lastA + 1),
+                     knots.begin() + static_cast<std::ptrdiff_t>(firstB));
+    out.knots.insert(out.knots.end(), p + 1, b);
+    return out;
+}
+
 std::unique_ptr<Curve> NurbsCurve::piece(double a, double b) const
 {
     if (a < m_domain.t0 || b <= a || m_domain.t1 < b) {

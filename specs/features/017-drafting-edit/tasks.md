@@ -103,7 +103,7 @@ Regras:
     e girada com deslocamento, perto da origem e em 1e6: o mesmo tipo, as
     201 amostras de cada curva sobre a outra nos dois sentidos, e o
     comprimento vezes s; 918 testes, clang-tidy e g++ limpos.
-- [ ] **T04** A inserção de nós da NURBS (design §5.2):
+- [x] **T04** A inserção de nós da NURBS (design §5.2):
   - Boehm em coordenadas homogêneas, até a multiplicidade p;
   - a periódica fechada convertida em aberta presa;
   - teste: os pontos da curva iguais aos da original em 200 parâmetros,
@@ -112,6 +112,23 @@ Regras:
   Arquivos: `src/geom/nurbs_curve.cpp`, `src/geom/curve.hpp` (se o detalhe
   precisar), `tests/unit/geom/test_nurbs_curve.cpp`.
   Cobre: 17.
+
+  Feito em 2026-12-08:
+  - duas funções públicas em `curve.hpp`, sobre a `SplineEntity`:
+    `insertKnot(spline, u, times)` (Piegl e Tiller A5.1, em coordenadas
+    homogêneas relativas ao primeiro ponto, sem passar da multiplicidade
+    p) e `clampedPart(spline, a, b)`, a parte sobre [a, b] como spline
+    aberta presa, com os mesmos parâmetros; sobre o domínio inteiro, ela é
+    a conversão da periódica fechada. O T05 usa a `clampedPart` no
+    `pieceOf` da spline;
+  - as duas descartam os pontos de passagem, e os pesos vazios continuam
+    vazios;
+  - testes em `test_nurbs_curve.cpp`: a cúbica racional (perto da origem
+    e em 1e6) com um nó novo 1, 2, 3 e 7 vezes, um nó já existente, as
+    pontas presas e fora do domínio; o círculo racional (pesos √2/2), que
+    continua de raio 1 a 1e-14; a periódica aberta no domínio e partes
+    dela e da aberta; os pontos iguais em 201 parâmetros a 1e-13 relativo;
+    921 testes, clang-tidy e g++ limpos.
 - [ ] **T05** `pieceOf` de cada forma (design §5.2):
   - linha, arco, círculo (vira arco), elipse, polilinha (o bulge do trecho
     cortado; a fechada aberta a partir de a), spline (sem os pontos de

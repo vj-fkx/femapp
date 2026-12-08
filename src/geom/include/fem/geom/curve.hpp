@@ -226,6 +226,21 @@ private:
     bool m_closed = false;
 };
 
+// REQ-017-17 (design 017 §5.2): the knot u inserted `times` times in
+// `spline` by Boehm's algorithm in homogeneous coordinates (Piegl and
+// Tiller A5.1), but never past the multiplicity p. The curve is the same,
+// point for point; u must be in the domain. The fit points are dropped,
+// since the knots no longer come from them; the weights stay empty when
+// they were.
+[[nodiscard]] SplineEntity insertKnot(const SplineEntity& spline, double u, int times);
+// The part of `spline` over [a, b], t0 <= a < b <= t1, as an open clamped
+// spline with the same parameters: a and b are inserted up to the
+// multiplicity p and the control points outside are dropped. Over the whole
+// domain it turns a periodic closed spline into an open clamped one with
+// the same points. Throws std::invalid_argument when [a, b] is not a
+// nonempty part of the domain.
+[[nodiscard]] SplineEntity clampedPart(const SplineEntity& spline, double a, double b);
+
 // REQ-015-08, 09: pieces through the vertices. The vertex k is at t = k; a
 // closed polyline of n > 2 vertices has n pieces, the last back to the
 // first vertex, and the domain [0, n]; otherwise n - 1 pieces and the domain

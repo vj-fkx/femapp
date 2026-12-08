@@ -1,3 +1,4 @@
+#include <fem/geom/construction.hpp>
 #include <fem/geom/curve.hpp>
 #include <fem/geom/curve_algorithms.hpp>
 #include <fem/geom/drawing.hpp>
@@ -15,6 +16,7 @@
 #include <numbers>
 #include <random>
 #include <stdexcept>
+#include <utility>
 #include <vector>
 
 // Feature 016, T12 (design §4, §5.2; REQ-016-03, 05, NFR-016-03): the NURBS
@@ -368,4 +370,165 @@ TEST_CASE("the curve of a spline entity", "[geom][nurbs_curve]")
     REQUIRE(found.crossings.size() == 2);
     CHECK((found.crossings[0].point - Vec3(1, 0, 0)).norm() <= 1e-9);
     CHECK((found.crossings[1].point - Vec3(-1, 0, 0)).norm() <= 1e-9);
+}
+
+// Feature 017, T04 (design §5.2; REQ-017-17): knot insertion keeps the
+// curve, point for point, and so does the clamped part of a spline.
+namespace {
+
+constexpr int kSamples = 200;
+
+std::unique_ptr<Curve> curveOfSpline(const SplineEntity& spline)
+{
+    return fem::geom::curveOf(Entity{.id = EntityId{1}, .shape = spline});
+}
+
+// The largest distance between the two splines at kSamples + 1 parameters
+// of [a, b], relative to the size of the control points.
+double gap(const SplineEntity& one, const SplineEntity& other, double a, double b)
+{
+    const auto c1 = curveOfSpline(one);
+    const auto c2 = curveOfSpline(other);
+    double worst = 0.0;
+    for (int k = 0; k <= kSamples; ++k) {
+        const double t = a + (b - a) * k / kSamples;
+        worst = std::max(worst, (c1->point(t) - c2->point(t)).norm());
+    }
+    double size = 1.0;
+    for (const Vec3& p : one.controlPoints) {
+        size = std::max(size, p.norm());
+    }
+    return worst / size;
+}
+
+SplineEntity rationalCircle()
+{
+    const double w = std::sqrt(0.5);
+    return SplineEntity{.degree = 2,
+                        .controlPoints = {Vec3(1, 0, 0), Vec3(1, 1, 0), Vec3(0, 1, 0),
+                                          Vec3(-1, 1, 0), Vec3(-1, 0, 0), Vec3(-1, -1, 0),
+                                          Vec3(0, -1, 0), Vec3(1, -1, 0), Vec3(1, 0, 0)},
+                        .knots = {0, 0, 0, 0.25, 0.25, 0.5, 0.5, 0.75, 0.75, 1, 1, 1},
+                        .weights = {1, w, 1, w, 1, w, 1, w, 1}};
+}
+
+SplineEntity weightedCubic(const Vec3& at)
+{
+    return SplineEntity{.degree = 3,
+                        .controlPoints = {at, at + Vec3(1, 2, 0), at + Vec3(3, 3, 1),
+                                          at + Vec3(4, 0, 2), at + Vec3(6, -1, 0),
+                                          at + Vec3(7, 1, 1)},
+                        .knots = {0, 0, 0, 0, 0.3, 0.7, 1, 1, 1, 1},
+                        .weights = {1.0, 0.5, 2.0, 1.5, 0.8, 1.0}};
+}
+
+SplineEntity periodicCubic()
+{
+    const std::vector<Vec3> cv = {Vec3(0, 0, 0), Vec3(3, 0, 1), Vec3(4, 2, 0), Vec3(2, 4, 1),
+                                  Vec3(-1, 3, 0)};
+    const auto spline = fem::geom::splineControlPoints(cv, 3, true, 1e-9);
+    REQUIRE(spline.has_value());
+    return spline.value_or(SplineEntity{});
+}
+
+} // namespace
+
+TEST_CASE("knot insertion keeps the curve", "[geom][nurbs_curve]")
+{
+    const double far = GENERATE(0.0, 1e6);
+    const SplineEntity cubic = weightedCubic(Vec3(far, -far, 0));
+
+    SECTION("a new knot, once and up to p")
+    {
+        for (const int times : {1, 2, 3, 7}) {
+            const SplineEntity more = fem::geom::insertKnot(cubic, 0.45, times);
+            const auto added = static_cast<std::size_t>(std::min(times, 3));
+            CHECK(more.knots.size() == cubic.knots.size() + added);
+            CHECK(more.controlPoints.size() == cubic.controlPoints.size() + added);
+            CHECK(more.weights.size() == more.controlPoints.size());
+            CHECK(gap(cubic, more, 0.0, 1.0) <= 1e-13);
+        }
+    }
+    SECTION("a knot already there, up to p")
+    {
+        const SplineEntity more = fem::geom::insertKnot(cubic, 0.3, 5);
+        CHECK(std::ranges::count(more.knots, 0.3) == 3);
+        CHECK(gap(cubic, more, 0.0, 1.0) <= 1e-13);
+        // At multiplicity p the curve passes through a control point.
+        const auto curve = curveOfSpline(more);
+        CHECK(std::ranges::any_of(more.controlPoints, [&](const Vec3& p) {
+            return (p - curve->point(0.3)).norm() <= 1e-12 * (1.0 + far);
+        }));
+    }
+    SECTION("at the clamped ends nothing changes")
+    {
+        CHECK(fem::geom::insertKnot(cubic, 0.0, 2).knots == cubic.knots);
+        CHECK(fem::geom::insertKnot(cubic, 1.0, 2).knots == cubic.knots);
+    }
+    SECTION("outside the domain it throws")
+    {
+        CHECK_THROWS_AS(fem::geom::insertKnot(cubic, 1.5, 1), std::invalid_argument);
+    }
+}
+
+TEST_CASE("knot insertion in the rational circle", "[geom][nurbs_curve]")
+{
+    const SplineEntity circle = rationalCircle();
+    const SplineEntity more = fem::geom::insertKnot(fem::geom::insertKnot(circle, 0.1, 1), 0.6, 2);
+    CHECK(gap(circle, more, 0.0, 1.0) <= 1e-14);
+    const auto curve = curveOfSpline(more);
+    for (int k = 0; k <= kSamples; ++k) {
+        CHECK(std::abs(curve->point(static_cast<double>(k) / kSamples).norm() - 1.0) <= 1e-14);
+    }
+    CHECK(fem::geom::insertKnot(circle, 0.1, 1).fitPoints.empty());
+    // Without weights, there are still none.
+    SplineEntity plain = weightedCubic(Vec3::Zero());
+    plain.weights.clear();
+    CHECK(fem::geom::insertKnot(plain, 0.5, 2).weights.empty());
+}
+
+TEST_CASE("the clamped part of a spline", "[geom][nurbs_curve]")
+{
+    SECTION("a periodic spline opened over its domain")
+    {
+        const SplineEntity closed = periodicCubic();
+        const auto domain = curveOfSpline(closed)->domain();
+        const SplineEntity open = fem::geom::clampedPart(closed, domain.t0, domain.t1);
+        CHECK_FALSE(open.closed);
+        CHECK(std::ranges::count(open.knots, domain.t0) == 4);
+        CHECK(std::ranges::count(open.knots, domain.t1) == 4);
+        CHECK(open.knots.size() == open.controlPoints.size() + 4);
+        CHECK(gap(closed, open, domain.t0, domain.t1) <= 1e-13);
+        // It starts and ends at the seam point, now a control point.
+        const auto curve = curveOfSpline(closed);
+        CHECK((open.controlPoints.front() - curve->point(domain.t0)).norm() <= 1e-13);
+        CHECK((open.controlPoints.back() - curve->point(domain.t0)).norm() <= 1e-13);
+    }
+    SECTION("a part inside, of a periodic and of an open spline")
+    {
+        const SplineEntity closed = periodicCubic();
+        const auto domain = curveOfSpline(closed)->domain();
+        const double a = domain.t0 + 0.3 * (domain.t1 - domain.t0);
+        const double b = domain.t0 + 0.85 * (domain.t1 - domain.t0);
+        const SplineEntity part = fem::geom::clampedPart(closed, a, b);
+        const auto partCurve = curveOfSpline(part);
+        CHECK(partCurve->domain().t0 == a);
+        CHECK(partCurve->domain().t1 == b);
+        CHECK(gap(closed, part, a, b) <= 1e-13);
+
+        const SplineEntity cubic = weightedCubic(Vec3(1e6, 0, 0));
+        for (const auto& [from, to] : {std::pair(0.0, 1.0), std::pair(0.0, 0.3),
+                                       std::pair(0.3, 0.7), std::pair(0.12, 0.95)}) {
+            const SplineEntity piece = fem::geom::clampedPart(cubic, from, to);
+            CHECK(piece.weights.size() == piece.controlPoints.size());
+            CHECK(gap(cubic, piece, from, to) <= 1e-13);
+        }
+        CHECK(fem::geom::clampedPart(cubic, 0.0, 1.0).controlPoints == cubic.controlPoints);
+    }
+    SECTION("an empty part or one outside throws")
+    {
+        const SplineEntity cubic = weightedCubic(Vec3::Zero());
+        CHECK_THROWS_AS(fem::geom::clampedPart(cubic, 0.5, 0.5), std::invalid_argument);
+        CHECK_THROWS_AS(fem::geom::clampedPart(cubic, -0.1, 0.5), std::invalid_argument);
+    }
 }
