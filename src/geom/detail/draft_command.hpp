@@ -26,6 +26,8 @@ public:
     // Applies `edit` to the drawing as part of the running command.
     virtual void apply(const DrawingEdit& edit) = 0;
     virtual void message(MessageId id, int count = 0) = 0;
+    // The values the edit commands remember between runs (design 017 §4.3).
+    [[nodiscard]] virtual EditDefaults& defaults() = 0;
 };
 
 // Whether the command goes on after an input.
@@ -64,6 +66,11 @@ public:
     // The objects selected so far, while "Select objects" is asked; each
     // id once and in the drawing.
     virtual void feedSelection(std::span<const EntityId> ids);
+    // REQ-017-14 to 22: an entity clicked while inputKind() is Pick, and the
+    // ray of a click while it is Ray. By default neither is taken
+    // (InvalidInput).
+    [[nodiscard]] virtual Outcome feedPick(EntityId entity, const Ray& ray, Context& context);
+    [[nodiscard]] virtual Outcome feedRay(const Ray& ray, Context& context);
     // Enter (or Space) on an empty line.
     [[nodiscard]] virtual Outcome enter(Context& context);
     // The command ends (Enter, Esc, another command): it makes what it still

@@ -372,6 +372,8 @@ void DraftingController::updateDynamic()
         values = {angle()};
         break;
     case geom::InputKind::Text:
+    case geom::InputKind::Pick:
+    case geom::InputKind::Ray:
         break;
     }
     render::DynamicInputMarker marker{.at = cursor, .prompt = promptText(), .boxes = {}};

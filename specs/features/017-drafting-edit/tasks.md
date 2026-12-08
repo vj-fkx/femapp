@@ -44,7 +44,7 @@ Regras:
   - Teste novo em `test_drawing.cpp`: a linhagem dobrada com a edição e
     ignorada pelo `apply` e pelo `revert`. 911 testes passam; clang-tidy
     e g++ limpos nos arquivos alterados.
-- [ ] **T02** As entradas novas da sessão (design §4.3):
+- [x] **T02** As entradas novas da sessão (design §4.3):
   - `Ray`, `InputKind::Pick` e `InputKind::Ray`;
   - `CommandSession::feedPick` e `feedRay`, e na `DraftCommand` as
     versões padrão que recusam (`InvalidInput`), como `feedNumber`;
@@ -56,6 +56,22 @@ Regras:
   Arquivos: `commands.hpp`, `commands.cpp`, `detail/draft_command.hpp`,
   `command_input.hpp`, `tests/unit/geom/test_draw_commands.cpp`.
   Cobre: 14, 15 (a base).
+
+  Feito em 2026-12-08:
+  - o `Ray` ficou em `command_input.hpp`, junto do `InputKind`, e não no
+    `modify.hpp` do design §5 (que só nasce no T03): o `modify.hpp` o
+    inclui de lá;
+  - a sessão também recusa um pick de uma entidade que não está no
+    desenho;
+  - o `Context` ganhou `defaults()`, e a sessão, `editDefaults()` (só
+    leitura); o `EditDefaults` tem `operator==`;
+  - a entrada dinâmica trata `Pick` e `Ray` como `Text` (sem caixas: o que
+    se digita é uma opção), e o `switch` do `drafting_controller` ganhou os
+    dois casos; isso tocou `dynamic_input.cpp` e `drafting_controller.cpp`,
+    fora da lista de arquivos;
+  - testes novos em `test_draw_commands.cpp` (o pick e o raio recusados,
+    sem comando e no LINE; os valores iniciais) e em
+    `test_dynamic_input.cpp`; 914 testes, clang-tidy e g++ limpos.
 
 ## Fase 2 — A geometria da edição (`modify.hpp`)
 

@@ -45,6 +45,18 @@ Outcome DraftCommand::feedNumber(double /*value*/, Context& context)
     return Outcome::Continue;
 }
 
+Outcome DraftCommand::feedPick(EntityId /*entity*/, const Ray& /*ray*/, Context& context)
+{
+    context.message(MessageId::InvalidInput);
+    return Outcome::Continue;
+}
+
+Outcome DraftCommand::feedRay(const Ray& /*ray*/, Context& context)
+{
+    context.message(MessageId::InvalidInput);
+    return Outcome::Continue;
+}
+
 Outcome DraftCommand::enter(Context& /*context*/)
 {
     return Outcome::Finished;
@@ -86,6 +98,8 @@ public:
     {
         m_session.m_messages.push_back({.id = id, .count = count});
     }
+
+    EditDefaults& defaults() override { return m_session.m_defaults; }
 
 private:
     CommandSession& m_session;
@@ -223,6 +237,26 @@ void CommandSession::feedPoint(const Vec3& point)
     settle(m_running->feedPoint(point, context) == detail::Outcome::Finished);
 }
 
+void CommandSession::feedPick(EntityId entity, const Ray& ray)
+{
+    if (inputKind() != InputKind::Pick || m_drawing.find(entity) == nullptr) {
+        m_messages.push_back({.id = MessageId::InvalidInput, .count = 0});
+        return;
+    }
+    SessionContext context(*this);
+    settle(m_running->feedPick(entity, ray, context) == detail::Outcome::Finished);
+}
+
+void CommandSession::feedRay(const Ray& ray)
+{
+    if (inputKind() != InputKind::Ray) {
+        m_messages.push_back({.id = MessageId::InvalidInput, .count = 0});
+        return;
+    }
+    SessionContext context(*this);
+    settle(m_running->feedRay(ray, context) == detail::Outcome::Finished);
+}
+
 void CommandSession::feedSelection(std::span<const EntityId> ids)
 {
     if (!wantsSelection()) {
@@ -283,6 +317,11 @@ void CommandSession::finish()
 Preview CommandSession::preview(const std::optional<Vec3>& cursor) const
 {
     return m_running ? m_running->preview(cursor, m_drawing) : Preview{};
+}
+
+const EditDefaults& CommandSession::editDefaults() const noexcept
+{
+    return m_defaults;
 }
 
 std::vector<Message> CommandSession::takeMessages()

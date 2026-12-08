@@ -75,7 +75,17 @@ using ParsedInput =
 // decides the boxes of the dynamic input: a point without a previous one
 // (x, y), a point from the previous one (distance, angle), a number, an
 // angle, or anything else (options, objects, a command).
-enum class InputKind : std::uint8_t { Point, PointFromPrevious, Number, Angle, Text };
+// REQ-017-14, 15: an entity clicked (Pick) or the second point of a fence
+// line (Ray); neither has boxes, so the dynamic input treats both as Text.
+enum class InputKind : std::uint8_t { Point, PointFromPrevious, Number, Angle, Text, Pick, Ray };
+
+// REQ-017-14 to 18 (design 017 §4.2): the ray of a click in the world, from
+// the eye through the cursor; `direction` has unit length.
+struct Ray
+{
+    Vec3 origin = Vec3::Zero();
+    Vec3 direction = Vec3::UnitZ();
+};
 
 // Turns a parsed point, or a distance along `direction`, into a point;
 // std::nullopt when it needs a previous point that does not exist (or a

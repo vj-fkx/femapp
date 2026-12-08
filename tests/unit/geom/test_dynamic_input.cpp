@@ -2,6 +2,7 @@
 #include <fem/geom/dynamic_input.hpp>
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -274,4 +275,15 @@ TEST_CASE("the dynamic input makes the same entities as the command line", "[geo
         CHECK(a.shape.index() == b.shape.index());
         CHECK(fem::geom::verticesOf(a) == fem::geom::verticesOf(b));
     }
+}
+
+// Feature 017, T02: a pick or a fence point has no boxes; what is typed
+// there is an option, as at a text prompt.
+TEST_CASE("a pick or a ray prompt has the boxes of a text prompt", "[geom][dynamic]")
+{
+    const InputKind kind = GENERATE(InputKind::Pick, InputKind::Ray);
+    const DynamicInput input = boxes(kind, "F");
+    CHECK(input.kind() == InputKind::Text);
+    CHECK(input.boxes().size() == 1);
+    CHECK(input.accept(Vec3::Zero(), std::nullopt) == std::optional<std::string>("F"));
 }

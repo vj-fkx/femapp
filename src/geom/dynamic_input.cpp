@@ -95,7 +95,8 @@ DynamicInput::DynamicInput()
 
 void DynamicInput::reset(InputKind kind)
 {
-    m_kind = kind;
+    // A pick or a fence point has no boxes: what is typed there is an option.
+    m_kind = kind == InputKind::Pick || kind == InputKind::Ray ? InputKind::Text : kind;
     m_text = false;
     m_boxes.assign(boxCount(kind), std::string{});
     m_locked.assign(m_boxes.size(), false);
@@ -192,6 +193,8 @@ Vec3 DynamicInput::constrain(const Vec3& cursor, const std::optional<Vec3>& last
         return fromPolar(*last, polar, cursor.z());
     }
     case InputKind::Text:
+    case InputKind::Pick:
+    case InputKind::Ray:
         break;
     }
     return cursor;
@@ -253,6 +256,8 @@ std::optional<std::string> DynamicInput::accept(const Vec3& cursor,
         return number ? std::optional(text(*number)) : std::nullopt;
     }
     case InputKind::Text:
+    case InputKind::Pick:
+    case InputKind::Ray:
         break;
     }
     return std::nullopt;

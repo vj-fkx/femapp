@@ -147,6 +147,33 @@ struct Preview
     std::vector<Entity> ghosts;                      // entities being built or moved
 };
 
+// The values an edit command remembers from one run to the next, in the
+// session and not in the project (design 017 §4.3).
+struct EditDefaults
+{
+    double offsetDistance = 1.0; // OFFSET (REQ-017-10)
+    double filletRadius = 0.0;   // FILLET (REQ-017-19)
+    double chamferFirst = 0.0;   // CHAMFER Distance (REQ-017-20)
+    double chamferSecond = 0.0;
+    double chamferLength = 0.0;       // CHAMFER Angle: the length on the first
+    double chamferAngleDeg = 0.0;     // and the angle from it, in degrees
+    bool chamferByAngle = false;      // which of the two the CHAMFER uses
+    double rectangFillet = 0.0;       // RECTANG Fillet (REQ-017-23)
+    double rectangChamferFirst = 0.0; // RECTANG Chamfer
+    double rectangChamferSecond = 0.0;
+    int arrayColumns = 4; // ARRAYRECT (REQ-017-24)
+    int arrayRows = 3;
+    int arrayLevels = 1;
+    double arrayColumnSpacing = 1.0;
+    double arrayRowSpacing = 1.0;
+    double arrayLevelSpacing = 1.0;
+    int polarItems = 6; // ARRAYPOLAR (REQ-017-25)
+    double polarFillAngleDeg = 360.0;
+    bool polarRotateItems = true;
+
+    friend bool operator==(const EditDefaults&, const EditDefaults&) = default;
+};
+
 namespace detail {
 class DraftCommand;
 } // namespace detail
@@ -185,10 +212,18 @@ public:
     void feedPoint(const Vec3& point);
     // The objects selected so far, while "Select objects" is asked.
     void feedSelection(std::span<const EntityId> ids);
+    // REQ-017-14 to 22: the entity under a click and the ray of the click,
+    // while inputKind() is Pick; the second fence point while it is Ray.
+    // At any other prompt (or with an entity not in the drawing) they are
+    // refused with InvalidInput and change nothing.
+    void feedPick(EntityId entity, const Ray& ray);
+    void feedRay(const Ray& ray);
     void enter();
     void cancel();
 
     [[nodiscard]] Preview preview(const std::optional<Vec3>& cursor) const;
+    // The values the edit commands remember between runs.
+    [[nodiscard]] const EditDefaults& editDefaults() const noexcept;
 
     // Drained by the caller after every call.
     [[nodiscard]] std::vector<Message> takeMessages();
@@ -210,6 +245,7 @@ private:
     std::optional<Vec3> m_lastPoint;          // last point given, for @ between commands
     DrawingEdit m_edit;                       // everything the running command changed
     std::size_t m_applies = 0;                // the applies of the running command
+    EditDefaults m_defaults;                  // remembered by the edit commands
 
     std::vector<Message> m_messages;
     std::vector<DrawingEdit> m_finished;

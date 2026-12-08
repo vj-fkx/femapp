@@ -1405,3 +1405,56 @@ TEST_CASE("LAYER is a request to the application", "[geom][draw_commands]")
     CHECK_FALSE(run.session.takeApplicationRequest().has_value());
     CHECK(run.drawing.entities().empty());
 }
+
+// Feature 017, T02 (design §4.3; REQ-017-14, 15): a pick or a fence ray is
+// taken only where the prompt asks for one.
+TEST_CASE("a pick or a ray where none is asked is refused", "[geom][draw_commands]")
+{
+    Run run;
+    const fem::geom::Ray ray{.origin = {0.0, 0.0, 10.0}, .direction = -Vec3::UnitZ()};
+
+    SECTION("with no command running")
+    {
+        run.session.feedPick(EntityId{1}, ray);
+        run.session.feedRay(ray);
+        run.drain();
+        CHECK(std::ranges::count_if(run.messages, [](const auto& m) {
+                  return m.id == MessageId::InvalidInput;
+              }) == 2);
+        CHECK_FALSE(run.session.isActive());
+    }
+    SECTION("in a command that asks for points")
+    {
+        run.start(CommandName::Line);
+        run.point({0.0, 0.0, 0.0});
+        run.point({1.0, 0.0, 0.0});
+        const EntityId line = run.drawing.entities().front().id;
+        run.messages.clear();
+
+        run.session.feedPick(line, ray);
+        run.session.feedRay(ray);
+        run.drain();
+        CHECK(std::ranges::count_if(run.messages, [](const auto& m) {
+                  return m.id == MessageId::InvalidInput;
+              }) == 2);
+        CHECK(run.session.activeCommand() == CommandName::Line);
+        CHECK(run.prompt() == PromptId::NextPoint);
+        CHECK(run.session.inputKind() == InputKind::PointFromPrevious);
+        CHECK(run.session.referencePoint() == Vec3(1.0, 0.0, 0.0));
+        CHECK(run.drawing.entities().size() == 1);
+        CHECK(run.edits == 0);
+
+        run.text(""); // the command goes on as before
+        CHECK(run.edits == 1);
+    }
+}
+
+TEST_CASE("the edit defaults start from their documented values", "[geom][draw_commands]")
+{
+    const Run run;
+    const fem::geom::EditDefaults& defaults = run.session.editDefaults();
+    CHECK(defaults == fem::geom::EditDefaults{});
+    CHECK(defaults.arrayLevels == 1);
+    CHECK(defaults.polarFillAngleDeg == 360.0);
+    CHECK(defaults.polarRotateItems);
+}
