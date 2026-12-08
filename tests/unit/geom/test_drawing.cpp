@@ -136,6 +136,49 @@ TEST_CASE("edits are folded into one", "[geom][drawing]")
     CHECK(DrawingEdit{}.empty());
 }
 
+// REQ-017-29 to 31 (ADR 0015): the lineage rides along with the edit.
+TEST_CASE("the lineage of an edit is folded with it", "[geom][drawing]")
+{
+    using Kind = fem::geom::Derivation::Kind;
+    const EntityId x{1};
+    const EntityId y{2};
+    const EntityId z{3};
+    const EntityId w{4};
+    const Entity x0 = line(x, Vec3(0, 0, 0), Vec3(4, 0, 0));
+    const Entity x1 = line(x, Vec3(0, 0, 0), Vec3(1, 0, 0));
+    const Entity y0 = line(y, Vec3(2, 0, 0), Vec3(4, 0, 0));
+    const Entity y1 = line(y, Vec3(3, 0, 0), Vec3(4, 0, 0));
+    const Entity z0 = line(z, Vec3(2, 0, 0), Vec3(2.5, 0, 0));
+    const Entity w0 = line(w, Vec3(0, 1, 0), Vec3(1, 1, 0));
+
+    // x split into x and y; y trimmed again (changed, keeps its lineage); y
+    // split into y and z; then z taken out for good, and w added as a copy.
+    DrawingEdit total{.removed = {x0},
+                      .added = {x1, y0},
+                      .derived = {{.kind = Kind::Piece, .entity = y, .from = {x}}}};
+    total.append({.removed = {y0}, .added = {y1}});
+    total.append({.removed = {},
+                  .added = {z0},
+                  .derived = {{.kind = Kind::Piece, .entity = z, .from = {y}}}});
+    CHECK(total.derived.size() == 2);
+    total.append({.removed = {z0}, .added = {}});
+    total.append({.removed = {}, .added = {w0}});
+
+    REQUIRE(total.derived.size() == 1);
+    CHECK(total.derived[0] == fem::geom::Derivation{.kind = Kind::Piece, .entity = y, .from = {x}});
+
+    // The drawing ignores it: apply and revert as without.
+    Drawing drawing;
+    drawing.apply({.removed = {}, .added = {x0}});
+    drawing.apply(total);
+    CHECK(asLine(drawing.find(x)).end == Vec3(1, 0, 0));
+    CHECK(asLine(drawing.find(y)).start == Vec3(3, 0, 0));
+    CHECK(drawing.find(z) == nullptr);
+    drawing.revert(total);
+    CHECK(asLine(drawing.find(x)).end == Vec3(4, 0, 0));
+    CHECK(drawing.size() == 1);
+}
+
 // REQ-005-01
 TEST_CASE("segments, vertices and translation of each entity", "[geom][drawing]")
 {

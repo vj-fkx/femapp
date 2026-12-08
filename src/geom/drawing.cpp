@@ -181,6 +181,14 @@ void DrawingEdit::append(const DrawingEdit& next)
     if (next.current) {
         current = {current ? current->first : next.current->first, next.current->second};
     }
+    // An entity this edit made and `next` took out for good has no lineage
+    // left (one taken out and put back changed keeps it).
+    for (const Entity& gone : next.removed) {
+        if (std::ranges::find(next.added, gone.id, &Entity::id) == next.added.end()) {
+            std::erase_if(derived, [&gone](const Derivation& d) { return d.entity == gone.id; });
+        }
+    }
+    derived.insert(derived.end(), next.derived.begin(), next.derived.end());
 }
 
 EntityId Drawing::nextId() noexcept

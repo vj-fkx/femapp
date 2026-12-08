@@ -149,6 +149,22 @@ struct Box
     Vec3 max = Vec3::Zero();
 };
 
+// REQ-017-29 to 31 (ADR 0015): where an entity added by an edit came from,
+// so that the model's targets can follow it. Copies have none.
+struct Derivation
+{
+    enum class Kind : std::uint8_t {
+        Piece,  // `entity` is a new piece of `from[0]`, which was split (and keeps its id)
+        Joined, // `from` were absorbed into `entity` (JOIN) and are gone
+        Bridge, // `entity` joins `from[0]` and `from[1]` (FILLET, CHAMFER)
+    };
+    Kind kind = Kind::Piece;
+    EntityId entity{};
+    std::vector<EntityId> from;
+
+    friend bool operator==(const Derivation&, const Derivation&) = default;
+};
+
 // One reversible change of a drawing (REQ-005-31, 32): the entities taken
 // out and the entities put in. An entity moved is taken out with its old
 // shape and put in with the new one, under the same id. REQ-016-27: the
@@ -164,14 +180,19 @@ struct DrawingEdit
     std::vector<Layer> layersAdded{};
     // NOLINTEND(readability-redundant-member-init)
     std::optional<std::pair<LayerId, LayerId>> current = std::nullopt; // before, after
+    // REQ-017-29 to 31: the lineage of entities among `added`, in the order
+    // it happened; apply() and revert() ignore it.
+    std::vector<Derivation> derived{}; // NOLINT(readability-redundant-member-init)
 
+    // A lineage always comes with entities added, so it is not looked at.
     [[nodiscard]] bool empty() const noexcept
     {
         return removed.empty() && added.empty() && layersRemoved.empty() && layersAdded.empty() &&
                !current.has_value();
     }
     // Folds `next` (applied after this edit) into this one, so that a whole
-    // command is a single undo step.
+    // command is a single undo step. The lineages are concatenated; one whose
+    // entity `next` takes out again goes with it.
     void append(const DrawingEdit& next);
 };
 

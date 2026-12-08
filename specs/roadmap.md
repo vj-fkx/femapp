@@ -43,7 +43,7 @@ cargas, resolver e ver diagramas de esforços.
 |----|---------|---------|------------|--------|
 | 015 | curve-kernel | Biblioteca própria de curvas em `geom` (curva paramétrica, ponto mais próximo, interseção, comprimento, divisão, aproximação, índice espacial); snaps, malha, tela e seleção pelas curvas. O OpenCASCADE fica com sólidos e STEP/IGES (019, 020) | 005, 009 | concluída |
 | 016 | drafting-entities | Círculo, arco, elipse, retângulo, polígono, spline, trechos em arco na polilinha; camadas e cor; snaps de centro, perpendicular, tangente e mais próximo; rastreamento polar; entrada dinâmica; malha das curvas (MESH); projeto na versão 2 | 015 | implementando |
-| 017 | drafting-edit | Rotacionar, espelhar, escalar, offset, trim, estender, fillet, chanfro, matriz, explodir, unir; grips; seleção por janela/cruzamento | 016 | tarefas |
+| 017 | drafting-edit | Rotacionar, espelhar, escalar, offset, trim, estender, fillet, chanfro, matriz, explodir, unir; grips; seleção por janela/cruzamento | 016 | implementando |
 | 018 | drafting-measure | Distância, ângulo, área, cotas básicas | 016 | planejada |
 | 019 | solids-modeling | Planos de trabalho (UCS), regiões, extrusão, revolução, primitivas, booleanas | 017 | planejada |
 | 020 | cad-import-export | Importar STEP, IGES e DXF com relatório de entidades ignoradas e reparo; exportar STEP e DXF | 019 | planejada |

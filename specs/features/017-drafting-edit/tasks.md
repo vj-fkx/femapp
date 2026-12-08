@@ -1,6 +1,6 @@
 # Tarefas — 017 drafting-edit
 
-Status: aprovado
+Status: em andamento
 Design: [design.md](design.md) · Requisitos: [requirements.md](requirements.md)
 
 Regras:
@@ -22,7 +22,7 @@ Regras:
 
 ## Fase 1 — Base
 
-- [ ] **T01** A linhagem no `DrawingEdit` (design §4.1, ADR 0015):
+- [x] **T01** A linhagem no `DrawingEdit` (design §4.1, ADR 0015):
   - `Derivation` (Piece, Joined, Bridge) e `DrawingEdit::derived`;
   - `append` concatena as linhagens; `apply` e `revert` as ignoram;
   - `empty()` continua olhando só as entidades e as camadas, porque uma
@@ -31,6 +31,19 @@ Regras:
   Arquivos: `src/geom/include/fem/geom/drawing.hpp`, `src/geom/drawing.cpp`,
   `tests/unit/geom/test_drawing.cpp`.
   Cobre: 29, 30, 31.
+
+  Feito em 2026-12-08:
+  - `Derivation` tem `operator==`, para os testes.
+  - O `append`, além de concatenar, tira a linhagem de uma entidade que a
+    edição seguinte retira de vez (uma retirada e devolvida mudada, como
+    a peça aparada de novo, fica). Sem isso, um TRIM que divide e depois
+    apaga a peça deixaria uma linhagem de uma entidade que não existe.
+  - As linhagens podem se encadear num comando (z peça de y, y peça de x).
+    A T25 precisa aplicá-las na ordem, sobre os alvos já mudados pelas
+    anteriores.
+  - Teste novo em `test_drawing.cpp`: a linhagem dobrada com a edição e
+    ignorada pelo `apply` e pelo `revert`. 911 testes passam; clang-tidy
+    e g++ limpos nos arquivos alterados.
 - [ ] **T02** As entradas novas da sessão (design §4.3):
   - `Ray`, `InputKind::Pick` e `InputKind::Ray`;
   - `CommandSession::feedPick` e `feedRay`, e na `DraftCommand` as
