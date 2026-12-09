@@ -239,4 +239,36 @@ fillet(const Entity& a, double pickA, const Entity& b, double pickB, double radi
                                                         const Entity& b, double pickB,
                                                         const ChamferSize& size, double tol);
 
+// REQ-017-19 to 21 (design §5.5): the corner between two pieces of one
+// polyline, adjacent (also the last and the first of a closed one;
+// NotAdjacent otherwise), in the plane of its normal (NotCoplanar). The
+// shared vertex becomes two: the fillet arc goes between them as a piece
+// of bulge tan(sweep / 4), the circle that keeps the far ends of both
+// pieces, the one nearest the vertex (an arc piece keeps its circle); the
+// chamfer (straight pieces only, NotSupported) is a straight piece, its
+// first distance along `pieceA`. Pieces in line are Parallel; TooLarge
+// when the radius or a distance does not fit on them. Radius 0 or no
+// distances leave the polyline as it is; a piece used up goes.
+[[nodiscard]] tl::expected<PolylineEntity, CornerError> filletInside(const PolylineEntity& p,
+                                                                     std::size_t pieceA,
+                                                                     std::size_t pieceB,
+                                                                     double radius, double tol);
+[[nodiscard]] tl::expected<PolylineEntity, CornerError>
+chamferInside(const PolylineEntity& p, std::size_t pieceA, std::size_t pieceB,
+              const ChamferSize& size, double tol);
+// REQ-017-19, 20, 23: every corner between two straight pieces in the
+// plane of the normal (the option Polyline, and the corners of RECTANG);
+// pieces in line are left alone. The chamfer's first distance goes along
+// the piece before the corner. A corner whose trim passes the end of a
+// piece, or meets the trim of the next corner on it, is too short (both
+// of them) and stays as it is. `done` counts the corners made.
+struct CornersDone
+{
+    PolylineEntity polyline;
+    int done = 0;
+    int tooShort = 0;
+};
+[[nodiscard]] CornersDone filletAll(const PolylineEntity& p, double radius, double tol);
+[[nodiscard]] CornersDone chamferAll(const PolylineEntity& p, const ChamferSize& size, double tol);
+
 } // namespace fem::geom

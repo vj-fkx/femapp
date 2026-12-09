@@ -422,13 +422,45 @@ Regras:
     uma, por ângulo e com distâncias nulas, o trecho reto e o em arco da
     ponta da polilinha (o bulge novo), e as recusas; tudo também num plano
     inclinado a 1e6.
-- [ ] **T14** Os cantos dentro da polilinha (design §5.5): `filletInside`,
+- [x] **T14** Os cantos dentro da polilinha (design §5.5): `filletInside`,
   `filletAll` e `chamferAll`, com a contagem dos curtos, e os cantos do
   RECTANG (recusado se algum não couber). Testes: o bulge do arco
   inserido, os trechos vizinhos, `NotAdjacent`, o retângulo com cantos.
 
   Arquivos: `src/geom/fillet_chamfer.cpp`, `tests/unit/geom/test_fillet_chamfer.cpp`.
   Cobre: 19, 20, 21, 23.
+
+  Feito em 2026-12-09:
+  - acréscimo ao design (§4.2): `chamferInside`, o par de `filletInside`
+    para o chanfro entre dois trechos da mesma polilinha, que o §5.5 e o
+    REQ-017-21 pedem mas a interface não listava;
+  - `filletInside`: os trechos vizinhos (também o último e o primeiro da
+    fechada), no plano da normal da polilinha (`NotCoplanar`); o centro é
+    o das paralelas (como na T13) cujo arco curto mantém as pontas de
+    longe dos dois trechos, com os pontos de contato dentro deles, o mais
+    perto do vértice; o vértice vira dois, com a peça do arco no meio
+    (bulge tan(varredura/4), com o sinal da volta), e um trecho em arco
+    fica no seu círculo (o bulge da parte que resta). Raio 0 deixa a
+    polilinha como está;
+  - `chamferInside`: só trechos retos (`NotSupported`), a primeira distância
+    sobre o trecho escolhido primeiro; não precisa de plano (serve na
+    polilinha 3D); `TooLarge` quando a distância passa do trecho;
+  - `filletAll` e `chamferAll`: os cantos entre dois trechos retos no plano
+    da normal; os colineares ficam como estão e não contam. Dois cantos
+    cujos cortes se sobrepõem num trecho contam os dois como curtos (a
+    regra simétrica; o AutoCAD não diz qual faria). A primeira distância do
+    chanfro vai sobre o trecho antes do canto;
+  - o trecho consumido inteiro sai da polilinha (o retângulo com o raio
+    igual à metade do lado menor perde esses lados);
+  - o RECTANG: o retângulo passa por `filletAll` ou `chamferAll`, e a
+    recusa quando `tooShort > 0` fica no comando (T21), sem função nova;
+  - testes: o L nas duas ordens dos trechos e na volta contrária (bulge
+    negativo), o canto no primeiro vértice da fechada, o trecho consumido,
+    a linha com o trecho em arco (o centro exato, a tangência, o bulge do
+    resto do arco), o chanfro por distâncias, por ângulo e na polilinha 3D,
+    as recusas, e o retângulo com raio 1, com 3 (metade do lado) e com 3,5
+    (os quatro curtos), com chanfro, a escada de trecho curto e os cantos
+    colineares e com arcos deixados de lado.
 - [ ] **T15** [P] As colocações das matrizes (design §5.6): retangular com
   níveis e polar com e sem Rotate (o ponto de referência da seleção), Δ
   para 360° e para os outros ângulos. Testes contra as posições exatas.

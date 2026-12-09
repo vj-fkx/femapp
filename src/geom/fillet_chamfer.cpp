@@ -14,6 +14,7 @@
 #include <optional>
 #include <stdexcept>
 #include <type_traits>
+#include <utility>
 #include <variant>
 #include <vector>
 
@@ -117,6 +118,28 @@ struct Carrier
     }
 };
 
+// The piece k of a polyline (both ends free).
+Piece3 polylinePiece(const PolylineEntity& shape, std::size_t k)
+{
+    const std::vector<Vec3>& v = shape.vertices;
+    const std::size_t next = (k + 1) % v.size();
+    Piece3 out{.from = v[k], .to = v[next]};
+    const double bulge = k < shape.bulges.size() ? shape.bulges[k] : 0.0;
+    if (bulge != 0.0) {
+        const Vec3 normal = shape.normal.normalized();
+        const Vec3 chord = v[next] - v[k];
+        const double length = chord.norm();
+        const double sweep = 4.0 * std::atan(bulge);
+        out.straight = false;
+        out.normal = normal;
+        out.sweep = sweep;
+        out.radius = length / (2.0 * std::abs(std::sin(sweep / 2.0)));
+        out.center = (v[k] + v[next]) / 2.0 +
+                     normal.cross(chord / length) * (length / 2.0) / std::tan(sweep / 2.0);
+    }
+    return out;
+}
+
 // The picked piece of an entity, or why it cannot take part.
 tl::expected<Piece3, CornerError> pieceOf(const Entity& entity, double pick)
 {
@@ -154,22 +177,9 @@ tl::expected<Piece3, CornerError> pieceOf(const Entity& entity, double pick)
                 if (k != 0 && k + 1 != pieces) {
                     return tl::unexpected(CornerError::NotAdjacent);
                 }
-                Piece3 out{
-                    .from = v[k], .to = v[k + 1], .startFree = k == 0, .endFree = k + 1 == pieces};
-                const double bulge = k < shape.bulges.size() ? shape.bulges[k] : 0.0;
-                if (bulge != 0.0) {
-                    const Vec3 normal = shape.normal.normalized();
-                    const Vec3 chord = v[k + 1] - v[k];
-                    const double length = chord.norm();
-                    const double sweep = 4.0 * std::atan(bulge);
-                    out.straight = false;
-                    out.normal = normal;
-                    out.sweep = sweep;
-                    out.radius = length / (2.0 * std::abs(std::sin(sweep / 2.0)));
-                    out.center = (v[k] + v[k + 1]) / 2.0 + normal.cross(chord / length) *
-                                                               (length / 2.0) /
-                                                               std::tan(sweep / 2.0);
-                }
+                Piece3 out = polylinePiece(shape, k);
+                out.startFree = k == 0;
+                out.endFree = k + 1 == pieces;
                 return out;
             } else {
                 return tl::unexpected(CornerError::NotSupported);
@@ -185,21 +195,22 @@ struct Plane
     Vec3 origin = Vec3::Zero();
 };
 
+// Whether a piece lies in the plane, within tol.
+bool inPlane(const Plane& plane, const Piece3& x, double tol)
+{
+    const auto off = [&](const Vec3& y) { return std::abs((y - plane.origin).dot(plane.normal)); };
+    if (x.straight) {
+        return off(x.from) <= tol && off(x.to) <= tol;
+    }
+    return off(x.center) <= tol && x.normal.cross(plane.normal).norm() * x.radius <= tol;
+}
+
 tl::expected<Plane, CornerError> planeOf(const Piece3& p, const Piece3& q, double tol)
 {
-    const auto inPlane = [&](const Plane& plane, const Piece3& x) {
-        const auto off = [&](const Vec3& y) {
-            return std::abs((y - plane.origin).dot(plane.normal));
-        };
-        if (x.straight) {
-            return off(x.from) <= tol && off(x.to) <= tol;
-        }
-        return off(x.center) <= tol && x.normal.cross(plane.normal).norm() * x.radius <= tol;
-    };
     if (!p.straight || !q.straight) {
         const Piece3& arc = p.straight ? q : p;
         const Plane plane{.normal = arc.normal, .origin = arc.center};
-        if (!inPlane(plane, p) || !inPlane(plane, q)) {
+        if (!inPlane(plane, p, tol) || !inPlane(plane, q, tol)) {
             return tl::unexpected(CornerError::NotCoplanar);
         }
         return plane;
@@ -218,7 +229,7 @@ tl::expected<Plane, CornerError> planeOf(const Piece3& p, const Piece3& q, doubl
         normal = -normal;
     }
     const Plane plane{.normal = normal, .origin = p.from};
-    if (!inPlane(plane, q)) {
+    if (!inPlane(plane, q, tol)) {
         return tl::unexpected(CornerError::NotCoplanar);
     }
     return plane;
@@ -518,11 +529,300 @@ CornerResult sharpCorner(const Entity& a, const Entity& b, const Setting& set, d
                     std::nullopt, tol);
 }
 
+// A fillet circle of the given radius tangent to both carriers: its
+// center and its points of contact.
+struct Tangent
+{
+    Vec2 center;
+    Vec2 tp;
+    Vec2 tq;
+};
+std::vector<Tangent> filletCircles(const Carrier& cp, const Carrier& cq, double radius, double tol)
+{
+    std::vector<Tangent> out;
+    for (const Carrier& op : parallels(cp, radius, tol)) {
+        for (const Carrier& oq : parallels(cq, radius, tol)) {
+            for (const Vec2& center : crossings(op, oq)) {
+                const std::optional<Vec2> tp = footOn(cp, center);
+                const std::optional<Vec2> tq = footOn(cq, center);
+                if (tp && tq) {
+                    out.push_back(Tangent{.center = center, .tp = *tp, .tq = *tq});
+                }
+            }
+        }
+    }
+    return out;
+}
+
+// The short arc of a fillet circle between its points of contact: its
+// turn (+1 counterclockwise from tp to tq) and the way along each carrier
+// in which it goes on from the arc (> 0: the way s grows).
+struct ShortArc
+{
+    double rot = 1.0;
+    double sweep = 0.0; // its size, in (0, pi]
+    double sp = 0.0;    // the parameters of the points of contact
+    double sq = 0.0;
+    double keepP = 0.0;
+    double keepQ = 0.0;
+};
+ShortArc shortArc(const Tangent& t, const Carrier& cp, const Carrier& cq)
+{
+    const Vec2 up = (t.tp - t.center).normalized();
+    const Vec2 uq = (t.tq - t.center).normalized();
+    const double turn = wrapped(angleOf(uq) - angleOf(up));
+    ShortArc out;
+    out.rot = turn <= std::numbers::pi ? 1.0 : -1.0;
+    out.sweep = out.rot > 0.0 ? turn : kTwoPi - turn;
+    out.sp = cp.paramOf(t.tp);
+    out.sq = cq.paramOf(t.tq);
+    out.keepP = (-out.rot * leftOf(up)).dot(cp.tangent(out.sp));
+    out.keepQ = (out.rot * leftOf(uq)).dot(cq.tangent(out.sq));
+    return out;
+}
+
 void requireSize(double value, const char* what)
 {
     if (!std::isfinite(value) || value < 0.0) {
         throw std::invalid_argument(what);
     }
+}
+
+// The two pieces of a polyline that meet at a vertex: `before` ends there
+// and `after` starts there; `firstBefore` when the first one chosen is
+// `before`.
+struct Meeting
+{
+    std::size_t before = 0;
+    std::size_t after = 0;
+    std::size_t vertex = 0;
+    bool firstBefore = true;
+};
+
+bool isClosed(const PolylineEntity& p)
+{
+    return p.closed && p.vertices.size() >= 3;
+}
+
+std::size_t pieceCount(const PolylineEntity& p)
+{
+    return isClosed(p) ? p.vertices.size() : p.vertices.size() - 1;
+}
+
+tl::expected<Meeting, CornerError> meetingOf(const PolylineEntity& p, std::size_t a, std::size_t b)
+{
+    if (p.vertices.size() < 2) {
+        return tl::unexpected(CornerError::NotAdjacent);
+    }
+    const std::size_t pieces = pieceCount(p);
+    if (a >= pieces || b >= pieces || a == b) {
+        return tl::unexpected(CornerError::NotAdjacent);
+    }
+    const std::size_t last = pieces - 1;
+    if (a + 1 == b || (isClosed(p) && a == last && b == 0)) {
+        return Meeting{.before = a, .after = b, .vertex = b, .firstBefore = true};
+    }
+    if (b + 1 == a || (isClosed(p) && b == last && a == 0)) {
+        return Meeting{.before = b, .after = a, .vertex = a, .firstBefore = false};
+    }
+    return tl::unexpected(CornerError::NotAdjacent);
+}
+
+// The bulges of a polyline, one for each piece.
+std::vector<double> allBulges(const PolylineEntity& p)
+{
+    std::vector<double> out = p.bulges;
+    out.resize(pieceCount(p), 0.0);
+    return out;
+}
+
+// The polyline without its pieces of no length (within tol), and without
+// bulges when all of them are zero.
+PolylineEntity withoutEmpty(PolylineEntity p, double tol)
+{
+    std::vector<double> bulges = allBulges(p);
+    std::size_t k = 0;
+    while (p.vertices.size() > 2 && k < bulges.size()) {
+        const std::size_t next = (k + 1) % p.vertices.size();
+        if ((p.vertices[next] - p.vertices[k]).norm() <= tol) {
+            // The piece before now ends at the next vertex, in the same place.
+            p.vertices.erase(p.vertices.begin() + static_cast<std::ptrdiff_t>(k));
+            bulges.erase(bulges.begin() + static_cast<std::ptrdiff_t>(k));
+        } else {
+            ++k;
+        }
+    }
+    p.bulges = std::ranges::all_of(bulges, [](double b) { return b == 0.0; })
+                   ? std::vector<double>{}
+                   : bulges;
+    return p;
+}
+
+// The polyline with the vertex of `m` replaced by `a` (on the piece
+// before, whose bulge becomes `before`), then `b` (on the piece after,
+// `after`), and the piece from a to b of bulge `bridge`.
+PolylineEntity withCorner(const PolylineEntity& p, const Meeting& m, const Vec3& a, const Vec3& b,
+                          double before, double bridge, double after, double tol)
+{
+    PolylineEntity out = p;
+    std::vector<double> bulges = allBulges(p);
+    bulges[m.before] = before;
+    bulges[m.after] = after;
+    if (m.vertex == 0) {
+        // The corner of a closed polyline at its first vertex.
+        out.vertices.front() = b;
+        out.vertices.push_back(a);
+        bulges.push_back(bridge);
+    } else {
+        out.vertices[m.vertex] = a;
+        out.vertices.insert(out.vertices.begin() + static_cast<std::ptrdiff_t>(m.vertex) + 1, b);
+        bulges.insert(bulges.begin() + static_cast<std::ptrdiff_t>(m.vertex), bridge);
+    }
+    out.bulges = std::move(bulges);
+    return withoutEmpty(std::move(out), tol);
+}
+
+// A straight corner of a polyline at its vertex k: the unit directions
+// from the vertex to its neighbours, the lengths of the two pieces and
+// the angle between them; std::nullopt when a piece is an arc, has no
+// length, or leaves the plane of the normal (more than tol), or the
+// pieces are in line.
+struct StraightCorner
+{
+    Vec3 vertex = Vec3::Zero();
+    Vec3 back = Vec3::Zero();
+    Vec3 ahead = Vec3::Zero();
+    double backLength = 0.0;
+    double aheadLength = 0.0;
+    double theta = 0.0;
+    double turn = 1.0; // +1 when it turns counterclockwise about the normal
+};
+std::optional<StraightCorner> straightCorner(const PolylineEntity& p, std::size_t k,
+                                             const std::vector<double>& bulges, double tol)
+{
+    const std::size_t n = p.vertices.size();
+    const std::size_t prev = (k + n - 1) % n;
+    const std::size_t next = (k + 1) % n;
+    if (bulges[prev] != 0.0 || bulges[k] != 0.0) {
+        return std::nullopt;
+    }
+    const Vec3 normal = p.normal.normalized();
+    const Vec3& v = p.vertices[k];
+    const Vec3 back = p.vertices[prev] - v;
+    const Vec3 ahead = p.vertices[next] - v;
+    StraightCorner out{.vertex = v, .backLength = back.norm(), .aheadLength = ahead.norm()};
+    if (!(out.backLength > tol) || !(out.aheadLength > tol) || std::abs(back.dot(normal)) > tol ||
+        std::abs(ahead.dot(normal)) > tol) {
+        return std::nullopt;
+    }
+    out.back = back / out.backLength;
+    out.ahead = ahead / out.aheadLength;
+    const double sine = out.back.cross(out.ahead).norm();
+    if (sine * std::min(out.backLength, out.aheadLength) <= tol && out.back.dot(out.ahead) < 0.0) {
+        return std::nullopt;
+    }
+    out.theta = std::acos(std::clamp(out.back.dot(out.ahead), -1.0, 1.0));
+    out.turn = (-back).cross(ahead).dot(normal) >= 0.0 ? 1.0 : -1.0;
+    return out;
+}
+
+// The second distance of a chamfer (from the corner along the second
+// side) at a corner of angle theta. By an angle alpha at the first point:
+// in the triangle corner, A, B, |corner B| = first sin(alpha) /
+// sin(theta + alpha); std::nullopt when they make no triangle.
+std::optional<double> secondSide(const ChamferSize& size, double theta)
+{
+    if (!size.angle) {
+        return size.second.value_or(size.first);
+    }
+    const double alpha = *size.angle;
+    if (!(alpha > 0.0) || !(theta + alpha < std::numbers::pi)) {
+        return std::nullopt;
+    }
+    return size.first * std::sin(alpha) / std::sin(theta + alpha);
+}
+
+void requireChamfer(const ChamferSize& size)
+{
+    requireSize(size.first, "chamfer: the distances must be finite and not negative");
+    if (size.second) {
+        requireSize(*size.second, "chamfer: the distances must be finite and not negative");
+    }
+    if (size.angle) {
+        requireSize(*size.angle, "chamfer: the angle must be finite and not negative");
+    }
+}
+
+// The corners of a polyline done by the trims along the piece before and
+// after each corner (`trims` gives them, infinite for a corner that cannot
+// be done at all); two corners whose trims overlap on a piece are both too
+// short. The corners that straightCorner leaves out stay as they are.
+template <typename Trims, typename Bridge>
+CornersDone everyCorner(const PolylineEntity& p, double tol, Trims trims, Bridge bridge)
+{
+    CornersDone out{.polyline = p};
+    if (p.vertices.size() < 3) {
+        return out;
+    }
+    const std::size_t n = p.vertices.size();
+    const bool closed = isClosed(p);
+    const std::vector<double> bulges = allBulges(p);
+    struct Plan
+    {
+        bool trimmed = false; // a straight corner with trims
+        bool fits = false;
+        StraightCorner corner;
+        double back = 0.0;
+        double ahead = 0.0;
+    };
+    std::vector<Plan> plans(n);
+    for (std::size_t k = closed ? 0 : 1; k < (closed ? n : n - 1); ++k) {
+        const std::optional<StraightCorner> corner = straightCorner(p, k, bulges, tol);
+        if (!corner) {
+            continue;
+        }
+        const auto [back, ahead] = trims(*corner);
+        plans[k] = Plan{
+            .trimmed = back > tol || ahead > tol, .corner = *corner, .back = back, .ahead = ahead};
+    }
+    for (std::size_t k = 0; k < n; ++k) {
+        Plan& plan = plans[k];
+        if (!plan.trimmed) {
+            continue;
+        }
+        const Plan& prev = plans[(k + n - 1) % n];
+        const Plan& next = plans[(k + 1) % n];
+        const double backUsed = plan.back + (prev.trimmed ? prev.ahead : 0.0);
+        const double aheadUsed = plan.ahead + (next.trimmed ? next.back : 0.0);
+        plan.fits =
+            backUsed <= plan.corner.backLength + tol && aheadUsed <= plan.corner.aheadLength + tol;
+        ++(plan.fits ? out.done : out.tooShort);
+    }
+    if (out.done == 0) {
+        return out;
+    }
+    PolylineEntity made = p;
+    made.vertices.clear();
+    std::vector<double> madeBulges;
+    for (std::size_t k = 0; k < n; ++k) {
+        const double own = k < bulges.size() ? bulges[k] : 0.0;
+        const Plan& plan = plans[k];
+        if (plan.fits) {
+            const StraightCorner& c = plan.corner;
+            made.vertices.emplace_back(c.vertex + plan.back * c.back);
+            madeBulges.push_back(bridge(c));
+            made.vertices.emplace_back(c.vertex + plan.ahead * c.ahead);
+        } else {
+            made.vertices.push_back(p.vertices[k]);
+        }
+        madeBulges.push_back(own);
+    }
+    if (!closed) {
+        madeBulges.pop_back();
+    }
+    made.bulges = std::move(madeBulges);
+    out.polyline = withoutEmpty(std::move(made), tol);
+    return out;
 }
 
 } // namespace
@@ -538,49 +838,21 @@ tl::expected<Corner, CornerError> fillet(const Entity& a, double pickA, const En
     if (radius <= tol) {
         return sharpCorner(a, b, *set, tol);
     }
-    // The centers: where the parallels at the radius meet.
+    // The centers: where the parallels at the radius meet; the one with
+    // the points of contact nearest the clicks.
     const Vec2 clickP = set->cp.at(set->sp);
     const Vec2 clickQ = set->cq.at(set->sq);
-    struct Choice
-    {
-        Vec2 center;
-        Vec2 tp;
-        Vec2 tq;
-        double score = std::numeric_limits<double>::infinity();
-    };
-    Choice best;
-    for (const Carrier& op : parallels(set->cp, radius, tol)) {
-        for (const Carrier& oq : parallels(set->cq, radius, tol)) {
-            for (const Vec2& center : crossings(op, oq)) {
-                const std::optional<Vec2> tp = footOn(set->cp, center);
-                const std::optional<Vec2> tq = footOn(set->cq, center);
-                if (!tp || !tq) {
-                    continue;
-                }
-                const double score = (*tp - clickP).norm() + (*tq - clickQ).norm();
-                if (score < best.score) {
-                    best = Choice{.center = center, .tp = *tp, .tq = *tq, .score = score};
-                }
-            }
-        }
-    }
-    if (!std::isfinite(best.score)) {
+    const std::vector<Tangent> circles = filletCircles(set->cp, set->cq, radius, tol);
+    if (circles.empty()) {
         return tl::unexpected(set->p.straight && set->q.straight ? CornerError::Parallel
                                                                  : CornerError::TooLarge);
     }
-    // The short arc between the points of contact; each entity goes on
-    // from the arc the way the arc leaves it.
-    const Vec2 up = (best.tp - best.center).normalized();
-    const Vec2 uq = (best.tq - best.center).normalized();
-    const double turn = wrapped(angleOf(uq) - angleOf(up));
-    const double rot = turn <= std::numbers::pi ? 1.0 : -1.0;
-    const Vec2 onP = -rot * leftOf(up);
-    const Vec2 onQ = rot * leftOf(uq);
-    const double sp = set->cp.paramOf(best.tp);
-    const double sq = set->cq.paramOf(best.tq);
-    const double keepP = onP.dot(set->cp.tangent(sp));
-    const double keepQ = onQ.dot(set->cq.tangent(sq));
-
+    const Tangent best = *std::ranges::min_element(circles, {}, [&](const Tangent& t) {
+        return (t.tp - clickP).norm() + (t.tq - clickQ).norm();
+    });
+    // Each entity goes on from the short arc the way the arc leaves it.
+    const ShortArc arcOf = shortArc(best, set->cp, set->cq);
+    const double rot = arcOf.rot;
     const Flat& flat = set->flat;
     const Vec3 center = flat.out(best.center);
     const Vec3 from = flat.out(rot > 0.0 ? best.tp : best.tq);
@@ -590,19 +862,14 @@ tl::expected<Corner, CornerError> fillet(const Entity& a, double pickA, const En
                         .normal = flat.plane.normal,
                         .startAngle = angleAbout(center, flat.plane.normal, from),
                         .endAngle = angleAbout(center, flat.plane.normal, to)};
-    return finished(a, b, *set, sp, keepP, sq, keepQ, EntityShape{arc}, tol);
+    return finished(a, b, *set, arcOf.sp, arcOf.keepP, arcOf.sq, arcOf.keepQ, EntityShape{arc},
+                    tol);
 }
 
 tl::expected<Corner, CornerError> chamfer(const Entity& a, double pickA, const Entity& b,
                                           double pickB, const ChamferSize& size, double tol)
 {
-    requireSize(size.first, "chamfer: the distances must be finite and not negative");
-    if (size.second) {
-        requireSize(*size.second, "chamfer: the distances must be finite and not negative");
-    }
-    if (size.angle) {
-        requireSize(*size.angle, "chamfer: the angle must be finite and not negative");
-    }
+    requireChamfer(size);
     const tl::expected<Setting, CornerError> set = settingOf(a, pickA, b, pickB, tol);
     if (!set) {
         return tl::unexpected(set.error());
@@ -620,25 +887,156 @@ tl::expected<Corner, CornerError> chamfer(const Entity& a, double pickA, const E
     const Vec2 up = keepP * (set->cp.b - set->cp.a).normalized();
     const Vec2 uq = keepQ * (set->cq.b - set->cq.a).normalized();
     const double first = size.first;
-    double second = size.second.value_or(first);
-    if (size.angle) {
-        // The triangle corner, A, B: the angle theta at the corner and
-        // alpha at A, so |corner B| = first sin(alpha) / sin(theta + alpha).
-        const double theta = std::acos(std::clamp(up.dot(uq), -1.0, 1.0));
-        const double alpha = *size.angle;
-        if (!(alpha > 0.0) || !(theta + alpha < std::numbers::pi)) {
-            return tl::unexpected(CornerError::TooLarge);
-        }
-        second = first * std::sin(alpha) / std::sin(theta + alpha);
+    const std::optional<double> second =
+        secondSide(size, std::acos(std::clamp(up.dot(uq), -1.0, 1.0)));
+    if (!second) {
+        return tl::unexpected(CornerError::TooLarge);
     }
     const Vec2 pa = at->corner + first * up;
-    const Vec2 pb = at->corner + second * uq;
+    const Vec2 pb = at->corner + *second * uq;
     std::optional<EntityShape> bridge;
     if ((pa - pb).norm() > tol) {
         bridge = LineEntity{.start = set->flat.out(pa), .end = set->flat.out(pb)};
     }
     return finished(a, b, *set, set->cp.paramOf(pa), keepP, set->cq.paramOf(pb), keepQ,
                     std::move(bridge), tol);
+}
+
+tl::expected<PolylineEntity, CornerError> filletInside(const PolylineEntity& p, std::size_t pieceA,
+                                                       std::size_t pieceB, double radius,
+                                                       double tol)
+{
+    requireSize(radius, "fillet: the radius must be finite and not negative");
+    const tl::expected<Meeting, CornerError> m = meetingOf(p, pieceA, pieceB);
+    if (!m) {
+        return tl::unexpected(m.error());
+    }
+    const Piece3 before = polylinePiece(p, m->before);
+    const Piece3 after = polylinePiece(p, m->after);
+    const Vec3 normal = p.normal.normalized();
+    const Plane plane{.normal = normal, .origin = p.vertices[m->vertex]};
+    if (!inPlane(plane, before, tol) || !inPlane(plane, after, tol)) {
+        return tl::unexpected(CornerError::NotCoplanar);
+    }
+    if (before.straight && after.straight) {
+        const Vec3 u = (before.to - before.from).normalized();
+        const Vec3 w = (after.to - after.from).normalized();
+        if (u.cross(w).norm() *
+                std::min((before.to - before.from).norm(), (after.to - after.from).norm()) <=
+            tol) {
+            return tl::unexpected(CornerError::Parallel);
+        }
+    }
+    if (radius <= tol) {
+        return p;
+    }
+    const Flat flat{.plane = plane, .frame = planeFrame(normal)};
+    const Carrier cb = flat.carrier(before);
+    const Carrier ca = flat.carrier(after);
+    // The circles that keep the far ends of both pieces, the points of
+    // contact on them; the one nearest the vertex.
+    const Vec2 vertex = flat.in(p.vertices[m->vertex]);
+    const double slackB = tol / cb.length();
+    const double slackA = tol / ca.length();
+    std::optional<std::pair<Tangent, ShortArc>> best;
+    double nearest = std::numeric_limits<double>::infinity();
+    for (const Tangent& t : filletCircles(cb, ca, radius, tol)) {
+        const ShortArc arc = shortArc(t, cb, ca);
+        if (!(arc.keepP < 0.0) || !(arc.keepQ > 0.0) || arc.sp < -slackB || arc.sp > 1.0 + slackB ||
+            arc.sq < -slackA || arc.sq > 1.0 + slackA) {
+            continue;
+        }
+        const double d = (t.tp - vertex).norm() + (t.tq - vertex).norm();
+        if (d < nearest) {
+            nearest = d;
+            best = std::pair{t, arc};
+        }
+    }
+    if (!best) {
+        return tl::unexpected(CornerError::TooLarge);
+    }
+    const auto& [t, arc] = *best;
+    const double sp = std::clamp(arc.sp, 0.0, 1.0);
+    const double sq = std::clamp(arc.sq, 0.0, 1.0);
+    const double bulgeBefore = before.straight ? 0.0 : std::tan(sp * before.sweep / 4.0);
+    const double bulgeAfter = after.straight ? 0.0 : std::tan((1.0 - sq) * after.sweep / 4.0);
+    return withCorner(p, *m, flat.out(t.tp), flat.out(t.tq), bulgeBefore,
+                      std::tan(arc.rot * arc.sweep / 4.0), bulgeAfter, tol);
+}
+
+tl::expected<PolylineEntity, CornerError> chamferInside(const PolylineEntity& p, std::size_t pieceA,
+                                                        std::size_t pieceB, const ChamferSize& size,
+                                                        double tol)
+{
+    requireChamfer(size);
+    const tl::expected<Meeting, CornerError> m = meetingOf(p, pieceA, pieceB);
+    if (!m) {
+        return tl::unexpected(m.error());
+    }
+    const Piece3 before = polylinePiece(p, m->before);
+    const Piece3 after = polylinePiece(p, m->after);
+    if (!before.straight || !after.straight) {
+        return tl::unexpected(CornerError::NotSupported);
+    }
+    const Vec3& v = p.vertices[m->vertex];
+    // The first side is the piece chosen first.
+    const Vec3 first = m->firstBefore ? before.from - v : after.to - v;
+    const Vec3 second = m->firstBefore ? after.to - v : before.from - v;
+    const double firstLength = first.norm();
+    const double secondLength = second.norm();
+    if (!(firstLength > tol) || !(secondLength > tol)) {
+        return tl::unexpected(CornerError::TooLarge);
+    }
+    const Vec3 u = first / firstLength;
+    const Vec3 w = second / secondLength;
+    if (u.cross(w).norm() * std::min(firstLength, secondLength) <= tol) {
+        return tl::unexpected(CornerError::Parallel);
+    }
+    const double theta = std::acos(std::clamp(u.dot(w), -1.0, 1.0));
+    const std::optional<double> along = secondSide(size, theta);
+    if (!along || size.first > firstLength + tol || *along > secondLength + tol) {
+        return tl::unexpected(CornerError::TooLarge);
+    }
+    if (size.first <= tol && *along <= tol) {
+        return p;
+    }
+    const Vec3 a = v + std::min(size.first, firstLength) * u;
+    const Vec3 b = v + std::min(*along, secondLength) * w;
+    return withCorner(p, *m, m->firstBefore ? a : b, m->firstBefore ? b : a, 0.0, 0.0, 0.0, tol);
+}
+
+CornersDone filletAll(const PolylineEntity& p, double radius, double tol)
+{
+    requireSize(radius, "fillet: the radius must be finite and not negative");
+    if (radius <= tol) {
+        return CornersDone{.polyline = p};
+    }
+    return everyCorner(
+        p, tol,
+        [&](const StraightCorner& c) {
+            const double trim = c.theta > 0.0 ? radius / std::tan(c.theta / 2.0)
+                                              : std::numeric_limits<double>::infinity();
+            return std::pair{trim, trim};
+        },
+        [](const StraightCorner& c) {
+            return std::tan(c.turn * (std::numbers::pi - c.theta) / 4.0);
+        });
+}
+
+CornersDone chamferAll(const PolylineEntity& p, const ChamferSize& size, double tol)
+{
+    requireChamfer(size);
+    return everyCorner(
+        p, tol,
+        [&](const StraightCorner& c) {
+            const std::optional<double> second = secondSide(size, c.theta);
+            if (!second) {
+                return std::pair{std::numeric_limits<double>::infinity(),
+                                 std::numeric_limits<double>::infinity()};
+            }
+            return std::pair{size.first, *second};
+        },
+        [](const StraightCorner&) { return 0.0; });
 }
 
 } // namespace fem::geom

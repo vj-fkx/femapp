@@ -1,3 +1,4 @@
+#include <fem/geom/construction.hpp>
 #include <fem/geom/curve.hpp>
 #include <fem/geom/curve_algorithms.hpp>
 #include <fem/geom/drawing.hpp>
@@ -9,6 +10,7 @@
 
 #include <Eigen/Geometry>
 #include <cmath>
+#include <cstddef>
 #include <memory>
 #include <numbers>
 #include <optional>
@@ -415,5 +417,189 @@ TEST_CASE("the corner refuses", "[geom][fillet]")
         CHECK_THROWS_AS(
             fem::geom::chamfer(a, 0.5, b, 0.5, ChamferSize{.first = 1.0, .second = -1.0}, tol),
             std::invalid_argument);
+    }
+}
+
+namespace {
+
+// The vertices and bulges of a polyline, exactly as given (within tol).
+void requireShape(const PolylineEntity& p, const std::vector<Vec3>& vertices,
+                  const std::vector<double>& bulges, double tol)
+{
+    REQUIRE(p.vertices.size() == vertices.size());
+    for (std::size_t i = 0; i < vertices.size(); ++i) {
+        INFO("vertex " << i);
+        requireNear(p.vertices[i], vertices[i], tol);
+    }
+    REQUIRE(p.bulges.size() == bulges.size());
+    for (std::size_t i = 0; i < bulges.size(); ++i) {
+        INFO("bulge " << i);
+        CHECK(std::abs(p.bulges[i] - bulges[i]) <= 1e-12);
+    }
+}
+
+PolylineEntity inside(const tl::expected<PolylineEntity, CornerError>& result)
+{
+    REQUIRE(result.has_value());
+    return result.value_or(PolylineEntity{});
+}
+
+const double kQuarter = std::tan(kPi / 8.0); // the bulge of a quarter turn
+
+} // namespace
+
+TEST_CASE("the corner between two pieces of a polyline enters it", "[geom][fillet]")
+{
+    const double tol = 1e-9;
+    const PolylineEntity ell{.vertices = {Vec3(0, 10, 0), Vec3(0, 0, 0), Vec3(10, 0, 0)}};
+
+    SECTION("a fillet, the pieces in either order")
+    {
+        for (const auto& [a, b] : {std::pair<std::size_t, std::size_t>{0, 1}, {1, 0}}) {
+            requireShape(inside(fem::geom::filletInside(ell, a, b, 2.0, tol)),
+                         {Vec3(0, 10, 0), Vec3(0, 2, 0), Vec3(2, 0, 0), Vec3(10, 0, 0)},
+                         {0.0, kQuarter, 0.0}, tol);
+        }
+        // Turning the other way, the bulge is negative.
+        const PolylineEntity back{.vertices = {Vec3(10, 0, 0), Vec3(0, 0, 0), Vec3(0, 10, 0)}};
+        requireShape(inside(fem::geom::filletInside(back, 0, 1, 2.0, tol)),
+                     {Vec3(10, 0, 0), Vec3(2, 0, 0), Vec3(0, 2, 0), Vec3(0, 10, 0)},
+                     {0.0, -kQuarter, 0.0}, tol);
+        // Radius 0 leaves it.
+        requireShape(inside(fem::geom::filletInside(ell, 0, 1, 0.0, tol)), ell.vertices, {}, tol);
+    }
+    SECTION("at the first vertex of a closed polyline")
+    {
+        const PolylineEntity square{
+            .vertices = {Vec3(0, 0, 0), Vec3(10, 0, 0), Vec3(10, 10, 0), Vec3(0, 10, 0)},
+            .closed = true};
+        requireShape(
+            inside(fem::geom::filletInside(square, 3, 0, 2.0, tol)),
+            {Vec3(2, 0, 0), Vec3(10, 0, 0), Vec3(10, 10, 0), Vec3(0, 10, 0), Vec3(0, 2, 0)},
+            {0.0, 0.0, 0.0, 0.0, kQuarter}, tol);
+        CHECK(fem::geom::filletInside(square, 0, 2, 1.0, tol).error() == CornerError::NotAdjacent);
+        CHECK(fem::geom::filletInside(square, 1, 1, 1.0, tol).error() == CornerError::NotAdjacent);
+        CHECK(fem::geom::filletInside(square, 0, 4, 1.0, tol).error() == CornerError::NotAdjacent);
+        // The whole side: the piece used up goes.
+        requireShape(inside(fem::geom::filletInside(square, 0, 1, 10.0, tol)),
+                     {Vec3(0, 0, 0), Vec3(10, 10, 0), Vec3(0, 10, 0)}, {kQuarter, 0.0, 0.0}, tol);
+        CHECK(fem::geom::filletInside(square, 0, 1, 10.5, tol).error() == CornerError::TooLarge);
+    }
+    SECTION("a line and an arc piece")
+    {
+        // Along y = 0 to the origin, then the lower half circle about
+        // (5, 0) to (10, 0): the fillet circle outside it, below the line.
+        const PolylineEntity p{.vertices = {Vec3(-10, 0, 0), Vec3(0, 0, 0), Vec3(10, 0, 0)},
+                               .bulges = {0.0, 1.0}};
+        const PolylineEntity out = inside(fem::geom::filletInside(p, 0, 1, 1.0, tol));
+        const double x = 5.0 - std::sqrt(35.0);
+        const Vec3 contact = Vec3(5, 0, 0) + 5.0 / 6.0 * Vec3(x - 5.0, -1, 0);
+        REQUIRE(out.vertices.size() == 4);
+        requireNear(out.vertices[1], Vec3(x, 0, 0), tol);
+        requireNear(out.vertices[2], contact, tol);
+        REQUIRE(out.bulges.size() == 3);
+        // The arc keeps its circle: the rest of it, from the contact on to
+        // 360 degrees.
+        const double rest = -std::atan2(-1.0, x - 5.0);
+        CHECK(std::abs(out.bulges[2] - std::tan(rest / 4.0)) <= 1e-12);
+        const std::unique_ptr<fem::geom::Curve> curve = fem::geom::curveOf(make(out));
+        // The new arc piece ends at (10, 0) on the old circle.
+        const fem::geom::CurveDerivatives mid = curve->derivatives(2.5);
+        CHECK(std::abs((mid.point - Vec3(5, 0, 0)).norm() - 5.0) <= 1e-9);
+        // The fillet piece is tangent: its middle at 1 from the center.
+        const Vec3 center(x, -1, 0);
+        CHECK(std::abs((curve->point(1.5) - center).norm() - 1.0) <= 1e-9);
+        CHECK(out.bulges[1] < 0.0);
+        CHECK(fem::geom::chamferInside(p, 0, 1, ChamferSize{.first = 1.0}, tol).error() ==
+              CornerError::NotSupported);
+    }
+    SECTION("a chamfer, its first distance on the piece chosen first")
+    {
+        requireShape(inside(fem::geom::chamferInside(
+                         ell, 1, 0, ChamferSize{.first = 2.0, .second = 3.0}, tol)),
+                     {Vec3(0, 10, 0), Vec3(0, 3, 0), Vec3(2, 0, 0), Vec3(10, 0, 0)}, {}, tol);
+        requireShape(inside(fem::geom::chamferInside(
+                         ell, 0, 1, ChamferSize{.first = 2.0, .second = 3.0}, tol)),
+                     {Vec3(0, 10, 0), Vec3(0, 2, 0), Vec3(3, 0, 0), Vec3(10, 0, 0)}, {}, tol);
+        requireShape(inside(fem::geom::chamferInside(
+                         ell, 1, 0, ChamferSize{.first = 2.0, .angle = kPi / 4.0}, tol)),
+                     {Vec3(0, 10, 0), Vec3(0, 2, 0), Vec3(2, 0, 0), Vec3(10, 0, 0)}, {}, tol);
+        CHECK(fem::geom::chamferInside(ell, 1, 0, ChamferSize{.first = 11.0}, tol).error() ==
+              CornerError::TooLarge);
+        // A 3D polyline: the chamfer needs no plane.
+        const PolylineEntity bent{.vertices = {Vec3(0, 0, 0), Vec3(10, 0, 0), Vec3(10, 0, 10)}};
+        requireShape(inside(fem::geom::chamferInside(bent, 0, 1, ChamferSize{.first = 2.0}, tol)),
+                     {Vec3(0, 0, 0), Vec3(8, 0, 0), Vec3(10, 0, 2), Vec3(10, 0, 10)}, {}, tol);
+        CHECK(fem::geom::filletInside(bent, 0, 1, 2.0, tol).error() == CornerError::NotCoplanar);
+    }
+    SECTION("pieces in line")
+    {
+        const PolylineEntity straight{.vertices = {Vec3(0, 0, 0), Vec3(5, 0, 0), Vec3(10, 0, 0)}};
+        CHECK(fem::geom::filletInside(straight, 0, 1, 1.0, tol).error() == CornerError::Parallel);
+        CHECK(fem::geom::chamferInside(straight, 0, 1, ChamferSize{.first = 1.0}, tol).error() ==
+              CornerError::Parallel);
+    }
+}
+
+TEST_CASE("every corner of a polyline, and the corners of a rectangle", "[geom][fillet]")
+{
+    const double tol = 1e-9;
+    const auto rect = fem::geom::rectangle(Vec3(0, 0, 0), Vec3(10, 6, 0), tol);
+    REQUIRE(rect.has_value());
+    const PolylineEntity box = rect.value_or(PolylineEntity{});
+
+    SECTION("fillets")
+    {
+        const fem::geom::CornersDone one = fem::geom::filletAll(box, 1.0, tol);
+        CHECK(one.done == 4);
+        CHECK(one.tooShort == 0);
+        requireShape(one.polyline,
+                     {Vec3(0, 1, 0), Vec3(1, 0, 0), Vec3(9, 0, 0), Vec3(10, 1, 0), Vec3(10, 5, 0),
+                      Vec3(9, 6, 0), Vec3(1, 6, 0), Vec3(0, 5, 0)},
+                     {kQuarter, 0.0, kQuarter, 0.0, kQuarter, 0.0, kQuarter, 0.0}, tol);
+        // Half the short side: the short sides go.
+        const fem::geom::CornersDone half = fem::geom::filletAll(box, 3.0, tol);
+        CHECK(half.done == 4);
+        requireShape(half.polyline,
+                     {Vec3(0, 3, 0), Vec3(3, 0, 0), Vec3(7, 0, 0), Vec3(10, 3, 0), Vec3(7, 6, 0),
+                      Vec3(3, 6, 0)},
+                     {kQuarter, 0.0, kQuarter, kQuarter, 0.0, kQuarter}, tol);
+        // Too large: nothing is done, and RECTANG refuses (T21).
+        const fem::geom::CornersDone large = fem::geom::filletAll(box, 3.5, tol);
+        CHECK(large.done == 0);
+        CHECK(large.tooShort == 4);
+        requireShape(large.polyline, box.vertices, {}, tol);
+    }
+    SECTION("chamfers, the first distance on the piece before")
+    {
+        const fem::geom::CornersDone c =
+            fem::geom::chamferAll(box, ChamferSize{.first = 1.0, .second = 2.0}, tol);
+        CHECK(c.done == 4);
+        requireShape(c.polyline,
+                     {Vec3(0, 1, 0), Vec3(2, 0, 0), Vec3(9, 0, 0), Vec3(10, 2, 0), Vec3(10, 5, 0),
+                      Vec3(8, 6, 0), Vec3(1, 6, 0), Vec3(0, 4, 0)},
+                     {}, tol);
+    }
+    SECTION("open polylines: short pieces, pieces in line, arcs")
+    {
+        const PolylineEntity step{
+            .vertices = {Vec3(0, 0, 0), Vec3(10, 0, 0), Vec3(10, 1, 0), Vec3(20, 1, 0)}};
+        const fem::geom::CornersDone both = fem::geom::filletAll(step, 1.0, tol);
+        CHECK(both.done == 0);
+        CHECK(both.tooShort == 2);
+        const fem::geom::CornersDone fit = fem::geom::filletAll(step, 0.5, tol);
+        CHECK(fit.done == 2);
+        CHECK(fit.polyline.vertices.size() == 5);
+
+        const PolylineEntity mixed{.vertices = {Vec3(0, 0, 0), Vec3(5, 0, 0), Vec3(10, 0, 0),
+                                                Vec3(10, 10, 0), Vec3(20, 10, 0)},
+                                   .bulges = {0.0, 0.0, 0.0, 0.5}};
+        const fem::geom::CornersDone one = fem::geom::filletAll(mixed, 1.0, tol);
+        CHECK(one.done == 1);
+        CHECK(one.tooShort == 0);
+        requireShape(one.polyline,
+                     {Vec3(0, 0, 0), Vec3(5, 0, 0), Vec3(9, 0, 0), Vec3(10, 1, 0), Vec3(10, 10, 0),
+                      Vec3(20, 10, 0)},
+                     {0.0, 0.0, kQuarter, 0.0, 0.5}, tol);
     }
 }

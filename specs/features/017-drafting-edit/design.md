@@ -161,6 +161,8 @@ chamfer(const Entity& a, double pickA, const Entity& b, double pickB, const Cham
 // Two pieces of one polyline (adjacent), and every corner of a polyline.
 [[nodiscard]] tl::expected<PolylineEntity, CornerError>
 filletInside(const PolylineEntity& p, std::size_t pieceA, std::size_t pieceB, double radius, double tol);
+[[nodiscard]] tl::expected<PolylineEntity, CornerError>
+chamferInside(const PolylineEntity& p, std::size_t pieceA, std::size_t pieceB, const ChamferSize& size, double tol);
 struct CornersDone { PolylineEntity polyline; int done = 0; int tooShort = 0; };
 [[nodiscard]] CornersDone filletAll(const PolylineEntity& p, double radius, double tol);
 [[nodiscard]] CornersDone chamferAll(const PolylineEntity& p, const ChamferSize& size, double tol);
