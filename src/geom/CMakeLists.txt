@@ -37,6 +37,7 @@ femapp_add_module(geom
         dynamic_input.cpp
         edit_commands.cpp
         ellipse_curve.cpp
+        fillet_chamfer.cpp
         kernel_check.cpp
         layers.cpp
         nurbs_curve.cpp

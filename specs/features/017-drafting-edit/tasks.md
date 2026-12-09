@@ -380,7 +380,7 @@ Regras:
     exata até a spline e da spline até a original (|distância − d|), com
     seção áurea em torno de cada mínimo local, e a distância ao plano. O
     pior caso ficou em 0,5 do limite. 953 testes, clang-tidy e g++ limpos.
-- [ ] **T13** Concordância e chanfro entre duas entidades (design §5.5):
+- [x] **T13** Concordância e chanfro entre duas entidades (design §5.5):
   - o plano comum (`NotCoplanar`), as paralelas (`Parallel`);
   - linha com linha pelos quadrantes dos cliques; com arcos pelas
     paralelas a r; raio 0 até o canto; o chanfro por distâncias e por
@@ -392,6 +392,36 @@ Regras:
   quadrantes, os ângulos agudos e obtusos, as recusas.
   Arquivos: `src/geom/fillet_chamfer.cpp`, `tests/unit/geom/test_fillet_chamfer.cpp`.
   Cobre: 19, 20, 22, N01.
+
+  Feito em 2026-12-09:
+  - as funções `fillet` e `chamfer` em `modify.hpp`; cada entidade vira um
+    trecho (linha, arco, ou o trecho da ponta da polilinha, com o centro do
+    arco tirado do bulge) nas coordenadas 2D do plano;
+  - o plano: o do arco (normais paralelas: |n × nᵢ|·R ≤ tol, centros e
+    pontas das linhas a até tol), ou o das duas linhas (a normal com Z ≥ 0);
+  - o raio > tol: os centros são todas as interseções das paralelas (linhas
+    deslocadas para os dois lados, círculos R ± r), e fica o de pontos de
+    contato mais perto dos cliques. O lado mantido de cada entidade é o
+    em que ela continua o arco curto (pela tangente na ponta do arco), e
+    não o do clique: com o clique entre o canto e o ponto de contato, o
+    lado do clique apagaria a parte certa. Os cliques só escolhem o centro;
+    nas duas linhas isso dá o quadrante dos cliques;
+  - o raio 0 e o chanfro: o canto é a interseção mais perto dos cliques, e
+    cada entidade fica do lado do clique; sem interseção, `Parallel` entre
+    linhas e `TooLarge` com arcos (também arcos concêntricos com raio > 0);
+  - escolhas além do design: o círculo dá `NotSupported` (o REQ-017-19 fala
+    em linhas, arcos e trechos de polilinha); o trecho da ponta que teria
+    de mover o vértice de dentro dá `NotAdjacent`; uma linha sem
+    comprimento dá `TooLarge`; raio, distâncias ou ângulo negativos lançam
+    `std::invalid_argument`; a mesma polilinha nas duas escolhas fica para
+    o `filletInside` da T14;
+  - testes: os quatro quadrantes de duas linhas cruzadas, os ângulos de 30°
+    e 120° com as linhas estendidas, o raio 0, a linha com arco e arco com
+    arco (centro e pontas exatos, tangência pela distância do centro a cada
+    curva), o arco com linha no raio 0, o chanfro por duas distâncias, por
+    uma, por ângulo e com distâncias nulas, o trecho reto e o em arco da
+    ponta da polilinha (o bulge novo), e as recusas; tudo também num plano
+    inclinado a 1e6.
 - [ ] **T14** Os cantos dentro da polilinha (design §5.5): `filletInside`,
   `filletAll` e `chamferAll`, com a contagem dos curtos, e os cantos do
   RECTANG (recusado se algum não couber). Testes: o bulge do arco

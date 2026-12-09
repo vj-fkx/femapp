@@ -185,4 +185,58 @@ enum class TrimError : std::uint8_t { NoCut, OneCutOnClosed, NotExtendable, NoBo
 [[nodiscard]] std::vector<std::pair<EntityId, double>> fenceCrossings(const Drawing& drawing,
                                                                       const Ray& a, const Ray& b);
 
+// REQ-017-19, 20, 22 (design §5.5): the corner between two entities, each
+// a line, an arc or the end piece of an open polyline, picked at the
+// parameters `pickA` and `pickB` of curveOf(a) and curveOf(b).
+//  - The plane: that of the arcs (their normals parallel, every entity in
+//    it within tol), or of the two lines; NotCoplanar otherwise. Two
+//    parallel lines are Parallel.
+//  - A fillet of radius > tol: the arc of that radius tangent to both,
+//    its center where the parallels at the radius meet (lines shifted
+//    either way, circles R + r and R - r), the one whose points of contact
+//    are nearest the clicks; the arc is the short one between them. Each
+//    entity is cut or extended to its point of contact, keeping the side
+//    on which it goes on from the arc.
+//  - Radius 0 (not more than tol), and the chamfer: the corner is where the
+//    two meet, the crossing nearest the clicks; each keeps the side of its
+//    click. The chamfer (lines and straight pieces only, NotSupported
+//    otherwise) goes from `first` along a to `second` along b (`first`
+//    when not given), or from `first` along a at `angle` (radians) from
+//    a; no bridge when both ends are at the corner.
+//  - TooLarge: nothing would be left of an entity, the chamfer angle and
+//    the corner make no triangle, or the curves never meet.
+//  - The polyline: only its end piece moves its free end; a middle piece,
+//    a closed polyline, or an end piece that would move its inner vertex
+//    is NotAdjacent.
+//  - Circles, ellipses, splines and points are NotSupported.
+// Throws std::invalid_argument for a negative or not finite radius,
+// distance or angle.
+struct ChamferSize
+{
+    double first = 0.0;
+    // The {} lets designated initializers leave them out (see PolylineEntity).
+    // NOLINTBEGIN(readability-redundant-member-init)
+    std::optional<double> second{};
+    std::optional<double> angle{};
+    // NOLINTEND(readability-redundant-member-init)
+};
+struct Corner
+{
+    EntityShape a; // the two entities, cut or extended
+    EntityShape b;
+    std::optional<EntityShape> bridge; // the arc or the chamfer line
+};
+enum class CornerError : std::uint8_t {
+    NotCoplanar,
+    Parallel,
+    TooLarge,
+    NotSupported,
+    NotAdjacent
+};
+[[nodiscard]] tl::expected<Corner, CornerError>
+fillet(const Entity& a, double pickA, const Entity& b, double pickB, double radius, double tol);
+[[nodiscard]] tl::expected<Corner, CornerError> chamfer(const Entity& a, double pickA,
+                                                        const Entity& b, double pickB,
+                                                        const ChamferSize& size, double tol);
+
 } // namespace fem::geom
