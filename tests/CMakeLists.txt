@@ -97,7 +97,8 @@ femapp_add_test(geom SOURCES
     test_polyline_bulge.cpp
     test_box_tree.cpp
     test_segment_contact.cpp
-    test_transform.cpp)
+    test_transform.cpp
+    test_trim_extend.cpp)
 # 015: the private headers of geom (detail/) are tested directly.
 target_include_directories(test_geom PRIVATE "${PROJECT_SOURCE_DIR}/src/geom")
 femapp_add_test(mesher SOURCES

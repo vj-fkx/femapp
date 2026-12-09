@@ -158,13 +158,26 @@ Regras:
     arcos e reta 3D), spline aberta, fechada e o círculo racional; as
     pontas, as 201 amostras nos dois sentidos e o comprimento; 926 testes,
     clang-tidy e g++ limpos.
-- [ ] **T06** `pickParameter` (design §5.4): o ponto da curva mais próximo
+- [x] **T06** `pickParameter` (design §5.4): o ponto da curva mais próximo
   de um raio, pelos trechos da aproximação e Newton. Teste: raios de vistas
   ortográficas e em perspectiva sobre cada forma, contra o mínimo por busca
   densa.
 
   Arquivos: `src/geom/trim_extend.cpp`, `tests/unit/geom/test_trim_extend.cpp`.
   Cobre: 14, 15.
+
+  Feito em 2026-12-08:
+  - `pickParameter(curve, ray, tol)` em `modify.hpp` (que passou a incluir
+    `command_input.hpp` e `curve.hpp`); o raio vale como reta inteira;
+  - como o `closestPoint` de 015: as pontas e quebras, os trechos da
+    aproximação (flecha 1e-3 da diagonal da caixa) contra a reta como um
+    segmento que atravessa a caixa, Newton nos trechos a menos de
+    mínimo + 2 flechas, e o empate a menos de tol fica com o menor t (no
+    eixo de um círculo, o início);
+  - testes: linha, polilinha fechada com arcos, círculo inclinado, arco,
+    arco de elipse e spline, cada um com 5 alvos e 3 vistas (de cima,
+    ortográfica oblíqua, perspectiva), perto da origem e em 1e6, contra a
+    busca densa de 100001 amostras; 928 testes, clang-tidy e g++ limpos.
 - [ ] **T07** `EdgeSet` e `trimAt` (design §5.4):
   - o `BoxTree` das arestas, a lista ao lado para as mudanças e o refazer
     acima de 1024;

@@ -4,6 +4,8 @@
 // pure functions on entities. The commands (modify_commands.cpp) only ask
 // for the input and fold the results into one DrawingEdit.
 
+#include <fem/geom/command_input.hpp>
+#include <fem/geom/curve.hpp>
 #include <fem/geom/drawing.hpp>
 
 #include <Eigen/Core>
@@ -51,5 +53,11 @@ struct Similarity
 // for a == b, for b < a on an open entity, or for a or b outside the
 // domain.
 [[nodiscard]] EntityShape pieceOf(const Entity& entity, double a, double b);
+
+// REQ-017-14, 15 (design §5.4): the parameter of the point of `curve`
+// nearest the line of `ray` (the click), found on the chords of its
+// approximation and refined by Newton on the distance to the line; among
+// points within `tol` of the least distance, the smallest parameter.
+[[nodiscard]] double pickParameter(const Curve& curve, const Ray& ray, double tol);
 
 } // namespace fem::geom
