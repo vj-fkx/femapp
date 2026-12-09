@@ -238,12 +238,34 @@ Regras:
     pelo comprimento e o trecho em arco nas duas pontas; as recusas de
     ponto, círculo, elipse inteira, polilinha fechada e spline; 938
     testes, clang-tidy e g++ limpos.
-- [ ] **T09** `fenceCrossings` (design §5.4): a superfície entre dois raios,
+- [x] **T09** `fenceCrossings` (design §5.4): a superfície entre dois raios,
   paralelogramo na ortográfica e triângulo na perspectiva; as entidades
   cruzadas com o parâmetro, em ordem de desenho. Testes nas duas vistas.
 
   Arquivos: `src/geom/trim_extend.cpp`, `tests/unit/geom/test_trim_extend.cpp`.
   Cobre: 14, 15.
+
+  Feito em 2026-12-09:
+  - `fenceCrossings(drawing, a, b)` em `modify.hpp`; a cerca fica no plano
+    dos dois raios: raios paralelos (ortográfica) dão a faixa entre eles,
+    e os outros a cunha a partir do olho (α da + β db, α e β ≥ 0), sem
+    nada atrás do olho;
+  - os cruzamentos são as raízes da distância com sinal ao plano, achadas
+    na aproximação (troca de sinal) e refinadas por bisseção; a caixa da
+    curva descarta antes o que não chega ao plano; uma curva que só toca a
+    cerca não cruza;
+  - só as entidades editáveis (visíveis e fora de camadas bloqueadas,
+    REQ-017-01), em ordem de desenho, uma vez cada uma: o primeiro
+    cruzamento ao longo da cerca, de a para b (depois da primeira aparada
+    a entidade muda, e os outros parâmetros não valeriam mais);
+  - dois cliques no mesmo raio não fazem cerca (lista vazia);
+  - testes: a vista de cima (o círculo pelos dois sentidos da cerca, a
+    linha mais alta cruzada pela vista, as camadas oculta e bloqueada, o
+    ponto, o círculo tangente), a ortográfica oblíqua e a perspectiva
+    (dentro, fora e atrás do olho), contra os parâmetros exatos; 941
+    testes, clang-tidy e g++ limpos;
+  - o `§` do comentário de `extendAt` (T08) estava gravado em cp1252;
+    corrigido para UTF-8.
 - [ ] **T10** O offset exato de linhas, arcos e círculos (design §5.3): o
   plano da linha com o lado, r ± d, `OnTheCurve`, `Vanishes`,
   `ZeroDistance`, e `offsetThrough`. Testes contra a geometria exata, com a

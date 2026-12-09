@@ -532,4 +532,175 @@ tl::expected<EntityShape, TrimError> extendAt(const Entity& entity, double pick,
         entity.shape);
 }
 
+// --- The fence ----------------------------------------------------------------
+
+namespace {
+
+// Rays closer than this to parallel (the sine of their angle) are those of
+// an orthographic view.
+constexpr double kParallel = 1e-9;
+constexpr int kMaxBisections = 200;
+
+// The surface between two click rays, in the plane they span: the strip
+// between them (orthographic) or the wedge from the eye (perspective).
+class Fence
+{
+public:
+    [[nodiscard]] static std::optional<Fence> between(const Ray& a, const Ray& b)
+    {
+        const Vec3 da = a.direction.normalized();
+        const Vec3 db = b.direction.normalized();
+        const Vec3 normal = da.cross(db);
+        if (normal.norm() > kParallel) {
+            return Fence(a.origin, da, db, normal.normalized(), false);
+        }
+        // Orthographic: across the rays, from a to b.
+        const Vec3 w = b.origin - a.origin;
+        const Vec3 across = w - w.dot(da) * da;
+        if (!(across.norm() > 0.0)) {
+            return std::nullopt;
+        }
+        return Fence(a.origin, da, across, da.cross(across).normalized(), true);
+    }
+
+    // The signed distance from the plane.
+    [[nodiscard]] double height(const Vec3& x) const { return m_normal.dot(x - m_origin); }
+
+    // Where a point of the plane lies along the fence, from 0 (on a) to 1
+    // (on b); std::nullopt outside it by more than tol.
+    [[nodiscard]] std::optional<double> along(const Vec3& x, double tol) const
+    {
+        const Vec3 r = x - m_origin;
+        if (m_parallel) {
+            const double size = m_second.norm();
+            const double s = r.dot(m_second) / (size * size);
+            if (s * size < -tol || (s - 1.0) * size > tol) {
+                return std::nullopt;
+            }
+            return std::clamp(s, 0.0, 1.0);
+        }
+        // r = alpha da + beta db, with alpha and beta >= 0 in the wedge.
+        const double c = m_first.dot(m_second);
+        const double p = r.dot(m_first);
+        const double q = r.dot(m_second);
+        const double det = 1.0 - c * c;
+        const double alpha = (p - c * q) / det;
+        const double beta = (q - c * p) / det;
+        if (alpha < -tol || beta < -tol || !(alpha + beta > tol)) {
+            return std::nullopt;
+        }
+        return std::clamp(beta / (alpha + beta), 0.0, 1.0);
+    }
+
+private:
+    Fence(Vec3 origin, Vec3 first, Vec3 second, Vec3 normal, bool parallel)
+        : m_origin(std::move(origin))
+        , m_first(std::move(first))
+        , m_second(std::move(second))
+        , m_normal(std::move(normal))
+        , m_parallel(parallel)
+    {}
+
+    Vec3 m_origin;
+    Vec3 m_first;  // the direction of a
+    Vec3 m_second; // the direction of b, or from a to b across them (orthographic)
+    Vec3 m_normal;
+    bool m_parallel = false;
+};
+
+// The root of the height in [lo, hi], where it changes sign, by bisection.
+double rootIn(const Curve& curve, const Fence& fence, double lo, double hi, double atLo)
+{
+    for (int step = 0; step < kMaxBisections; ++step) {
+        const double mid = 0.5 * (lo + hi);
+        if (mid <= lo || mid >= hi) {
+            break;
+        }
+        const double h = fence.height(curve.point(mid));
+        if (h == 0.0) {
+            return mid;
+        }
+        if ((h < 0.0) == (atLo < 0.0)) {
+            lo = mid;
+            atLo = h;
+        } else {
+            hi = mid;
+        }
+    }
+    return 0.5 * (lo + hi);
+}
+
+// The parameter of the first crossing of the curve along the fence.
+std::optional<double> firstCrossing(const Curve& curve, const Fence& fence, double tol)
+{
+    const Box box = curve.box();
+    bool below = false;
+    bool above = false;
+    for (unsigned corner = 0; corner < 8; ++corner) {
+        const Vec3 x((corner & 1U) != 0 ? box.max.x() : box.min.x(),
+                     (corner & 2U) != 0 ? box.max.y() : box.min.y(),
+                     (corner & 4U) != 0 ? box.max.z() : box.min.z());
+        const double h = fence.height(x);
+        below = below || h <= tol;
+        above = above || h >= -tol;
+    }
+    const double sag = kRelativeSag * (box.max - box.min).norm();
+    if (!below || !above || !(sag > 0.0) || !std::isfinite(sag)) {
+        return std::nullopt;
+    }
+    const std::vector<double> t = tessellate(curve, sag);
+    std::vector<double> h;
+    h.reserve(t.size());
+    for (const double tk : t) {
+        h.push_back(fence.height(curve.point(tk)));
+    }
+    std::optional<double> best;
+    double bestAlong = std::numeric_limits<double>::infinity();
+    const auto consider = [&](double root) {
+        const std::optional<double> place = fence.along(curve.point(root), tol);
+        if (place && *place < bestAlong) {
+            bestAlong = *place;
+            best = root;
+        }
+    };
+    for (std::size_t k = 0; k < t.size(); ++k) {
+        // On the plane at a point of the approximation: a crossing only if
+        // the curve goes from one side to the other there.
+        if (h[k] == 0.0) {
+            if (k > 0 && k + 1 < t.size() && h[k - 1] * h[k + 1] < 0.0) {
+                consider(t[k]);
+            }
+        } else if (k + 1 < t.size() && h[k] * h[k + 1] < 0.0) {
+            consider(rootIn(curve, fence, t[k], t[k + 1], h[k]));
+        }
+    }
+    return best;
+}
+
+} // namespace
+
+std::vector<std::pair<EntityId, double>> fenceCrossings(const Drawing& drawing, const Ray& a,
+                                                        const Ray& b)
+{
+    std::vector<std::pair<EntityId, double>> out;
+    const std::optional<Fence> fence = Fence::between(a, b);
+    if (!fence) {
+        return out;
+    }
+    const double tol = drawing.tolerance();
+    for (const Entity& entity : drawing.entities()) {
+        if (!drawing.editable(entity)) {
+            continue;
+        }
+        const std::unique_ptr<Curve> curve = curveOf(entity);
+        if (curve == nullptr) {
+            continue;
+        }
+        if (const std::optional<double> t = firstCrossing(*curve, *fence, tol)) {
+            out.emplace_back(entity.id, *t);
+        }
+    }
+    return out;
+}
+
 } // namespace fem::geom

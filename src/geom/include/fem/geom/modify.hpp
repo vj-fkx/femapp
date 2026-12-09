@@ -17,6 +17,7 @@
 #include <memory>
 #include <optional>
 #include <span>
+#include <utility>
 #include <vector>
 
 namespace fem::geom {
@@ -128,7 +129,7 @@ enum class TrimError : std::uint8_t { NoCut, OneCutOnClosed, NotExtendable, NoBo
 [[nodiscard]] tl::expected<TrimResult, TrimError> trimAt(const Entity& entity, double pick,
                                                          const EdgeSet& edges, double tol);
 
-// REQ-017-15, 16, 18 (design �5.4): EXTEND at the parameter `pick` of the
+// REQ-017-15, 16, 18 (design §5.4): EXTEND at the parameter `pick` of the
 // entity. The end nearer the pick (along the curve) goes on to the first
 // edge it meets in 3D more than `tol` past it: a line straight on, an arc or
 // an elliptical arc around the rest of its circle or ellipse, an open
@@ -139,5 +140,15 @@ enum class TrimError : std::uint8_t { NoCut, OneCutOnClosed, NotExtendable, NoBo
 // without length; NoBoundary: no edge on the way.
 [[nodiscard]] tl::expected<EntityShape, TrimError> extendAt(const Entity& entity, double pick,
                                                             const EdgeSet& edges, double tol);
+
+// REQ-017-14, 15 (design §5.4): the fence of a TRIM or an EXTEND, the
+// surface between the click rays a and b: the strip between them in an
+// orthographic view (parallel rays), the wedge from the eye in a
+// perspective one. The editable entities it crosses (visible and not
+// locked, REQ-017-01), in drawing order, each with the parameter of its
+// first crossing along the fence (from a to b), as a click there. A curve
+// that only touches the surface does not cross it.
+[[nodiscard]] std::vector<std::pair<EntityId, double>> fenceCrossings(const Drawing& drawing,
+                                                                      const Ray& a, const Ray& b);
 
 } // namespace fem::geom

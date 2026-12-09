@@ -633,3 +633,116 @@ TEST_CASE("EXTEND refuses what cannot be extended", "[geom][trim_extend]")
               TrimError::NotExtendable);
     }
 }
+
+// --- T09: the fence (REQ-017-14, 15) -----------------------------------------
+
+namespace {
+
+using fem::geom::Drawing;
+using fem::geom::DrawingEdit;
+using fem::geom::Layer;
+using fem::geom::LayerId;
+
+using Crossings = std::vector<std::pair<EntityId, double>>;
+
+Drawing drawingOf(std::vector<Entity> entities, std::vector<Layer> layers = {})
+{
+    Drawing drawing;
+    drawing.apply(DrawingEdit{.removed = {},
+                              .added = std::move(entities),
+                              .layersRemoved = {},
+                              .layersAdded = std::move(layers)});
+    return drawing;
+}
+
+bool sameCrossings(const Crossings& found, const Crossings& expected)
+{
+    if (found.size() != expected.size()) {
+        return false;
+    }
+    for (std::size_t k = 0; k < found.size(); ++k) {
+        if (found[k].first != expected[k].first ||
+            std::abs(found[k].second - expected[k].second) > kExact) {
+            return false;
+        }
+    }
+    return true;
+}
+
+std::string text(const Crossings& crossings)
+{
+    std::string out;
+    for (const auto& [id, t] : crossings) {
+        out += std::to_string(static_cast<std::uint64_t>(id)) + "@" + std::to_string(t) + " ";
+    }
+    return out;
+}
+
+} // namespace
+
+TEST_CASE("the fence in the top view crosses what it passes over", "[geom][trim_extend]")
+{
+    const Layer hidden{.id = LayerId{1}, .name = "Hidden", .color = {}, .visible = false};
+    const Layer locked{
+        .id = LayerId{2}, .name = "Locked", .color = {}, .visible = true, .locked = true};
+    Entity onHidden = segment(5, Vec3(-1, 0, 0), Vec3(1, 0.1, 0));
+    onHidden.layer = hidden.id;
+    Entity onLocked = segment(6, Vec3(-1, -0.1, 0), Vec3(1, 0, 0));
+    onLocked.layer = locked.id;
+    const Drawing drawing = drawingOf(
+        {segment(1, Vec3(-1, 0, 0), Vec3(1, 0, 0)), segment(2, Vec3(-1, 5, 0), Vec3(1, 5, 0)),
+         make(3, CircleEntity{.center = Vec3::Zero(), .radius = 0.5, .normal = Vec3::UnitZ()}),
+         // Above the others: the fence picks by the view.
+         segment(4, Vec3(-1, 0.2, 10), Vec3(1, 0.2, 10)), onHidden, onLocked,
+         make(7, fem::geom::PointEntity{.position = Vec3::Zero()}),
+         // Tangent to the fence at (0, 0): it touches and does not cross.
+         make(8, CircleEntity{.center = Vec3(1, 0, 0), .radius = 1.0, .normal = Vec3::UnitZ()})},
+        {hidden, locked});
+    const Ray a{.origin = Vec3(0, -1, 50), .direction = -Vec3::UnitZ()};
+    const Ray b{.origin = Vec3(0, 1, 50), .direction = -Vec3::UnitZ()};
+
+    // The circle twice: its first crossing from a is at (0, -0.5).
+    const Crossings forward = fem::geom::fenceCrossings(drawing, a, b);
+    INFO(text(forward));
+    CHECK(sameCrossings(
+        forward, {{EntityId{1}, 0.5}, {EntityId{3}, 1.5 * std::numbers::pi}, {EntityId{4}, 0.5}}));
+    // From b, the first is at (0, 0.5).
+    const Crossings backward = fem::geom::fenceCrossings(drawing, b, a);
+    INFO(text(backward));
+    CHECK(sameCrossings(
+        backward, {{EntityId{1}, 0.5}, {EntityId{3}, 0.5 * std::numbers::pi}, {EntityId{4}, 0.5}}));
+    // Two clicks on one ray make no fence.
+    CHECK(fem::geom::fenceCrossings(drawing, a, a).empty());
+}
+
+TEST_CASE("the fence in an oblique orthographic view", "[geom][trim_extend]")
+{
+    // The fence stands on the segment from (0, -1, 0) to (0, 1, 0) of the
+    // plane z = 0, leaning along the view.
+    const Vec3 d = Vec3(1, 1, -2).normalized();
+    const Ray a{.origin = Vec3(0, -1, 0) - 20.0 * d, .direction = d};
+    const Ray b{.origin = Vec3(0, 1, 0) - 20.0 * d, .direction = d};
+    // At z = 1 the fence is the segment from (-0.5, -1.5, 1) to (-0.5, 0.5, 1).
+    const Drawing drawing = drawingOf({segment(1, Vec3(-1, 0, 0), Vec3(1, 0, 0)),
+                                       segment(2, Vec3(-3, 0, 1), Vec3(3, 0, 1)),
+                                       segment(3, Vec3(-3, 3, 0), Vec3(3, 3, 0))});
+    const Crossings found = fem::geom::fenceCrossings(drawing, a, b);
+    INFO(text(found));
+    CHECK(sameCrossings(found, {{EntityId{1}, 0.5}, {EntityId{2}, 2.5 / 6.0}}));
+}
+
+TEST_CASE("the fence in a perspective view is a wedge from the eye", "[geom][trim_extend]")
+{
+    // From the eye through (1, -1, 0) and (1, 1, 0): at z = 5 the wedge
+    // spans x = 0.5, |y| <= 0.5; behind the eye there is none.
+    const Vec3 eye(0, 0, 10);
+    const Ray a{.origin = eye, .direction = Vec3(1, -1, -10)};
+    const Ray b{.origin = eye, .direction = Vec3(1, 1, -10)};
+    const Drawing drawing = drawingOf({segment(1, Vec3(0, 0, 0), Vec3(2, 0, 0)),
+                                       segment(2, Vec3(0, 0.25, 5), Vec3(2, 0.25, 5)),
+                                       segment(3, Vec3(0, 0.75, 5), Vec3(2, 0.75, 5)),
+                                       segment(4, Vec3(-2, 0, 15), Vec3(0, 0, 15))});
+    const Crossings found = fem::geom::fenceCrossings(drawing, a, b);
+    INFO(text(found));
+    CHECK(sameCrossings(found, {{EntityId{1}, 0.5}, {EntityId{2}, 0.25}}));
+}
