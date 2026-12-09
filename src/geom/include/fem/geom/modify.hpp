@@ -71,6 +71,15 @@ struct Similarity
 //    (projected on its plane) is outside, r - distance when inside
 //    (Vanishes when that is not more than tol; OnTheCurve when `side`
 //    projects on the circle).
+//  - A polyline: one or more polylines in its plane (the plane of its
+//    normal when it has arcs, else the best plane of the vertices or, when
+//    they are in line, the plane with `side`; NotPlanar when a vertex is
+//    more than tol off it). The side is that of the piece nearest to
+//    `side` (OnTheCurve on it). Lines move across, arcs become concentric
+//    (an arc that would shrink to nothing goes), the corners are extended
+//    to where the neighbours meet or rounded with radius `distance`; the
+//    stretches nearer the original than `distance` go, and what is left is
+//    chained by the ends (Vanishes when nothing is).
 // ZeroDistance: a distance not more than tol (or not finite). A point has
 // no offset (Vanishes).
 enum class OffsetError : std::uint8_t { ZeroDistance, Vanishes, NotPlanar, OnTheCurve };

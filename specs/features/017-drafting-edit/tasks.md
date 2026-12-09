@@ -297,7 +297,7 @@ Regras:
     círculo e o arco num plano inclinado, para fora e para dentro, com o
     lado fora do plano; as recusas; o Through na linha, na linha em 3D e
     no círculo; 945 testes, clang-tidy e g++ limpos.
-- [ ] **T11** O offset de polilinhas (design §5.3):
+- [x] **T11** O offset de polilinhas (design §5.3):
   1. o plano (normal, melhor plano, `NotPlanar`);
   2. o offset bruto, os cantos estendidos ou ligados por arco;
   3. a limpeza pelas autointerseções e pela distância à original;
@@ -309,6 +309,40 @@ Regras:
   original.
   Arquivos: `src/geom/offset.cpp`, `tests/unit/geom/test_offset.cpp`.
   Cobre: 11, 13, N01.
+
+  Feito em 2026-12-09:
+  - o offset é feito nas coordenadas 2D do plano (`planeFrame` da normal,
+    com origem no primeiro vértice) e volta a 3D com essa normal;
+  - o plano: a normal da polilinha se há arcos; senão o melhor plano dos
+    vértices (autovetor do menor autovalor da dispersão, orientado como a
+    normal da polilinha) ou, com os vértices em linha, o plano com o lado;
+    `NotPlanar` com um vértice a mais de tol; o lado sobre a polilinha dá
+    `OnTheCurve`; vértices todos num ponto dão `Vanishes`;
+  - os cantos: a interseção das curvas suporte mais próxima do vértice
+    original; sem interseção, um arco de raio d em volta dele (na volta
+    de 180°, por fora). Onde arcos somem entre dois trechos, a ligação sem
+    interseção segue os círculos de raio d em volta dos vértices dos arcos
+    que somem (o design não dizia; uma reta ali não fica na paralela);
+  - a limpeza corta o offset bruto, além das autointerseções, onde ele
+    cruza a original e as fronteiras da vizinhança de raio d: as
+    paralelas dos dois lados de cada trecho e os círculos de raio d nos
+    vértices (com as pontas das sobreposições). Com quinas vivas, só as
+    autointerseções não bastam: um trecho pode entrar na vizinhança sem
+    cruzar o próprio offset. Cada parte fica toda dentro ou toda fora, e
+    é conferida em 1/4, 1/2 e 3/4 (não nas pontas, que ficam exatamente a
+    d e falhariam por arredondamento);
+  - uma parte que repete outra (onde o offset volta sobre si) fica uma
+    vez; as pontas soltas de quinas vivas (uma parte que termina onde nada
+    continua quando outra sai da mesma ponta) saem antes do encadeamento;
+  - o resultado junta trechos retos em linha e arcos do mesmo círculo;
+  - testes: o L e o quadrado por fora e por dentro (também num plano
+    inclinado em 1e6), o Through no quadrado; a fenda com meia-volta por
+    fora e por dentro e sumindo, o L com concordância que cresce e que
+    some (quina viva), a volta de 180°; o haltere que se divide em dois
+    quadrados (e por fora fica um); as recusas; os vértices em linha em
+    3D; e as 200 polilinhas aleatórias (pontos a ≥ d da original e sobre
+    uma paralela ou um círculo de raio d de um vértice). Fora da suíte,
+    8000 aleatórias com outras sementes também passaram.
 - [ ] **T12** O offset aproximado de elipses e splines (design §5.3): a
   normal no plano, a amostragem que dobra até a tolerância, a spline por
   pontos de passagem (fechada se a curva for), a recusa no raio de
