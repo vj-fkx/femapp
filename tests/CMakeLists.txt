@@ -97,6 +97,7 @@ femapp_add_test(geom SOURCES
     test_plane_frame.cpp
     test_point_resolver.cpp
     test_polyline_bulge.cpp
+    test_array_join.cpp
     test_box_tree.cpp
     test_segment_contact.cpp
     test_transform.cpp

@@ -461,12 +461,29 @@ Regras:
     as recusas, e o retângulo com raio 1, com 3 (metade do lado) e com 3,5
     (os quatro curtos), com chanfro, a escada de trecho curto e os cantos
     colineares e com arcos deixados de lado.
-- [ ] **T15** [P] As colocações das matrizes (design §5.6): retangular com
+- [x] **T15** [P] As colocações das matrizes (design §5.6): retangular com
   níveis e polar com e sem Rotate (o ponto de referência da seleção), Δ
   para 360° e para os outros ângulos. Testes contra as posições exatas.
 
   Arquivos: `src/geom/array_join.cpp`, `tests/unit/geom/test_array_join.cpp`.
   Cobre: 24, 25.
+
+  Feito em 2026-12-09:
+  - `placements` (retangular e polar) em `modify.hpp`, como no design §4.2;
+    `array_join.cpp` recebe a T16 depois;
+  - a retangular: as colunas primeiro, depois as linhas e os níveis; a
+    primeira é a identidade;
+  - a polar: a volta inteira quando |ângulo| = 2π (a menos de 1e-12);
+    cada ângulo é k·Δ (não somado), para não acumular erro; com um item,
+    só a original; sem Rotate, a cópia só translada, pelo giro do ponto de
+    referência;
+  - contagens abaixo de 1 e ângulo não finito lançam
+    `std::invalid_argument` (o comando pede números válidos); o limite de
+    1 000 000 de entidades fica no comando (T22), que conhece a seleção;
+  - testes: a retangular 3 × 2 × 2 com espaçamento negativo, também em 1e6,
+    e o padrão de um nível; a polar inteira nos dois sentidos, a parcial de
+    −90° com quatro itens, um item só, e sem Rotate (o ponto de referência
+    gira e outro ponto anda igual); as recusas.
 - [ ] **T16** [P] `exploded` e `joined` (design §5.6):
   - a polilinha em linhas e arcos (a soma dos comprimentos igual);
   - a cadeia pelas pontas, os ramos pela ordem da seleção, a linha, o

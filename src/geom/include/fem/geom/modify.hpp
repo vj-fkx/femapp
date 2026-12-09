@@ -15,6 +15,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <numbers>
 #include <optional>
 #include <span>
 #include <utility>
@@ -270,5 +271,35 @@ struct CornersDone
 };
 [[nodiscard]] CornersDone filletAll(const PolylineEntity& p, double radius, double tol);
 [[nodiscard]] CornersDone chamferAll(const PolylineEntity& p, const ChamferSize& size, double tol);
+
+// REQ-017-24 (design §5.6): the placements of a rectangular array, the
+// translations (i dx, j dy, k dz) for i < columns, j < rows, k < levels,
+// the columns first; the first is the identity (the original, not
+// copied). Throws std::invalid_argument for a count below 1.
+struct RectArray
+{
+    int columns = 1;
+    int rows = 1;
+    int levels = 1;
+    double dx = 0.0;
+    double dy = 0.0;
+    double dz = 0.0;
+};
+[[nodiscard]] std::vector<Similarity> placements(const RectArray& a);
+// REQ-017-25 (design §5.6): the placements of a polar array, the turns by
+// k delta (k < items) about the vertical axis through `center`; delta is
+// fillRadians / items for a whole turn (|fillRadians| = 2 pi), else
+// fillRadians / (items - 1); negative goes clockwise. Without `rotate`
+// each copy is only moved, as `reference` (the center of the box of the
+// selection) turns. The first is the identity. Throws
+// std::invalid_argument for fewer than 1 item or an angle not finite.
+struct PolarArray
+{
+    Vec3 center = Vec3::Zero();
+    int items = 2;
+    double fillRadians = 2.0 * std::numbers::pi;
+    bool rotate = true;
+};
+[[nodiscard]] std::vector<Similarity> placements(const PolarArray& a, const Vec3& reference);
 
 } // namespace fem::geom
