@@ -129,7 +129,7 @@ Regras:
     continua de raio 1 a 1e-14; a periódica aberta no domínio e partes
     dela e da aberta; os pontos iguais em 201 parâmetros a 1e-13 relativo;
     921 testes, clang-tidy e g++ limpos.
-- [ ] **T05** `pieceOf` de cada forma (design §5.2):
+- [x] **T05** `pieceOf` de cada forma (design §5.2):
   - linha, arco, círculo (vira arco), elipse, polilinha (o bulge do trecho
     cortado; a fechada aberta a partir de a), spline (sem os pontos de
     passagem);
@@ -139,6 +139,25 @@ Regras:
 
   Arquivos: `src/geom/entity_piece.cpp`, `tests/unit/geom/test_entity_piece.cpp`.
   Cobre: 17, 29.
+
+  Feito em 2026-12-08:
+  - `pieceOf` declarado em `modify.hpp`; recusa (`std::invalid_argument`)
+    o ponto, a == b, b < a numa aberta e parâmetros fora do domínio;
+  - o arco e a elipse guardam os ângulos e parâmetros novos em [0, 2π);
+  - a polilinha usa os vértices exatos quando o corte cai num vértice, e o
+    bulge de cada trecho cortado é tan(f · atan(bulge)), com f a fração do
+    trecho; sem bulges, a peça não tem bulges;
+  - a spline usa a `clampedPart` do T04; pela emenda, as duas partes
+    ([a, t1] e [t0, b], esta deslocada de um período) se juntam no ponto
+    de controle da emenda, com o nó de multiplicidade p; os parâmetros
+    depois da emenda são os da curva mais o período (documentado);
+  - o `openAt` da tabela de arquivos do design não foi preciso: `pieceOf`
+    com b < a já abre uma fechada;
+  - testes em `test_entity_piece.cpp`: linha, círculo inclinado, arco que
+    passa de 2π, elipse inteira e parcial, polilinha aberta e fechada (com
+    arcos e reta 3D), spline aberta, fechada e o círculo racional; as
+    pontas, as 201 amostras nos dois sentidos e o comprimento; 926 testes,
+    clang-tidy e g++ limpos.
 - [ ] **T06** `pickParameter` (design §5.4): o ponto da curva mais próximo
   de um raio, pelos trechos da aproximação e Newton. Teste: raios de vistas
   ortográficas e em perspectiva sobre cada forma, contra o mínimo por busca

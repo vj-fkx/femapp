@@ -42,4 +42,14 @@ struct Similarity
 // original.
 [[nodiscard]] Entity transformed(const Entity& entity, const Similarity& s, EntityId id);
 
+// REQ-017-17, 29 (design §5.2): the part of `entity` from the parameter a
+// to b of curveOf(entity), as a shape of the same kind: a circle gives an
+// arc, a closed polyline an open one starting at a, and a spline an open
+// clamped one without its fit points. On a closed entity b < a goes across
+// the seam (there, the parameters of a spline piece past the seam are those
+// of the curve plus its period). Throws std::invalid_argument for a point,
+// for a == b, for b < a on an open entity, or for a or b outside the
+// domain.
+[[nodiscard]] EntityShape pieceOf(const Entity& entity, double a, double b);
+
 } // namespace fem::geom

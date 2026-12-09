@@ -32,6 +32,7 @@ femapp_add_module(geom
         curve_intersection.cpp
         curve_length.cpp
         draw_commands.cpp
+        entity_piece.cpp
         drawing.cpp
         dynamic_input.cpp
         edit_commands.cpp
