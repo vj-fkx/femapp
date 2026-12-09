@@ -4,12 +4,20 @@
 // pure functions on entities. The commands (modify_commands.cpp) only ask
 // for the input and fold the results into one DrawingEdit.
 
+#include <fem/geom/box_tree.hpp>
 #include <fem/geom/command_input.hpp>
 #include <fem/geom/curve.hpp>
 #include <fem/geom/drawing.hpp>
 
+#include <tl/expected.hpp>
+
 #include <Eigen/Core>
+#include <cstddef>
+#include <cstdint>
+#include <memory>
 #include <optional>
+#include <span>
+#include <vector>
 
 namespace fem::geom {
 
@@ -59,5 +67,63 @@ struct Similarity
 // approximation and refined by Newton on the distance to the line; among
 // points within `tol` of the least distance, the smallest parameter.
 [[nodiscard]] double pickParameter(const Curve& curve, const Ray& ray, double tol);
+
+// REQ-017-14 to 16 (design §5.4): the cutting or boundary edges of a TRIM
+// or an EXTEND, with their curves in a box index built once. After each
+// edit the entities it changed leave the index and the new ones go to a
+// short list beside it; the index is built again when that list passes
+// kRebuildAbove.
+class EdgeSet
+{
+public:
+    static constexpr std::size_t kRebuildAbove = 1024;
+
+    // Points have no curve and are left out.
+    explicit EdgeSet(std::span<const Entity> edges);
+
+    // The edges removed by an edit (by id) and the ones it added.
+    void update(std::span<const EntityId> removed, std::span<const Entity> added);
+
+    // The number of edges, and how many wait beside the index.
+    [[nodiscard]] std::size_t size() const noexcept;
+    [[nodiscard]] std::size_t pending() const noexcept;
+
+    // REQ-017-16: the parameters, on `curve` (the curve of the entity
+    // `self`, which never cuts itself), where it meets the edges in 3D
+    // within `tol`: each crossing, and both ends of each shared stretch;
+    // in order, those within `tol` of each other (as points) merged.
+    [[nodiscard]] std::vector<double> cutsOf(EntityId self, const Curve& curve, double tol) const;
+
+private:
+    struct Edge
+    {
+        EntityId id{};
+        std::unique_ptr<Curve> curve;
+        Box box;
+        bool live = true;
+    };
+
+    void add(const Entity& entity);
+    void rebuild();
+
+    std::vector<Edge> m_edges;
+    std::vector<std::size_t> m_indexed; // the edge of each box of the tree
+    BoxTree m_tree{std::span<const Box>{}};
+    std::vector<std::size_t> m_beside; // edges added since the index was built
+};
+
+// REQ-017-14, 17, 18 (design §5.4): TRIM at the parameter `pick` of the
+// entity. The cuts next to the pick bound the part taken away (or a cut and
+// an end). Open: the parts that stay, one or two (the first keeps the id,
+// the second is a new piece); the cuts at its ends do not count. Closed:
+// the part from the cut after the pick to the one before it, across the
+// seam, which needs two cuts at least.
+struct TrimResult
+{
+    std::vector<EntityShape> kept;
+};
+enum class TrimError : std::uint8_t { NoCut, OneCutOnClosed, NotExtendable, NoBoundary };
+[[nodiscard]] tl::expected<TrimResult, TrimError> trimAt(const Entity& entity, double pick,
+                                                         const EdgeSet& edges, double tol);
 
 } // namespace fem::geom

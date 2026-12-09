@@ -178,7 +178,7 @@ Regras:
     arco de elipse e spline, cada um com 5 alvos e 3 vistas (de cima,
     ortográfica oblíqua, perspectiva), perto da origem e em 1e6, contra a
     busca densa de 100001 amostras; 928 testes, clang-tidy e g++ limpos.
-- [ ] **T07** `EdgeSet` e `trimAt` (design §5.4):
+- [x] **T07** `EdgeSet` e `trimAt` (design §5.4):
   - o `BoxTree` das arestas, a lista ao lado para as mudanças e o refazer
     acima de 1024;
   - os cortes reais em 3D, a sobreposição nas duas pontas, a fusão a
@@ -190,6 +190,23 @@ Regras:
 
   Arquivos: `src/geom/trim_extend.cpp`, `tests/unit/geom/test_trim_extend.cpp`.
   Cobre: 14, 16, 17, 18.
+
+  Feito em 2026-12-08:
+  - `EdgeSet(edges)`, `update(removed, added)`, `size()`, `pending()` e
+    `cutsOf(self, curve, tol)` em `modify.hpp`; os pontos ficam de fora (não
+    têm curva); o refazer apaga as arestas mortas;
+  - a fusão dos cortes é pela distância entre os pontos (a menos de tol),
+    e numa fechada o último corte some se for o primeiro pela emenda;
+  - numa aberta, os cortes nas pontas (a menos de tol) não contam: uma
+    aresta que só toca a ponta dá `NoCut`, e a aberta fica sempre com uma
+    ou duas peças (nunca zero);
+  - testes: os cortes de linha, arco, círculo, elipse, polilinha com arco
+    e spline entre si, sobre as duas curvas; a linha dividida em duas, as
+    pontas, a sobreposição, duas arestas no mesmo ponto, a aresta na
+    ponta; as curvas cruzadas só na vista; o círculo (dois cortes, pela
+    emenda, um só corte) e o quadrado aberto; as arestas trocadas, ao lado
+    e depois de refazer o índice (mais de 1024); 933 testes, clang-tidy e
+    g++ limpos.
 - [ ] **T08** `extendAt` (design §5.4): linha, arco, arco de elipse e o
   trecho da ponta da polilinha (reto e em arco); o limite da reta pela
   caixa; `NoBoundary` e `NotExtendable`. Testes contra os pontos exatos.
