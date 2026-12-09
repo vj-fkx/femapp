@@ -92,6 +92,7 @@ femapp_add_test(geom SOURCES
     test_entity_piece.cpp
     test_layers.cpp
     test_nurbs_curve.cpp
+    test_offset.cpp
     test_plane_frame.cpp
     test_point_resolver.cpp
     test_polyline_bulge.cpp

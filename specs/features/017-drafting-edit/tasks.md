@@ -266,13 +266,37 @@ Regras:
     testes, clang-tidy e g++ limpos;
   - o `§` do comentário de `extendAt` (T08) estava gravado em cp1252;
     corrigido para UTF-8.
-- [ ] **T10** O offset exato de linhas, arcos e círculos (design §5.3): o
+- [x] **T10** O offset exato de linhas, arcos e círculos (design §5.3): o
   plano da linha com o lado, r ± d, `OnTheCurve`, `Vanishes`,
   `ZeroDistance`, e `offsetThrough`. Testes contra a geometria exata, com a
   linha em 3D.
 
   Arquivos: `src/geom/offset.cpp`, `tests/unit/geom/test_offset.cpp`.
   Cobre: 10, 11, 13, N01.
+
+  Feito em 2026-12-09:
+  - `OffsetError`, `offsetOf(entity, distance, side, tol)` e
+    `offsetThrough(entity, through, tol)` em `modify.hpp`;
+    `src/geom/offset.cpp` novo;
+  - linha: o deslocamento é d vezes a parte unitária de (lado − início)
+    perpendicular à linha; o lado sobre a reta (também além das pontas) dá
+    `OnTheCurve`;
+  - arco e círculo: r + d com o lado (projetado no plano) fora, r − d
+    dentro; `Vanishes` com r − d ≤ tol; o lado projetado sobre o círculo
+    dá `OnTheCurve` (o design não dizia);
+  - `ZeroDistance` para d ≤ tol, negativa ou não finita;
+  - o design não previa o ponto: ele não tem offset e dá `Vanishes`
+    (REQ-017-13: o offset não existe); uma linha sem comprimento também;
+  - Through: a distância é à reta da linha (o offset passa pelo ponto) e,
+    no arco e no círculo, a do ponto projetado no plano; o ponto sobre a
+    curva dá `OnTheCurve`; nas outras formas, a de `closestPoint`;
+  - polilinha, elipse e spline lançam `std::logic_error` até a T11 e a
+    T12 (nenhum comando chama o offset ainda);
+  - testes: a linha no plano XY e em 3D (paralela, a d, no plano com o
+    lado, para o lado), também em 1e6 e com as escalas 1e-3 e 1e3; o
+    círculo e o arco num plano inclinado, para fora e para dentro, com o
+    lado fora do plano; as recusas; o Through na linha, na linha em 3D e
+    no círculo; 945 testes, clang-tidy e g++ limpos.
 - [ ] **T11** O offset de polilinhas (design §5.3):
   1. o plano (normal, melhor plano, `NotPlanar`);
   2. o offset bruto, os cantos estendidos ou ligados por arco;

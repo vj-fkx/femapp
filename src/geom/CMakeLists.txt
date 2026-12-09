@@ -40,6 +40,7 @@ femapp_add_module(geom
         kernel_check.cpp
         layers.cpp
         nurbs_curve.cpp
+        offset.cpp
         plane_frame.cpp
         pline_command.cpp
         point_resolver.cpp

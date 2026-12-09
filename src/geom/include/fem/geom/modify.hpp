@@ -63,6 +63,25 @@ struct Similarity
 // domain.
 [[nodiscard]] EntityShape pieceOf(const Entity& entity, double a, double b);
 
+// REQ-017-10 to 13 (design §5.3): the offset of `entity` by `distance`
+// toward the point `side`.
+//  - A line: the parallel at `distance` in the plane of the line and
+//    `side` (OnTheCurve when `side` is on the line).
+//  - An arc or a circle: the concentric one, r + distance when `side`
+//    (projected on its plane) is outside, r - distance when inside
+//    (Vanishes when that is not more than tol; OnTheCurve when `side`
+//    projects on the circle).
+// ZeroDistance: a distance not more than tol (or not finite). A point has
+// no offset (Vanishes).
+enum class OffsetError : std::uint8_t { ZeroDistance, Vanishes, NotPlanar, OnTheCurve };
+[[nodiscard]] tl::expected<std::vector<EntityShape>, OffsetError>
+offsetOf(const Entity& entity, double distance, const Vec3& side, double tol);
+// The option Through: the offset toward `through` that passes through it,
+// at its distance from the curve: from the line of a line, and in the plane
+// of an arc or a circle. OnTheCurve when `through` is on the curve.
+[[nodiscard]] tl::expected<std::vector<EntityShape>, OffsetError>
+offsetThrough(const Entity& entity, const Vec3& through, double tol);
+
 // REQ-017-14, 15 (design §5.4): the parameter of the point of `curve`
 // nearest the line of `ray` (the click), found on the chords of its
 // approximation and refined by Newton on the distance to the line; among
