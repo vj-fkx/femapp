@@ -80,6 +80,12 @@ struct Similarity
 //    to where the neighbours meet or rounded with radius `distance`; the
 //    stretches nearer the original than `distance` go, and what is left is
 //    chained by the ends (Vanishes when nothing is).
+//  - An ellipse, an arc of one or a spline: a spline through points of the
+//    exact parallel in its plane (that of the ellipse, or the best plane of
+//    the control points, NotPlanar when one is more than tol off it), within
+//    1e-6 of the diagonal of the parallel (NFR-017-02), closed when the
+//    curve is. Vanishes when the distance reaches the least radius of
+//    curvature on that side, or when 2^14 points are not enough.
 // ZeroDistance: a distance not more than tol (or not finite). A point has
 // no offset (Vanishes).
 enum class OffsetError : std::uint8_t { ZeroDistance, Vanishes, NotPlanar, OnTheCurve };

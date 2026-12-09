@@ -1,3 +1,4 @@
+#include <fem/geom/construction.hpp>
 #include <fem/geom/curve.hpp>
 #include <fem/geom/curve_algorithms.hpp>
 #include <fem/geom/modify.hpp>
@@ -15,7 +16,7 @@
 #include <memory>
 #include <numbers>
 #include <optional>
-#include <stdexcept>
+#include <span>
 #include <type_traits>
 #include <utility>
 #include <variant>
@@ -83,53 +84,69 @@ tl::expected<double, OffsetError> offsetRadius(const Vec3& center, double radius
 
 constexpr double kTwoPi = 2.0 * std::numbers::pi;
 
-// The plane of a polyline for its offset (design §5.3): the plane of its
-// normal when it has arcs; else the best plane of the vertices, or, when
-// they are collinear, the plane that holds them and `side`.
-tl::expected<Vec3, OffsetError> polylinePlane(const PolylineEntity& polyline, const Vec3& side,
-                                              double tol)
+// The best plane of `v` (design §5.3), its normal turned like `hint`: the
+// least eigenvector of their scatter or, when they are in line, the plane
+// that holds them and `side` (OnTheCurve when `side` is on that line).
+tl::expected<Vec3, OffsetError> bestPlane(std::span<const Vec3> v, const Vec3& hint,
+                                          const Vec3& side, double tol)
 {
-    const std::vector<Vec3>& v = polyline.vertices;
     const Vec3 origin = v.front();
-    const bool arcs = std::ranges::any_of(polyline.bulges, [](double b) { return b != 0.0; });
-    Vec3 normal = polyline.normal.normalized();
-    if (!arcs) {
-        Vec3 centroid = Vec3::Zero();
-        for (const Vec3& p : v) {
-            centroid += p - origin;
-        }
-        centroid /= static_cast<double>(v.size());
-        Eigen::Matrix3d scatter = Eigen::Matrix3d::Zero();
-        for (const Vec3& p : v) {
-            const Vec3 r = p - origin - centroid;
-            scatter += r * r.transpose();
-        }
-        const Eigen::SelfAdjointEigenSolver<Eigen::Matrix3d> solver(scatter);
-        const Vec3 along = solver.eigenvectors().col(2);
-        const bool collinear = std::ranges::all_of(v, [&](const Vec3& p) {
-            const Vec3 r = p - origin - centroid;
-            return (r - r.dot(along) * along).norm() <= tol;
-        });
-        if (collinear) {
-            const Vec3 r = side - origin - centroid;
-            const Vec3 across = r - r.dot(along) * along;
-            if (across.norm() <= tol) {
-                return tl::unexpected(OffsetError::OnTheCurve);
-            }
-            normal = along.cross(across).normalized();
-        } else {
-            normal = solver.eigenvectors().col(0).normalized();
-        }
-        if (normal.dot(polyline.normal) < 0.0) {
-            normal = -normal;
-        }
+    Vec3 centroid = Vec3::Zero();
+    for (const Vec3& p : v) {
+        centroid += p - origin;
     }
+    centroid /= static_cast<double>(v.size());
+    Eigen::Matrix3d scatter = Eigen::Matrix3d::Zero();
+    for (const Vec3& p : v) {
+        const Vec3 r = p - origin - centroid;
+        scatter += r * r.transpose();
+    }
+    const Eigen::SelfAdjointEigenSolver<Eigen::Matrix3d> solver(scatter);
+    const Vec3 along = solver.eigenvectors().col(2);
+    const bool collinear = std::ranges::all_of(v, [&](const Vec3& p) {
+        const Vec3 r = p - origin - centroid;
+        return (r - r.dot(along) * along).norm() <= tol;
+    });
+    Vec3 normal = solver.eigenvectors().col(0).normalized();
+    if (collinear) {
+        const Vec3 r = side - origin - centroid;
+        const Vec3 across = r - r.dot(along) * along;
+        if (across.norm() <= tol) {
+            return tl::unexpected(OffsetError::OnTheCurve);
+        }
+        normal = along.cross(across).normalized();
+    }
+    if (normal.dot(hint) < 0.0) {
+        normal = -normal;
+    }
+    return normal;
+}
+
+// NotPlanar when a point of `v` is more than tol off the plane of `normal`
+// through the first.
+tl::expected<Vec3, OffsetError> planarIn(std::span<const Vec3> v, const Vec3& normal, double tol)
+{
     const bool planar = std::ranges::all_of(
-        v, [&](const Vec3& p) { return std::abs((p - origin).dot(normal)) <= tol; });
+        v, [&](const Vec3& p) { return std::abs((p - v.front()).dot(normal)) <= tol; });
     if (!planar) {
         return tl::unexpected(OffsetError::NotPlanar);
     }
     return normal;
+}
+
+// The plane of a polyline for its offset (design §5.3): the plane of its
+// normal when it has arcs; else the best plane of the vertices.
+tl::expected<Vec3, OffsetError> polylinePlane(const PolylineEntity& polyline, const Vec3& side,
+                                              double tol)
+{
+    const std::vector<Vec3>& v = polyline.vertices;
+    const bool arcs = std::ranges::any_of(polyline.bulges, [](double b) { return b != 0.0; });
+    if (arcs) {
+        return planarIn(v, polyline.normal.normalized(), tol);
+    }
+    return bestPlane(v, polyline.normal, side, tol).and_then([&](const Vec3& normal) {
+        return planarIn(v, normal, tol);
+    });
 }
 
 using Vec2 = Eigen::Vector2d;
@@ -859,6 +876,217 @@ OffsetResult offsetPolyline(const PolylineEntity& polyline, double distance, con
                    boundary(source, origin, frame, distance, tol), distance, tol);
 }
 
+// The approximate offset of an ellipse or a spline (design §5.3): 16
+// samples for each quarter of the domain to start, at most 2^14, and the
+// spline within half the accuracy of NFR-017-02 (1e-6 of the diagonal).
+constexpr std::size_t kFirstSamples = 64;
+constexpr std::size_t kMostSamples = std::size_t{1} << 14U;
+constexpr double kOffsetAccuracy = 0.5e-6;
+// The samples of the curvature in each step between breaks.
+constexpr int kCurvatureSamples = 256;
+
+// The unit vector in the plane of `normal` to the left of `tangent`.
+Vec3 leftIn(const Vec3& normal, const Vec3& tangent)
+{
+    return normal.cross(tangent).normalized();
+}
+
+// The curvature of `curve` at t, positive when it turns toward the side
+// `sign` (+1: left of the tangent about `normal`); 0 where it has no
+// tangent.
+double curvatureToward(const Curve& curve, const Vec3& normal, int sign, double t)
+{
+    const CurveDerivatives d = curve.derivatives(t);
+    const double speed = d.first.norm();
+    if (!(speed > 0.0)) {
+        return 0.0;
+    }
+    return sign * normal.dot(d.first.cross(d.second)) / (speed * speed * speed);
+}
+
+// The greatest curvature of `curve` toward `sign`: sampled between its
+// breaks, refined by golden section about the greatest sample.
+double greatestCurvature(const Curve& curve, const Vec3& normal, int sign)
+{
+    const std::vector<double> breaks = curve.breaks();
+    double best = -std::numeric_limits<double>::infinity();
+    for (std::size_t b = 0; b + 1 < breaks.size(); ++b) {
+        const double a = breaks[b];
+        const double step = (breaks[b + 1] - a) / kCurvatureSamples;
+        int at = 0;
+        double most = -std::numeric_limits<double>::infinity();
+        for (int i = 0; i <= kCurvatureSamples; ++i) {
+            const double k = curvatureToward(curve, normal, sign, a + i * step);
+            if (k > most) {
+                most = k;
+                at = i;
+            }
+        }
+        double lo = a + std::max(at - 1, 0) * step;
+        double hi = a + std::min(at + 1, kCurvatureSamples) * step;
+        const double golden = (std::sqrt(5.0) - 1.0) / 2.0;
+        for (int i = 0; i < 60 && hi - lo > 0.0; ++i) {
+            const double x1 = hi - golden * (hi - lo);
+            const double x2 = lo + golden * (hi - lo);
+            if (curvatureToward(curve, normal, sign, x1) >=
+                curvatureToward(curve, normal, sign, x2)) {
+                hi = x2;
+            } else {
+                lo = x1;
+            }
+        }
+        best = std::max({best, most, curvatureToward(curve, normal, sign, (lo + hi) / 2.0)});
+    }
+    return best;
+}
+
+// The distance from `s` to the exact parallel of `curve` (at `offset`
+// toward `sign`), near the parameter `t` in [a, b]: Newton on the foot of
+// `s` on the curve, then the point of the parallel there.
+double offParallel(const Curve& curve, const Vec3& normal, int sign, double offset, const Vec3& s,
+                   double t, double a, double b)
+{
+    const Interval domain = curve.domain();
+    const double lo = std::max(domain.t0, a - (b - a));
+    const double hi = std::min(domain.t1, b + (b - a));
+    for (int i = 0; i < 12; ++i) {
+        const CurveDerivatives d = curve.derivatives(t);
+        const Vec3 r = s - d.point;
+        const double f = r.dot(d.first);
+        const double slope = r.dot(d.second) - d.first.squaredNorm();
+        if (!(std::abs(slope) > 0.0)) {
+            break;
+        }
+        t = std::clamp(t - f / slope, lo, hi);
+    }
+    const CurveDerivatives d = curve.derivatives(t);
+    return (s - d.point - sign * offset * leftIn(normal, d.first)).norm();
+}
+
+OffsetResult offsetSmooth(const Entity& entity, const Vec3& normal, double distance,
+                          const Vec3& side, double tol)
+{
+    const std::unique_ptr<Curve> curve = curveOf(entity);
+    const Interval domain = curve->domain();
+    const bool closed = curve->closed();
+
+    const CurveProjection nearest = closestPoint(*curve, side, tol);
+    const Vec3 toSide = side - nearest.point;
+    const double across = toSide.dot(leftIn(normal, curve->derivatives(nearest.t).first));
+    if (!(std::abs(across) > tol)) {
+        return tl::unexpected(OffsetError::OnTheCurve);
+    }
+    const int sign = across > 0.0 ? 1 : -1;
+    // The parallel crosses itself where the distance reaches the radius of
+    // curvature on its side.
+    if (distance * greatestCurvature(*curve, normal, sign) >= 1.0) {
+        return tl::unexpected(OffsetError::Vanishes);
+    }
+
+    const auto parallel = [&](double t) {
+        const CurveDerivatives d = curve->derivatives(t);
+        return Vec3(d.point + sign * distance * leftIn(normal, d.first));
+    };
+    const PlaneFrame frame = planeFrame(normal);
+    const Vec3 origin = curve->point(domain.t0);
+    const auto flat = [&](const Vec3& p) {
+        return Vec3((p - origin).dot(frame.x), (p - origin).dot(frame.y), 0.0);
+    };
+    const auto lifted = [&](const Vec3& p) {
+        return Vec3(origin + p.x() * frame.x + p.y() * frame.y);
+    };
+
+    std::vector<double> ts;
+    const std::size_t first = closed ? kFirstSamples : kFirstSamples + 1;
+    ts.reserve(first);
+    for (std::size_t i = 0; i < first; ++i) {
+        ts.push_back(domain.t0 + (domain.t1 - domain.t0) * static_cast<double>(i) /
+                                     static_cast<double>(kFirstSamples));
+    }
+    Eigen::AlignedBox3d box;
+    for (const double t : ts) {
+        box.extend(parallel(t));
+    }
+    const double limit = kOffsetAccuracy * box.diagonal().norm();
+    const double shortest = (domain.t1 - domain.t0) / static_cast<double>(kMostSamples);
+
+    while (true) {
+        std::vector<Vec3> fit;
+        fit.reserve(ts.size());
+        for (const double t : ts) {
+            fit.push_back(flat(parallel(t)));
+        }
+        const Constructed<SplineEntity> spline = splineThroughPoints(fit, closed, tol);
+        if (!spline) {
+            return tl::unexpected(OffsetError::Vanishes);
+        }
+        const std::unique_ptr<Curve> approx = curveOf(Entity{.shape = *spline});
+        // The parameters of the fit points on the spline: by chord length,
+        // as splineThroughPoints sets them.
+        const std::size_t n = fit.size();
+        const std::size_t steps = closed ? n : n - 1;
+        std::vector<double> u(steps + 1, 0.0);
+        for (std::size_t k = 0; k < steps; ++k) {
+            u[k + 1] = u[k] + (fit[(k + 1) % n] - fit[k]).norm();
+        }
+        const Interval span = approx->domain();
+        for (double& x : u) {
+            x = span.t0 + (span.t1 - span.t0) * x / u.back();
+        }
+        std::vector<bool> refine(steps, false);
+        std::size_t added = 0;
+        for (std::size_t k = 0; k < steps; ++k) {
+            const double a = ts[k];
+            const double b = k + 1 < n ? ts[k + 1] : domain.t1;
+            for (const double f : {0.25, 0.5, 0.75}) {
+                const Vec3 s = lifted(approx->point(u[k] + f * (u[k + 1] - u[k])));
+                if (offParallel(*curve, normal, sign, distance, s, a + f * (b - a), a, b) > limit) {
+                    refine[k] = true;
+                }
+            }
+            if (refine[k]) {
+                if (b - a < 2.0 * shortest) {
+                    return tl::unexpected(OffsetError::Vanishes);
+                }
+                ++added;
+            }
+        }
+        if (added == 0) {
+            SplineEntity out = *spline;
+            for (Vec3& p : out.controlPoints) {
+                p = lifted(p);
+            }
+            for (Vec3& p : out.fitPoints) {
+                p = lifted(p);
+            }
+            return std::vector<EntityShape>{std::move(out)};
+        }
+        if (n + added > kMostSamples) {
+            return tl::unexpected(OffsetError::Vanishes);
+        }
+        std::vector<double> finer;
+        finer.reserve(n + added);
+        for (std::size_t k = 0; k < n; ++k) {
+            finer.push_back(ts[k]);
+            if (k < steps && refine[k]) {
+                const double b = k + 1 < n ? ts[k + 1] : domain.t1;
+                finer.push_back((ts[k] + b) / 2.0);
+            }
+        }
+        ts = std::move(finer);
+    }
+}
+
+// The plane of a spline: the best plane of its control points.
+tl::expected<Vec3, OffsetError> splinePlane(const SplineEntity& spline, const Vec3& side,
+                                            double tol)
+{
+    const std::vector<Vec3>& v = spline.controlPoints;
+    return bestPlane(v, Vec3::UnitZ(), side, tol).and_then([&](const Vec3& normal) {
+        return planarIn(v, normal, tol);
+    });
+}
+
 } // namespace
 
 tl::expected<std::vector<EntityShape>, OffsetError> offsetOf(const Entity& entity, double distance,
@@ -882,11 +1110,14 @@ tl::expected<std::vector<EntityShape>, OffsetError> offsetOf(const Entity& entit
                     });
             } else if constexpr (std::is_same_v<Shape, PolylineEntity>) {
                 return offsetPolyline(shape, distance, side, tol);
-            } else if constexpr (std::is_same_v<Shape, PointEntity>) {
-                return tl::unexpected(OffsetError::Vanishes);
+            } else if constexpr (std::is_same_v<Shape, EllipseEntity>) {
+                return offsetSmooth(entity, shape.normal.normalized(), distance, side, tol);
+            } else if constexpr (std::is_same_v<Shape, SplineEntity>) {
+                return splinePlane(shape, side, tol).and_then([&](const Vec3& normal) {
+                    return offsetSmooth(entity, normal, distance, side, tol);
+                });
             } else {
-                // Ellipses and splines (T12).
-                throw std::logic_error("offsetOf: not implemented yet for this kind of entity");
+                return tl::unexpected(OffsetError::Vanishes);
             }
         },
         entity.shape);

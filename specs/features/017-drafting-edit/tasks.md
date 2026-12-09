@@ -343,7 +343,7 @@ Regras:
     3D; e as 200 polilinhas aleatórias (pontos a ≥ d da original e sobre
     uma paralela ou um círculo de raio d de um vértice). Fora da suíte,
     8000 aleatórias com outras sementes também passaram.
-- [ ] **T12** O offset aproximado de elipses e splines (design §5.3): a
+- [x] **T12** O offset aproximado de elipses e splines (design §5.3): a
   normal no plano, a amostragem que dobra até a tolerância, a spline por
   pontos de passagem (fechada se a curva for), a recusa no raio de
   curvatura e no limite de 2¹⁴ amostras. Testes contra a paralela exata
@@ -351,6 +351,35 @@ Regras:
 
   Arquivos: `src/geom/offset.cpp`, `tests/unit/geom/test_offset.cpp`.
   Cobre: 12, 13, N02.
+
+  Feito em 2026-12-09:
+  - o plano: o da elipse, ou o melhor plano dos pontos de controle da
+    spline (o ajuste da polilinha virou `bestPlane`, comum aos dois;
+    `NotPlanar` a mais de tol);
+  - o lado: o do ponto mais próximo (`closestPoint`), pelo sinal da
+    componente sobre a normal no plano (`OnTheCurve` a até tol);
+  - a recusa no raio de curvatura: a maior curvatura do lado, amostrada
+    entre as quebras (256 por passo) e refinada por seção áurea; recusa
+    com d·κ ≥ 1;
+  - os pontos C(t) + d N(t) vão para coordenadas 2D do plano antes de
+    `splineThroughPoints` (que achata em Z) e a spline volta ao plano 3D;
+  - a conferência de cada intervalo em 1/4, 1/2 e 3/4 (não só no meio),
+    a distância à paralela exata pelo pé de Newton na curva original, com
+    meta de metade do NFR-017-02 (0,5e-6 da diagonal), para dar margem
+    nos pontos densos;
+  - o limite de 2¹⁴: o total de amostras e o intervalo mais curto
+    (domínio / 2¹⁴), para que uma quina (spline de grau 1, onde a paralela
+    salta) seja recusada logo, sem milhares de iterações;
+  - testes: a elipse inteira num plano inclinado, também em 1e6, para fora
+    e para dentro (d = 1,5 com raio mínimo 1,6; 1,7 dá `Vanishes`); o arco
+    de elipse aberto; a elipse fina (razão 0,05, raio mínimo 0,025: para
+    fora 0,3, para dentro 0,02, e 0,03 dá `Vanishes`); o Through na elipse;
+    a spline aberta dos dois lados e a fechada para fora e para dentro,
+    inclinadas; as recusas (`Vanishes` na curva apertada e na quina,
+    `OnTheCurve`, `NotPlanar`). A medida: 1000 pontos densos da paralela
+    exata até a spline e da spline até a original (|distância − d|), com
+    seção áurea em torno de cada mínimo local, e a distância ao plano. O
+    pior caso ficou em 0,5 do limite. 953 testes, clang-tidy e g++ limpos.
 - [ ] **T13** Concordância e chanfro entre duas entidades (design §5.5):
   - o plano comum (`NotCoplanar`), as paralelas (`Parallel`);
   - linha com linha pelos quadrantes dos cliques; com arcos pelas

@@ -1,3 +1,4 @@
+#include <fem/geom/construction.hpp>
 #include <fem/geom/curve.hpp>
 #include <fem/geom/curve_algorithms.hpp>
 #include <fem/geom/drawing.hpp>
@@ -479,4 +480,254 @@ TEST_CASE("every point of the offset of random polylines is at the distance", "[
         }
     }
     CHECK(kept >= 150);
+}
+
+namespace {
+
+using fem::geom::EllipseEntity;
+using fem::geom::SplineEntity;
+
+// The points of a curve at kDense equal steps of its domain, and the
+// longest step between them.
+constexpr int kDense = 1000;
+struct Dense
+{
+    std::vector<double> ts;
+    std::vector<double> x, y, z;
+    double step = 0.0;
+};
+Dense dense(const fem::geom::Curve& curve)
+{
+    Dense out;
+    const fem::geom::Interval domain = curve.domain();
+    Vec3 last = curve.point(domain.t0);
+    for (int i = 0; i <= kDense; ++i) {
+        out.ts.push_back(domain.t0 + (domain.t1 - domain.t0) * i / kDense);
+        const Vec3 p = curve.point(out.ts.back());
+        out.x.push_back(p.x());
+        out.y.push_back(p.y());
+        out.z.push_back(p.z());
+        out.step = std::max(out.step, (p - last).norm());
+        last = p;
+    }
+    return out;
+}
+
+// The distance from `p` to `curve`: each least of the distances to its
+// dense points (within a step of the nearest), refined by golden section
+// between the points on either side.
+double nearDistance(const fem::geom::Curve& curve, const Dense& at, const Vec3& p)
+{
+    const std::size_t count = at.ts.size();
+    std::vector<double> d(count);
+    double least = std::numeric_limits<double>::infinity();
+    for (std::size_t i = 0; i < count; ++i) {
+        const double dx = at.x[i] - p.x();
+        const double dy = at.y[i] - p.y();
+        const double dz = at.z[i] - p.z();
+        d[i] = std::sqrt(dx * dx + dy * dy + dz * dz);
+        least = std::min(least, d[i]);
+    }
+    const auto far = [&](double t) { return (curve.point(t) - p).norm(); };
+    const double golden = (std::sqrt(5.0) - 1.0) / 2.0;
+    double best = least;
+    for (std::size_t i = 0; i < count; ++i) {
+        const std::size_t before = i == 0 ? 0 : i - 1;
+        const std::size_t after = std::min(i + 1, count - 1);
+        if (d[i] > least + at.step || d[i] > d[before] || d[i] > d[after]) {
+            continue;
+        }
+        double lo = at.ts[before];
+        double hi = at.ts[after];
+        for (int k = 0; k < 40; ++k) {
+            const double t1 = hi - golden * (hi - lo);
+            const double t2 = lo + golden * (hi - lo);
+            if (far(t1) <= far(t2)) {
+                hi = t2;
+            } else {
+                lo = t1;
+            }
+        }
+        best = std::min(best, far((lo + hi) / 2.0));
+    }
+    return best;
+}
+
+// NFR-017-02: the spline `out` and the exact parallel of `original` (at
+// `distance` to the left of its tangent about `normal` when `sign` is +1,
+// to the right when -1) within 1e-6 of the diagonal of the parallel, both
+// ways, at dense points; and the spline in the plane of `normal`.
+void requireNearParallel(const Entity& original, const SplineEntity& out, const Vec3& normal,
+                         int sign, double distance)
+{
+    const std::unique_ptr<fem::geom::Curve> exact = fem::geom::curveOf(original);
+    const std::unique_ptr<fem::geom::Curve> approx = fem::geom::curveOf(make(out));
+    REQUIRE(approx->closed() == exact->closed());
+    const Dense exactAt = dense(*exact);
+    const Dense approxAt = dense(*approx);
+    std::vector<Vec3> parallel;
+    Eigen::AlignedBox3d box;
+    for (const double t : exactAt.ts) {
+        const fem::geom::CurveDerivatives d = exact->derivatives(t);
+        parallel.emplace_back(d.point + sign * distance * normal.cross(d.first).normalized());
+        box.extend(parallel.back());
+    }
+    const double limit = 1e-6 * box.diagonal().norm();
+    double worst = 0.0;
+    for (const Vec3& p : parallel) {
+        worst = std::max(worst, nearDistance(*approx, approxAt, p));
+    }
+    const Vec3 origin = exact->point(exactAt.ts.front());
+    for (const double t : approxAt.ts) {
+        const Vec3 s = approx->point(t);
+        worst = std::max(worst, std::abs(nearDistance(*exact, exactAt, s) - distance));
+        worst = std::max(worst, std::abs((s - origin).dot(normal)));
+    }
+    INFO("worst " << worst << ", limit " << limit);
+    CHECK(worst <= limit);
+}
+
+// The spline through `points` (in XY) moved by `place`.
+SplineEntity splineThrough(const std::vector<Vec3>& points, bool closed,
+                           const Eigen::Isometry3d& place)
+{
+    const auto spline = fem::geom::splineThroughPoints(points, closed, 1e-9);
+    REQUIRE(spline.has_value());
+    SplineEntity out = spline.value_or(SplineEntity{});
+    for (Vec3& p : out.controlPoints) {
+        p = place * p;
+    }
+    for (Vec3& p : out.fitPoints) {
+        p = place * p;
+    }
+    return out;
+}
+
+} // namespace
+
+TEST_CASE("the offset of an ellipse is a spline near the exact parallel", "[geom][offset]")
+{
+    // REQ-017-12, NFR-017-02, also in a tilted plane far from the origin.
+    const double far = GENERATE(0.0, 1e6);
+    const Eigen::Isometry3d place =
+        Eigen::Translation3d(far, -far, far) * Eigen::AngleAxisd(0.7, Vec3(1, 2, 3).normalized());
+    const double tol = 1e-9 * (1.0 + far);
+    const Vec3 normal = place.linear() * Vec3::UnitZ();
+    INFO("at " << far);
+
+    SECTION("a full ellipse, outward and inward, the side off its plane")
+    {
+        const Entity ellipse = make(EllipseEntity{.center = place * Vec3::Zero(),
+                                                  .majorAxis = place.linear() * Vec3(10, 0, 0),
+                                                  .ratio = 0.4,
+                                                  .normal = normal});
+        // The counterclockwise ellipse: outside is to the right.
+        const auto out =
+            onlyShape<SplineEntity>(fem::geom::offsetOf(ellipse, 1.5, place * Vec3(0, 7, 3), tol));
+        CHECK(out.closed);
+        requireNearParallel(ellipse, out, normal, -1, 1.5);
+        // The least radius inside is 4^2 / 10 = 1.6.
+        const auto in = onlyShape<SplineEntity>(
+            fem::geom::offsetOf(ellipse, 1.5, place * Vec3(1, 0.5, -3), tol));
+        requireNearParallel(ellipse, in, normal, 1, 1.5);
+        CHECK(fem::geom::offsetOf(ellipse, 1.7, place * Vec3(1, 0.5, -3), tol).error() ==
+              OffsetError::Vanishes);
+    }
+    SECTION("an arc of an ellipse stays open")
+    {
+        const Entity arc = make(EllipseEntity{.center = place * Vec3::Zero(),
+                                              .majorAxis = place.linear() * Vec3(8, 0, 0),
+                                              .ratio = 0.5,
+                                              .normal = normal,
+                                              .startParameter = 0.3,
+                                              .endParameter = 2.5});
+        const auto out =
+            onlyShape<SplineEntity>(fem::geom::offsetOf(arc, 0.75, place * Vec3(0, 6, 0), tol));
+        CHECK_FALSE(out.closed);
+        requireNearParallel(arc, out, normal, -1, 0.75);
+    }
+    SECTION("a thin ellipse")
+    {
+        // The least radius of curvature is 0.5^2 / 10 = 0.025.
+        const Entity thin = make(EllipseEntity{.center = place * Vec3::Zero(),
+                                               .majorAxis = place.linear() * Vec3(10, 0, 0),
+                                               .ratio = 0.05,
+                                               .normal = normal});
+        const auto out =
+            onlyShape<SplineEntity>(fem::geom::offsetOf(thin, 0.3, place * Vec3(0, 2, 0), tol));
+        requireNearParallel(thin, out, normal, -1, 0.3);
+        const auto in =
+            onlyShape<SplineEntity>(fem::geom::offsetOf(thin, 0.02, place * Vec3(0, 0.1, 0), tol));
+        requireNearParallel(thin, in, normal, 1, 0.02);
+        CHECK(fem::geom::offsetOf(thin, 0.03, place * Vec3(0, 0.1, 0), tol).error() ==
+              OffsetError::Vanishes);
+    }
+    SECTION("through a point")
+    {
+        const Entity ellipse = make(EllipseEntity{.center = place * Vec3::Zero(),
+                                                  .majorAxis = place.linear() * Vec3(5, 0, 0),
+                                                  .ratio = 0.6,
+                                                  .normal = normal});
+        const Vec3 through = place * Vec3(0, 4.5, 0);
+        const auto out = onlyShape<SplineEntity>(fem::geom::offsetThrough(ellipse, through, tol));
+        requireNearParallel(ellipse, out, normal, -1, 1.5);
+    }
+}
+
+TEST_CASE("the offset of a spline is a spline near the exact parallel", "[geom][offset]")
+{
+    // REQ-017-12, NFR-017-02.
+    const Eigen::Isometry3d place =
+        Eigen::Translation3d(3, -2, 5) * Eigen::AngleAxisd(-1.1, Vec3(2, -1, 1).normalized());
+    const double tol = 1e-9;
+    const Vec3 normal = place.linear() * Vec3::UnitZ();
+
+    SECTION("open, on both sides")
+    {
+        const Entity wave = make(splineThrough(
+            {Vec3(0, 0, 0), Vec3(3, 2, 0), Vec3(6, -1, 0), Vec3(9, 1.5, 0), Vec3(12, 0, 0)}, false,
+            place));
+        const auto up =
+            onlyShape<SplineEntity>(fem::geom::offsetOf(wave, 0.4, place * Vec3(6, 3, 0), tol));
+        CHECK_FALSE(up.closed);
+        requireNearParallel(wave, up, normal, 1, 0.4);
+        const auto down =
+            onlyShape<SplineEntity>(fem::geom::offsetOf(wave, 0.4, place * Vec3(6, -4, 2), tol));
+        requireNearParallel(wave, down, normal, -1, 0.4);
+    }
+    SECTION("closed")
+    {
+        const Entity blob = make(splineThrough(
+            {Vec3(0, 0, 0), Vec3(6, -1, 0), Vec3(9, 3, 0), Vec3(5, 7, 0), Vec3(-1, 5, 0)}, true,
+            place));
+        const auto out =
+            onlyShape<SplineEntity>(fem::geom::offsetOf(blob, 1.0, place * Vec3(20, 3, 0), tol));
+        CHECK(out.closed);
+        requireNearParallel(blob, out, normal, -1, 1.0);
+        const auto in =
+            onlyShape<SplineEntity>(fem::geom::offsetOf(blob, 0.5, place * Vec3(4, 3, 0), tol));
+        requireNearParallel(blob, in, normal, 1, 0.5);
+    }
+    SECTION("refusals")
+    {
+        const Entity bend = make(splineThrough({Vec3(0, 0, 0), Vec3(1, 1, 0), Vec3(2, 0, 0)}, false,
+                                               Eigen::Isometry3d::Identity()));
+        // The sharp turn at (1, 1) has a radius far less than 1 inside.
+        CHECK(fem::geom::offsetOf(bend, 1.0, Vec3(1, 0, 0), tol).error() == OffsetError::Vanishes);
+        CHECK(fem::geom::offsetOf(bend, 0.1, Vec3(1, 1, 0), tol).error() ==
+              OffsetError::OnTheCurve);
+        SplineEntity twisted =
+            splineThrough({Vec3(0, 0, 0), Vec3(1, 1, 0), Vec3(2, 0, 0), Vec3(3, 1, 0)}, false,
+                          Eigen::Isometry3d::Identity());
+        twisted.controlPoints.back().z() = 0.5;
+        CHECK(fem::geom::offsetOf(make(twisted), 0.1, Vec3(1, 2, 0), tol).error() ==
+              OffsetError::NotPlanar);
+        // A corner (degree 1): the parallel jumps there, and the samples
+        // reach the limit of 2^14.
+        const auto corner = fem::geom::splineControlPoints(
+            std::vector<Vec3>{Vec3(0, 0, 0), Vec3(5, 5, 0), Vec3(10, 0, 0)}, 1, false, tol);
+        REQUIRE(corner.has_value());
+        CHECK(fem::geom::offsetOf(make(corner.value_or(SplineEntity{})), 0.5, Vec3(5, 7, 0), tol)
+                  .error() == OffsetError::Vanishes);
+    }
 }
