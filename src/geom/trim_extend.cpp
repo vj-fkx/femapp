@@ -1,9 +1,11 @@
 #include <fem/geom/curve.hpp>
 #include <fem/geom/curve_algorithms.hpp>
 #include <fem/geom/modify.hpp>
+#include <fem/geom/plane_frame.hpp>
 
 #include <tl/expected.hpp>
 
+#include <Eigen/Geometry>
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
@@ -11,9 +13,12 @@
 #include <iterator>
 #include <limits>
 #include <memory>
+#include <numbers>
 #include <optional>
 #include <span>
+#include <type_traits>
 #include <utility>
+#include <variant>
 #include <vector>
 
 // Feature 017 (design §5.4; REQ-017-14 to 18): the parameter of a click, the
@@ -209,6 +214,20 @@ std::size_t EdgeSet::pending() const noexcept
     return m_beside.size();
 }
 
+std::optional<Box> EdgeSet::box() const
+{
+    std::optional<Box> out;
+    for (const Edge& edge : m_edges) {
+        if (!edge.live) {
+            continue;
+        }
+        out = out ? Box{.min = out->min.cwiseMin(edge.box.min),
+                        .max = out->max.cwiseMax(edge.box.max)}
+                  : edge.box;
+    }
+    return out;
+}
+
 std::vector<double> EdgeSet::cutsOf(EntityId self, const Curve& curve, double tol) const
 {
     struct Cut
@@ -306,6 +325,211 @@ tl::expected<TrimResult, TrimError> trimAt(const Entity& entity, double pick, co
     const double before = right == cuts.begin() ? cuts.back() : *std::prev(right);
     const double after = right == cuts.end() ? cuts.front() : *right;
     return TrimResult{.kept = {pieceOf(entity, after, before)}};
+}
+
+// --- EXTEND -------------------------------------------------------------------
+
+namespace {
+
+constexpr double kTwoPi = 2.0 * std::numbers::pi;
+
+// An angle in [0, 2 pi).
+double normalizedAngle(double angle)
+{
+    const double r = std::fmod(angle, kTwoPi);
+    return r < 0.0 ? r + kTwoPi : r;
+}
+
+// What an end needs to go on: the entity, the edges and how far the straight
+// way reaches.
+struct Way
+{
+    EntityId self{};
+    const EdgeSet& edges;
+    double reach = 0.0;
+    double tol = 0.0;
+};
+
+// The arc from `from` about `center`, counterclockwise about `normal`.
+std::unique_ptr<Curve> arcFrom(const Vec3& center, const Vec3& normal, const Vec3& from,
+                               double sweep)
+{
+    const PlaneFrame frame = planeFrame(normal);
+    const Vec3 r = from - center;
+    return std::make_unique<ArcCurve>(center, r.norm(), normal,
+                                      std::atan2(r.dot(frame.y), r.dot(frame.x)), sweep);
+}
+
+// The parameter of the first edge met on `way` (a curve that starts at the
+// end and goes outward), more than tol past its start. `wraps`: the way ends
+// where the entity starts again (the rest of a circle or an ellipse), and
+// reaching that would close it.
+std::optional<double> firstBoundary(const Curve& way, bool wraps, const Way& w)
+{
+    const Interval domain = way.domain();
+    const Vec3 from = way.point(domain.t0);
+    const Vec3 far = way.point(domain.t1);
+    for (const double t : w.edges.cutsOf(w.self, way, w.tol)) {
+        const Vec3 p = way.point(t);
+        if ((p - from).norm() <= w.tol || (wraps && (p - far).norm() <= w.tol)) {
+            continue;
+        }
+        return t;
+    }
+    return std::nullopt;
+}
+
+// The end `from` straight on, away from `behind`: the new end.
+tl::expected<Vec3, TrimError> straightOn(const Vec3& from, const Vec3& behind, const Way& w)
+{
+    const Vec3 along = from - behind;
+    if (along.norm() <= w.tol) {
+        return tl::unexpected(TrimError::NotExtendable);
+    }
+    const LineCurve way(from, from + w.reach * along.normalized());
+    const std::optional<double> t = firstBoundary(way, false, w);
+    if (!t) {
+        return tl::unexpected(TrimError::NoBoundary);
+    }
+    return way.point(*t);
+}
+
+tl::expected<EntityShape, TrimError> extendLine(const LineEntity& line, bool atEnd, const Way& w)
+{
+    return straightOn(atEnd ? line.end : line.start, atEnd ? line.start : line.end, w)
+        .map([&](const Vec3& point) -> EntityShape {
+            LineEntity out = line;
+            (atEnd ? out.end : out.start) = point;
+            return out;
+        });
+}
+
+tl::expected<EntityShape, TrimError> extendArc(const ArcEntity& arc, const Curve& curve, bool atEnd,
+                                               const Way& w)
+{
+    const Interval domain = curve.domain();
+    // Past the start the arc goes on clockwise: counterclockwise about -n.
+    const std::unique_ptr<Curve> way =
+        arcFrom(arc.center, atEnd ? arc.normal : Vec3(-arc.normal),
+                curve.point(atEnd ? domain.t1 : domain.t0), kTwoPi - (domain.t1 - domain.t0));
+    const std::optional<double> t = firstBoundary(*way, true, w);
+    if (!t) {
+        return tl::unexpected(TrimError::NoBoundary);
+    }
+    const double gained = *t - way->domain().t0;
+    ArcEntity out = arc;
+    if (atEnd) {
+        out.endAngle = normalizedAngle(domain.t1 + gained);
+    } else {
+        out.startAngle = normalizedAngle(domain.t0 - gained);
+    }
+    return out;
+}
+
+tl::expected<EntityShape, TrimError> extendEllipse(const EllipseEntity& ellipse, const Curve& curve,
+                                                   bool atEnd, const Way& w)
+{
+    const Interval domain = curve.domain();
+    const double rest = kTwoPi - (domain.t1 - domain.t0);
+    // With the normal turned over the ellipse is the same, with t -> -t:
+    // past the start, its parameter goes up.
+    const EllipseCurve way = atEnd ? EllipseCurve(ellipse.center, ellipse.majorAxis, ellipse.ratio,
+                                                  ellipse.normal, domain.t1, rest)
+                                   : EllipseCurve(ellipse.center, ellipse.majorAxis, ellipse.ratio,
+                                                  -ellipse.normal, -domain.t0, rest);
+    const std::optional<double> t = firstBoundary(way, true, w);
+    if (!t) {
+        return tl::unexpected(TrimError::NoBoundary);
+    }
+    const double gained = *t - way.domain().t0;
+    EllipseEntity out = ellipse;
+    if (atEnd) {
+        out.endParameter = normalizedAngle(domain.t1 + gained);
+    } else {
+        out.startParameter = normalizedAngle(domain.t0 - gained);
+    }
+    return out;
+}
+
+tl::expected<EntityShape, TrimError> extendPolyline(const PolylineEntity& polyline, bool atEnd,
+                                                    const Way& w)
+{
+    const std::size_t n = polyline.vertices.size();
+    const std::size_t piece = atEnd ? n - 2 : 0;
+    const std::size_t endIndex = atEnd ? n - 1 : 0;
+    const Vec3& end = polyline.vertices[endIndex];
+    const Vec3& other = polyline.vertices[atEnd ? n - 2 : 1];
+    const double stored = piece < polyline.bulges.size() ? polyline.bulges[piece] : 0.0;
+    // The bulge of the piece from the other vertex to the end.
+    const double bulge = atEnd ? stored : -stored;
+
+    PolylineEntity out = polyline;
+    if (bulge == 0.0) {
+        return straightOn(end, other, w).map([&](const Vec3& point) -> EntityShape {
+            out.vertices[endIndex] = point;
+            return out;
+        });
+    }
+    const Vec3 chord = end - other;
+    const double length = chord.norm();
+    if (length <= w.tol) {
+        return tl::unexpected(TrimError::NotExtendable);
+    }
+    // The circle of the piece: the center to the left of the chord when it
+    // turns counterclockwise about the normal (sweep in (0, pi)).
+    const double sweep = 4.0 * std::atan(bulge);
+    const Vec3 normal = polyline.normal.normalized();
+    const Vec3 center = 0.5 * (other + end) +
+                        (length / (2.0 * std::tan(0.5 * sweep))) * normal.cross(chord) / length;
+    const std::unique_ptr<Curve> way =
+        arcFrom(center, sweep > 0.0 ? normal : Vec3(-normal), end, kTwoPi - std::abs(sweep));
+    const std::optional<double> t = firstBoundary(*way, true, w);
+    if (!t) {
+        return tl::unexpected(TrimError::NoBoundary);
+    }
+    const double grown = std::abs(sweep) + (*t - way->domain().t0);
+    const double newBulge = std::copysign(std::tan(0.25 * grown), sweep);
+    out.vertices[endIndex] = way->point(*t);
+    out.bulges[piece] = atEnd ? newBulge : -newBulge;
+    return out;
+}
+
+} // namespace
+
+tl::expected<EntityShape, TrimError> extendAt(const Entity& entity, double pick,
+                                              const EdgeSet& edges, double tol)
+{
+    const std::unique_ptr<Curve> curve = curveOf(entity);
+    if (curve == nullptr || curve->closed() || std::holds_alternative<SplineEntity>(entity.shape)) {
+        return tl::unexpected(TrimError::NotExtendable);
+    }
+    const std::optional<Box> around = edges.box();
+    if (!around) {
+        return tl::unexpected(TrimError::NoBoundary);
+    }
+    const Interval domain = curve->domain();
+    const bool atEnd = length(*curve, domain.t0, pick) >= length(*curve, pick, domain.t1);
+    const Box own = curve->box();
+    const Vec3 low = around->min.cwiseMin(own.min);
+    const Vec3 high = around->max.cwiseMax(own.max);
+    const Way way{
+        .self = entity.id, .edges = edges, .reach = (high - low).norm() + 2.0 * tol, .tol = tol};
+    return std::visit(
+        [&](const auto& shape) -> tl::expected<EntityShape, TrimError> {
+            using Shape = std::decay_t<decltype(shape)>;
+            if constexpr (std::is_same_v<Shape, LineEntity>) {
+                return extendLine(shape, atEnd, way);
+            } else if constexpr (std::is_same_v<Shape, ArcEntity>) {
+                return extendArc(shape, *curve, atEnd, way);
+            } else if constexpr (std::is_same_v<Shape, EllipseEntity>) {
+                return extendEllipse(shape, *curve, atEnd, way);
+            } else if constexpr (std::is_same_v<Shape, PolylineEntity>) {
+                return extendPolyline(shape, atEnd, way);
+            } else {
+                return tl::unexpected(TrimError::NotExtendable);
+            }
+        },
+        entity.shape);
 }
 
 } // namespace fem::geom

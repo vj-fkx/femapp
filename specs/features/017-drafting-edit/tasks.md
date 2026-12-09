@@ -207,12 +207,37 @@ Regras:
     emenda, um só corte) e o quadrado aberto; as arestas trocadas, ao lado
     e depois de refazer o índice (mais de 1024); 933 testes, clang-tidy e
     g++ limpos.
-- [ ] **T08** `extendAt` (design §5.4): linha, arco, arco de elipse e o
+- [x] **T08** `extendAt` (design §5.4): linha, arco, arco de elipse e o
   trecho da ponta da polilinha (reto e em arco); o limite da reta pela
   caixa; `NoBoundary` e `NotExtendable`. Testes contra os pontos exatos.
 
   Arquivos: `src/geom/trim_extend.cpp`, `tests/unit/geom/test_trim_extend.cpp`.
   Cobre: 15, 16, 18.
+
+  Feito em 2026-12-09:
+  - `extendAt(entity, pick, edges, tol)` em `modify.hpp`; a ponta
+    estendida é a mais próxima do clique pelo comprimento ao longo da
+    curva (numa polilinha, o parâmetro engana);
+  - o caminho de cada ponta é uma curva que começa nela e cresce para
+    fora: a reta; o resto do círculo (o arco ao contrário é o do normal
+    −n); o resto da elipse (com −n é a mesma, com t → −t); o resto do
+    círculo do trecho em arco da polilinha, cujo bulge passa a
+    tan(varredura nova / 4);
+  - o novo fim é o primeiro corte do caminho (`cutsOf`) a mais de tol da
+    ponta; no resto do círculo ou da elipse, um corte na outra ponta não
+    conta, porque fecharia a entidade;
+  - desvio do design: o limite da reta é a diagonal da caixa das arestas
+    e da entidade (novo `EdgeSet::box()`), não a do desenho: nenhuma aresta
+    fica fora dela, e `extendAt` não recebe o desenho;
+  - um trecho da ponta sem comprimento também dá `NotExtendable`; nenhuma
+    aresta, `NoBoundary`;
+  - testes contra os pontos exatos: a linha nas duas pontas (a aresta
+    atrás e a da ponta não contam), uma aresta longe, a que só cruza na
+    vista; o arco nas duas pontas, a aresta pela outra ponta, o arco com
+    normal −Z; o arco de elipse com +Z e −Z; a polilinha reta, a ponta
+    pelo comprimento e o trecho em arco nas duas pontas; as recusas de
+    ponto, círculo, elipse inteira, polilinha fechada e spline; 938
+    testes, clang-tidy e g++ limpos.
 - [ ] **T09** `fenceCrossings` (design §5.4): a superfície entre dois raios,
   paralelogramo na ortográfica e triângulo na perspectiva; as entidades
   cruzadas com o parâmetro, em ordem de desenho. Testes nas duas vistas.

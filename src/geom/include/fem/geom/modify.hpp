@@ -87,6 +87,8 @@ public:
     // The number of edges, and how many wait beside the index.
     [[nodiscard]] std::size_t size() const noexcept;
     [[nodiscard]] std::size_t pending() const noexcept;
+    // The box of all the edges; std::nullopt when there is none.
+    [[nodiscard]] std::optional<Box> box() const;
 
     // REQ-017-16: the parameters, on `curve` (the curve of the entity
     // `self`, which never cuts itself), where it meets the edges in 3D
@@ -125,5 +127,17 @@ struct TrimResult
 enum class TrimError : std::uint8_t { NoCut, OneCutOnClosed, NotExtendable, NoBoundary };
 [[nodiscard]] tl::expected<TrimResult, TrimError> trimAt(const Entity& entity, double pick,
                                                          const EdgeSet& edges, double tol);
+
+// REQ-017-15, 16, 18 (design §5.4): EXTEND at the parameter `pick` of the
+// entity. The end nearer the pick (along the curve) goes on to the first
+// edge it meets in 3D more than `tol` past it: a line straight on, an arc or
+// an elliptical arc around the rest of its circle or ellipse, an open
+// polyline by its end piece (straight on, or around the rest of its
+// circle). The straight way is as long as the diagonal of the box of the
+// edges and the entity, past which no edge lies. The entity never limits
+// itself. NotExtendable: a point, a spline, a closed entity, or an end piece
+// without length; NoBoundary: no edge on the way.
+[[nodiscard]] tl::expected<EntityShape, TrimError> extendAt(const Entity& entity, double pick,
+                                                            const EdgeSet& edges, double tol);
 
 } // namespace fem::geom

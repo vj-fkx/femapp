@@ -15,6 +15,7 @@
 #include <limits>
 #include <memory>
 #include <numbers>
+#include <span>
 #include <string>
 #include <utility>
 #include <variant>
@@ -372,4 +373,263 @@ TEST_CASE("the edges follow the edits, beside the index", "[geom][trim_extend]")
     // An edge of the set never cuts itself.
     const EdgeSet self(std::vector{line});
     CHECK(self.cutsOf(line.id, *curve, kTol).empty());
+}
+
+// --- T08: EXTEND (REQ-017-15, 16, 18) ----------------------------------------
+
+namespace {
+
+constexpr double kExact = 1e-9;
+
+bool near(const Vec3& a, const Vec3& b)
+{
+    return (a - b).norm() <= kExact;
+}
+
+bool nearAngle(double a, double b)
+{
+    return std::abs(std::remainder(a - b, 2.0 * std::numbers::pi)) <= kExact;
+}
+
+template <typename Shape>
+Shape shapeOf(const fem::geom::EntityShape& shape)
+{
+    REQUIRE(std::holds_alternative<Shape>(shape));
+    return std::get<Shape>(shape);
+}
+
+} // namespace
+
+TEST_CASE("EXTEND of a line goes straight on to the first edge", "[geom][trim_extend]")
+{
+    const Entity line = segment(1, Vec3(0, 0, 0), Vec3(1, 0, 0));
+    const std::vector<Entity> all = {line,
+                                     segment(2, Vec3(3, -1, 0), Vec3(3, 1, 0)),
+                                     segment(3, Vec3(5, -1, 0), Vec3(5, 1, 0)),
+                                     segment(4, Vec3(-2, -1, 0), Vec3(-2, 1, 0)),
+                                     segment(5, Vec3(0.5, -1, 0), Vec3(0.5, 1, 0)),
+                                     segment(6, Vec3(1, -1, 0), Vec3(1, 1, 0))};
+    const EdgeSet edges(all);
+
+    SECTION("the end nearer the click, to the first edge past it")
+    {
+        // The edge behind the end and the one through it do not count.
+        const auto end = fem::geom::extendAt(line, 0.9, edges, kTol);
+        REQUIRE(end.has_value());
+        const auto out = shapeOf<LineEntity>(end.value_or(EntityShape{}));
+        CHECK(near(out.start, Vec3(0, 0, 0)));
+        CHECK(near(out.end, Vec3(3, 0, 0)));
+
+        const auto start = fem::geom::extendAt(line, 0.2, edges, kTol);
+        REQUIRE(start.has_value());
+        const auto back = shapeOf<LineEntity>(start.value_or(EntityShape{}));
+        CHECK(near(back.start, Vec3(-2, 0, 0)));
+        CHECK(near(back.end, Vec3(1, 0, 0)));
+    }
+    SECTION("an edge far away, out of the box of the line")
+    {
+        const std::vector<Entity> far = {line, segment(7, Vec3(1000, -1, 0), Vec3(1000, 1, 0))};
+        const auto end = fem::geom::extendAt(line, 0.9, EdgeSet(far), kTol);
+        REQUIRE(end.has_value());
+        CHECK(near(shapeOf<LineEntity>(end.value_or(EntityShape{})).end, Vec3(1000, 0, 0)));
+    }
+    SECTION("an edge that meets the way only in the view does not limit it")
+    {
+        const std::vector<Entity> above = {line, segment(8, Vec3(3, -1, 1), Vec3(3, 1, 1))};
+        CHECK(fem::geom::extendAt(line, 0.9, EdgeSet(above), kTol).error() ==
+              TrimError::NoBoundary);
+    }
+    SECTION("no edge but the line itself")
+    {
+        const std::vector<Entity> alone = {line};
+        CHECK(fem::geom::extendAt(line, 0.9, EdgeSet(alone), kTol).error() ==
+              TrimError::NoBoundary);
+        CHECK(fem::geom::extendAt(line, 0.9, EdgeSet(std::span<const Entity>{}), kTol).error() ==
+              TrimError::NoBoundary);
+    }
+}
+
+TEST_CASE("EXTEND of an arc goes around its circle", "[geom][trim_extend]")
+{
+    const Entity arc = make(1, ArcEntity{.center = Vec3::Zero(),
+                                         .radius = 1.0,
+                                         .normal = Vec3::UnitZ(),
+                                         .startAngle = 0.0,
+                                         .endAngle = std::numbers::pi / 2.0});
+    const std::vector<Entity> all = {arc, segment(2, Vec3(-0.6, -2, 0), Vec3(-0.6, 2, 0)),
+                                     segment(3, Vec3(-2, -0.6, 0), Vec3(2, -0.6, 0))};
+    const EdgeSet edges(all);
+    const double tAtEnd = std::numbers::pi / 2.0 - 0.1;
+
+    // Counterclockwise from the end, the line x = -0.6 at (-0.6, 0.8).
+    const auto end = fem::geom::extendAt(arc, tAtEnd, edges, kTol);
+    REQUIRE(end.has_value());
+    const auto out = shapeOf<ArcEntity>(end.value_or(EntityShape{}));
+    CHECK(nearAngle(out.startAngle, 0.0));
+    CHECK(nearAngle(out.endAngle, std::atan2(0.8, -0.6)));
+
+    // Clockwise from the start, y = -0.6 at (0.8, -0.6) before (-0.8, -0.6).
+    const auto start = fem::geom::extendAt(arc, 0.1, edges, kTol);
+    REQUIRE(start.has_value());
+    const auto back = shapeOf<ArcEntity>(start.value_or(EntityShape{}));
+    CHECK(nearAngle(back.startAngle, std::atan2(-0.6, 0.8)));
+    CHECK(nearAngle(back.endAngle, std::numbers::pi / 2.0));
+
+    SECTION("an edge through the other end does not close it")
+    {
+        const std::vector<Entity> through = {arc, segment(4, Vec3(1, -1, 0), Vec3(1, 1, 0))};
+        CHECK(fem::geom::extendAt(arc, tAtEnd, EdgeSet(through), kTol).error() ==
+              TrimError::NoBoundary);
+    }
+    SECTION("an arc turned over, about -Z")
+    {
+        const Entity down = make(5, ArcEntity{.center = Vec3::Zero(),
+                                              .radius = 1.0,
+                                              .normal = -Vec3::UnitZ(),
+                                              .startAngle = 0.3,
+                                              .endAngle = 1.2});
+        const std::vector<Entity> withDown = {down, all[1], all[2]};
+        const EdgeSet downEdges(withDown);
+        const auto curve = fem::geom::curveOf(down);
+        for (const double pick : {curve->domain().t0 + 0.05, curve->domain().t1 - 0.05}) {
+            const auto grown = fem::geom::extendAt(down, pick, downEdges, kTol);
+            REQUIRE(grown.has_value());
+            const auto result = fem::geom::curveOf(make(5, grown.value_or(EntityShape{})));
+            // The new end is on one of the two lines; the other end stays.
+            const bool atEnd = pick > curve->domain().t0 + 0.5;
+            const Vec3 moved = result->point(atEnd ? result->domain().t1 : result->domain().t0);
+            const Vec3 kept = result->point(atEnd ? result->domain().t0 : result->domain().t1);
+            CHECK(near(kept, curve->point(atEnd ? curve->domain().t0 : curve->domain().t1)));
+            CHECK(std::abs(moved.norm() - 1.0) <= kExact);
+            CHECK((std::abs(moved.x() + 0.6) <= kExact || std::abs(moved.y() + 0.6) <= kExact));
+            CHECK(result->domain().t1 - result->domain().t0 >
+                  curve->domain().t1 - curve->domain().t0);
+        }
+    }
+}
+
+TEST_CASE("EXTEND of an elliptical arc goes around its ellipse", "[geom][trim_extend]")
+{
+    const Vec3 normal = GENERATE(Vec3(Vec3::UnitZ()), Vec3(-Vec3::UnitZ()));
+    const Entity arc = make(1, EllipseEntity{.center = Vec3::Zero(),
+                                             .majorAxis = Vec3(2, 0, 0),
+                                             .ratio = 0.5,
+                                             .normal = normal,
+                                             .startParameter = 0.0,
+                                             .endParameter = std::numbers::pi / 2.0});
+    const std::vector<Entity> all = {arc, segment(2, Vec3(-1, -2, 0), Vec3(-1, 2, 0)),
+                                     segment(3, Vec3(-3, -0.25, 0), Vec3(3, -0.25, 0)),
+                                     segment(4, Vec3(-3, 0.25, 0), Vec3(3, 0.25, 0))};
+    const EdgeSet edges(all);
+    // C(t) = (2 cos t, sin t) in the axes x and y = normal x x: with -Z the
+    // arc runs below the X axis. On from the end, the way meets x = -1 at
+    // t = 2 pi / 3; back from the start, it meets y = -0.25 (with +Z) or
+    // y = 0.25 (with -Z) at t = -asin(1 / 4).
+    INFO("normal z " << normal.z());
+    const auto end = fem::geom::extendAt(arc, 1.4, edges, kTol);
+    REQUIRE(end.has_value());
+    const auto out = shapeOf<EllipseEntity>(end.value_or(EntityShape{}));
+    CHECK(nearAngle(out.startParameter, 0.0));
+    CHECK(nearAngle(out.endParameter, 2.0 * std::numbers::pi / 3.0));
+
+    const auto start = fem::geom::extendAt(arc, 0.1, edges, kTol);
+    REQUIRE(start.has_value());
+    const auto back = shapeOf<EllipseEntity>(start.value_or(EntityShape{}));
+    CHECK(nearAngle(back.startParameter, -std::asin(0.25)));
+    CHECK(nearAngle(back.endParameter, std::numbers::pi / 2.0));
+}
+
+TEST_CASE("EXTEND of an open polyline moves its end piece", "[geom][trim_extend]")
+{
+    SECTION("straight pieces")
+    {
+        const Entity polyline =
+            make(1, PolylineEntity{.vertices = {Vec3(0, 0, 0), Vec3(1, 0, 0), Vec3(1, 1, 0)}});
+        const std::vector<Entity> all = {polyline, segment(2, Vec3(-1, 3, 0), Vec3(3, 3, 0)),
+                                         segment(3, Vec3(-2, -1, 0), Vec3(-2, 1, 0))};
+        const EdgeSet edges(all);
+        const auto end = fem::geom::extendAt(polyline, 1.9, edges, kTol);
+        REQUIRE(end.has_value());
+        const auto out = shapeOf<PolylineEntity>(end.value_or(EntityShape{}));
+        REQUIRE(out.vertices.size() == 3);
+        CHECK(near(out.vertices[0], Vec3(0, 0, 0)));
+        CHECK(near(out.vertices[1], Vec3(1, 0, 0)));
+        CHECK(near(out.vertices[2], Vec3(1, 3, 0)));
+
+        const auto start = fem::geom::extendAt(polyline, 0.1, edges, kTol);
+        REQUIRE(start.has_value());
+        const auto back = shapeOf<PolylineEntity>(start.value_or(EntityShape{}));
+        CHECK(near(back.vertices[0], Vec3(-2, 0, 0)));
+        CHECK(near(back.vertices[2], Vec3(1, 1, 0)));
+    }
+    SECTION("the nearer end is the nearer along the polyline, not by parameter")
+    {
+        const Entity polyline =
+            make(1, PolylineEntity{.vertices = {Vec3(0, 0, 0), Vec3(10, 0, 0), Vec3(10, 1, 0)}});
+        const std::vector<Entity> all = {polyline, segment(2, Vec3(9, 3, 0), Vec3(11, 3, 0)),
+                                         segment(3, Vec3(-2, -1, 0), Vec3(-2, 1, 0))};
+        const auto end = fem::geom::extendAt(polyline, 0.9, EdgeSet(all), kTol);
+        REQUIRE(end.has_value());
+        CHECK(
+            near(shapeOf<PolylineEntity>(end.value_or(EntityShape{})).vertices[2], Vec3(10, 3, 0)));
+    }
+    SECTION("an arc piece goes around its circle, at either end")
+    {
+        // The quarter from (1, 0) to (2, 1) about (1, 1), counterclockwise;
+        // on past (2, 1) it meets x = 1.5 at (1.5, 1 + sqrt(3) / 2), a
+        // sweep of 5 pi / 6 in all.
+        const double quarter = std::tan(std::numbers::pi / 8.0);
+        const double grown = std::tan(5.0 * std::numbers::pi / 24.0);
+        const Vec3 hit(1.5, 1.0 + std::numbers::sqrt3 / 2.0, 0.0);
+        const Entity forward =
+            make(1, PolylineEntity{.vertices = {Vec3(0, 0, 0), Vec3(1, 0, 0), Vec3(2, 1, 0)},
+                                   .closed = false,
+                                   .bulges = {0.0, quarter}});
+        const Entity backward =
+            make(2, PolylineEntity{.vertices = {Vec3(2, 1, 0), Vec3(1, 0, 0), Vec3(0, 0, 0)},
+                                   .closed = false,
+                                   .bulges = {-quarter, 0.0}});
+        const std::vector<Entity> all = {forward, backward,
+                                         segment(3, Vec3(1.5, 0.5, 0), Vec3(1.5, 3, 0))};
+        const EdgeSet edges(all);
+
+        const auto end = fem::geom::extendAt(forward, 1.9, edges, kTol);
+        REQUIRE(end.has_value());
+        const auto out = shapeOf<PolylineEntity>(end.value_or(EntityShape{}));
+        CHECK(near(out.vertices[2], hit));
+        CHECK(std::abs(out.bulges[1] - grown) <= kExact);
+        CHECK(out.bulges[0] == 0.0);
+
+        const auto start = fem::geom::extendAt(backward, 0.1, edges, kTol);
+        REQUIRE(start.has_value());
+        const auto back = shapeOf<PolylineEntity>(start.value_or(EntityShape{}));
+        CHECK(near(back.vertices[0], hit));
+        CHECK(std::abs(back.bulges[0] + grown) <= kExact);
+        CHECK(near(back.vertices[2], Vec3(0, 0, 0)));
+    }
+}
+
+TEST_CASE("EXTEND refuses what cannot be extended", "[geom][trim_extend]")
+{
+    const Entity edge = segment(9, Vec3(-5, -5, 0), Vec3(5, 5, 0));
+    const std::vector<Entity> all = {edge};
+    const EdgeSet edges(all);
+    const std::vector<std::pair<std::string, EntityShape>> closed = {
+        {"point", fem::geom::PointEntity{.position = Vec3(1, 0, 0)}},
+        {"circle", CircleEntity{.center = Vec3::Zero(), .radius = 1.0, .normal = Vec3::UnitZ()}},
+        {"ellipse", EllipseEntity{.center = Vec3::Zero(),
+                                  .majorAxis = Vec3(2, 0, 0),
+                                  .ratio = 0.5,
+                                  .normal = Vec3::UnitZ(),
+                                  .startParameter = 0.0,
+                                  .endParameter = 2.0 * std::numbers::pi}},
+        {"closed polyline",
+         PolylineEntity{.vertices = {Vec3(0, 0, 0), Vec3(1, 0, 0), Vec3(1, 1, 0)}, .closed = true}},
+        {"spline", shapesAround(Vec3::Zero()).back().second},
+    };
+    for (const auto& [name, shape] : closed) {
+        INFO(name);
+        CHECK(fem::geom::extendAt(make(1, shape), 0.1, edges, kTol).error() ==
+              TrimError::NotExtendable);
+    }
 }
