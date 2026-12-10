@@ -484,7 +484,7 @@ Regras:
     e o padrão de um nível; a polar inteira nos dois sentidos, a parcial de
     −90° com quatro itens, um item só, e sem Rotate (o ponto de referência
     gira e outro ponto anda igual); as recusas.
-- [ ] **T16** [P] `exploded` e `joined` (design §5.6):
+- [x] **T16** [P] `exploded` e `joined` (design §5.6):
   - a polilinha em linhas e arcos (a soma dos comprimentos igual);
   - a cadeia pelas pontas, os ramos pela ordem da seleção, a linha, o
     arco, o círculo, a polilinha aberta, fechada e 3D, o plano com arcos,
@@ -492,6 +492,33 @@ Regras:
 
   Arquivos: `src/geom/array_join.cpp`, `tests/unit/geom/test_array_join.cpp`.
   Cobre: 26, 27, 28.
+
+  Feito em 2026-12-09:
+  - `exploded`: uma linha ou um arco por trecho (também o de fechamento),
+    os arcos no plano da normal da polilinha e anti-horários em torno
+    dela (o trecho horário vai do fim para o começo), o centro pelo bulge;
+    os trechos sem comprimento saem;
+  - `joined(drawing, ids)`, com a tolerância do desenho:
+    - a cadeia começa na primeira linha, arco ou polilinha aberta da
+      seleção e cresce primeiro pelo fim, depois pelo começo, sempre com a
+      primeira entidade livre (na ordem da seleção) que toca a ponta,
+      virada se preciso, até fechar;
+    - o plano: o do primeiro arco; uma entidade com arcos que chega a uma
+      cadeia sem arcos entra só se o plano dela contém a cadeia;
+    - a forma: linhas colineares no mesmo sentido dão uma linha; arcos do
+      mesmo círculo (também com a normal oposta) no mesmo sentido dão um
+      arco, ou um círculo se fecharem; o resto dá uma polilinha (a normal
+      do plano dos arcos, senão a da primeira polilinha usada, senão Z);
+    - `used` começa pela entidade que fica com o ID; `leftOut` traz as que
+      não entram (círculo, elipse, spline, ponto, polilinha fechada, linha
+      sem comprimento, ID fora do desenho) e as que sobraram;
+    - `std::nullopt` quando nada se junta (menos de duas na cadeia);
+  - testes: o rasgo com um trecho nulo, num plano inclinado (a soma dos
+    comprimentos, o centro e as pontas do arco), o trecho horário; no JOIN,
+    as linhas colineares com uma invertida, o L aberto e o quadrado fechado,
+    os arcos em arco e em círculo (também com a normal oposta), a polilinha
+    com arco e linha (a linha fora do plano fica de fora), a cadeia 3D sem
+    arcos, o ramo pela ordem da seleção e o que fica de fora.
 - [ ] **T17** `gripsOf` e `stretchGrip` (design §5.7): os grips de cada
   forma e o esticar de cada um (o arco pelo ponto do meio, o raio pelo
   quadrante, os eixos da elipse com a troca acima de 1, a spline por

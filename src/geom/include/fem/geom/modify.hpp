@@ -302,4 +302,31 @@ struct PolarArray
 };
 [[nodiscard]] std::vector<Similarity> placements(const PolarArray& a, const Vec3& reference);
 
+// REQ-017-26 (design §5.6): a polyline as lines and arcs, one for each
+// piece (also the closing one), in order; the arcs in the plane of its
+// normal, counterclockwise about it (a clockwise piece runs from its end).
+// Pieces without length are left out.
+[[nodiscard]] std::vector<EntityShape> exploded(const PolylineEntity& p);
+
+// REQ-017-27, 28 (design §5.6): the JOIN of the entities `ids` (in the
+// order of the selection), within the tolerance of the drawing. The chain
+// starts at the first line, arc or open polyline and grows at both ends by
+// the first unused one (in that order) with an end on its end, until it
+// closes. With arcs the chain is planar: the plane of the first arc, and
+// an entity off it is not taken. The shape: collinear lines going one way
+// give a line; arcs of one circle going one way an arc, or a circle when
+// they close; anything else a polyline (its normal that of the arcs, else
+// of the first polyline, else Z), closed when the chain closes. `used`
+// starts with the entity that keeps its id; `leftOut` has the others
+// (circles, ellipses, splines, points, closed polylines, lines without
+// length, the ones not linked or off the plane, ids not in the drawing).
+// std::nullopt when no two entities join.
+struct Joined
+{
+    EntityShape shape;
+    std::vector<EntityId> used;
+    std::vector<EntityId> leftOut;
+};
+[[nodiscard]] std::optional<Joined> joined(const Drawing& drawing, std::span<const EntityId> ids);
+
 } // namespace fem::geom
