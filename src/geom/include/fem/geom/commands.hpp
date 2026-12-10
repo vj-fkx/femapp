@@ -85,6 +85,11 @@ enum class PromptId : std::uint8_t {
     OffsetObject,
     OffsetSide,
     ThroughPoint,
+    // TRIM and EXTEND (REQ-017-14, 15); the edges are SelectObjects
+    TrimObject,
+    ExtendObject,
+    FenceFirst,
+    FenceSecond,
 };
 
 // Options of a prompt, typed by their letter (REQ-005-16, 17).
@@ -116,6 +121,7 @@ enum class OptionId : std::uint8_t {
     No,              // N (MIRROR, OFFSET Erase)
     Through,         // T (OFFSET)
     Erase,           // E (OFFSET)
+    Fence,           // F (TRIM, EXTEND); their Undo is U
 };
 
 // Messages for the history (REQ-005-08 and the results of the commands).
@@ -159,6 +165,15 @@ enum class MessageId : std::uint8_t {
     OffsetVanishes,
     NotPlanar,
     OnTheCurve,
+    // REQ-017-14, 15, 18: `count` entities trimmed or extended; the
+    // refusals of TrimError; Undo with nothing left to undo.
+    EntitiesTrimmed,
+    EntitiesExtended,
+    NoCut,
+    OneCutOnClosed,
+    NotExtendable,
+    NoBoundary,
+    NothingToUndo,
 };
 
 struct Prompt

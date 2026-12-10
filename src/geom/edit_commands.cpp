@@ -327,6 +327,9 @@ std::unique_ptr<DraftCommand> makeCommand(CommandName name)
         return makeModifyCommand(name);
     case CommandName::Offset:
         return makeOffsetCommand();
+    case CommandName::Trim:
+    case CommandName::Extend:
+        return makeTrimCommand(name);
     case CommandName::Undo:
     case CommandName::Redo:
     case CommandName::Layer:

@@ -818,6 +818,18 @@ QString DraftingController::promptIdText(geom::PromptId id)
     case geom::PromptId::ThroughPoint:
         text = tr("Specify the through point");
         break;
+    case geom::PromptId::TrimObject:
+        text = tr("Select the part to trim (Enter to finish)");
+        break;
+    case geom::PromptId::ExtendObject:
+        text = tr("Select the end to extend (Enter to finish)");
+        break;
+    case geom::PromptId::FenceFirst:
+        text = tr("Specify the first fence point");
+        break;
+    case geom::PromptId::FenceSecond:
+        text = tr("Specify the second fence point");
+        break;
     }
     return text;
 }
@@ -891,6 +903,20 @@ QString DraftingController::messageText(const geom::Message& message)
         return tr("The object is not planar.");
     case geom::MessageId::OnTheCurve:
         return tr("The point is on the object.");
+    case geom::MessageId::EntitiesTrimmed:
+        return tr("%n object(s) trimmed.", nullptr, message.count);
+    case geom::MessageId::EntitiesExtended:
+        return tr("%n object(s) extended.", nullptr, message.count);
+    case geom::MessageId::NoCut:
+        return tr("The object has no cutting edge there.");
+    case geom::MessageId::OneCutOnClosed:
+        return tr("A closed object needs two cuts.");
+    case geom::MessageId::NotExtendable:
+        return tr("The object cannot be extended.");
+    case geom::MessageId::NoBoundary:
+        return tr("The object does not reach a boundary edge.");
+    case geom::MessageId::NothingToUndo:
+        return tr("Nothing to undo.");
     }
     return {};
 }
@@ -952,6 +978,8 @@ QString DraftingController::optionText(geom::OptionId option)
         return tr("Through (T)");
     case geom::OptionId::Erase:
         return tr("Erase (E)");
+    case geom::OptionId::Fence:
+        return tr("Fence (F)");
     }
     return {};
 }

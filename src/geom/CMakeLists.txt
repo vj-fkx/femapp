@@ -51,6 +51,7 @@ femapp_add_module(geom
         point_resolver.cpp
         segment_contact.cpp
         transform.cpp
+        trim_commands.cpp
         trim_extend.cpp
     PUBLIC_DEPS
         Eigen3::Eigen

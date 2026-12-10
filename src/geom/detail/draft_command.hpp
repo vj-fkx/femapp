@@ -96,6 +96,9 @@ public:
 // OFFSET (offset_commands.cpp; REQ-017-10 to 13).
 [[nodiscard]] std::unique_ptr<DraftCommand> makeOffsetCommand();
 
+// TRIM and EXTEND (trim_commands.cpp; REQ-017-14 to 18).
+[[nodiscard]] std::unique_ptr<DraftCommand> makeTrimCommand(CommandName name);
+
 // REQ-016-25, REQ-017-01: takes out of `selection` the entities that are
 // gone or on locked or hidden layers, with LockedSkipped for those; false
 // (with NothingSelected) when none is left.

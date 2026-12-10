@@ -636,13 +636,41 @@ de desfazer com os IDs restaurados, as camadas bloqueadas de fora
     círculo (o mesmo ID) e numa polilinha que se divide em duas (a segunda
     com Piece), as recusas voltando ao pedido da entidade, e a camada
     bloqueada; o nome e o atalho em `test_command_input.cpp`.
-- [ ] **T20** TRIM e EXTEND (design §5.4): as arestas (Enter: todas as
+- [x] **T20** TRIM e EXTEND (design §5.4): as arestas (Enter: todas as
   visíveis, com as bloqueadas), o pick, Fence com os dois raios, Undo
   dentro do comando, os avisos, as peças com Piece; o comando inteiro como
   um passo.
 
   Arquivos: `src/geom/trim_commands.cpp`, `tests/unit/geom/test_modify_commands.cpp`.
   Cobre: 01, 14, 15, 17, 18.
+
+  Feito em 2026-12-10:
+  - `CommandName::Trim` (TR) e `Extend` (EX); os pedidos `TrimObject`,
+    `ExtendObject`, `FenceFirst` e `FenceSecond` (as arestas são o
+    `SelectObjects`), a opção Fence (o Undo é o de hoje), e as mensagens
+    `EntitiesTrimmed`, `EntitiesExtended`, uma por `TrimError` (`NoCut`,
+    `OneCutOnClosed`, `NotExtendable`, `NoBoundary`) e `NothingToUndo`; os
+    textos no `drafting_controller.cpp`;
+  - um comando para os dois em `trim_commands.cpp`: o `EdgeSet` é montado
+    ao confirmar as arestas e segue cada edição (e cada Undo);
+  - decisões além do design:
+    - só seguem como arestas as entidades que já eram (e as peças novas
+      delas): uma entidade aparada que não foi escolhida não vira aresta;
+    - a cerca inteira é um passo para o Undo; numa cerca, as entidades
+      usam as arestas de antes dela; se nenhuma muda, a mensagem é a da
+      primeira recusa (ou `NothingSelected` se nada cruza);
+    - Enter num pedido da cerca volta ao pedido da entidade;
+    - uma seleção feita antes do comando vale como as arestas;
+    - a entidade de camada bloqueada ou invisível clicada dá
+      `LockedSkipped` com 1, e o ponto dá `NoCut` ou `NotExtendable`;
+  - testes em `test_modify_commands.cpp`: o TRIM com as arestas escolhidas
+    (a parte do meio com Piece, a ponta sem peça, `NoCut`, a aparada que
+    não vira aresta), o Undo dentro do comando e `NothingToUndo`, o Enter
+    com todas as arestas visíveis e as bloqueadas cortando sem serem
+    aparadas, o círculo com dois cortes (fica a parte longe do clique) e
+    com um (`OneCutOnClosed`), o EXTEND até o limite com `NoBoundary` e
+    `NotExtendable`, um passo de desfazer, e a cerca no TRIM (com Undo) e
+    no EXTEND; os nomes e atalhos em `test_command_input.cpp`.
 - [ ] **T21** FILLET, CHAMFER e o RECTANG com cantos (design §5.5): Radius,
   Distance, Angle e Polyline; os dois picks; a ponte na camada da primeira
   com Bridge; os cantos curtos contados; Fillet e Chamfer no primeiro

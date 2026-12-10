@@ -1,4 +1,6 @@
 #include <fem/geom/commands.hpp>
+#include <fem/geom/curve.hpp>
+#include <fem/geom/curve_algorithms.hpp>
 #include <fem/geom/drawing.hpp>
 #include <fem/geom/modify.hpp>
 
@@ -690,4 +692,227 @@ TEST_CASE("OFFSET leaves out the entities of locked layers", "[geom][modify_comm
     CHECK(run.prompt() == PromptId::OffsetObject);
     run.text("");
     CHECK(run.edits.empty());
+}
+
+// --- TRIM and EXTEND (T20; REQ-017-01, 14 to 18) ------------------------------
+
+namespace {
+
+// The click straight down on `p`, as in a top view.
+fem::geom::Ray downOn(const Vec3& p)
+{
+    return {.origin = p + Vec3(0, 0, 10), .direction = -Vec3::UnitZ()};
+}
+
+void pickAt(Run& run, EntityId id, const Vec3& p)
+{
+    run.session.feedPick(id, downOn(p));
+    run.drain();
+}
+
+EntityId addOn(Run& run, LayerId layer, fem::geom::EntityShape shape)
+{
+    const EntityId id = run.drawing.nextId();
+    run.drawing.apply(
+        {.removed = {},
+         .added = {Entity{.id = id, .shape = std::move(shape), .layer = layer, .color = kRed}}});
+    return id;
+}
+
+LineEntity lineOf(const Run& run, EntityId id)
+{
+    const Entity* entity = run.drawing.find(id);
+    REQUIRE(entity != nullptr);
+    return shapeOf<LineEntity>(*entity);
+}
+
+} // namespace
+
+TEST_CASE("TRIM at chosen edges, with Undo", "[geom][modify_commands]")
+{
+    Run run;
+    const EntityId h = add(run, LineEntity{.start = Vec3(100, 0, 0), .end = Vec3(110, 0, 0)});
+    const EntityId v1 = add(run, LineEntity{.start = Vec3(103, -2, 0), .end = Vec3(103, 2, 0)});
+    const EntityId v2 = add(run, LineEntity{.start = Vec3(107, -2, 0), .end = Vec3(107, 2, 0)});
+    run.start(CommandName::Trim, false);
+    CHECK(run.prompt() == PromptId::SelectObjects);
+    run.session.feedSelection(std::vector{v1, v2});
+    run.text("");
+    CHECK(run.prompt() == PromptId::TrimObject);
+    CHECK(run.session.prompt().options == std::vector{OptionId::Fence, OptionId::Undo});
+    CHECK(run.session.inputKind() == InputKind::Pick);
+
+    SECTION("the middle part: two pieces, the second a Piece")
+    {
+        pickAt(run, h, {105.0, 0.0, 0.0});
+        CHECK(run.prompt() == PromptId::TrimObject);
+        CHECK(near(lineOf(run, h).end, Vec3(103, 0, 0)));
+        // A line that only meets itself: no cut, and it goes on.
+        pickAt(run, v1, {103.0, 1.0, 0.0});
+        CHECK(run.said(MessageId::NoCut).has_value());
+        CHECK(run.prompt() == PromptId::TrimObject);
+        run.text("");
+        CHECK_FALSE(run.session.isActive());
+        CHECK(run.countOf(MessageId::EntitiesTrimmed) == 1);
+        REQUIRE(run.edits.size() == 1);
+        const DrawingEdit& edit = run.edits.front();
+        REQUIRE(edit.derived.size() == 1);
+        CHECK(edit.derived[0].from == std::vector{h});
+        const Entity* piece = run.drawing.find(edit.derived[0].entity);
+        REQUIRE(piece != nullptr);
+        CHECK(near(shapeOf<LineEntity>(*piece).start, Vec3(107, 0, 0)));
+        CHECK(piece->layer == run.walls);
+        CHECK(piece->color == kRed);
+        // One undo step brings back the whole line.
+        run.drawing.revert(edit);
+        CHECK(near(lineOf(run, h).end, Vec3(110, 0, 0)));
+        CHECK(run.drawing.find(edit.derived[0].entity) == nullptr);
+    }
+    SECTION("Undo takes back the last one, and says when there is none")
+    {
+        pickAt(run, h, {105.0, 0.0, 0.0});
+        run.text("u");
+        CHECK(near(lineOf(run, h).end, Vec3(110, 0, 0)));
+        CHECK(run.drawing.entities().size() == 6);
+        run.text("U");
+        CHECK(run.said(MessageId::NothingToUndo).has_value());
+        // The end part: the line keeps its id and no piece is made.
+        pickAt(run, h, {101.0, 0.0, 0.0});
+        CHECK(near(lineOf(run, h).start, Vec3(103, 0, 0)));
+        CHECK(near(lineOf(run, h).end, Vec3(110, 0, 0)));
+        run.text("");
+        CHECK(run.countOf(MessageId::EntitiesTrimmed) == 1);
+        REQUIRE(run.edits.size() == 1);
+        CHECK(run.edits.front().derived.empty());
+        CHECK(run.drawing.entities().size() == 6);
+    }
+    SECTION("a trimmed entity that is not an edge does not become one")
+    {
+        // The trimmed h does not cut v1, which is no cut for itself.
+        pickAt(run, h, {101.0, 0.0, 0.0});
+        pickAt(run, v1, {103.0, 1.0, 0.0});
+        CHECK(run.said(MessageId::NoCut).has_value());
+    }
+}
+
+TEST_CASE("TRIM with Enter: every visible edge, locked ones too", "[geom][modify_commands]")
+{
+    Run run;
+    const auto made = fem::geom::addLayer(run.drawing, "frozen", Color{});
+    REQUIRE(made.has_value());
+    run.drawing.apply(made.value_or(DrawingEdit{}));
+    Layer frozen = run.drawing.layers().back();
+    const EntityId h = add(run, LineEntity{.start = Vec3(100, 0, 0), .end = Vec3(110, 0, 0)});
+    const EntityId v =
+        addOn(run, frozen.id, LineEntity{.start = Vec3(103, -2, 0), .end = Vec3(103, 2, 0)});
+    const EntityId circle =
+        add(run, fem::geom::CircleEntity{.center = Vec3(120, 0, 0), .radius = 2.0});
+    add(run, LineEntity{.start = Vec3(117, 0, 0), .end = Vec3(123, 0, 0)});
+    const EntityId ring =
+        add(run, fem::geom::CircleEntity{.center = Vec3(140, 0, 0), .radius = 2.0});
+    add(run, LineEntity{.start = Vec3(140, 0, 0), .end = Vec3(145, 0, 0)});
+    frozen.locked = true;
+    const auto lock = fem::geom::changeLayer(run.drawing, frozen);
+    REQUIRE(lock.has_value());
+    run.drawing.apply(lock.value_or(DrawingEdit{}));
+
+    run.start(CommandName::Trim, false);
+    run.text("");
+    CHECK(run.prompt() == PromptId::TrimObject);
+    pickAt(run, h, {101.0, 0.0, 0.0});
+    CHECK(near(lineOf(run, h).start, Vec3(103, 0, 0)));
+    // The locked edge cuts, but is not trimmed.
+    pickAt(run, v, {103.0, 1.0, 0.0});
+    CHECK(run.countOf(MessageId::LockedSkipped) == 1);
+    // A closed one with two cuts gives the open part away from the click.
+    pickAt(run, circle, {120.0, 2.0, 0.0});
+    const Entity* arc = run.drawing.find(circle);
+    REQUIRE(arc != nullptr);
+    REQUIRE(std::holds_alternative<ArcEntity>(arc->shape));
+    // The bottom half stays: it passes through (120, -2) and not (120, 2).
+    const auto curve = fem::geom::curveOf(*arc);
+    CHECK(fem::geom::closestPoint(*curve, Vec3(120, -2, 0), 1e-12).distance <= 1e-9);
+    CHECK(fem::geom::closestPoint(*curve, Vec3(120, 2, 0), 1e-12).distance > 1.0);
+    // With one cut it says why.
+    pickAt(run, ring, {140.0, 2.0, 0.0});
+    CHECK(run.said(MessageId::OneCutOnClosed).has_value());
+    run.text("");
+    CHECK(run.countOf(MessageId::EntitiesTrimmed) == 2);
+}
+
+TEST_CASE("EXTEND to a boundary, and its refusals", "[geom][modify_commands]")
+{
+    Run run;
+    const EntityId l = add(run, LineEntity{.start = Vec3(100, 10, 0), .end = Vec3(102, 10, 0)});
+    const EntityId v = add(run, LineEntity{.start = Vec3(106, 8, 0), .end = Vec3(106, 12, 0)});
+    const EntityId circle =
+        add(run, fem::geom::CircleEntity{.center = Vec3(120, 10, 0), .radius = 1.0});
+    run.start(CommandName::Extend, false);
+    run.session.feedSelection(std::vector{v});
+    run.text("");
+    CHECK(run.prompt() == PromptId::ExtendObject);
+    CHECK(run.session.prompt().options == std::vector{OptionId::Fence, OptionId::Undo});
+    pickAt(run, l, {101.8, 10.0, 0.0});
+    CHECK(near(lineOf(run, l).end, Vec3(106, 10, 0)));
+    CHECK(near(lineOf(run, l).start, Vec3(100, 10, 0)));
+    pickAt(run, v, {106.0, 11.5, 0.0});
+    CHECK(run.said(MessageId::NoBoundary).has_value());
+    pickAt(run, circle, {121.0, 10.0, 0.0});
+    CHECK(run.said(MessageId::NotExtendable).has_value());
+    CHECK(run.prompt() == PromptId::ExtendObject);
+    run.text("");
+    CHECK(run.countOf(MessageId::EntitiesExtended) == 1);
+    REQUIRE(run.edits.size() == 1);
+    CHECK(run.edits.front().derived.empty());
+    run.drawing.revert(run.edits.front());
+    CHECK(near(lineOf(run, l).end, Vec3(102, 10, 0)));
+}
+
+TEST_CASE("TRIM and EXTEND by a fence", "[geom][modify_commands]")
+{
+    Run run;
+    const EntityId h1 = add(run, LineEntity{.start = Vec3(100, 0, 0), .end = Vec3(110, 0, 0)});
+    const EntityId h2 = add(run, LineEntity{.start = Vec3(100, 1, 0), .end = Vec3(110, 1, 0)});
+    add(run, LineEntity{.start = Vec3(103, -2, 0), .end = Vec3(103, 3, 0)});
+    add(run, LineEntity{.start = Vec3(107, -2, 0), .end = Vec3(107, 3, 0)});
+
+    SECTION("TRIM: both lines lose their middle, as one step for Undo")
+    {
+        run.start(CommandName::Trim, false);
+        run.text("");
+        run.text("f");
+        CHECK(run.prompt() == PromptId::FenceFirst);
+        CHECK(run.session.inputKind() == InputKind::Ray);
+        run.session.feedRay(downOn({105.0, -1.0, 0.0}));
+        run.drain();
+        CHECK(run.prompt() == PromptId::FenceSecond);
+        run.session.feedRay(downOn({105.0, 2.0, 0.0}));
+        run.drain();
+        CHECK(run.prompt() == PromptId::TrimObject);
+        CHECK(near(lineOf(run, h1).end, Vec3(103, 0, 0)));
+        CHECK(near(lineOf(run, h2).end, Vec3(103, 1, 0)));
+        CHECK(run.drawing.entities().size() == 9);
+        run.text("u");
+        CHECK(near(lineOf(run, h1).end, Vec3(110, 0, 0)));
+        CHECK(near(lineOf(run, h2).end, Vec3(110, 1, 0)));
+        CHECK(run.drawing.entities().size() == 7);
+        run.text("");
+        CHECK_FALSE(run.said(MessageId::EntitiesTrimmed).has_value());
+    }
+    SECTION("EXTEND: both lines from their ends")
+    {
+        const EntityId a = add(run, LineEntity{.start = Vec3(100, 5, 0), .end = Vec3(101, 5, 0)});
+        const EntityId b = add(run, LineEntity{.start = Vec3(100, 6, 0), .end = Vec3(101, 6, 0)});
+        add(run, LineEntity{.start = Vec3(104, 4, 0), .end = Vec3(104, 7, 0)});
+        run.start(CommandName::Extend, false);
+        run.text("");
+        run.text("F");
+        run.session.feedRay(downOn({100.9, 4.0, 0.0}));
+        run.session.feedRay(downOn({100.9, 7.0, 0.0}));
+        run.drain();
+        CHECK(near(lineOf(run, a).end, Vec3(104, 5, 0)));
+        CHECK(near(lineOf(run, b).end, Vec3(104, 6, 0)));
+        run.text("");
+        CHECK(run.countOf(MessageId::EntitiesExtended) == 2);
+    }
 }
