@@ -603,13 +603,39 @@ de desfazer com os IDs restaurados, as camadas bloqueadas de fora
     linhagem), Yes e No (e Enter), as recusas mantendo o pedido, Esc e
     Enter sem mudança, as camadas bloqueadas, e um passo de desfazer com os
     IDs de volta; os nomes e os atalhos em `test_command_input.cpp`.
-- [ ] **T19** OFFSET (design §5.3): a distância repetida (`EditDefaults`),
+- [x] **T19** OFFSET (design §5.3): a distância repetida (`EditDefaults`),
   Through, Erase (a primeira peça com o ID, as outras com Piece), o pick e
   o lado, a pré-visualização com o cursor como lado, as recusas mantendo o
   pedido.
 
   Arquivos: `src/geom/offset_commands.cpp`, `tests/unit/geom/test_modify_commands.cpp`.
   Cobre: 02, 03, 10, 13.
+
+  Feito em 2026-12-10:
+  - `CommandName::Offset` (O), os pedidos `OffsetDistance`, `OffsetObject`,
+    `OffsetSide` e `ThroughPoint`, as opções Through e Erase, e as
+    mensagens `OffsetCreated`, `OffsetVanishes`, `NotPlanar` e `OnTheCurve`
+    (a `ZeroDistance` usa a `ZeroLength` de hoje); os textos no
+    `drafting_controller.cpp`;
+  - decisões além do design:
+    - o pedido `ThroughPoint` (não estava na tabela do §4.3) no lugar do
+      `OffsetSide` com Through, para o texto dizer "pelo ponto";
+    - a distância aceita dois pontos (o segundo pelo `SecondPoint`, a
+      distância 3D entre eles), e Enter usa a da última vez;
+    - Erase pergunta Yes/No pelo `EraseSource` do MIRROR e volta à
+      distância; a resposta vale até o fim do comando e não fica no
+      `EditDefaults`;
+    - a entidade de camada bloqueada ou invisível não é aceita no pick
+      (`LockedSkipped` com 1) e o pedido da entidade fica;
+    - Through vale até uma distância ser dada de novo;
+  - testes em `test_modify_commands.cpp`: a linha com a distância digitada
+    e repetida (os pedidos, os tipos de entrada, a pré-visualização com o
+    cursor como lado, a camada e a cor, sem linhagem, um passo de
+    desfazer, a distância no `EditDefaults`), Enter com a última
+    distância, a distância por dois pontos, Through no círculo, Erase no
+    círculo (o mesmo ID) e numa polilinha que se divide em duas (a segunda
+    com Piece), as recusas voltando ao pedido da entidade, e a camada
+    bloqueada; o nome e o atalho em `test_command_input.cpp`.
 - [ ] **T20** TRIM e EXTEND (design §5.4): as arestas (Enter: todas as
   visíveis, com as bloqueadas), o pick, Fence com os dois raios, Undo
   dentro do comando, os avisos, as peças com Piece; o comando inteiro como

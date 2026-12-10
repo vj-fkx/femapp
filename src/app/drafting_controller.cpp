@@ -806,6 +806,18 @@ QString DraftingController::promptIdText(geom::PromptId id)
     case geom::PromptId::EraseSource:
         text = tr("Erase the source objects? <No>");
         break;
+    case geom::PromptId::OffsetDistance:
+        text = tr("Specify the offset distance");
+        break;
+    case geom::PromptId::OffsetObject:
+        text = tr("Select the object to offset (Enter to finish)");
+        break;
+    case geom::PromptId::OffsetSide:
+        text = tr("Specify a point on the side to offset");
+        break;
+    case geom::PromptId::ThroughPoint:
+        text = tr("Specify the through point");
+        break;
     }
     return text;
 }
@@ -871,6 +883,14 @@ QString DraftingController::messageText(const geom::Message& message)
         return tr("%n object(s) scaled.", nullptr, message.count);
     case geom::MessageId::EntitiesMirrored:
         return tr("%n object(s) mirrored.", nullptr, message.count);
+    case geom::MessageId::OffsetCreated:
+        return tr("%n offset(s) created.", nullptr, message.count);
+    case geom::MessageId::OffsetVanishes:
+        return tr("The offset vanishes at this distance.");
+    case geom::MessageId::NotPlanar:
+        return tr("The object is not planar.");
+    case geom::MessageId::OnTheCurve:
+        return tr("The point is on the object.");
     }
     return {};
 }
@@ -928,6 +948,10 @@ QString DraftingController::optionText(geom::OptionId option)
         return tr("Yes (Y)");
     case geom::OptionId::No:
         return tr("No (N)");
+    case geom::OptionId::Through:
+        return tr("Through (T)");
+    case geom::OptionId::Erase:
+        return tr("Erase (E)");
     }
     return {};
 }

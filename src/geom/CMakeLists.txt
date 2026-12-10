@@ -45,6 +45,7 @@ femapp_add_module(geom
         modify_commands.cpp
         nurbs_curve.cpp
         offset.cpp
+        offset_commands.cpp
         plane_frame.cpp
         pline_command.cpp
         point_resolver.cpp

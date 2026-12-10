@@ -123,7 +123,8 @@ TEST_CASE("command names, aliases and completion", "[geom][input]")
     CHECK_FALSE(fem::geom::completeCommand("x").has_value());
 }
 
-// REQ-017-06 to 08, 40: the names and aliases of ROTATE, MIRROR and SCALE.
+// REQ-017-06 to 08, 10, 40: the names and aliases of ROTATE, MIRROR, SCALE
+// and OFFSET.
 TEST_CASE("the names of the transform commands", "[geom][input]")
 {
     CHECK(fem::geom::findCommand("rotate") == CommandName::Rotate);
@@ -132,6 +133,8 @@ TEST_CASE("the names of the transform commands", "[geom][input]")
     CHECK(fem::geom::findCommand("mi") == CommandName::Mirror);
     CHECK(fem::geom::findCommand("SCALE") == CommandName::Scale);
     CHECK(fem::geom::findCommand("sc") == CommandName::Scale);
+    CHECK(fem::geom::findCommand("o") == CommandName::Offset);
+    CHECK(fem::geom::findCommand("offset") == CommandName::Offset);
     CHECK(fem::geom::commandText(CommandName::Mirror) == "MIRROR");
     CHECK(fem::geom::completeCommand("ro") == std::optional<std::string_view>("ROTATE"));
     CHECK(fem::geom::completeCommand("mi") == std::optional<std::string_view>("MIRROR"));

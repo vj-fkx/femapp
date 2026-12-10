@@ -79,7 +79,12 @@ enum class PromptId : std::uint8_t {
     // MIRROR (REQ-017-07)
     MirrorFirst,
     MirrorSecond,
-    EraseSource,
+    EraseSource, // also OFFSET Erase
+    // OFFSET (REQ-017-10); the second point of a distance is SecondPoint
+    OffsetDistance,
+    OffsetObject,
+    OffsetSide,
+    ThroughPoint,
 };
 
 // Options of a prompt, typed by their letter (REQ-005-16, 17).
@@ -108,7 +113,9 @@ enum class OptionId : std::uint8_t {
     Reference,       // R (ROTATE, SCALE)
     Copy,            // C (ROTATE, SCALE)
     Yes,             // Y (MIRROR)
-    No,              // N (MIRROR)
+    No,              // N (MIRROR, OFFSET Erase)
+    Through,         // T (OFFSET)
+    Erase,           // E (OFFSET)
 };
 
 // Messages for the history (REQ-005-08 and the results of the commands).
@@ -146,6 +153,12 @@ enum class MessageId : std::uint8_t {
     EntitiesRotated,
     EntitiesScaled,
     EntitiesMirrored,
+    // REQ-017-10, 13: `count` offsets made; the refusals of OffsetError
+    // (ZeroDistance is ZeroLength).
+    OffsetCreated,
+    OffsetVanishes,
+    NotPlanar,
+    OnTheCurve,
 };
 
 struct Prompt

@@ -35,6 +35,7 @@ using fem::geom::LineEntity;
 using fem::geom::MessageId;
 using fem::geom::OptionId;
 using fem::geom::PointEntity;
+using fem::geom::PolylineEntity;
 using fem::geom::PromptId;
 using fem::geom::Similarity;
 using fem::geom::Vec3;
@@ -471,4 +472,222 @@ TEST_CASE("Esc and Enter before the value change nothing", "[geom][modify_comman
     CHECK_FALSE(run.session.isActive());
     CHECK(run.edits.empty());
     requireInPlace(run, before);
+}
+
+// --- OFFSET (T19; REQ-017-01, 02, 03, 10, 13) --------------------------------
+
+namespace {
+
+// An entity on "walls", in red; its id.
+EntityId add(Run& run, fem::geom::EntityShape shape)
+{
+    const EntityId id = run.drawing.nextId();
+    run.drawing.apply(
+        {.removed = {},
+         .added = {
+             Entity{.id = id, .shape = std::move(shape), .layer = run.walls, .color = kRed}}});
+    return id;
+}
+
+void pick(Run& run, EntityId id)
+{
+    run.session.feedPick(id, fem::geom::Ray{});
+    run.drain();
+}
+
+template <typename Shape>
+const Shape& shapeOf(const Entity& entity)
+{
+    const auto* shape = std::get_if<Shape>(&entity.shape);
+    REQUIRE(shape != nullptr);
+    return *shape;
+}
+
+} // namespace
+
+TEST_CASE("OFFSET a line by a typed distance, again and again", "[geom][modify_commands]")
+{
+    Run run;
+    const EntityId line = add(run, LineEntity{.start = Vec3(0, 0, 0), .end = Vec3(4, 0, 0)});
+    run.start(CommandName::Offset, false);
+    CHECK(run.prompt() == PromptId::OffsetDistance);
+    CHECK(run.session.prompt().options == std::vector{OptionId::Through, OptionId::Erase});
+    CHECK(run.session.inputKind() == InputKind::Number);
+    // A pick is not taken here.
+    pick(run, line);
+    CHECK(run.said(MessageId::InvalidInput).has_value());
+    run.text("2");
+    CHECK(run.prompt() == PromptId::OffsetObject);
+    CHECK(run.session.inputKind() == InputKind::Pick);
+    pick(run, line);
+    CHECK(run.prompt() == PromptId::OffsetSide);
+    CHECK(run.session.inputKind() == InputKind::Point);
+    // The preview is the offset toward the cursor.
+    const auto preview = run.session.preview(Vec3(1.0, -1.0, 0.0));
+    REQUIRE(preview.ghosts.size() == 1);
+    CHECK(near(shapeOf<LineEntity>(preview.ghosts[0]).start, Vec3(0.0, -2.0, 0.0)));
+
+    run.point({1.0, 1.0, 0.0});
+    CHECK(run.prompt() == PromptId::OffsetObject);
+    pick(run, line);
+    run.point({1.0, -5.0, 0.0});
+    run.text("");
+    CHECK_FALSE(run.session.isActive());
+    CHECK(run.countOf(MessageId::OffsetCreated) == 2);
+    REQUIRE(run.edits.size() == 1);
+    const auto& made = run.edits.front().added;
+    REQUIRE(made.size() == 2);
+    CHECK(near(shapeOf<LineEntity>(made[0]).start, Vec3(0.0, 2.0, 0.0)));
+    CHECK(near(shapeOf<LineEntity>(made[1]).end, Vec3(4.0, -2.0, 0.0)));
+    for (const Entity& e : made) {
+        CHECK(e.id != line);
+        CHECK(e.layer == run.walls);
+        CHECK(e.color == kRed);
+    }
+    CHECK(run.edits.front().derived.empty());
+    CHECK(run.session.editDefaults().offsetDistance == 2.0);
+    run.drawing.revert(run.edits.front());
+    CHECK(run.drawing.entities().size() == 4);
+
+    SECTION("Enter at the distance takes the last one")
+    {
+        run.start(CommandName::Offset, false);
+        run.text("");
+        CHECK(run.prompt() == PromptId::OffsetObject);
+        pick(run, line);
+        run.point({0.0, 9.0, 0.0});
+        run.text("");
+        REQUIRE(run.edits.size() == 2);
+        CHECK(near(shapeOf<LineEntity>(run.edits.back().added.front()).start, Vec3(0.0, 2.0, 0.0)));
+    }
+    SECTION("a distance by two points")
+    {
+        run.start(CommandName::Offset, false);
+        run.point({0.0, 0.0, 0.0});
+        CHECK(run.prompt() == PromptId::SecondPoint);
+        CHECK(run.session.referencePoint() == Vec3::Zero());
+        run.point({0.0, 3.0, 4.0});
+        pick(run, line);
+        run.point({0.0, 1.0, 0.0});
+        run.text("");
+        CHECK(near(shapeOf<LineEntity>(run.edits.back().added.front()).start, Vec3(0.0, 5.0, 0.0)));
+        CHECK(run.session.editDefaults().offsetDistance == 5.0);
+    }
+}
+
+TEST_CASE("OFFSET Through and Erase", "[geom][modify_commands]")
+{
+    Run run;
+    const EntityId circle =
+        add(run, fem::geom::CircleEntity{.center = Vec3(0, 0, 0), .radius = 2.0});
+
+    SECTION("Through: the circle through the point")
+    {
+        run.start(CommandName::Offset, false);
+        run.text("t");
+        CHECK(run.prompt() == PromptId::OffsetObject);
+        pick(run, circle);
+        CHECK(run.prompt() == PromptId::ThroughPoint);
+        run.point({3.0, 4.0, 0.0});
+        run.text("");
+        REQUIRE(run.edits.size() == 1);
+        CHECK(shapeOf<fem::geom::CircleEntity>(run.edits.front().added.front()).radius == 5.0);
+    }
+    SECTION("Erase: the offset takes the id of the original")
+    {
+        run.start(CommandName::Offset, false);
+        run.text("e");
+        CHECK(run.prompt() == PromptId::EraseSource);
+        CHECK(run.session.prompt().options == std::vector{OptionId::Yes, OptionId::No});
+        run.text("y");
+        CHECK(run.prompt() == PromptId::OffsetDistance);
+        run.text("1");
+        pick(run, circle);
+        run.point({0.0, 9.0, 0.0});
+        run.text("");
+        REQUIRE(run.drawing.entities().size() == 4);
+        const Entity* now = run.drawing.find(circle);
+        REQUIRE(now != nullptr);
+        CHECK(shapeOf<fem::geom::CircleEntity>(*now).radius == 3.0);
+        CHECK(now->layer == run.walls);
+        CHECK(run.edits.front().derived.empty());
+        run.drawing.revert(run.edits.front());
+        CHECK(shapeOf<fem::geom::CircleEntity>(*run.drawing.find(circle)).radius == 2.0);
+    }
+    SECTION("Erase on a polyline that splits: the other pieces are its pieces")
+    {
+        // Two squares with a neck of width 1: inward at 0.75 the neck goes.
+        const EntityId bell =
+            add(run, PolylineEntity{.vertices = {Vec3(0, 0, 0), Vec3(4, 0, 0), Vec3(4, 1.5, 0),
+                                                 Vec3(6, 1.5, 0), Vec3(6, 0, 0), Vec3(10, 0, 0),
+                                                 Vec3(10, 4, 0), Vec3(6, 4, 0), Vec3(6, 2.5, 0),
+                                                 Vec3(4, 2.5, 0), Vec3(4, 4, 0), Vec3(0, 4, 0)},
+                                    .closed = true});
+        run.start(CommandName::Offset, false);
+        run.text("e");
+        run.text("y");
+        run.text("0.75");
+        pick(run, bell);
+        run.point({2.0, 2.0, 0.0});
+        run.text("");
+        REQUIRE(run.edits.size() == 1);
+        const DrawingEdit& edit = run.edits.front();
+        REQUIRE(edit.added.size() == 2);
+        CHECK(edit.added[0].id == bell);
+        REQUIRE(edit.derived.size() == 1);
+        CHECK(edit.derived[0].kind == fem::geom::Derivation::Kind::Piece);
+        CHECK(edit.derived[0].entity == edit.added[1].id);
+        CHECK(edit.derived[0].from == std::vector{bell});
+        CHECK(edit.added[1].layer == run.walls);
+    }
+}
+
+TEST_CASE("OFFSET refusals keep asking", "[geom][modify_commands]")
+{
+    Run run;
+    const EntityId circle =
+        add(run, fem::geom::CircleEntity{.center = Vec3(0, 0, 0), .radius = 2.0});
+    const EntityId line = add(run, LineEntity{.start = Vec3(0, 0, 0), .end = Vec3(4, 0, 0)});
+    run.start(CommandName::Offset, false);
+    run.text("0");
+    CHECK(run.said(MessageId::ZeroLength).has_value());
+    CHECK(run.prompt() == PromptId::OffsetDistance);
+    run.text("3");
+
+    // Inward past the radius: the circle vanishes, the object is asked again.
+    pick(run, circle);
+    CHECK(run.session.preview(Vec3(0.5, 0.0, 0.0)).ghosts.empty());
+    run.point({0.5, 0.0, 0.0});
+    CHECK(run.said(MessageId::OffsetVanishes).has_value());
+    CHECK(run.prompt() == PromptId::OffsetObject);
+    // The side on the line.
+    pick(run, line);
+    run.point({2.0, 0.0, 0.0});
+    CHECK(run.said(MessageId::OnTheCurve).has_value());
+    CHECK(run.prompt() == PromptId::OffsetObject);
+    // A point has no offset.
+    pick(run, run.ids[1]);
+    run.point({9.0, 9.0, 0.0});
+    CHECK(run.prompt() == PromptId::OffsetObject);
+    run.text("");
+    CHECK(run.edits.empty());
+    CHECK_FALSE(run.said(MessageId::OffsetCreated).has_value());
+}
+
+TEST_CASE("OFFSET leaves out the entities of locked layers", "[geom][modify_commands]")
+{
+    Run run;
+    const EntityId line = add(run, LineEntity{.start = Vec3(0, 0, 0), .end = Vec3(4, 0, 0)});
+    Layer locked = *run.drawing.findLayer(run.walls);
+    locked.locked = true;
+    const auto lock = fem::geom::changeLayer(run.drawing, locked);
+    REQUIRE(lock.has_value());
+    run.drawing.apply(lock.value_or(DrawingEdit{}));
+    run.start(CommandName::Offset, false);
+    run.text("1");
+    pick(run, line);
+    CHECK(run.countOf(MessageId::LockedSkipped) == 1);
+    CHECK(run.prompt() == PromptId::OffsetObject);
+    run.text("");
+    CHECK(run.edits.empty());
 }

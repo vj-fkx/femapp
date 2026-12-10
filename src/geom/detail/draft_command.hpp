@@ -93,6 +93,9 @@ public:
 // ROTATE, MIRROR and SCALE (modify_commands.cpp; REQ-017-06 to 08).
 [[nodiscard]] std::unique_ptr<DraftCommand> makeModifyCommand(CommandName name);
 
+// OFFSET (offset_commands.cpp; REQ-017-10 to 13).
+[[nodiscard]] std::unique_ptr<DraftCommand> makeOffsetCommand();
+
 // REQ-016-25, REQ-017-01: takes out of `selection` the entities that are
 // gone or on locked or hidden layers, with LockedSkipped for those; false
 // (with NothingSelected) when none is left.
