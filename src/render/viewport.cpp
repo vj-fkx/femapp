@@ -135,6 +135,7 @@ public:
     std::uint64_t symbolsVersion = 0;
     geom::Preview preview;
     std::uint64_t previewVersion = 0;
+    std::optional<geom::Vec3> hotGrip; // REQ-017-33
 
     // Feature 012: the result, its values and how it is drawn.
     std::shared_ptr<const ResultScene> resultScene;
@@ -704,7 +705,8 @@ void Viewport::render(QRhiCommandBuffer* commandBuffer)
                                          .selectionVersion = m_impl->drawingSelectionVersion,
                                          .selection = &m_impl->drawingSelection,
                                          .preview = &m_impl->preview,
-                                         .previewVersion = m_impl->previewVersion},
+                                         .previewVersion = m_impl->previewVersion,
+                                         .hotGrip = m_impl->hotGrip},
                              .symbols = {.symbols = m_impl->symbols.get(),
                                          .version = m_impl->symbolsVersion,
                                          .visible = m_impl->symbolsVisible},
@@ -783,7 +785,7 @@ void Viewport::mousePressEvent(QMouseEvent* event)
 void Viewport::mouseMoveEvent(QMouseEvent* event)
 {
     emit cursorMoved(toVec2(event->position()));
-    if (m_impl->leftPressed && m_impl->mouseMode == MouseMode::PickPoint) {
+    if (m_impl->leftPressed && m_impl->mouseMode != MouseMode::Select) {
         event->accept();
         return;
     }
@@ -837,6 +839,36 @@ void Viewport::mouseReleaseEvent(QMouseEvent* event)
         emit pointRequested(toVec2(event->position()));
         event->accept();
         return;
+    }
+    if (event->button() == Qt::LeftButton && m_impl->leftPressed &&
+        m_impl->mouseMode == MouseMode::PickEntity) {
+        // REQ-017-14 to 22: the entity under the cursor and the ray of the
+        // click go to the running command; a click on nothing is ignored.
+        m_impl->leftPressed = false;
+        m_impl->rectangle = false;
+        if (m_impl->drawing) {
+            m_impl->camera.setViewportSize(width(), height());
+            const Vec2 pixel = toVec2(event->position());
+            if (const auto id = DrawingPicker{}.pick(*m_impl->drawing, m_impl->camera, pixel,
+                                                     kPickTolerancePx)) {
+                emit entityPicked(*id, render::rayAt(m_impl->camera, pixel));
+            }
+        }
+        event->accept();
+        return;
+    }
+    if (event->button() == Qt::LeftButton && m_impl->leftPressed && !m_impl->rectangle &&
+        !m_impl->commandSelection && m_impl->drawing && !m_impl->drawingSelection.empty()) {
+        // REQ-017-33: a click on a grip of the selection starts its edit.
+        m_impl->camera.setViewportSize(width(), height());
+        if (const auto grip =
+                DrawingPicker{}.gripAt(*m_impl->drawing, m_impl->drawingSelection, m_impl->camera,
+                                       toVec2(event->position()), kPickTolerancePx)) {
+            m_impl->leftPressed = false;
+            emit gripClicked(*grip);
+            event->accept();
+            return;
+        }
     }
     if (event->button() == Qt::LeftButton && m_impl->leftPressed) {
         m_impl->leftPressed = false;
@@ -1026,6 +1058,19 @@ void Viewport::setSnapMarker(const std::optional<SnapMarker>& marker)
         break;
     }
     m_impl->overlay->showSnap(pixel, marker->mode, label);
+}
+
+geom::Ray Viewport::rayAt(fem::render::Vec2 pixel)
+{
+    m_impl->camera.setViewportSize(width(), height());
+    return render::rayAt(m_impl->camera, pixel);
+}
+
+void Viewport::setHotGrip(const std::optional<geom::Vec3>& grip)
+{
+    m_impl->hotGrip = grip;
+    ++m_impl->drawingSelectionVersion;
+    update();
 }
 
 void Viewport::setMouseMode(MouseMode mode)

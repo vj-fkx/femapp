@@ -1,10 +1,12 @@
 #pragma once
 
+#include <fem/geom/command_input.hpp>
 #include <fem/geom/drawing.hpp>
 #include <fem/render/camera.hpp>
 #include <fem/render/mesh_picker.hpp>
 
 #include <optional>
+#include <span>
 #include <vector>
 
 namespace fem::render {
@@ -26,6 +28,18 @@ public:
     // the hidden and locked layers. In drawing order.
     [[nodiscard]] std::vector<geom::EntityId>
     pickRect(const geom::Drawing& drawing, const Camera& camera, const PickRect& rect) const;
+
+    // REQ-017-33: the grip (geom::gripsOf) of an editable entity of
+    // `selection` under `pixel`, within `tolerancePx`: the nearest to the
+    // cursor, then to the camera.
+    [[nodiscard]] std::optional<geom::Vec3> gripAt(const geom::Drawing& drawing,
+                                                   std::span<const geom::EntityId> selection,
+                                                   const Camera& camera, const Vec2& pixel,
+                                                   double tolerancePx) const;
 };
+
+// REQ-017-14, 15: the ray of a click at `pixel`, for the pick of a part of
+// an entity and the fence (in both projections).
+[[nodiscard]] geom::Ray rayAt(const Camera& camera, const Vec2& pixel);
 
 } // namespace fem::render

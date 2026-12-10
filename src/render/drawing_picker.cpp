@@ -2,8 +2,10 @@
 #include "pick_util.hpp"
 
 #include <fem/geom/curve.hpp>
+#include <fem/geom/modify.hpp>
 #include <fem/render/drawing_picker.hpp>
 
+#include <algorithm>
 #include <cmath>
 #include <limits>
 #include <optional>
@@ -191,6 +193,47 @@ std::vector<geom::EntityId> DrawingPicker::pickRect(const geom::Drawing& drawing
         }
     }
     return result;
+}
+
+std::optional<geom::Vec3> DrawingPicker::gripAt(const geom::Drawing& drawing,
+                                                std::span<const geom::EntityId> selection,
+                                                const Camera& camera, const Vec2& pixel,
+                                                double tolerancePx) const
+{
+    const Eigen::Vector3d origin = originOf(drawing);
+    const Projector projector(camera, origin);
+    std::optional<geom::Vec3> best;
+    double bestDistance = std::numeric_limits<double>::infinity();
+    double bestDepth = std::numeric_limits<double>::infinity();
+    for (const geom::EntityId id : selection) {
+        const geom::Entity* entity = drawing.find(id);
+        // REQ-017-37: no grips on locked (or hidden) layers.
+        if (entity == nullptr || !drawing.editable(*entity)) {
+            continue;
+        }
+        for (const geom::Grip& grip : geom::gripsOf(*entity)) {
+            const ScreenPoint s = projector.project(Eigen::Vector3d(grip.point - origin));
+            if (!s.inFront) {
+                continue;
+            }
+            const double distance = (s.pixel - pixel).norm();
+            constexpr double kSame = 1e-9;
+            if (distance <= tolerancePx &&
+                (distance < bestDistance - kSame ||
+                 (distance <= bestDistance + kSame && s.depth < bestDepth))) {
+                best = grip.point;
+                bestDistance = distance;
+                bestDepth = s.depth;
+            }
+        }
+    }
+    return best;
+}
+
+geom::Ray rayAt(const Camera& camera, const Vec2& pixel)
+{
+    const Ray ray = camera.rayThrough(pixel);
+    return {.origin = ray.origin, .direction = ray.direction};
 }
 
 } // namespace fem::render

@@ -1,5 +1,7 @@
 #include "drawing_detail.hpp"
 
+#include <fem/geom/modify.hpp>
+
 #include <Eigen/Geometry>
 #include <algorithm>
 #include <array>
@@ -20,24 +22,10 @@ bool straightEntity(const geom::Entity& entity)
 
 std::vector<geom::Vec3> markersOf(const geom::Entity& entity)
 {
-    if (std::holds_alternative<geom::PointEntity>(entity.shape)) {
-        return {};
+    std::vector<geom::Vec3> markers;
+    for (const geom::Grip& grip : geom::gripsOf(entity)) {
+        markers.push_back(grip.point);
     }
-    std::vector<geom::Vec3> markers = geom::verticesOf(entity);
-    std::visit(
-        [&](const auto& shape) {
-            using Shape = std::decay_t<decltype(shape)>;
-            if constexpr (std::is_same_v<Shape, geom::CircleEntity> ||
-                          std::is_same_v<Shape, geom::ArcEntity> ||
-                          std::is_same_v<Shape, geom::EllipseEntity>) {
-                markers.push_back(shape.center);
-            } else if constexpr (std::is_same_v<Shape, geom::SplineEntity>) {
-                const auto& defining =
-                    shape.fitPoints.empty() ? shape.controlPoints : shape.fitPoints;
-                markers.insert(markers.end(), defining.begin(), defining.end());
-            }
-        },
-        entity.shape);
     return markers;
 }
 

@@ -1,4 +1,6 @@
+#include <fem/geom/curve.hpp>
 #include <fem/geom/drawing.hpp>
+#include <fem/geom/modify.hpp>
 #include <fem/render/camera.hpp>
 #include <fem/render/drawing_picker.hpp>
 
@@ -6,6 +8,7 @@
 
 #include <Eigen/Geometry>
 #include <algorithm>
+#include <cmath>
 #include <optional>
 #include <vector>
 
@@ -125,4 +128,71 @@ TEST_CASE("window and crossing select drawing entities", "[render][drawing]")
     const PickRect crossing{.from = Vec2(high.x(), low.y()), .to = Vec2(low.x(), high.y())};
     CHECK(sorted(picker.pickRect(frame.drawing, camera, crossing)) ==
           sorted({frame.left, frame.beam, frame.support}));
+}
+
+// Feature 017, T26 (design §4.5; REQ-017-14, 33): the ray of a pixel in both
+// projections, the part of an entity a click picks through it, and the
+// grips of the selection under the cursor.
+TEST_CASE("the ray of a pixel goes through the point drawn there", "[render][drawing]")
+{
+    Frame frame;
+    build(frame);
+    for (const auto projection :
+         {fem::render::Projection::Orthographic, fem::render::Projection::Perspective}) {
+        Camera camera;
+        camera.setViewportSize(kWidth, kHeight);
+        camera.setProjection(projection);
+        camera.setStandardView(fem::render::StandardView::Isometric);
+        camera.fit({.min = Vec3(0, -1, 0), .max = Vec3(4, 4, 0)});
+        const Vec3 world(3, 1, 0.5);
+        const fem::geom::Ray ray = fem::render::rayAt(camera, toPixel(camera, world));
+        CHECK(std::abs(ray.direction.norm() - 1.0) < 1e-12);
+        // The distance from the point to the line of the ray.
+        const Vec3 w = world - ray.origin;
+        CHECK((w - w.dot(ray.direction) * ray.direction).norm() < 1e-6);
+        CHECK(w.dot(ray.direction) > 0.0);
+    }
+}
+
+TEST_CASE("a click picks the part of an entity through its ray", "[render][drawing]")
+{
+    Frame frame;
+    build(frame);
+    const Camera camera = topCamera(frame.drawing);
+    const Vec2 pixel = toPixel(camera, Vec3(0, 2, 0));
+    REQUIRE(DrawingPicker{}.pick(frame.drawing, camera, pixel, kTolerance) ==
+            std::optional<EntityId>(frame.left));
+    const fem::geom::Entity* left = frame.drawing.find(frame.left);
+    REQUIRE(left != nullptr);
+    const auto curve = fem::geom::curveOf(*left);
+    REQUIRE(curve != nullptr);
+    const double t = fem::geom::pickParameter(*curve, fem::render::rayAt(camera, pixel), 1e-9);
+    CHECK((curve->point(t) - Vec3(0, 2, 0)).norm() < 1e-6);
+}
+
+TEST_CASE("a click on a grip of the selection, and off it", "[render][drawing]")
+{
+    Frame frame;
+    build(frame);
+    const Camera camera = topCamera(frame.drawing);
+    const DrawingPicker picker;
+    const std::vector selection{frame.left, frame.beam};
+    // The middle of the left column is one of its grips.
+    const auto mid = picker.gripAt(frame.drawing, selection, camera,
+                                   toPixel(camera, Vec3(0, 1.5, 0)) + Vec2(2, 1), kTolerance);
+    REQUIRE(mid.has_value());
+    CHECK((mid.value_or(Vec3::Zero()) - Vec3(0, 1.5, 0)).norm() < 1e-12);
+    // The vertex of the beam.
+    CHECK(picker.gripAt(frame.drawing, selection, camera, toPixel(camera, Vec3(2, 4, 0)),
+                        kTolerance) == std::optional<Vec3>(Vec3(2, 4, 0)));
+    // Off the grips, on the line: none.
+    CHECK_FALSE(
+        picker
+            .gripAt(frame.drawing, selection, camera, toPixel(camera, Vec3(0, 0.7, 0)), kTolerance)
+            .has_value());
+    // Not selected: none.
+    CHECK_FALSE(picker
+                    .gripAt(frame.drawing, std::vector{frame.beam}, camera,
+                            toPixel(camera, Vec3(0, 1.5, 0)), kTolerance)
+                    .has_value());
 }

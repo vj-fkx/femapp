@@ -226,38 +226,36 @@ TEST_CASE("picking curves and layers", "[render][drawing][layer][curve]")
     }
 }
 
-// 016 T32: REQ-016-28 — the markers of a selected entity: its ends, the
-// center of a circle, an arc or an ellipse, the points of a spline.
+// 016 T32, 017 T26: REQ-016-28, REQ-017-33 — the markers of a selected
+// entity are its grips: what is marked is what can be dragged.
 TEST_CASE("the markers of selected entities", "[render][drawing][curve]")
 {
     const auto markers = [](fem::geom::EntityShape shape) {
         return detail::markersOf({.id = EntityId{1}, .shape = std::move(shape)});
     };
-    CHECK(markers(fem::geom::PointEntity{.position = Vec3(1, 2, 3)}).empty());
-    CHECK(markers(fem::geom::LineEntity{.start = Vec3(0, 0, 0), .end = Vec3(1, 0, 0)}) ==
-          std::vector<Vec3>{Vec3(0, 0, 0), Vec3(1, 0, 0)});
-    // A closed curve: its start, then its center.
+    CHECK(markers(fem::geom::PointEntity{.position = Vec3(1, 2, 3)}) ==
+          std::vector<Vec3>{Vec3(1, 2, 3)});
+    const auto line = markers(fem::geom::LineEntity{.start = Vec3(0, 0, 0), .end = Vec3(2, 0, 0)});
+    CHECK(line.size() == 3);
+    CHECK(std::ranges::find(line, Vec3(1, 0, 0)) != line.end());
+    // A circle: its center and its four quadrants.
     const auto circle = markers(fem::geom::CircleEntity{.center = Vec3(1, 1, 0), .radius = 2.0});
-    REQUIRE(circle.size() == 2);
-    CHECK((circle[0] - Vec3(3, 1, 0)).norm() < 1e-12);
-    CHECK(circle[1] == Vec3(1, 1, 0));
+    CHECK(circle.size() == 5);
+    CHECK(std::ranges::find(circle, Vec3(1, 1, 0)) != circle.end());
     const auto arc = markers(fem::geom::ArcEntity{.center = Vec3(0, 0, 0),
                                                   .radius = 1.0,
                                                   .startAngle = 0.0,
                                                   .endAngle = std::numbers::pi / 2.0});
-    REQUIRE(arc.size() == 3);
-    CHECK((arc[0] - Vec3(1, 0, 0)).norm() < 1e-12);
-    CHECK((arc[1] - Vec3(0, 1, 0)).norm() < 1e-12);
-    CHECK(arc[2] == Vec3(0, 0, 0));
+    CHECK(arc.size() == 3);
+    // An ellipse: its center and the four ends of its axes.
     CHECK(markers(fem::geom::EllipseEntity{
                       .center = Vec3(5, 0, 0), .majorAxis = Vec3(2, 0, 0), .ratio = 0.5})
-              .back() == Vec3(5, 0, 0));
-    // A spline: its fit points when it has them, its control points if not.
+              .size() == 5);
+    // A spline: its control points without fit points.
     const std::vector<Vec3> control{Vec3(0, 0, 0), Vec3(1, 2, 0), Vec3(3, -1, 0), Vec3(4, 2, 0)};
-    const auto byControl = markers(fem::geom::SplineEntity{
-        .degree = 3, .controlPoints = control, .knots = {0, 0, 0, 0, 1, 1, 1, 1}});
-    REQUIRE(byControl.size() == 2 + control.size());
-    CHECK(std::equal(control.begin(), control.end(), byControl.begin() + 2));
+    CHECK(markers(fem::geom::SplineEntity{.degree = 3,
+                                          .controlPoints = control,
+                                          .knots = {0, 0, 0, 0, 1, 1, 1, 1}}) == control);
 }
 
 // 016 T32: REQ-016-17 — a marker for each snap, all different, around the

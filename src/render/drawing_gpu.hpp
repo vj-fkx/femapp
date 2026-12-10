@@ -9,6 +9,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <vector>
 
 class QRhi;
@@ -27,6 +28,9 @@ struct DrawingFrame
     const std::vector<geom::EntityId>* selection = nullptr;
     const geom::Preview* preview = nullptr;
     std::uint64_t previewVersion = 0; // changes with the preview
+    // REQ-017-33: the hot grip, drawn in its own color (changes with the
+    // selection version).
+    std::optional<geom::Vec3> hotGrip;
 };
 
 // GPU buffers that draw the drawing entities, their highlight and the

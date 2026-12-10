@@ -832,7 +832,7 @@ de desfazer com os IDs restaurados, as camadas bloqueadas de fora
 
 ## Fase 5 — `render` e `app`
 
-- [ ] **T26** O viewport (design §4.5):
+- [x] **T26** O viewport (design §4.5):
   - `MouseMode::PickEntity`, com `entityPicked(id, ray)`, e `rayAt(pixel)`;
   - `markersOf` pelos `gripsOf`, o grip quente cheio;
   - sem comando, `gripClicked(point)` a menos da abertura de um grip de
@@ -843,6 +843,25 @@ de desfazer com os IDs restaurados, as camadas bloqueadas de fora
   Arquivos: `src/render/viewport.*`, `src/render/selection_overlay.cpp`,
   `src/render/drawing_detail.*`, `tests/unit/render/…`.
   Cobre: 14, 33.
+
+  Feito em 2026-12-10:
+  - `DrawingPicker::gripAt` (o grip de uma entidade editável da seleção a
+    menos da tolerância, o mais perto do cursor e depois da câmera) e
+    `render::rayAt(camera, pixel)`, funções sem Qt, testadas; o
+    `Viewport` usa as duas;
+  - `MouseMode::PickEntity`: o clique emite `entityPicked(id, ray)` com a
+    entidade do `DrawingPicker::pick`; um clique no vazio é ignorado;
+  - no modo Select, sem comando pedindo objetos, um clique (sem arrastar)
+    num grip da seleção emite `gripClicked(ponto)` em vez de selecionar;
+  - `markersOf` são os pontos de `gripsOf` (o ponto ganha marcador, a
+    linha o meio, o círculo os quadrantes, a elipse as pontas dos eixos);
+    o grip quente (`Viewport::setHotGrip`) é desenhado em vermelho, sem a
+    cor de seleção; os quadrados já eram cheios, então "cheio" virou "na
+    cor própria";
+  - testes do `render`: o raio de um pixel passa pelo ponto desenhado ali
+    nas duas projeções, o pick da parte de uma linha pelo raio, o clique
+    no meio e no vértice da seleção, fora dos grips e numa entidade não
+    escolhida; os marcadores pelos grips.
 - [ ] **T27** Os comandos no `app`:
   - o menu Modify com Rotate, Mirror, Scale, Offset, Trim, Extend, Fillet,
     Chamfer, Array (Rectangular, Polar), Explode e Join;

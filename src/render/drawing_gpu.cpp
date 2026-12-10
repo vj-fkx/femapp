@@ -52,6 +52,8 @@ constexpr Rgba rgb(const geom::Color& c) noexcept
 constexpr geom::Color kEntityWhite{.r = 232, .g = 236, .b = 240};
 constexpr Rgba kEntityColor = rgb(kEntityWhite);
 constexpr Rgba kPreviewColor = rgb(150, 160, 175);
+// REQ-017-33: the hot grip, red like AutoCAD's.
+constexpr Rgba kHotGripColor = rgb(230, 40, 40);
 
 constexpr std::array<float, 4> kEdgeColor = {0.12F, 0.13F, 0.15F, 1.0F};
 constexpr std::array<float, 4> kHighlightColor = {1.0F, 0.55F, 0.0F, 1.0F};
@@ -368,9 +370,11 @@ bool DrawingGpu::prepare(QRhiResourceUpdateBatch* updates, const DrawingFrame& f
                 // entity.
                 if (isSelected) {
                     for (const auto& vertex : detail::markersOf(entity)) {
+                        const bool hot = frame.hotGrip &&
+                                         (vertex - *frame.hotGrip).norm() <= drawing->tolerance();
                         geometry.add(
                             {.id = entity.id, .shape = geom::PointEntity{.position = vertex}},
-                            d.origin, kEntityColor | kSelectedFlag);
+                            d.origin, hot ? kHotGripColor : kEntityColor | kSelectedFlag);
                     }
                 }
             }

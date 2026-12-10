@@ -32,8 +32,9 @@ inline constexpr QColor kViewportBackground(38, 41, 48);
 // REQ-005-26: what the left button selects when no command asks for objects.
 enum class SelectionTarget : std::uint8_t { Drawing, Mesh };
 // REQ-005-14: in PickPoint mode a left click gives a point to the running
-// drafting command instead of selecting.
-enum class MouseMode : std::uint8_t { Select, PickPoint };
+// drafting command instead of selecting. REQ-017-14 to 22: in PickEntity
+// mode it gives the entity under the cursor and the ray of the click.
+enum class MouseMode : std::uint8_t { Select, PickPoint, PickEntity };
 
 // REQ-005-20: object snap shown at a point.
 struct SnapMarker
@@ -139,6 +140,11 @@ public:
     void setDynamicInput(const std::optional<DynamicInputMarker>& marker);
     void setMouseMode(MouseMode mode);
     [[nodiscard]] MouseMode mouseMode() const;
+    // REQ-017-14, 15: the ray of the click at `pixel` (the fence).
+    [[nodiscard]] geom::Ray rayAt(fem::render::Vec2 pixel);
+    // REQ-017-33: the hot grip, drawn in its own color; none when no grip
+    // is being edited.
+    void setHotGrip(const std::optional<geom::Vec3>& grip);
     // REQ-005-25
     [[nodiscard]] const std::vector<geom::EntityId>& drawingSelection() const;
     void setDrawingSelection(std::vector<geom::EntityId> ids);
@@ -227,6 +233,11 @@ signals:
     void drawingSelectionChanged();
     // REQ-005-07: right button released without dragging.
     void rightClicked(fem::render::Vec2 pixel);
+    // REQ-017-14 to 22: a left click on an entity in PickEntity mode.
+    void entityPicked(fem::geom::EntityId entity, const fem::geom::Ray& ray);
+    // REQ-017-33: a left click, in Select mode with no command asking for
+    // objects, on a grip of an editable selected entity: its point.
+    void gripClicked(const fem::geom::Vec3& grip);
     // REQ-012-18: a click on the result shown, and a click off it.
     void resultPicked(const fem::render::ResultPick& pick);
     void resultPickMissed();
