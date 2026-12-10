@@ -90,6 +90,16 @@ enum class PromptId : std::uint8_t {
     ExtendObject,
     FenceFirst,
     FenceSecond,
+    // FILLET and CHAMFER (REQ-017-19, 20); the RECTANG Fillet and Chamfer
+    // ask FilletRadius, ChamferFirst and ChamferSecond too (REQ-017-23)
+    FirstObject,
+    SecondObject,
+    PolylineObject,
+    FilletRadius,
+    ChamferFirst,
+    ChamferSecond,
+    ChamferLength,
+    ChamferAngle,
 };
 
 // Options of a prompt, typed by their letter (REQ-005-16, 17).
@@ -122,6 +132,10 @@ enum class OptionId : std::uint8_t {
     Through,         // T (OFFSET)
     Erase,           // E (OFFSET)
     Fence,           // F (TRIM, EXTEND); their Undo is U
+    Polyline,        // P (FILLET, CHAMFER); FILLET Radius is R, CHAMFER Angle A
+    Distance,        // D (CHAMFER)
+    Fillet,          // F (RECTANG)
+    Chamfer,         // C (RECTANG)
 };
 
 // Messages for the history (REQ-005-08 and the results of the commands).
@@ -174,6 +188,16 @@ enum class MessageId : std::uint8_t {
     NotExtendable,
     NoBoundary,
     NothingToUndo,
+    // REQ-017-19 to 23: the refusals of CornerError; with Polyline,
+    // `count` corners made and `count` corners too short to make.
+    NotCoplanar,
+    Parallel,
+    TooLarge,
+    NotSupported,
+    NotAdjacent,
+    CornersFilleted,
+    CornersChamfered,
+    CornersTooShort,
 };
 
 struct Prompt

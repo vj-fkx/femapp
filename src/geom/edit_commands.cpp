@@ -330,6 +330,9 @@ std::unique_ptr<DraftCommand> makeCommand(CommandName name)
     case CommandName::Trim:
     case CommandName::Extend:
         return makeTrimCommand(name);
+    case CommandName::Fillet:
+    case CommandName::Chamfer:
+        return makeCornerCommand(name);
     case CommandName::Undo:
     case CommandName::Redo:
     case CommandName::Layer:

@@ -1458,3 +1458,84 @@ TEST_CASE("the edit defaults start from their documented values", "[geom][draw_c
     CHECK(defaults.polarFillAngleDeg == 360.0);
     CHECK(defaults.polarRotateItems);
 }
+
+// Feature 017, T21 (design §5.5; REQ-017-23): RECTANG with Fillet and
+// Chamfer: the corners made, the values remembered for the next one, and a
+// rectangle whose corners do not fit refused.
+namespace {
+
+int arcPieces(const PolylineEntity& p)
+{
+    return static_cast<int>(std::ranges::count_if(p.bulges, [](double b) { return b != 0.0; }));
+}
+
+} // namespace
+
+TEST_CASE("RECTANG with Fillet and Chamfer", "[geom][draw_commands]")
+{
+    Run run;
+    run.start(CommandName::Rectang);
+    CHECK(run.options() == std::vector{OptionId::Chamfer, OptionId::Fillet});
+    run.text("f");
+    CHECK(run.prompt() == PromptId::FilletRadius);
+    CHECK(run.session.inputKind() == InputKind::Number);
+    run.point({1.0, 1.0, 0.0});
+    CHECK(run.said(MessageId::InvalidInput));
+    run.text("1");
+    CHECK(run.prompt() == PromptId::FirstCorner);
+    run.point({0.0, 0.0, 0.0});
+    CHECK(run.session.preview(Vec3(6.0, 4.0, 0.0)).ghosts.size() == 1);
+    // Corners of radius 1 do not fit a 1.5 high rectangle: no ghost.
+    CHECK(run.session.preview(Vec3(6.0, 1.5, 0.0)).ghosts.empty());
+    run.point({6.0, 1.5, 0.0});
+    CHECK(run.said(MessageId::TooLarge));
+    CHECK(run.prompt() == PromptId::OtherCorner);
+    CHECK(run.drawing.entities().empty());
+    run.point({6.0, 4.0, 0.0});
+    CHECK(run.said(MessageId::RectangleCreated));
+    {
+        const auto& rect = run.only<PolylineEntity>();
+        CHECK(rect.closed);
+        CHECK(rect.vertices.size() == 8);
+        CHECK(arcPieces(rect) == 4);
+        for (const double b : rect.bulges) {
+            CHECK((b == 0.0 || near(std::abs(b), std::tan(kPi / 8.0))));
+        }
+    }
+    CHECK(run.session.editDefaults().rectangFillet == 1.0);
+
+    SECTION("the radius stays for the next one; half the short side uses it up")
+    {
+        run.start(CommandName::Rectang);
+        run.text("f");
+        run.text("2");
+        run.point({10.0, 0.0, 0.0});
+        run.point({16.0, 4.0, 0.0});
+        REQUIRE(run.drawing.entities().size() == 2);
+        const auto* rect = std::get_if<PolylineEntity>(&run.drawing.entities().back().shape);
+        REQUIRE(rect != nullptr);
+        CHECK(rect->vertices.size() == 6);
+        CHECK(arcPieces(*rect) == 4);
+    }
+    SECTION("a chamfer sets the radius to 0, Enter keeps the first distance")
+    {
+        run.start(CommandName::Rectang);
+        run.text("c");
+        CHECK(run.prompt() == PromptId::ChamferFirst);
+        run.text("1");
+        CHECK(run.prompt() == PromptId::ChamferSecond);
+        run.text("");
+        CHECK(run.prompt() == PromptId::FirstCorner);
+        CHECK(run.session.editDefaults().rectangFillet == 0.0);
+        CHECK(run.session.editDefaults().rectangChamferSecond == 1.0);
+        run.point({10.0, 0.0, 0.0});
+        run.point({16.0, 4.0, 0.0});
+        REQUIRE(run.drawing.entities().size() == 2);
+        const auto* rect = std::get_if<PolylineEntity>(&run.drawing.entities().back().shape);
+        REQUIRE(rect != nullptr);
+        CHECK(rect->vertices.size() == 8);
+        CHECK(arcPieces(*rect) == 0);
+        CHECK(std::ranges::any_of(
+            rect->vertices, [](const Vec3& p) { return near(p, Vec3(11.0, 0.0, 0.0), 10.0); }));
+    }
+}

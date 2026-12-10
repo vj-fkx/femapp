@@ -95,6 +95,8 @@ public:
 
 // OFFSET (offset_commands.cpp; REQ-017-10 to 13).
 [[nodiscard]] std::unique_ptr<DraftCommand> makeOffsetCommand();
+// FILLET and CHAMFER (offset_commands.cpp; REQ-017-19 to 22).
+[[nodiscard]] std::unique_ptr<DraftCommand> makeCornerCommand(CommandName name);
 
 // TRIM and EXTEND (trim_commands.cpp; REQ-017-14 to 18).
 [[nodiscard]] std::unique_ptr<DraftCommand> makeTrimCommand(CommandName name);

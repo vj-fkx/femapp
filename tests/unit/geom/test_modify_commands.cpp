@@ -916,3 +916,304 @@ TEST_CASE("TRIM and EXTEND by a fence", "[geom][modify_commands]")
         CHECK(run.countOf(MessageId::EntitiesExtended) == 2);
     }
 }
+
+// Feature 017, T21 (design §4.3, §5.5; REQ-017-19 to 22): FILLET and CHAMFER
+// through the session: the options and the values remembered, the two
+// picks, the bridge on the layer of the first as a Bridge of both, the
+// corner inside a polyline and Polyline, the refusals.
+
+namespace {
+
+bool close(const Vec3& a, const Vec3& b)
+{
+    return (a - b).norm() <= 1e-9;
+}
+
+// An L of two lines on "walls": (0,0)-(10,0) and (10,0)-(10,10), or with a
+// gap at the corner.
+std::pair<EntityId, EntityId> addL(Run& run, bool gap = false)
+{
+    const EntityId h =
+        add(run, LineEntity{.start = Vec3(0, 0, 0), .end = Vec3(gap ? 8 : 10, 0, 0)});
+    const EntityId v =
+        add(run, LineEntity{.start = Vec3(10, gap ? 2 : 0, 0), .end = Vec3(10, 10, 0)});
+    return {h, v};
+}
+
+const Entity& bridgeOf(const Run& run)
+{
+    REQUIRE(run.edits.size() == 1);
+    const DrawingEdit& edit = run.edits.front();
+    REQUIRE(edit.derived.size() == 1);
+    CHECK(edit.derived[0].kind == fem::geom::Derivation::Kind::Bridge);
+    const Entity* bridge = run.drawing.find(edit.derived[0].entity);
+    REQUIRE(bridge != nullptr);
+    return *bridge;
+}
+
+PolylineEntity polylineOf(const Run& run, EntityId id)
+{
+    const Entity* entity = run.drawing.find(id);
+    REQUIRE(entity != nullptr);
+    return shapeOf<PolylineEntity>(*entity);
+}
+
+int arcPieces(const PolylineEntity& p)
+{
+    return static_cast<int>(std::ranges::count_if(p.bulges, [](double b) { return b != 0.0; }));
+}
+
+} // namespace
+
+TEST_CASE("FILLET two lines with a radius, the arc a Bridge", "[geom][modify_commands]")
+{
+    Run run;
+    const auto [h, v] = addL(run);
+    run.start(CommandName::Fillet, false);
+    CHECK(run.prompt() == PromptId::FirstObject);
+    CHECK(run.session.prompt().options == std::vector{OptionId::Radius, OptionId::Polyline});
+    CHECK(run.session.inputKind() == InputKind::Pick);
+    run.text("r");
+    CHECK(run.prompt() == PromptId::FilletRadius);
+    CHECK(run.session.inputKind() == InputKind::Number);
+    run.text("-1");
+    CHECK(run.said(MessageId::InvalidInput).has_value());
+    CHECK(run.prompt() == PromptId::FilletRadius);
+    run.text("2");
+    CHECK(run.prompt() == PromptId::FirstObject);
+    CHECK(run.session.editDefaults().filletRadius == 2.0);
+
+    pickAt(run, h, {5.0, 0.0, 0.0});
+    CHECK(run.prompt() == PromptId::SecondObject);
+    pickAt(run, v, {10.0, 5.0, 0.0});
+    CHECK_FALSE(run.session.isActive());
+    CHECK(close(lineOf(run, h).end, Vec3(8, 0, 0)));
+    CHECK(close(lineOf(run, h).start, Vec3(0, 0, 0)));
+    CHECK(close(lineOf(run, v).start, Vec3(10, 2, 0)));
+    const Entity& bridge = bridgeOf(run);
+    const auto& arc = shapeOf<ArcEntity>(bridge);
+    CHECK(close(arc.center, Vec3(8, 2, 0)));
+    CHECK(std::abs(arc.radius - 2.0) <= 1e-12);
+    // On the layer of the first, with its color, from both.
+    CHECK(bridge.layer == run.walls);
+    CHECK(bridge.color == kRed);
+    CHECK(run.edits.front().derived[0].from == std::vector{h, v});
+
+    SECTION("the radius is remembered, and one undo step takes it all back")
+    {
+        run.drawing.revert(run.edits.front());
+        CHECK(close(lineOf(run, h).end, Vec3(10, 0, 0)));
+        CHECK(run.drawing.find(bridge.id) == nullptr);
+        run.start(CommandName::Fillet, false);
+        run.text("r");
+        run.text("");
+        CHECK(run.session.editDefaults().filletRadius == 2.0);
+        pickAt(run, v, {10.0, 5.0, 0.0});
+        pickAt(run, h, {5.0, 0.0, 0.0});
+        CHECK(close(lineOf(run, h).end, Vec3(8, 0, 0)));
+        CHECK(run.edits.size() == 2);
+    }
+}
+
+TEST_CASE("FILLET with radius 0 extends to the corner", "[geom][modify_commands]")
+{
+    Run run;
+    const auto [h, v] = addL(run, true);
+    run.start(CommandName::Fillet, false);
+    pickAt(run, h, {5.0, 0.0, 0.0});
+    pickAt(run, v, {10.0, 5.0, 0.0});
+    CHECK_FALSE(run.session.isActive());
+    CHECK(close(lineOf(run, h).end, Vec3(10, 0, 0)));
+    CHECK(close(lineOf(run, v).start, Vec3(10, 0, 0)));
+    REQUIRE(run.edits.size() == 1);
+    CHECK(run.edits.front().derived.empty());
+    CHECK(run.edits.front().added.size() == 2);
+}
+
+TEST_CASE("FILLET inside a polyline and with Polyline", "[geom][modify_commands]")
+{
+    Run run;
+    run.session.start(CommandName::Fillet);
+    run.text("r");
+    run.text("1");
+    run.text("");
+    run.drain();
+
+    SECTION("two pieces of one polyline: the arc goes in it")
+    {
+        const EntityId p =
+            add(run, PolylineEntity{.vertices = {Vec3(0, 0, 0), Vec3(10, 0, 0), Vec3(10, 10, 0)}});
+        const std::size_t before = run.drawing.entities().size();
+        run.start(CommandName::Fillet, false);
+        pickAt(run, p, {5.0, 0.0, 0.0});
+        pickAt(run, p, {10.0, 5.0, 0.0});
+        CHECK_FALSE(run.session.isActive());
+        const PolylineEntity done = polylineOf(run, p);
+        REQUIRE(done.vertices.size() == 4);
+        CHECK(close(done.vertices[1], Vec3(9, 0, 0)));
+        CHECK(close(done.vertices[2], Vec3(10, 1, 0)));
+        CHECK(arcPieces(done) == 1);
+        CHECK(run.drawing.entities().size() == before);
+        REQUIRE(run.edits.size() == 1);
+        CHECK(run.edits.front().derived.empty());
+    }
+    SECTION("Polyline: every corner, and the ones too short counted")
+    {
+        const EntityId rect = add(run, PolylineEntity{.vertices = {Vec3(0, 0, 0), Vec3(6, 0, 0),
+                                                                   Vec3(6, 4, 0), Vec3(0, 4, 0)},
+                                                      .closed = true});
+        run.start(CommandName::Fillet, false);
+        run.text("p");
+        CHECK(run.prompt() == PromptId::PolylineObject);
+        // A line is no polyline: refused, and asked for the first object.
+        const EntityId line = add(run, LineEntity{.start = Vec3(0, 9, 0), .end = Vec3(5, 9, 0)});
+        pickAt(run, line, {2.0, 9.0, 0.0});
+        CHECK(run.said(MessageId::NotSupported).has_value());
+        CHECK(run.prompt() == PromptId::FirstObject);
+        run.text("P");
+        pickAt(run, rect, {3.0, 0.0, 0.0});
+        CHECK_FALSE(run.session.isActive());
+        CHECK(run.countOf(MessageId::CornersFilleted) == 4);
+        CHECK_FALSE(run.said(MessageId::CornersTooShort).has_value());
+        const PolylineEntity done = polylineOf(run, rect);
+        CHECK(done.vertices.size() == 8);
+        CHECK(arcPieces(done) == 4);
+
+        // A radius that fits no corner: none made, the four counted.
+        const EntityId other = add(run, PolylineEntity{.vertices = {Vec3(20, 0, 0), Vec3(26, 0, 0),
+                                                                    Vec3(26, 4, 0), Vec3(20, 4, 0)},
+                                                       .closed = true});
+        run.messages.clear();
+        run.start(CommandName::Fillet, false);
+        run.text("r");
+        run.text("3.5");
+        run.text("p");
+        pickAt(run, other, {23.0, 0.0, 0.0});
+        CHECK(run.countOf(MessageId::CornersFilleted) == 0);
+        CHECK(run.countOf(MessageId::CornersTooShort) == 4);
+        CHECK(polylineOf(run, other).vertices.size() == 4);
+        CHECK(run.edits.size() == 1);
+    }
+}
+
+TEST_CASE("FILLET refusals keep asking", "[geom][modify_commands]")
+{
+    Run run;
+    const auto made = fem::geom::addLayer(run.drawing, "frozen", Color{});
+    REQUIRE(made.has_value());
+    run.drawing.apply(made.value_or(DrawingEdit{}));
+    Layer frozen = run.drawing.layers().back();
+    const auto [h, v] = addL(run);
+    const EntityId parallel = add(run, LineEntity{.start = Vec3(0, 3, 0), .end = Vec3(10, 3, 0)});
+    const EntityId circle =
+        add(run, fem::geom::CircleEntity{.center = Vec3(30, 0, 0), .radius = 2.0});
+    const EntityId locked =
+        addOn(run, frozen.id, LineEntity{.start = Vec3(20, 0, 0), .end = Vec3(20, 5, 0)});
+    frozen.locked = true;
+    const auto lock = fem::geom::changeLayer(run.drawing, frozen);
+    REQUIRE(lock.has_value());
+    run.drawing.apply(lock.value_or(DrawingEdit{}));
+
+    run.start(CommandName::Fillet, false);
+    run.text("r");
+    run.text("2");
+    pickAt(run, h, {5.0, 0.0, 0.0});
+    pickAt(run, parallel, {5.0, 3.0, 0.0});
+    CHECK(run.said(MessageId::Parallel).has_value());
+    CHECK(run.prompt() == PromptId::FirstObject);
+    pickAt(run, h, {5.0, 0.0, 0.0});
+    pickAt(run, h, {7.0, 0.0, 0.0});
+    CHECK(run.said(MessageId::NotAdjacent).has_value());
+    pickAt(run, h, {5.0, 0.0, 0.0});
+    pickAt(run, circle, {32.0, 0.0, 0.0});
+    CHECK(run.said(MessageId::NotSupported).has_value());
+    pickAt(run, locked, {20.0, 2.0, 0.0});
+    CHECK(run.countOf(MessageId::LockedSkipped) == 1);
+    CHECK(run.prompt() == PromptId::FirstObject);
+    run.text("r");
+    run.text("20");
+    pickAt(run, h, {5.0, 0.0, 0.0});
+    pickAt(run, v, {10.0, 5.0, 0.0});
+    CHECK(run.said(MessageId::TooLarge).has_value());
+    CHECK(run.prompt() == PromptId::FirstObject);
+    run.text("");
+    CHECK_FALSE(run.session.isActive());
+    CHECK(run.edits.empty());
+    CHECK(close(lineOf(run, h).end, Vec3(10, 0, 0)));
+}
+
+TEST_CASE("CHAMFER by two distances and by an angle", "[geom][modify_commands]")
+{
+    Run run;
+    const auto [h, v] = addL(run);
+    run.start(CommandName::Chamfer, false);
+    CHECK(run.prompt() == PromptId::FirstObject);
+    CHECK(run.session.prompt().options ==
+          std::vector{OptionId::Distance, OptionId::Angle, OptionId::Polyline});
+
+    SECTION("Distance, the second the first by Enter")
+    {
+        run.text("d");
+        CHECK(run.prompt() == PromptId::ChamferFirst);
+        run.text("1");
+        CHECK(run.prompt() == PromptId::ChamferSecond);
+        run.text("");
+        CHECK(run.prompt() == PromptId::FirstObject);
+        CHECK(run.session.editDefaults().chamferSecond == 1.0);
+        run.text("d");
+        run.text("");
+        run.text("2");
+        CHECK(run.session.editDefaults().chamferFirst == 1.0);
+        CHECK(run.session.editDefaults().chamferSecond == 2.0);
+        pickAt(run, h, {5.0, 0.0, 0.0});
+        pickAt(run, v, {10.0, 5.0, 0.0});
+        CHECK_FALSE(run.session.isActive());
+        CHECK(close(lineOf(run, h).end, Vec3(9, 0, 0)));
+        CHECK(close(lineOf(run, v).start, Vec3(10, 2, 0)));
+        const LineEntity bridge = shapeOf<LineEntity>(bridgeOf(run));
+        CHECK(close(bridge.start, Vec3(9, 0, 0)));
+        CHECK(close(bridge.end, Vec3(10, 2, 0)));
+    }
+    SECTION("Angle: a length on the first and the angle from it")
+    {
+        run.text("a");
+        CHECK(run.prompt() == PromptId::ChamferLength);
+        run.text("2");
+        CHECK(run.prompt() == PromptId::ChamferAngle);
+        CHECK(run.session.inputKind() == InputKind::Angle);
+        run.text("45");
+        CHECK(run.session.editDefaults().chamferByAngle);
+        pickAt(run, h, {5.0, 0.0, 0.0});
+        pickAt(run, v, {10.0, 5.0, 0.0});
+        CHECK(close(lineOf(run, h).end, Vec3(8, 0, 0)));
+        CHECK(close(lineOf(run, v).start, Vec3(10, 2, 0)));
+    }
+    SECTION("an arc has no chamfer")
+    {
+        const EntityId arc = run.ids[2];
+        pickAt(run, h, {5.0, 0.0, 0.0});
+        // The arc of Run (center (1,1), radius 1) is on "walls" too.
+        pickAt(run, arc, {1.0 + std::sqrt(0.5), 1.0 + std::sqrt(0.5), 0.0});
+        CHECK(run.said(MessageId::NotSupported).has_value());
+        CHECK(run.prompt() == PromptId::FirstObject);
+    }
+}
+
+TEST_CASE("CHAMFER with Polyline", "[geom][modify_commands]")
+{
+    Run run;
+    const EntityId rect =
+        add(run,
+            PolylineEntity{.vertices = {Vec3(0, 0, 0), Vec3(6, 0, 0), Vec3(6, 4, 0), Vec3(0, 4, 0)},
+                           .closed = true});
+    run.start(CommandName::Chamfer, false);
+    run.text("d");
+    run.text("1");
+    run.text("");
+    run.text("p");
+    pickAt(run, rect, {3.0, 0.0, 0.0});
+    CHECK(run.countOf(MessageId::CornersChamfered) == 4);
+    const PolylineEntity done = polylineOf(run, rect);
+    CHECK(done.vertices.size() == 8);
+    CHECK(arcPieces(done) == 0);
+}

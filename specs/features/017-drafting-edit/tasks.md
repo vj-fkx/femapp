@@ -671,7 +671,7 @@ de desfazer com os IDs restaurados, as camadas bloqueadas de fora
     com um (`OneCutOnClosed`), o EXTEND até o limite com `NoBoundary` e
     `NotExtendable`, um passo de desfazer, e a cerca no TRIM (com Undo) e
     no EXTEND; os nomes e atalhos em `test_command_input.cpp`.
-- [ ] **T21** FILLET, CHAMFER e o RECTANG com cantos (design §5.5): Radius,
+- [x] **T21** FILLET, CHAMFER e o RECTANG com cantos (design §5.5): Radius,
   Distance, Angle e Polyline; os dois picks; a ponte na camada da primeira
   com Bridge; os cantos curtos contados; Fillet e Chamfer no primeiro
   canto do RECTANG.
@@ -679,6 +679,37 @@ de desfazer com os IDs restaurados, as camadas bloqueadas de fora
   Arquivos: `src/geom/offset_commands.cpp`, `src/geom/draw_commands.cpp`,
   `tests/unit/geom/test_modify_commands.cpp`, `tests/unit/geom/test_draw_commands.cpp`.
   Cobre: 02, 19, 20, 21, 22, 23.
+
+  Feito em 2026-12-10:
+  - o `CornerCommand` (FILLET F, CHAMFER CHA) em `offset_commands.cpp`:
+    FirstObject e SecondObject (picks), Radius (FilletRadius), Distance
+    (ChamferFirst, ChamferSecond: Enter dá a primeira), Angle
+    (ChamferLength, ChamferAngle em graus) e Polyline (PolylineObject); os
+    valores ficam no `EditDefaults`, e Enter num valor mantém o atual;
+  - acréscimos ao design (§4.3): os pedidos `PolylineObject`,
+    `ChamferLength` e `ChamferAngle`, que a tabela não nomeava; as opções
+    `Polyline`, `Distance`, `Fillet` e `Chamfer`; as mensagens
+    `NotCoplanar`, `Parallel`, `TooLarge`, `NotSupported`, `NotAdjacent`
+    (as recusas de `CornerError`), `CornersTooShort` e, para a Polyline,
+    `CornersFilleted` e `CornersChamfered` com o número feito;
+  - escolhas além do design: o comando termina com o canto feito (como no
+    AutoCAD, sem Multiple); uma recusa volta a pedir o primeiro objeto; a
+    mesma entidade nas duas escolhas, se não for polilinha, dá
+    `NotAdjacent`; a polilinha nas duas vai para `filletInside` ou
+    `chamferInside` pelo trecho de cada clique; valores negativos dão
+    `InvalidInput`; a ponte tem a camada e a cor da primeira;
+  - o RECTANG: Chamfer (C) e Fillet (F) no FirstCorner; um raio zera o
+    chanfro e um chanfro zera o raio; os cantos também na
+    pré-visualização (sem fantasma quando não cabem), e um ponto num pedido
+    de valor dá `InvalidInput`;
+  - testes: o L com raio 2 (pontas, centro, a ponte na camada da primeira,
+    Bridge das duas, um passo de desfazer, o raio lembrado), o raio 0 até
+    o canto, os dois trechos da polilinha, a Polyline com 4 cantos e com
+    os 4 curtos, as recusas (paralelas, a mesma linha, o círculo, a
+    camada travada, o raio grande), o CHAMFER por distâncias e por ângulo,
+    o arco recusado e a Polyline; o RECTANG com raio 1, com metade do lado,
+    recusado quando não cabe e com chanfro; os nomes em
+    `test_command_input.cpp`.
 - [ ] **T22** ARRAYRECT e ARRAYPOLAR (design §5.6): os pedidos com os
   valores repetidos, a célula por dois pontos, os padrões, a
   pré-visualização limitada a 2 000 entidades, `TooManyCopies`, as cópias

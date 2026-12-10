@@ -830,6 +830,30 @@ QString DraftingController::promptIdText(geom::PromptId id)
     case geom::PromptId::FenceSecond:
         text = tr("Specify the second fence point");
         break;
+    case geom::PromptId::FirstObject:
+        text = tr("Select the first object");
+        break;
+    case geom::PromptId::SecondObject:
+        text = tr("Select the second object");
+        break;
+    case geom::PromptId::PolylineObject:
+        text = tr("Select the polyline");
+        break;
+    case geom::PromptId::FilletRadius:
+        text = tr("Specify the fillet radius (Enter to keep it)");
+        break;
+    case geom::PromptId::ChamferFirst:
+        text = tr("Specify the first chamfer distance (Enter to keep it)");
+        break;
+    case geom::PromptId::ChamferSecond:
+        text = tr("Specify the second chamfer distance (Enter: the same as the first)");
+        break;
+    case geom::PromptId::ChamferLength:
+        text = tr("Specify the chamfer length on the first object (Enter to keep it)");
+        break;
+    case geom::PromptId::ChamferAngle:
+        text = tr("Specify the chamfer angle from the first object (Enter to keep it)");
+        break;
     }
     return text;
 }
@@ -917,6 +941,22 @@ QString DraftingController::messageText(const geom::Message& message)
         return tr("The object does not reach a boundary edge.");
     case geom::MessageId::NothingToUndo:
         return tr("Nothing to undo.");
+    case geom::MessageId::NotCoplanar:
+        return tr("The objects are not in one plane.");
+    case geom::MessageId::Parallel:
+        return tr("The objects are parallel.");
+    case geom::MessageId::TooLarge:
+        return tr("The value is too large for the objects.");
+    case geom::MessageId::NotSupported:
+        return tr("This kind of object cannot be used here.");
+    case geom::MessageId::NotAdjacent:
+        return tr("Only adjacent pieces, or the end piece of an open polyline, can be used.");
+    case geom::MessageId::CornersFilleted:
+        return tr("%n corner(s) filleted.", nullptr, message.count);
+    case geom::MessageId::CornersChamfered:
+        return tr("%n corner(s) chamfered.", nullptr, message.count);
+    case geom::MessageId::CornersTooShort:
+        return tr("%n corner(s) too short.", nullptr, message.count);
     }
     return {};
 }
@@ -980,6 +1020,14 @@ QString DraftingController::optionText(geom::OptionId option)
         return tr("Erase (E)");
     case geom::OptionId::Fence:
         return tr("Fence (F)");
+    case geom::OptionId::Polyline:
+        return tr("Polyline (P)");
+    case geom::OptionId::Distance:
+        return tr("Distance (D)");
+    case geom::OptionId::Fillet:
+        return tr("Fillet (F)");
+    case geom::OptionId::Chamfer:
+        return tr("Chamfer (C)");
     }
     return {};
 }

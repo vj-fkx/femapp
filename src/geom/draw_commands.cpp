@@ -5,6 +5,7 @@
 #include "detail/draft_command.hpp"
 
 #include <fem/geom/construction.hpp>
+#include <fem/geom/modify.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -13,6 +14,7 @@
 #include <memory>
 #include <numbers>
 #include <optional>
+#include <span>
 #include <string_view>
 #include <utility>
 #include <vector>
@@ -749,40 +751,209 @@ private:
     double m_startDeg = 0.0;
 };
 
-// REQ-016-11: by two opposite corners.
+// REQ-016-11: by two opposite corners. REQ-017-23: Fillet (FilletRadius)
+// and Chamfer (ChamferFirst, ChamferSecond) at the first corner make the
+// four corners, remembered in the session; a radius sets the chamfer to 0
+// and a chamfer the radius. A rectangle whose corners do not all fit is
+// refused (TooLarge) and the other corner asked again (design §5.5).
 class RectangCommand final : public DrawCommand
 {
 public:
-    [[nodiscard]] Prompt prompt() const override
+    Outcome start(std::span<const EntityId> /*preselected*/, Context& context) override
     {
-        return {.id = m_first ? PromptId::OtherCorner : PromptId::FirstCorner, .options = {}};
+        const EditDefaults& d = context.defaults();
+        m_radius = d.rectangFillet;
+        m_chamferFirst = d.rectangChamferFirst;
+        m_chamferSecond = d.rectangChamferSecond;
+        return Outcome::Continue;
     }
 
-    [[nodiscard]] std::optional<Vec3> referencePoint() const override { return m_first; }
+    [[nodiscard]] Prompt prompt() const override
+    {
+        switch (m_step) {
+        case Step::First:
+            return {.id = PromptId::FirstCorner, .options = {OptionId::Chamfer, OptionId::Fillet}};
+        case Step::Radius:
+            return {.id = PromptId::FilletRadius, .options = {}};
+        case Step::ChamferFirst:
+            return {.id = PromptId::ChamferFirst, .options = {}};
+        case Step::ChamferSecond:
+            return {.id = PromptId::ChamferSecond, .options = {}};
+        case Step::Other:
+            break;
+        }
+        return {.id = PromptId::OtherCorner, .options = {}};
+    }
+
+    [[nodiscard]] std::optional<Vec3> referencePoint() const override
+    {
+        return m_step == Step::Other ? m_first : std::nullopt;
+    }
+
+    [[nodiscard]] std::optional<OptionId> optionFor(std::string_view keyword) const override
+    {
+        if (m_step != Step::First) {
+            return std::nullopt;
+        }
+        if (keyword == "F" || keyword == "FILLET") {
+            return OptionId::Fillet;
+        }
+        if (keyword == "C" || keyword == "CHAMFER") {
+            return OptionId::Chamfer;
+        }
+        return std::nullopt;
+    }
+
+    Outcome option(OptionId option, Context& /*context*/) override
+    {
+        if (option == OptionId::Fillet) {
+            m_step = Step::Radius;
+        } else if (option == OptionId::Chamfer) {
+            m_step = Step::ChamferFirst;
+        }
+        return Outcome::Continue;
+    }
+
+    Outcome feedPoint(const Vec3& point, Context& context) override
+    {
+        if (ask() == Ask::Number) {
+            context.message(MessageId::InvalidInput);
+            return Outcome::Continue;
+        }
+        return DrawCommand::feedPoint(point, context);
+    }
+
+    // Enter keeps a value (the second chamfer distance: the first).
+    Outcome enter(Context& context) override
+    {
+        switch (m_step) {
+        case Step::Radius:
+            setRadius(m_radius, context);
+            return Outcome::Continue;
+        case Step::ChamferFirst:
+            m_step = Step::ChamferSecond;
+            return Outcome::Continue;
+        case Step::ChamferSecond:
+            setChamfer(m_chamferFirst, context);
+            return Outcome::Continue;
+        case Step::First:
+        case Step::Other:
+            break;
+        }
+        return DrawCommand::enter(context);
+    }
 
 protected:
-    [[nodiscard]] Ask ask() const override { return Ask::Point; }
+    [[nodiscard]] Ask ask() const override
+    {
+        return m_step == Step::First || m_step == Step::Other ? Ask::Point : Ask::Number;
+    }
 
     Outcome take(const Next& next, Context& context) override
     {
-        if (!m_first) {
-            m_first = next.point;
+        if (ask() == Ask::Number && (!std::isfinite(next.value) || next.value < 0.0)) {
+            context.message(MessageId::InvalidInput);
             return Outcome::Continue;
         }
-        return make(rectangle(*m_first, next.point, context.drawing().tolerance()),
-                    MessageId::RectangleCreated, context);
+        switch (m_step) {
+        case Step::First:
+            m_first = next.point;
+            m_step = Step::Other;
+            return Outcome::Continue;
+        case Step::Radius:
+            setRadius(next.value, context);
+            return Outcome::Continue;
+        case Step::ChamferFirst:
+            m_chamferFirst = next.value;
+            m_step = Step::ChamferSecond;
+            return Outcome::Continue;
+        case Step::ChamferSecond:
+            setChamfer(next.value, context);
+            return Outcome::Continue;
+        case Step::Other:
+            break;
+        }
+        const double tol = context.drawing().tolerance();
+        const auto plain = rectangle(*m_first, next.point, tol);
+        if (!plain) {
+            context.message(messageFor(plain.error()));
+            return Outcome::Continue;
+        }
+        const auto shape = withCorners(*plain, tol);
+        if (!shape) {
+            context.message(MessageId::TooLarge);
+            return Outcome::Continue;
+        }
+        const Entity entity = newEntity(context, *shape);
+        context.apply({.removed = {}, .added = {entity}});
+        context.message(MessageId::RectangleCreated, 1);
+        return Outcome::Finished;
     }
 
     [[nodiscard]] std::optional<EntityShape> ghost(const Next& next, double tol) const override
     {
-        if (!m_first) {
+        if (m_step != Step::Other) {
             return std::nullopt;
         }
-        return shown(rectangle(*m_first, next.point, tol));
+        const auto plain = rectangle(*m_first, next.point, tol);
+        if (!plain) {
+            return std::nullopt;
+        }
+        auto shape = withCorners(*plain, tol);
+        if (!shape) {
+            return std::nullopt;
+        }
+        return EntityShape(std::move(*shape));
     }
 
 private:
+    enum class Step : std::uint8_t { First, Radius, ChamferFirst, ChamferSecond, Other };
+
+    void setRadius(double radius, Context& context)
+    {
+        m_radius = radius;
+        m_chamferFirst = 0.0;
+        m_chamferSecond = 0.0;
+        remember(context);
+    }
+
+    void setChamfer(double second, Context& context)
+    {
+        m_chamferSecond = second;
+        m_radius = 0.0;
+        remember(context);
+    }
+
+    void remember(Context& context)
+    {
+        EditDefaults& d = context.defaults();
+        d.rectangFillet = m_radius;
+        d.rectangChamferFirst = m_chamferFirst;
+        d.rectangChamferSecond = m_chamferSecond;
+        m_step = Step::First;
+    }
+
+    // The rectangle with its corners, none when one does not fit.
+    [[nodiscard]] std::optional<PolylineEntity> withCorners(const PolylineEntity& plain,
+                                                            double tol) const
+    {
+        if (m_radius > tol) {
+            CornersDone done = filletAll(plain, m_radius, tol);
+            return done.tooShort > 0 ? std::nullopt : std::optional(std::move(done.polyline));
+        }
+        if (m_chamferFirst > tol || m_chamferSecond > tol) {
+            CornersDone done =
+                chamferAll(plain, {.first = m_chamferFirst, .second = m_chamferSecond}, tol);
+            return done.tooShort > 0 ? std::nullopt : std::optional(std::move(done.polyline));
+        }
+        return plain;
+    }
+
+    Step m_step = Step::First;
     std::optional<Vec3> m_first;
+    double m_radius = 0.0;
+    double m_chamferFirst = 0.0;
+    double m_chamferSecond = 0.0;
 };
 
 // REQ-016-12: the number of sides, then the center and the radius

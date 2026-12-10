@@ -31,9 +31,11 @@ enum class CommandName : std::uint8_t {
     Rotate,
     Mirror,
     Scale,
-    Offset, // REQ-017-10
-    Trim,   // REQ-017-14
-    Extend, // REQ-017-15
+    Offset,  // REQ-017-10
+    Trim,    // REQ-017-14
+    Extend,  // REQ-017-15
+    Fillet,  // REQ-017-19
+    Chamfer, // REQ-017-20
 };
 
 struct AbsolutePoint // [#]x,y[,z]
