@@ -1,0 +1,474 @@
+#include <fem/geom/commands.hpp>
+#include <fem/geom/drawing.hpp>
+#include <fem/geom/modify.hpp>
+
+#include <catch2/catch_test_macros.hpp>
+
+#include <algorithm>
+#include <cmath>
+#include <numbers>
+#include <optional>
+#include <string_view>
+#include <utility>
+#include <variant>
+#include <vector>
+
+// Feature 017, T18 (design §4.3, §5.1; REQ-017-01 to 08): ROTATE, SCALE and
+// MIRROR through the session: the prompts and options, numbers and points,
+// Reference and Copy, Yes and No, the refusals, the preview, one undo step
+// with the ids back, the layers of the copies and the locked layers.
+
+namespace {
+
+using fem::geom::ArcEntity;
+using fem::geom::Color;
+using fem::geom::CommandName;
+using fem::geom::CommandSession;
+using fem::geom::Drawing;
+using fem::geom::DrawingEdit;
+using fem::geom::Entity;
+using fem::geom::EntityId;
+using fem::geom::InputKind;
+using fem::geom::Layer;
+using fem::geom::LayerId;
+using fem::geom::LineEntity;
+using fem::geom::MessageId;
+using fem::geom::OptionId;
+using fem::geom::PointEntity;
+using fem::geom::PromptId;
+using fem::geom::Similarity;
+using fem::geom::Vec3;
+
+constexpr double kPi = std::numbers::pi;
+constexpr Color kRed{.r = 255, .g = 0, .b = 0};
+
+bool near(const Vec3& a, const Vec3& b)
+{
+    return (a - b).norm() <= 1e-12;
+}
+
+// A session on a drawing with a line, a point and an arc on the layer
+// "walls" (not current), in red.
+struct Run
+{
+    Drawing drawing;
+    CommandSession session{drawing};
+    std::vector<fem::geom::Message> messages;
+    std::vector<DrawingEdit> edits;
+    LayerId walls{};
+    std::vector<EntityId> ids;
+
+    Run()
+    {
+        const auto layer = fem::geom::addLayer(drawing, "walls", Color{});
+        REQUIRE(layer.has_value());
+        drawing.apply(layer.value_or(DrawingEdit{}));
+        walls = drawing.layers().back().id;
+        DrawingEdit edit;
+        for (const fem::geom::EntityShape& shape :
+             {fem::geom::EntityShape{LineEntity{.start = Vec3(1, 0, 0), .end = Vec3(3, 0, 2)}},
+              fem::geom::EntityShape{PointEntity{.position = Vec3(2, 1, 0)}},
+              fem::geom::EntityShape{ArcEntity{.center = Vec3(1, 1, 0),
+                                               .radius = 1.0,
+                                               .startAngle = 0.0,
+                                               .endAngle = kPi / 2.0}}}) {
+            const EntityId id = drawing.nextId();
+            ids.push_back(id);
+            edit.added.push_back({.id = id, .shape = shape, .layer = walls, .color = kRed});
+        }
+        drawing.apply(edit);
+    }
+
+    void start(CommandName name, bool preselect = true)
+    {
+        if (preselect) {
+            session.start(name, ids);
+        } else {
+            session.start(name);
+        }
+        drain();
+    }
+    void text(std::string_view line)
+    {
+        session.feedText(line);
+        drain();
+    }
+    void point(const Vec3& p)
+    {
+        session.feedPoint(p);
+        drain();
+    }
+    void drain()
+    {
+        for (const auto& m : session.takeMessages()) {
+            messages.push_back(m);
+        }
+        for (auto& e : session.takeFinishedEdits()) {
+            edits.push_back(std::move(e));
+        }
+    }
+    [[nodiscard]] std::optional<fem::geom::Message> said(MessageId id) const
+    {
+        const auto it = std::ranges::find_if(messages, [id](const auto& m) { return m.id == id; });
+        return it == messages.end() ? std::nullopt : std::optional{*it};
+    }
+    // The count of the message `id`, or -1 when it was not said.
+    [[nodiscard]] int countOf(MessageId id) const
+    {
+        return said(id).value_or(fem::geom::Message{.id = id, .count = -1}).count;
+    }
+    [[nodiscard]] PromptId prompt() const { return session.prompt().id; }
+
+    // The entities as they were, under `s`, with their ids.
+    [[nodiscard]] std::vector<Entity> expected(const std::vector<Entity>& before,
+                                               const Similarity& s) const
+    {
+        std::vector<Entity> out;
+        out.reserve(before.size());
+        for (const Entity& e : before) {
+            out.push_back(fem::geom::transformed(e, s, e.id));
+        }
+        return out;
+    }
+    [[nodiscard]] std::vector<Entity> originals() const
+    {
+        std::vector<Entity> out;
+        out.reserve(ids.size());
+        for (const EntityId id : ids) {
+            out.push_back(*drawing.find(id));
+        }
+        return out;
+    }
+};
+
+// The two entities have the same shape, within rounding.
+bool sameShape(const Entity& a, const Entity& b)
+{
+    if (a.shape.index() != b.shape.index()) {
+        return false;
+    }
+    const auto pa = fem::geom::verticesOf(a);
+    const auto pb = fem::geom::verticesOf(b);
+    return std::ranges::equal(pa, pb, [](const Vec3& p, const Vec3& q) { return near(p, q); });
+}
+
+// Every entity of `want` is in the drawing under its id, with that shape,
+// on "walls" and red.
+void requireInPlace(const Run& run, const std::vector<Entity>& want)
+{
+    REQUIRE(run.drawing.entities().size() == want.size());
+    for (const Entity& w : want) {
+        const Entity* got = run.drawing.find(w.id);
+        REQUIRE(got != nullptr);
+        CHECK(sameShape(*got, w));
+        CHECK(got->layer == run.walls);
+        CHECK(got->color == kRed);
+    }
+}
+
+// The edit taken back gives the drawing as it was.
+void requireUndone(Run& run, const std::vector<Entity>& before)
+{
+    REQUIRE(run.edits.size() == 1);
+    run.drawing.revert(run.edits.front());
+    REQUIRE(run.drawing.entities().size() == before.size());
+    for (const Entity& b : before) {
+        const Entity* got = run.drawing.find(b.id);
+        REQUIRE(got != nullptr);
+        CHECK(sameShape(*got, b));
+    }
+}
+
+} // namespace
+
+TEST_CASE("ROTATE by a typed angle, in place", "[geom][modify_commands]")
+{
+    Run run;
+    const std::vector<Entity> before = run.originals();
+    run.start(CommandName::Rotate, false);
+    CHECK(run.prompt() == PromptId::SelectObjects);
+    run.session.feedSelection(run.ids);
+    run.text("");
+    CHECK(run.prompt() == PromptId::BasePoint);
+    CHECK(run.session.inputKind() == InputKind::Point);
+    run.point({1.0, 0.0, 0.0});
+    CHECK(run.prompt() == PromptId::RotationAngle);
+    CHECK(run.session.prompt().options == std::vector{OptionId::Copy, OptionId::Reference});
+    CHECK(run.session.inputKind() == InputKind::Angle);
+    CHECK(run.session.referencePoint() == Vec3(1.0, 0.0, 0.0));
+
+    // The preview turns them with the cursor, from the base point.
+    const auto preview = run.session.preview(Vec3(1.0, 5.0, 0.0));
+    REQUIRE(preview.ghosts.size() == 3);
+    CHECK(preview.rubberBand.value_or(std::pair{Vec3::Ones(), Vec3::Ones()}).first ==
+          Vec3(1.0, 0.0, 0.0));
+    const Similarity quarter = Similarity::rotationZ(Vec3(1, 0, 0), kPi / 2.0);
+    CHECK(sameShape(preview.ghosts[0], fem::geom::transformed(before[0], quarter, before[0].id)));
+
+    run.text("90");
+    CHECK_FALSE(run.session.isActive());
+    requireInPlace(run, run.expected(before, quarter));
+    // The line ends where expected: the height stays.
+    const auto& line = std::get<LineEntity>(run.drawing.find(run.ids[0])->shape);
+    CHECK(near(line.end, Vec3(1.0, 2.0, 2.0)));
+    REQUIRE(run.said(MessageId::EntitiesRotated).has_value());
+    CHECK(run.countOf(MessageId::EntitiesRotated) == 3);
+    requireUndone(run, before);
+}
+
+TEST_CASE("ROTATE takes a point as the angle from the base point", "[geom][modify_commands]")
+{
+    Run run;
+    const std::vector<Entity> before = run.originals();
+    run.start(CommandName::Rotate);
+    CHECK(run.prompt() == PromptId::BasePoint);
+    run.point({0.0, 0.0, 0.0});
+    run.point({-3.0, 0.0, 5.0});
+    requireInPlace(run, run.expected(before, Similarity::rotationZ(Vec3::Zero(), kPi)));
+}
+
+TEST_CASE("ROTATE with Reference and Copy", "[geom][modify_commands]")
+{
+    Run run;
+    const std::vector<Entity> before = run.originals();
+    run.start(CommandName::Rotate);
+    run.point({0.0, 0.0, 0.0});
+
+    SECTION("a reference by two points and a typed new angle")
+    {
+        run.text("r");
+        CHECK(run.prompt() == PromptId::ReferenceAngle);
+        CHECK(run.session.inputKind() == InputKind::Angle);
+        run.point({1.0, 1.0, 0.0});
+        CHECK(run.prompt() == PromptId::SecondPoint);
+        CHECK(run.session.referencePoint() == Vec3(1.0, 1.0, 0.0));
+        run.point({1.0, 3.0, 0.0}); // 90 degrees
+        CHECK(run.prompt() == PromptId::NewAngle);
+        CHECK(run.session.referencePoint() == Vec3::Zero());
+        run.text("30");
+        requireInPlace(run, run.expected(before, Similarity::rotationZ(Vec3::Zero(), -kPi / 3.0)));
+    }
+    SECTION("a typed reference and a point for the new angle")
+    {
+        run.text("REFERENCE");
+        run.text("45");
+        // The preview turns by the new angle less the reference.
+        const auto preview = run.session.preview(Vec3(0.0, -2.0, 0.0));
+        REQUIRE(preview.ghosts.size() == 3);
+        const Similarity turn = Similarity::rotationZ(Vec3::Zero(), -0.75 * kPi);
+        CHECK(sameShape(preview.ghosts[1], fem::geom::transformed(before[1], turn, before[1].id)));
+        run.point({0.0, -2.0, 0.0});
+        requireInPlace(run, run.expected(before, turn));
+    }
+    SECTION("Copy: the originals stay, the copies are new on their layer")
+    {
+        run.text("c");
+        CHECK(run.prompt() == PromptId::RotationAngle);
+        run.text("90");
+        REQUIRE(run.drawing.entities().size() == 6);
+        const Similarity quarter = Similarity::rotationZ(Vec3::Zero(), kPi / 2.0);
+        for (const Entity& old : before) {
+            CHECK(sameShape(*run.drawing.find(old.id), old));
+        }
+        for (const Entity& e : run.drawing.entities()) {
+            CHECK(e.layer == run.walls);
+            CHECK(e.color == kRed);
+        }
+        const auto& copies = run.edits.front().added;
+        REQUIRE(copies.size() == 3);
+        for (std::size_t i = 0; i < 3; ++i) {
+            CHECK(std::ranges::find(run.ids, copies[i].id) == run.ids.end());
+            CHECK(sameShape(copies[i], fem::geom::transformed(before[i], quarter, copies[i].id)));
+        }
+        CHECK(run.edits.front().derived.empty());
+        CHECK(run.countOf(MessageId::EntitiesRotated) == 3);
+        run.drawing.revert(run.edits.front());
+        CHECK(run.drawing.entities().size() == 3);
+    }
+}
+
+TEST_CASE("SCALE by a factor, a point, a reference", "[geom][modify_commands]")
+{
+    Run run;
+    const std::vector<Entity> before = run.originals();
+    run.start(CommandName::Scale);
+    CHECK(run.prompt() == PromptId::BasePoint);
+    run.point({1.0, 0.0, 0.0});
+    CHECK(run.prompt() == PromptId::ScaleFactor);
+    CHECK(run.session.prompt().options == std::vector{OptionId::Copy, OptionId::Reference});
+    CHECK(run.session.inputKind() == InputKind::Number);
+
+    SECTION("a typed factor")
+    {
+        run.text("2.5");
+        requireInPlace(run, run.expected(before, Similarity::scaling(Vec3(1, 0, 0), 2.5)));
+        CHECK(run.countOf(MessageId::EntitiesScaled) == 3);
+        requireUndone(run, before);
+    }
+    SECTION("a factor at or below zero is refused, and the prompt stays")
+    {
+        run.text("0");
+        CHECK(run.said(MessageId::ZeroLength).has_value());
+        run.messages.clear();
+        run.text("-2");
+        CHECK(run.said(MessageId::ZeroLength).has_value());
+        CHECK(run.prompt() == PromptId::ScaleFactor);
+        // Nor does the cursor on the base point give a preview.
+        CHECK(run.session.preview(Vec3(1.0, 0.0, 0.0)).ghosts.empty());
+        CHECK(run.edits.empty());
+        run.text("0.5");
+        requireInPlace(run, run.expected(before, Similarity::scaling(Vec3(1, 0, 0), 0.5)));
+    }
+    SECTION("a point gives its distance to the base point")
+    {
+        run.point({1.0, 3.0, 4.0});
+        requireInPlace(run, run.expected(before, Similarity::scaling(Vec3(1, 0, 0), 5.0)));
+    }
+    SECTION("a reference by two points and a typed new length")
+    {
+        run.text("r");
+        CHECK(run.prompt() == PromptId::ReferenceLength);
+        run.point({0.0, 0.0, 0.0});
+        run.point({0.0, 0.0, 0.0}); // no length: refused
+        CHECK(run.said(MessageId::ZeroLength).has_value());
+        CHECK(run.prompt() == PromptId::SecondPoint);
+        run.point({0.0, 4.0, 0.0});
+        CHECK(run.prompt() == PromptId::NewLength);
+        run.text("6");
+        requireInPlace(run, run.expected(before, Similarity::scaling(Vec3(1, 0, 0), 1.5)));
+    }
+    SECTION("a typed reference and a point for the new length, as copies")
+    {
+        run.text("c");
+        run.text("r");
+        run.text("0");
+        CHECK(run.said(MessageId::ZeroLength).has_value());
+        run.text("2");
+        run.point({1.0, 1.0, 0.0});
+        REQUIRE(run.drawing.entities().size() == 6);
+        const auto& copies = run.edits.front().added;
+        REQUIRE(copies.size() == 3);
+        const Similarity half = Similarity::scaling(Vec3(1, 0, 0), 0.5);
+        CHECK(sameShape(copies[2], fem::geom::transformed(before[2], half, copies[2].id)));
+        CHECK(copies[2].layer == run.walls);
+    }
+}
+
+TEST_CASE("MIRROR with No makes copies, with Yes keeps the ids", "[geom][modify_commands]")
+{
+    Run run;
+    const std::vector<Entity> before = run.originals();
+    run.start(CommandName::Mirror);
+    CHECK(run.prompt() == PromptId::MirrorFirst);
+    CHECK(run.session.inputKind() == InputKind::Point);
+    run.point({0.0, 0.0, 0.0});
+    CHECK(run.prompt() == PromptId::MirrorSecond);
+    CHECK(run.session.inputKind() == InputKind::PointFromPrevious);
+    CHECK(run.session.preview(Vec3(0.0, 3.0, 0.0)).ghosts.size() == 3);
+    // A line with no length in XY is refused.
+    run.point({0.0, 0.0, 7.0});
+    CHECK(run.said(MessageId::ZeroLength).has_value());
+    CHECK(run.prompt() == PromptId::MirrorSecond);
+    run.point({0.0, 3.0, 0.0});
+    CHECK(run.prompt() == PromptId::EraseSource);
+    CHECK(run.session.prompt().options == std::vector{OptionId::Yes, OptionId::No});
+    CHECK_FALSE(run.session.wantsPoint());
+    CHECK(run.session.preview(std::nullopt).ghosts.size() == 3);
+    const auto mirror = Similarity::mirror(Vec3::Zero(), Vec3(0, 3, 0), 1e-9);
+    REQUIRE(mirror.has_value());
+    const Similarity s = mirror.value_or(Similarity{});
+
+    SECTION("Enter is No: the mirrored copies are new entities")
+    {
+        run.text("");
+        REQUIRE(run.drawing.entities().size() == 6);
+        for (const Entity& old : before) {
+            CHECK(sameShape(*run.drawing.find(old.id), old));
+        }
+        const auto& copies = run.edits.front().added;
+        REQUIRE(copies.size() == 3);
+        for (std::size_t i = 0; i < 3; ++i) {
+            CHECK(std::ranges::find(run.ids, copies[i].id) == run.ids.end());
+            CHECK(sameShape(copies[i], fem::geom::transformed(before[i], s, copies[i].id)));
+            CHECK(copies[i].layer == run.walls);
+            CHECK(copies[i].color == kRed);
+        }
+        CHECK(run.countOf(MessageId::EntitiesMirrored) == 3);
+    }
+    SECTION("N is No")
+    {
+        run.text("n");
+        CHECK(run.drawing.entities().size() == 6);
+    }
+    SECTION("Yes mirrors them in place")
+    {
+        run.text("Y");
+        CHECK_FALSE(run.session.isActive());
+        requireInPlace(run, run.expected(before, s));
+        // The arc stays the quarter it was, reflected.
+        const auto& arc = std::get<ArcEntity>(run.drawing.find(run.ids[2])->shape);
+        CHECK(near(arc.center, Vec3(-1.0, 1.0, 0.0)));
+        requireUndone(run, before);
+    }
+}
+
+TEST_CASE("the transform commands leave out locked and hidden layers", "[geom][modify_commands]")
+{
+    Run run;
+    Layer locked = *run.drawing.findLayer(run.walls);
+    locked.locked = true;
+    const auto lock = fem::geom::changeLayer(run.drawing, locked);
+    REQUIRE(lock.has_value());
+    run.drawing.apply(lock.value_or(DrawingEdit{}));
+    // One more entity, on the current layer.
+    const EntityId free = run.drawing.nextId();
+    run.drawing.apply({.removed = {},
+                       .added = {Entity{.id = free,
+                                        .shape = PointEntity{.position = Vec3(5, 0, 0)},
+                                        .layer = run.drawing.currentLayer(),
+                                        .color = std::nullopt}}});
+
+    SECTION("ROTATE turns only the free one")
+    {
+        std::vector<EntityId> all = run.ids;
+        all.push_back(free);
+        run.session.start(CommandName::Rotate, all);
+        run.drain();
+        REQUIRE(run.said(MessageId::LockedSkipped).has_value());
+        CHECK(run.countOf(MessageId::LockedSkipped) == 3);
+        run.point({0.0, 0.0, 0.0});
+        run.text("90");
+        const auto& p = std::get<PointEntity>(run.drawing.find(free)->shape);
+        CHECK(near(p.position, Vec3(0.0, 5.0, 0.0)));
+        CHECK(run.countOf(MessageId::EntitiesRotated) == 1);
+        CHECK(std::get<PointEntity>(run.drawing.find(run.ids[1])->shape).position == Vec3(2, 1, 0));
+    }
+    SECTION("only locked ones: MIRROR has nothing to do")
+    {
+        run.start(CommandName::Mirror);
+        CHECK(run.said(MessageId::NothingSelected).has_value());
+        CHECK_FALSE(run.session.isActive());
+        CHECK(run.edits.empty());
+    }
+}
+
+TEST_CASE("Esc and Enter before the value change nothing", "[geom][modify_commands]")
+{
+    Run run;
+    const std::vector<Entity> before = run.originals();
+    run.start(CommandName::Scale);
+    run.point({0.0, 0.0, 0.0});
+    run.text("c");
+    SECTION("Esc")
+    {
+        run.session.cancel();
+        run.drain();
+    }
+    SECTION("Enter")
+    {
+        run.text("");
+    }
+    CHECK_FALSE(run.session.isActive());
+    CHECK(run.edits.empty());
+    requireInPlace(run, before);
+}

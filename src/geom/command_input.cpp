@@ -20,9 +20,9 @@ struct CommandEntry
     std::array<std::string_view, 2> aliases;
 };
 
-// REQ-005-05 and REQ-016-07 to 12, 24, in completion order: those of 005
+// REQ-005-05, REQ-016-07 to 12, 24 and REQ-017-06 to 08, in completion order: those of 005
 // first, so that Tab still completes "RE" to REDO and "E" to ERASE.
-constexpr std::array<CommandEntry, 15> kCommands = {{
+constexpr std::array<CommandEntry, 18> kCommands = {{
     {.name = CommandName::Point, .text = "POINT", .aliases = {"PO", ""}},
     {.name = CommandName::Line, .text = "LINE", .aliases = {"L", ""}},
     {.name = CommandName::Pline, .text = "PLINE", .aliases = {"PL", ""}},
@@ -38,6 +38,9 @@ constexpr std::array<CommandEntry, 15> kCommands = {{
     {.name = CommandName::Rectang, .text = "RECTANG", .aliases = {"REC", ""}},
     {.name = CommandName::Polygon, .text = "POLYGON", .aliases = {"POL", ""}},
     {.name = CommandName::Layer, .text = "LAYER", .aliases = {"LA", ""}},
+    {.name = CommandName::Rotate, .text = "ROTATE", .aliases = {"RO", ""}},
+    {.name = CommandName::Mirror, .text = "MIRROR", .aliases = {"MI", ""}},
+    {.name = CommandName::Scale, .text = "SCALE", .aliases = {"SC", ""}},
 }};
 
 std::string_view trim(std::string_view text)

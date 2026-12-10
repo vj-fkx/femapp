@@ -13,6 +13,7 @@
 #include <optional>
 #include <span>
 #include <string_view>
+#include <vector>
 
 namespace fem::geom::detail {
 
@@ -88,6 +89,16 @@ public:
 // The drawing commands of feature 016 (draw_commands.cpp): CIRCLE, ARC,
 // ELLIPSE, RECTANG, POLYGON, SPLINE.
 [[nodiscard]] std::unique_ptr<DraftCommand> makeDrawCommand(CommandName name);
+
+// ROTATE, MIRROR and SCALE (modify_commands.cpp; REQ-017-06 to 08).
+[[nodiscard]] std::unique_ptr<DraftCommand> makeModifyCommand(CommandName name);
+
+// REQ-016-25, REQ-017-01: takes out of `selection` the entities that are
+// gone or on locked or hidden layers, with LockedSkipped for those; false
+// (with NothingSelected) when none is left.
+[[nodiscard]] bool keepEditable(std::vector<EntityId>& selection, Context& context);
+// The entities of `ids` still in the drawing, in that order.
+[[nodiscard]] std::vector<Entity> entitiesOf(const Drawing& drawing, std::span<const EntityId> ids);
 
 // REQ-016-22: an entity made by a command, with a fresh id, on the current
 // layer and with the color of the layer.

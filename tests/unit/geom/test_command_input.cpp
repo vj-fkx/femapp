@@ -123,6 +123,24 @@ TEST_CASE("command names, aliases and completion", "[geom][input]")
     CHECK_FALSE(fem::geom::completeCommand("x").has_value());
 }
 
+// REQ-017-06 to 08, 40: the names and aliases of ROTATE, MIRROR and SCALE.
+TEST_CASE("the names of the transform commands", "[geom][input]")
+{
+    CHECK(fem::geom::findCommand("rotate") == CommandName::Rotate);
+    CHECK(fem::geom::findCommand("RO") == CommandName::Rotate);
+    CHECK(fem::geom::findCommand("Mirror") == CommandName::Mirror);
+    CHECK(fem::geom::findCommand("mi") == CommandName::Mirror);
+    CHECK(fem::geom::findCommand("SCALE") == CommandName::Scale);
+    CHECK(fem::geom::findCommand("sc") == CommandName::Scale);
+    CHECK(fem::geom::commandText(CommandName::Mirror) == "MIRROR");
+    CHECK(fem::geom::completeCommand("ro") == std::optional<std::string_view>("ROTATE"));
+    CHECK(fem::geom::completeCommand("mi") == std::optional<std::string_view>("MIRROR"));
+    CHECK(fem::geom::completeCommand("sc") == std::optional<std::string_view>("SCALE"));
+    // Those of 005 and 016 still come first.
+    CHECK(fem::geom::completeCommand("m") == std::optional<std::string_view>("MOVE"));
+    CHECK(fem::geom::completeCommand("s") == std::optional<std::string_view>("SPLINE"));
+}
+
 // Feature 016, T22 (REQ-016-07 to 12, 24): the new names, their aliases
 // and the Tab completion.
 TEST_CASE("the commands of feature 016 by name, alias and Tab", "[geom][input]")

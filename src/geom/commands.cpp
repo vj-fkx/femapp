@@ -39,6 +39,35 @@ Entity newEntity(Context& context, EntityShape shape)
             .color = std::nullopt};
 }
 
+bool keepEditable(std::vector<EntityId>& selection, Context& context)
+{
+    const Drawing& drawing = context.drawing();
+    const auto skipped = std::erase_if(selection, [&](EntityId id) {
+        const Entity* entity = drawing.find(id);
+        return entity == nullptr || !drawing.editable(*entity);
+    });
+    if (skipped > 0) {
+        context.message(MessageId::LockedSkipped, static_cast<int>(skipped));
+    }
+    if (selection.empty()) {
+        context.message(MessageId::NothingSelected);
+        return false;
+    }
+    return true;
+}
+
+std::vector<Entity> entitiesOf(const Drawing& drawing, std::span<const EntityId> ids)
+{
+    std::vector<Entity> entities;
+    entities.reserve(ids.size());
+    for (const EntityId id : ids) {
+        if (const Entity* entity = drawing.find(id)) {
+            entities.push_back(*entity);
+        }
+    }
+    return entities;
+}
+
 Outcome DraftCommand::feedNumber(double /*value*/, Context& context)
 {
     context.message(MessageId::InvalidInput);

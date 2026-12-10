@@ -68,6 +68,18 @@ enum class PromptId : std::uint8_t {
     ArcSegmentEnd,
     ArcSegmentSecond,
     ArcSegmentThird,
+    // ROTATE and SCALE (REQ-017-06, 08); they start with SelectObjects and
+    // BasePoint, and the second point of a reference is SecondPoint
+    RotationAngle,
+    ReferenceAngle,
+    NewAngle,
+    ScaleFactor,
+    ReferenceLength,
+    NewLength,
+    // MIRROR (REQ-017-07)
+    MirrorFirst,
+    MirrorSecond,
+    EraseSource,
 };
 
 // Options of a prompt, typed by their letter (REQ-005-16, 17).
@@ -93,6 +105,10 @@ enum class OptionId : std::uint8_t {
     Degree,          // D (SPLINE)
     Line,            // L (PLINE in arc mode)
     SecondPoint,     // S (PLINE in arc mode)
+    Reference,       // R (ROTATE, SCALE)
+    Copy,            // C (ROTATE, SCALE)
+    Yes,             // Y (MIRROR)
+    No,              // N (MIRROR)
 };
 
 // Messages for the history (REQ-005-08 and the results of the commands).
@@ -126,6 +142,10 @@ enum class MessageId : std::uint8_t {
     // REQ-016-25: `count` entities on locked or hidden layers left out of
     // an edit.
     LockedSkipped,
+    // REQ-017-06 to 08: `count` entities rotated, scaled or mirrored.
+    EntitiesRotated,
+    EntitiesScaled,
+    EntitiesMirrored,
 };
 
 struct Prompt

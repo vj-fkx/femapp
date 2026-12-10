@@ -42,6 +42,7 @@ femapp_add_module(geom
         grips.cpp
         kernel_check.cpp
         layers.cpp
+        modify_commands.cpp
         nurbs_curve.cpp
         offset.cpp
         plane_frame.cpp

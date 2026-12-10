@@ -274,16 +274,7 @@ private:
     {
         // REQ-016-25: the entities on locked or hidden layers stay as they
         // are.
-        const Drawing& drawing = context.drawing();
-        const auto skipped = std::erase_if(m_selection, [&](EntityId id) {
-            const Entity* entity = drawing.find(id);
-            return entity == nullptr || !drawing.editable(*entity);
-        });
-        if (skipped > 0) {
-            context.message(MessageId::LockedSkipped, static_cast<int>(skipped));
-        }
-        if (m_selection.empty()) {
-            context.message(MessageId::NothingSelected);
+        if (!keepEditable(m_selection, context)) {
             return Outcome::Finished;
         }
         if (m_name == CommandName::Erase) {
@@ -298,14 +289,7 @@ private:
 
     [[nodiscard]] std::vector<Entity> selected(const Drawing& drawing) const
     {
-        std::vector<Entity> entities;
-        entities.reserve(m_selection.size());
-        for (const EntityId id : m_selection) {
-            if (const Entity* entity = drawing.find(id)) {
-                entities.push_back(*entity);
-            }
-        }
-        return entities;
+        return entitiesOf(drawing, m_selection);
     }
 
     CommandName m_name;
@@ -337,6 +321,10 @@ std::unique_ptr<DraftCommand> makeCommand(CommandName name)
     case CommandName::Polygon:
     case CommandName::Spline:
         return makeDrawCommand(name);
+    case CommandName::Rotate:
+    case CommandName::Mirror:
+    case CommandName::Scale:
+        return makeModifyCommand(name);
     case CommandName::Undo:
     case CommandName::Redo:
     case CommandName::Layer:

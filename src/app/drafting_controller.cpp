@@ -779,6 +779,33 @@ QString DraftingController::promptIdText(geom::PromptId id)
     case geom::PromptId::ArcSegmentThird:
         text = tr("Specify the end point of the arc");
         break;
+    case geom::PromptId::RotationAngle:
+        text = tr("Specify the rotation angle");
+        break;
+    case geom::PromptId::ReferenceAngle:
+        text = tr("Specify the reference angle");
+        break;
+    case geom::PromptId::NewAngle:
+        text = tr("Specify the new angle");
+        break;
+    case geom::PromptId::ScaleFactor:
+        text = tr("Specify the scale factor");
+        break;
+    case geom::PromptId::ReferenceLength:
+        text = tr("Specify the reference length");
+        break;
+    case geom::PromptId::NewLength:
+        text = tr("Specify the new length");
+        break;
+    case geom::PromptId::MirrorFirst:
+        text = tr("Specify the first point of the mirror line");
+        break;
+    case geom::PromptId::MirrorSecond:
+        text = tr("Specify the second point of the mirror line");
+        break;
+    case geom::PromptId::EraseSource:
+        text = tr("Erase the source objects? <No>");
+        break;
     }
     return text;
 }
@@ -838,6 +865,12 @@ QString DraftingController::messageText(const geom::Message& message)
         return tr("The number of sides must be 3 to 1024.");
     case geom::MessageId::BadAngle:
         return tr("The angle makes no arc.");
+    case geom::MessageId::EntitiesRotated:
+        return tr("%n object(s) rotated.", nullptr, message.count);
+    case geom::MessageId::EntitiesScaled:
+        return tr("%n object(s) scaled.", nullptr, message.count);
+    case geom::MessageId::EntitiesMirrored:
+        return tr("%n object(s) mirrored.", nullptr, message.count);
     }
     return {};
 }
@@ -887,6 +920,14 @@ QString DraftingController::optionText(geom::OptionId option)
         return tr("Line (L)");
     case geom::OptionId::SecondPoint:
         return tr("Second pt (S)");
+    case geom::OptionId::Reference:
+        return tr("Reference (R)");
+    case geom::OptionId::Copy:
+        return tr("Copy (C)");
+    case geom::OptionId::Yes:
+        return tr("Yes (Y)");
+    case geom::OptionId::No:
+        return tr("No (N)");
     }
     return {};
 }

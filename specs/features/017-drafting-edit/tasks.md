@@ -566,7 +566,7 @@ pré-visualização e os testes de sequência em
 de desfazer com os IDs restaurados, as camadas bloqueadas de fora
 (`LockedSkipped`), a camada das entidades novas e a linhagem.
 
-- [ ] **T18** ROTATE, SCALE e MIRROR (design §5.1):
+- [x] **T18** ROTATE, SCALE e MIRROR (design §5.1):
   - Reference e Copy; o número ou o ponto nos pedidos de ângulo, fator e
     comprimento;
   - o MIRROR com Yes no lugar (os mesmos IDs) e com No como cópias.
@@ -575,6 +575,34 @@ de desfazer com os IDs restaurados, as camadas bloqueadas de fora
   `command_input.cpp`, `tests/unit/geom/test_modify_commands.cpp`,
   `tests/unit/geom/test_command_input.cpp`.
   Cobre: 01, 02, 03, 04, 05, 06, 07, 08, 40.
+
+  Feito em 2026-12-09:
+  - `CommandName` ganhou Rotate, Mirror e Scale (RO, MI, SC, depois dos de
+    005 e 016 na ordem do Tab); os pedidos, as opções (Reference, Copy,
+    Yes, No) e as mensagens (`EntitiesRotated`, `EntitiesScaled`,
+    `EntitiesMirrored`) entraram nos enums;
+  - os três comandos são uma máquina de estados em `modify_commands.cpp`;
+    o filtro das camadas bloqueadas e a busca das entidades do MOVE viraram
+    `detail::keepEditable` e `detail::entitiesOf`, usados pelos dois;
+  - decisões além do design:
+    - o segundo ponto da referência usa o pedido `SecondPoint` de hoje;
+    - no SCALE, um ponto dá a distância 3D ao ponto base (e os dois pontos
+      da referência a distância 3D entre eles), porque a escala é
+      uniforme nas três direções; no ROTATE, o ângulo polar no plano XY;
+    - o fator, o comprimento de referência ou o novo comprimento ≤ tol dão
+      `ZeroLength` e o pedido fica; o MIRROR com a linha sem comprimento
+      em XY também;
+    - Enter antes do valor encerra sem mudar nada; no EraseSource, Enter é
+      No;
+  - `drafting_controller.cpp` ganhou os textos (`tr()`) dos pedidos, das
+    opções e das mensagens novos, para o `switch` cobrir os enums; o menu
+    Modify fica para a T27 da Fase 5;
+  - testes: as sequências de cada comando com pedidos e tipos de entrada,
+    a pré-visualização, o número e o ponto, Reference por número e por dois
+    pontos, Copy (as cópias novas na camada e com a cor das originais, sem
+    linhagem), Yes e No (e Enter), as recusas mantendo o pedido, Esc e
+    Enter sem mudança, as camadas bloqueadas, e um passo de desfazer com os
+    IDs de volta; os nomes e os atalhos em `test_command_input.cpp`.
 - [ ] **T19** OFFSET (design §5.3): a distância repetida (`EditDefaults`),
   Through, Erase (a primeira peça com o ID, as outras com Piece), o pick e
   o lado, a pré-visualização com o cursor como lado, as recusas mantendo o
