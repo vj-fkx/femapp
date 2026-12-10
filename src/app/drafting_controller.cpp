@@ -854,6 +854,36 @@ QString DraftingController::promptIdText(geom::PromptId id)
     case geom::PromptId::ChamferAngle:
         text = tr("Specify the chamfer angle from the first object (Enter to keep it)");
         break;
+    case geom::PromptId::Columns:
+        text = tr("Enter the number of columns (Enter to keep it)");
+        break;
+    case geom::PromptId::ColumnSpacing:
+        text = tr("Specify the distance between columns, or the first corner of a cell");
+        break;
+    case geom::PromptId::Rows:
+        text = tr("Enter the number of rows (Enter to keep it)");
+        break;
+    case geom::PromptId::RowSpacing:
+        text = tr("Specify the distance between rows (Enter to keep it)");
+        break;
+    case geom::PromptId::Levels:
+        text = tr("Enter the number of levels (Enter to keep it)");
+        break;
+    case geom::PromptId::LevelSpacing:
+        text = tr("Specify the distance between levels (Enter to keep it)");
+        break;
+    case geom::PromptId::ArrayCenter:
+        text = tr("Specify the center of the array");
+        break;
+    case geom::PromptId::Items:
+        text = tr("Enter the number of items (Enter to keep it)");
+        break;
+    case geom::PromptId::FillAngle:
+        text = tr("Specify the angle to fill, + counterclockwise, - clockwise (Enter to keep it)");
+        break;
+    case geom::PromptId::RotateItems:
+        text = tr("Rotate the items as they are copied?");
+        break;
     }
     return text;
 }
@@ -957,6 +987,10 @@ QString DraftingController::messageText(const geom::Message& message)
         return tr("%n corner(s) chamfered.", nullptr, message.count);
     case geom::MessageId::CornersTooShort:
         return tr("%n corner(s) too short.", nullptr, message.count);
+    case geom::MessageId::ArrayCreated:
+        return tr("%n copy(ies) made.", nullptr, message.count);
+    case geom::MessageId::TooManyCopies:
+        return tr("The array would make more than 1 000 000 objects.");
     }
     return {};
 }

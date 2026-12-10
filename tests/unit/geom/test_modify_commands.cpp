@@ -1217,3 +1217,177 @@ TEST_CASE("CHAMFER with Polyline", "[geom][modify_commands]")
     CHECK(done.vertices.size() == 8);
     CHECK(arcPieces(done) == 0);
 }
+
+// Feature 017, T22 (design §4.3, §5.6; REQ-017-02, 03, 24, 25): ARRAYRECT and
+// ARRAYPOLAR through the session: the values typed and kept by Enter, the
+// cell by two points, the preview limited to 2 000 ghosts, TooManyCopies,
+// the copies on the layer of their original and without lineage.
+
+namespace {
+
+bool hasPointAt(const Run& run, const Vec3& p)
+{
+    return std::ranges::any_of(run.drawing.entities(), [&](const Entity& e) {
+        const auto* point = std::get_if<PointEntity>(&e.shape);
+        return point != nullptr && close(point->position, p);
+    });
+}
+
+bool hasLineFrom(const Run& run, const Vec3& p)
+{
+    return std::ranges::any_of(run.drawing.entities(), [&](const Entity& e) {
+        const auto* line = std::get_if<LineEntity>(&e.shape);
+        return line != nullptr && close(line->start, p);
+    });
+}
+
+} // namespace
+
+TEST_CASE("ARRAYRECT by typed counts and spacings", "[geom][modify_commands]")
+{
+    Run run;
+    run.start(CommandName::ArrayRect);
+    CHECK(run.prompt() == PromptId::Columns);
+    CHECK(run.session.inputKind() == InputKind::Number);
+    // The preview with the values of the session: 4 x 3 x 1, less the
+    // original, for each of the 3 entities.
+    CHECK(run.session.preview(std::nullopt).ghosts.size() == 33);
+    run.text("0");
+    run.text("2.5");
+    CHECK(run.said(MessageId::InvalidInput).has_value());
+    CHECK(run.prompt() == PromptId::Columns);
+    run.text("3");
+    CHECK(run.prompt() == PromptId::ColumnSpacing);
+    run.text("2");
+    CHECK(run.prompt() == PromptId::Rows);
+    run.text("2");
+    CHECK(run.prompt() == PromptId::RowSpacing);
+    run.text("0");
+    CHECK(run.said(MessageId::ZeroLength).has_value());
+    run.text("-1");
+    CHECK(run.prompt() == PromptId::Levels);
+    run.text("2");
+    CHECK(run.prompt() == PromptId::LevelSpacing);
+    run.text("0.5");
+    CHECK_FALSE(run.session.isActive());
+    CHECK(run.countOf(MessageId::ArrayCreated) == 33);
+    CHECK(run.drawing.entities().size() == 36);
+    CHECK(hasPointAt(run, {6.0, 0.0, 0.5}));
+    CHECK(hasLineFrom(run, {5.0, -1.0, 0.0}));
+    REQUIRE(run.edits.size() == 1);
+    CHECK(run.edits.front().derived.empty());
+    CHECK(run.edits.front().removed.empty());
+    for (const Entity& copy : run.edits.front().added) {
+        CHECK(copy.layer == run.walls);
+        CHECK(copy.color == kRed);
+    }
+    const fem::geom::EditDefaults& d = run.session.editDefaults();
+    CHECK(d.arrayColumns == 3);
+    CHECK(d.arrayRows == 2);
+    CHECK(d.arrayLevels == 2);
+    CHECK(d.arrayRowSpacing == -1.0);
+    CHECK(d.arrayLevelSpacing == 0.5);
+
+    SECTION("Enter keeps the values; one level asks no level spacing")
+    {
+        run.start(CommandName::ArrayRect);
+        run.text("");
+        run.text("");
+        run.text("");
+        run.text("");
+        CHECK(run.prompt() == PromptId::Levels);
+        run.text("1");
+        CHECK_FALSE(run.session.isActive());
+        CHECK(run.edits.size() == 2);
+        CHECK(run.edits.back().added.size() == 15);
+    }
+}
+
+TEST_CASE("ARRAYRECT by a cell, the preview limit and TooManyCopies", "[geom][modify_commands]")
+{
+    Run run;
+    run.start(CommandName::ArrayRect);
+    run.text("2");
+    CHECK(run.session.wantsPoint());
+    run.point({0.0, 0.0, 0.0});
+    CHECK(run.prompt() == PromptId::OtherCorner);
+    CHECK(run.session.referencePoint() == Vec3::Zero());
+    run.point({3.0, 0.0, 0.0});
+    CHECK(run.said(MessageId::ZeroLength).has_value());
+
+    SECTION("the cell gives both spacings, and no row spacing is asked")
+    {
+        run.point({3.0, 4.0, 0.0});
+        CHECK(run.prompt() == PromptId::Rows);
+        run.text("2");
+        CHECK(run.prompt() == PromptId::Levels);
+        run.text("");
+        CHECK(run.countOf(MessageId::ArrayCreated) == 9);
+        CHECK(hasPointAt(run, {5.0, 5.0, 0.0}));
+    }
+    SECTION("at most 2 000 ghosts, and more than 1 000 000 copies refused")
+    {
+        run.point({1.0, 1.0, 0.0});
+        run.text("1000");
+        CHECK(run.prompt() == PromptId::Levels);
+        CHECK(run.session.preview(std::nullopt).ghosts.size() == 2000);
+        // 2 x 1000 x 200 places of 3 entities: too many.
+        run.text("200");
+        CHECK(run.said(MessageId::TooManyCopies).has_value());
+        CHECK(run.prompt() == PromptId::Levels);
+        CHECK(run.drawing.entities().size() == 3);
+    }
+}
+
+TEST_CASE("ARRAYPOLAR with and without Rotate", "[geom][modify_commands]")
+{
+    Run run;
+    run.start(CommandName::ArrayPolar);
+    CHECK(run.prompt() == PromptId::ArrayCenter);
+    run.point({0.0, 0.0, 0.0});
+    CHECK(run.prompt() == PromptId::Items);
+    run.text("1");
+    CHECK(run.said(MessageId::InvalidInput).has_value());
+    run.text("4");
+    CHECK(run.prompt() == PromptId::FillAngle);
+    CHECK(run.session.inputKind() == InputKind::Angle);
+    run.text("0");
+    CHECK(run.said(MessageId::BadAngle).has_value());
+    run.text("400");
+    CHECK(run.prompt() == PromptId::FillAngle);
+    run.text("-90");
+    CHECK(run.prompt() == PromptId::RotateItems);
+    CHECK(run.session.prompt().options == std::vector{OptionId::Yes, OptionId::No});
+    CHECK(run.session.preview(std::nullopt).ghosts.size() == 9);
+
+    SECTION("Rotate: the line start (1,0,0) turns by -90 to (0,-1,0)")
+    {
+        run.text("y");
+        CHECK(run.countOf(MessageId::ArrayCreated) == 9);
+        CHECK(hasLineFrom(run, {0.0, -1.0, 0.0}));
+        CHECK(run.session.editDefaults().polarItems == 4);
+        CHECK(std::abs(run.session.editDefaults().polarFillAngleDeg + 90.0) <= 1e-12);
+    }
+    SECTION("No: the copies move as the center of the box (2,1,1) turns")
+    {
+        run.text("N");
+        // (2,1,1) goes to (1,-2,1): the line start moves by (-1,-3,0).
+        CHECK(hasLineFrom(run, {0.0, -3.0, 0.0}));
+        CHECK_FALSE(run.session.editDefaults().polarRotateItems);
+    }
+    SECTION("the defaults: 6 items over a whole turn, rotated; a point as the angle")
+    {
+        Run other;
+        other.start(CommandName::ArrayPolar);
+        other.point({0.0, 0.0, 0.0});
+        other.text("");
+        CHECK(other.session.wantsPoint());
+        other.point({0.0, 5.0, 0.0});
+        CHECK(std::abs(other.session.editDefaults().polarFillAngleDeg - 360.0) <= 1e-12);
+        other.text("");
+        CHECK(other.countOf(MessageId::ArrayCreated) == 15);
+        CHECK(std::abs(other.session.editDefaults().polarFillAngleDeg - 90.0) <= 1e-9);
+        // 90 degrees over 6 items, 18 apart: the last at 90.
+        CHECK(hasLineFrom(other, {0.0, 1.0, 0.0}));
+    }
+}

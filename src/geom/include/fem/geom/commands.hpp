@@ -100,6 +100,19 @@ enum class PromptId : std::uint8_t {
     ChamferSecond,
     ChamferLength,
     ChamferAngle,
+    // ARRAYRECT (REQ-017-24); a point at ColumnSpacing starts the cell, whose
+    // other corner is OtherCorner
+    Columns,
+    ColumnSpacing,
+    Rows,
+    RowSpacing,
+    Levels,
+    LevelSpacing,
+    // ARRAYPOLAR (REQ-017-25)
+    ArrayCenter,
+    Items,
+    FillAngle,
+    RotateItems,
 };
 
 // Options of a prompt, typed by their letter (REQ-005-16, 17).
@@ -198,6 +211,10 @@ enum class MessageId : std::uint8_t {
     CornersFilleted,
     CornersChamfered,
     CornersTooShort,
+    // REQ-017-24, 25: `count` copies made; an array of more than 1 000 000
+    // new entities refused.
+    ArrayCreated,
+    TooManyCopies,
 };
 
 struct Prompt

@@ -710,13 +710,42 @@ de desfazer com os IDs restaurados, as camadas bloqueadas de fora
     o arco recusado e a Polyline; o RECTANG com raio 1, com metade do lado,
     recusado quando não cabe e com chanfro; os nomes em
     `test_command_input.cpp`.
-- [ ] **T22** ARRAYRECT e ARRAYPOLAR (design §5.6): os pedidos com os
+- [x] **T22** ARRAYRECT e ARRAYPOLAR (design §5.6): os pedidos com os
   valores repetidos, a célula por dois pontos, os padrões, a
   pré-visualização limitada a 2 000 entidades, `TooManyCopies`, as cópias
   na camada da original e sem linhagem.
 
   Arquivos: `src/geom/modify_commands.cpp`, `tests/unit/geom/test_modify_commands.cpp`.
   Cobre: 02, 03, 24, 25.
+
+  Feito em 2026-12-10:
+  - o `ArrayCommand` em `modify_commands.cpp`: ARRAYRECT (AR) pede
+    Columns, ColumnSpacing, Rows, RowSpacing, Levels e LevelSpacing;
+    ARRAYPOLAR (AP) pede ArrayCenter, Items, FillAngle (graus; um ponto dá
+    o ângulo polar a partir do centro) e RotateItems (Yes, No); Enter
+    mantém o valor do `EditDefaults`, que recebe os valores da matriz
+    feita;
+  - a célula: um ponto no ColumnSpacing é o primeiro canto, e o outro
+    (pedido `OtherCorner`, o do RECTANG) dá dx e dy; então RowSpacing não é
+    pedido; uma célula sem largura ou altura dá `ZeroLength`;
+  - acréscimos ao design (§4.3): os pedidos e as mensagens `ArrayCreated`
+    (o número de cópias) e `TooManyCopies` que a tabela nomeava entram nos
+    enums;
+  - escolhas além do design: as contagens são inteiros ≥ 1 (Items ≥ 2,
+    como no AutoCAD), senão `InvalidInput`; espaçamento nulo dá
+    `ZeroLength` (cópias umas sobre as outras), negativo vale; um ângulo
+    nulo ou de mais de 360° dá `BadAngle`; LevelSpacing só é pedido com
+    mais de um nível; o limite de 1 000 000 é verificado a cada contagem
+    com as já dadas, e a recusa pede a mesma contagem de novo; a
+    pré-visualização mostra a matriz com os valores atuais desde o
+    primeiro pedido (com o cursor na célula e no ângulo); a seleção passa
+    por `keepEditable`, como nos outros comandos de edição;
+  - testes: a retangular 3 × 2 × 2 com espaçamento negativo (as posições,
+    a camada e a cor das cópias, sem linhagem, um passo de desfazer, os
+    valores lembrados), Enter com um nível, a célula por dois pontos, o
+    limite de 2 000 fantasmas, `TooManyCopies`; a polar de −90° com quatro
+    itens com e sem Rotate (o centro da caixa da seleção), os padrões e o
+    ângulo por um ponto, e as recusas; os nomes em `test_command_input.cpp`.
 - [ ] **T23** EXPLODE e JOIN (design §5.6): as polilinhas explodidas com a
   primeira peça no ID e Piece nas outras; o JOIN com o ID da primeira
   escolhida, Joined, e as mensagens das que ficaram de fora.
