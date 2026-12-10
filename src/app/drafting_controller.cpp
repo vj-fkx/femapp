@@ -52,6 +52,8 @@ DraftingController::DraftingController(render::Viewport* viewport, CommandLineWi
             &DraftingController::pointRequested);
     connect(m_viewport, &render::Viewport::drawingSelectionChanged, this,
             &DraftingController::drawingSelectionChanged);
+    connect(m_viewport, &render::Viewport::entityPicked, this, &DraftingController::entityPicked);
+    connect(m_viewport, &render::Viewport::gripClicked, this, &DraftingController::gripClicked);
     connect(m_commandLine, &CommandLineWidget::textEntered, this, &DraftingController::enterText);
     connect(m_commandLine, &CommandLineWidget::escapePressed, this, &DraftingController::escape);
     connect(m_commandLine, &CommandLineWidget::deletePressed, this,
@@ -548,8 +550,34 @@ void DraftingController::cursorMoved(render::Vec2 pixel)
     updateDynamic();
 }
 
+void DraftingController::entityPicked(geom::EntityId entity, const geom::Ray& ray)
+{
+    if (m_session.inputKind() == geom::InputKind::Pick) {
+        m_session.feedPick(entity, ray);
+        sync();
+    }
+}
+
+void DraftingController::gripClicked(const geom::Vec3& grip)
+{
+    if (m_session.isActive() || m_meshPrompt || !m_viewport) {
+        return;
+    }
+    m_session.startGrip(m_viewport->drawingSelection(), grip);
+    if (m_session.gripActive()) {
+        m_hotGrip = grip;
+    }
+    sync();
+}
+
 void DraftingController::pointRequested(render::Vec2 pixel)
 {
+    // REQ-017-14, 15: the fence takes the ray of the click.
+    if (m_session.inputKind() == geom::InputKind::Ray && m_viewport) {
+        m_session.feedRay(m_viewport->rayAt(pixel));
+        sync();
+        return;
+    }
     cursorMoved(pixel);
     if (m_cursor && m_session.wantsPoint()) {
         m_session.feedPoint(m_cursor->point);
@@ -589,12 +617,21 @@ void DraftingController::sync()
             m_shownRevision = m_drawing->revision();
             m_viewport->drawingChanged();
         }
-        // After a command the selection is dropped, as in AutoCAD.
-        if (finished && !m_session.isActive()) {
+        // After a command the selection is dropped, as in AutoCAD; after
+        // the edit of a grip it stays, with its grips (REQ-017-33).
+        const bool wasGrip = m_hotGrip.has_value();
+        if (!m_session.gripActive()) {
+            m_hotGrip.reset();
+        }
+        if (finished && !m_session.isActive() && !wasGrip) {
             m_viewport->clearDrawingSelection();
         }
-        m_viewport->setMouseMode(m_session.wantsPoint() ? render::MouseMode::PickPoint
-                                                        : render::MouseMode::Select);
+        m_viewport->setHotGrip(m_hotGrip);
+        const geom::InputKind kind = m_session.inputKind();
+        m_viewport->setMouseMode(kind == geom::InputKind::Pick ? render::MouseMode::PickEntity
+                                 : m_session.wantsPoint() || kind == geom::InputKind::Ray
+                                     ? render::MouseMode::PickPoint
+                                     : render::MouseMode::Select);
         m_viewport->setCommandSelection(m_session.wantsSelection());
         if (!m_session.wantsPoint()) {
             m_viewport->setSnapMarker(std::nullopt);

@@ -296,6 +296,58 @@
         <translation>&amp;Apagar</translation>
     </message>
     <message>
+        <source>&amp;Rotate</source>
+        <translation>&amp;Girar</translation>
+    </message>
+    <message>
+        <source>M&amp;irror</source>
+        <translation>&amp;Espelhar</translation>
+    </message>
+    <message>
+        <source>&amp;Scale</source>
+        <translation>Es&amp;calar</translation>
+    </message>
+    <message>
+        <source>&amp;Offset</source>
+        <translation>&amp;Deslocar</translation>
+    </message>
+    <message>
+        <source>&amp;Trim</source>
+        <translation>&amp;Aparar</translation>
+    </message>
+    <message>
+        <source>E&amp;xtend</source>
+        <translation>Este&amp;nder</translation>
+    </message>
+    <message>
+        <source>&amp;Fillet</source>
+        <translation>Con&amp;cordar</translation>
+    </message>
+    <message>
+        <source>C&amp;hamfer</source>
+        <translation>C&amp;hanfrar</translation>
+    </message>
+    <message>
+        <source>&amp;Array</source>
+        <translation>&amp;Matriz</translation>
+    </message>
+    <message>
+        <source>&amp;Rectangular</source>
+        <translation>&amp;Retangular</translation>
+    </message>
+    <message>
+        <source>&amp;Polar</source>
+        <translation>&amp;Polar</translation>
+    </message>
+    <message>
+        <source>Ex&amp;plode</source>
+        <translation>Ex&amp;plodir</translation>
+    </message>
+    <message>
+        <source>&amp;Join</source>
+        <translation>&amp;Unir</translation>
+    </message>
+    <message>
         <source>&amp;Tools</source>
         <translation>&amp;Ferramentas</translation>
     </message>

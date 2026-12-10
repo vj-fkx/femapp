@@ -43,7 +43,9 @@
 
 #include <cstddef>
 #include <memory>
+#include <utility>
 #include <variant>
+#include <vector>
 
 namespace {
 
@@ -155,18 +157,18 @@ TEST_CASE("every prompt, message and option has a text", "[app][drafting][text]"
     ensureApplication();
     // The last enumerators; -Wswitch (in CI) catches a case left out of the
     // texts, this the empty ones.
-    const auto lastPrompt = static_cast<int>(geom::PromptId::ArcSegmentThird);
+    const auto lastPrompt = static_cast<int>(geom::PromptId::GripMirror);
     for (int id = 0; id <= lastPrompt; ++id) {
         INFO("prompt " << id);
         CHECK_FALSE(DraftingController::promptIdText(static_cast<geom::PromptId>(id)).isEmpty());
     }
-    const auto lastMessage = static_cast<int>(geom::MessageId::LockedSkipped);
+    const auto lastMessage = static_cast<int>(geom::MessageId::JoinLeftOut);
     for (int id = 0; id <= lastMessage; ++id) {
         INFO("message " << id);
         const geom::Message message{.id = static_cast<geom::MessageId>(id), .count = 2};
         CHECK_FALSE(DraftingController::messageText(message).isEmpty());
     }
-    const auto lastOption = static_cast<int>(geom::OptionId::SecondPoint);
+    const auto lastOption = static_cast<int>(geom::OptionId::Exit);
     QSet<QString> options;
     for (int id = 0; id <= lastOption; ++id) {
         INFO("option " << id);
@@ -476,4 +478,94 @@ TEST_CASE("the entities selected show their fields, and a color picked is undone
     // The line itself is still there to undo.
     d.controller->undo();
     CHECK(d.controller->drawing().entities().empty());
+}
+
+// Feature 017, T27 (REQ-017-14, 33, 40): the Modify menu starts each new
+// command; a click on an entity goes to a command that asks for one; a
+// click on a grip of the selection starts its edit, which keeps the
+// selection and is one undo step.
+TEST_CASE("the Modify menu has the edit commands", "[app][drafting][window][modify]")
+{
+    const Drafting d;
+    const QStringList texts = textsOf(*menuOf(*d.window, QStringLiteral("&Modify")));
+    CHECK(texts == QStringList{QStringLiteral("&Move"), QStringLiteral("&Copy"),
+                               QStringLiteral("&Erase"), QStringLiteral("&Rotate"),
+                               QStringLiteral("M&irror"), QStringLiteral("&Scale"),
+                               QStringLiteral("&Offset"), QStringLiteral("&Trim"),
+                               QStringLiteral("E&xtend"), QStringLiteral("&Fillet"),
+                               QStringLiteral("C&hamfer"), QStringLiteral("&Array"),
+                               QStringLiteral("Ex&plode"), QStringLiteral("&Join")});
+    CHECK(textsOf(*menuOf(*d.window, QStringLiteral("&Array"))) ==
+          QStringList{QStringLiteral("&Rectangular"), QStringLiteral("&Polar")});
+    const std::vector<std::pair<QString, geom::CommandName>> actions{
+        {QStringLiteral("&Rotate"), geom::CommandName::Rotate},
+        {QStringLiteral("M&irror"), geom::CommandName::Mirror},
+        {QStringLiteral("&Scale"), geom::CommandName::Scale},
+        {QStringLiteral("&Offset"), geom::CommandName::Offset},
+        {QStringLiteral("&Trim"), geom::CommandName::Trim},
+        {QStringLiteral("E&xtend"), geom::CommandName::Extend},
+        {QStringLiteral("&Fillet"), geom::CommandName::Fillet},
+        {QStringLiteral("C&hamfer"), geom::CommandName::Chamfer},
+        {QStringLiteral("&Rectangular"), geom::CommandName::ArrayRect},
+        {QStringLiteral("&Polar"), geom::CommandName::ArrayPolar},
+        {QStringLiteral("Ex&plode"), geom::CommandName::Explode},
+        {QStringLiteral("&Join"), geom::CommandName::Join}};
+    for (const auto& [text, name] : actions) {
+        INFO(text.toStdString());
+        actionOf(*d.window, text)->trigger();
+        CHECK(d.controller->isCommandActive());
+        d.controller->escape();
+        CHECK_FALSE(d.controller->isCommandActive());
+    }
+}
+
+TEST_CASE("a click on an entity goes to TRIM", "[app][drafting][window][modify]")
+{
+    const Drafting d;
+    for (const char* line : {"line", "0,0", "10,0", "", "line", "4,-2", "4,2", ""}) {
+        d.controller->enterText(QString::fromLatin1(line));
+    }
+    REQUIRE(d.controller->drawing().entities().size() == 2);
+    const geom::EntityId h = d.controller->drawing().entities().front().id;
+    d.controller->enterText(QStringLiteral("tr"));
+    d.controller->enterText(QString());
+    CHECK(d.viewport->mouseMode() == fem::render::MouseMode::PickEntity);
+    emit d.viewport->entityPicked(
+        h, geom::Ray{.origin = geom::Vec3(8, 0, 10), .direction = -geom::Vec3::UnitZ()});
+    const auto* line = std::get_if<geom::LineEntity>(&d.controller->drawing().find(h)->shape);
+    REQUIRE(line != nullptr);
+    checkPoint(line->end, 4.0, 0.0);
+    d.controller->enterText(QString());
+    CHECK_FALSE(d.controller->isCommandActive());
+    CHECK(d.viewport->mouseMode() == fem::render::MouseMode::Select);
+    d.controller->undo();
+    line = std::get_if<geom::LineEntity>(&d.controller->drawing().find(h)->shape);
+    REQUIRE(line != nullptr);
+    checkPoint(line->end, 10.0, 0.0);
+}
+
+TEST_CASE("a click on a grip starts its edit", "[app][drafting][window][grips]")
+{
+    const Drafting d;
+    for (const char* line : {"line", "0,0", "10,0", ""}) {
+        d.controller->enterText(QString::fromLatin1(line));
+    }
+    const geom::EntityId id = d.controller->drawing().entities().front().id;
+    d.viewport->setDrawingSelection({id});
+    emit d.viewport->gripClicked(geom::Vec3(10, 0, 0));
+    CHECK(d.controller->isCommandActive());
+    d.controller->enterText(QStringLiteral("12,3"));
+    CHECK_FALSE(d.controller->isCommandActive());
+    const auto* line = std::get_if<geom::LineEntity>(&d.controller->drawing().find(id)->shape);
+    REQUIRE(line != nullptr);
+    checkPoint(line->end, 12.0, 3.0);
+    // The selection stays, with its grips.
+    CHECK(d.viewport->drawingSelection() == std::vector<geom::EntityId>{id});
+    d.controller->undo();
+    line = std::get_if<geom::LineEntity>(&d.controller->drawing().find(id)->shape);
+    REQUIRE(line != nullptr);
+    checkPoint(line->end, 10.0, 0.0);
+    // Off the grips, nothing starts.
+    emit d.viewport->gripClicked(geom::Vec3(5, 5, 0));
+    CHECK_FALSE(d.controller->isCommandActive());
 }

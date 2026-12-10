@@ -1665,6 +1665,23 @@ void MainWindow::createDraftingMenus()
         modifyMenu->addAction(tr("&Erase"), m_drafting, &DraftingController::deleteSelection);
     erase->setShortcut(QKeySequence::Delete);
     m_viewActions.append(erase);
+    // REQ-017-06 to 28
+    modifyMenu->addSeparator();
+    command(modifyMenu, tr("&Rotate"), CommandName::Rotate);
+    command(modifyMenu, tr("M&irror"), CommandName::Mirror);
+    command(modifyMenu, tr("&Scale"), CommandName::Scale);
+    command(modifyMenu, tr("&Offset"), CommandName::Offset);
+    modifyMenu->addSeparator();
+    command(modifyMenu, tr("&Trim"), CommandName::Trim);
+    command(modifyMenu, tr("E&xtend"), CommandName::Extend);
+    command(modifyMenu, tr("&Fillet"), CommandName::Fillet);
+    command(modifyMenu, tr("C&hamfer"), CommandName::Chamfer);
+    modifyMenu->addSeparator();
+    QMenu* arrayMenu = modifyMenu->addMenu(tr("&Array"));
+    command(arrayMenu, tr("&Rectangular"), CommandName::ArrayRect);
+    command(arrayMenu, tr("&Polar"), CommandName::ArrayPolar);
+    command(modifyMenu, tr("Ex&plode"), CommandName::Explode);
+    command(modifyMenu, tr("&Join"), CommandName::Join);
 
     // REQ-005-21 to 24: toggles in the Tools menu and on the status bar.
     QMenu* toolsMenu = menuBar()->addMenu(tr("&Tools"));

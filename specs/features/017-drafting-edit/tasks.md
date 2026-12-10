@@ -862,7 +862,7 @@ de desfazer com os IDs restaurados, as camadas bloqueadas de fora
     nas duas projeções, o pick da parte de uma linha pelo raio, o clique
     no meio e no vértice da seleção, fora dos grips e numa entidade não
     escolhida; os marcadores pelos grips.
-- [ ] **T27** Os comandos no `app`:
+- [x] **T27** Os comandos no `app`:
   - o menu Modify com Rotate, Mirror, Scale, Offset, Trim, Extend, Fillet,
     Chamfer, Array (Rectangular, Polar), Explode e Join;
   - os textos dos pedidos, opções e mensagens novos por `tr()`;
@@ -874,6 +874,20 @@ de desfazer com os IDs restaurados, as camadas bloqueadas de fora
   Arquivos: `src/app/drafting_controller.*`, `src/app/main_window.cpp`,
   `tests/unit/app/…`.
   Cobre: 33, 40.
+  Feito em 2026-12-10:
+  - menu Modify: Rotate, Mirror, Scale, Offset | Trim, Extend, Fillet,
+    Chamfer | Array (Rectangular, Polar), Explode, Join, depois de Move,
+    Copy e Erase; os textos dos menus traduzidos no `femapp_pt_BR.ts`;
+  - `DraftingController`: o modo do viewport segue o `InputKind` (Pick dá
+    `PickEntity`, Ray dá `PickPoint` e o clique vai como `rayAt` para a
+    cerca); `entityPicked` vai para `feedPick`; `gripClicked` sem comando
+    inicia o `startGrip` com a seleção, mostra o grip quente e, ao fim, a
+    seleção fica (como no AutoCAD); Espaço e Enter já iam para a sessão;
+  - testes do app: todo ID novo de prompt, mensagem e opção tem texto; o
+    menu e cada ação iniciam o comando; um TRIM pelo clique no viewport,
+    desfeito; um grip clicado estica a linha num passo do desfazer e a
+    seleção fica; fora dos grips nada começa.
+
 - [ ] **T28** O passo composto e os avisos (design §4.5, §5.8):
   - `setFollowTargets` ligado ao `ModelController::followEntities`;
   - o `DrawingUndoCommand` pai com o filho do documento quando há

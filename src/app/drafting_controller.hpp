@@ -121,6 +121,10 @@ private:
     std::function<bool()> m_escapeHandler;
     void cursorMoved(render::Vec2 pixel);
     void pointRequested(render::Vec2 pixel);
+    // REQ-017-14 to 22: an entity clicked while the command asks for one.
+    void entityPicked(geom::EntityId entity, const geom::Ray& ray);
+    // REQ-017-33: a grip of the selection clicked with no command running.
+    void gripClicked(const geom::Vec3& grip);
     void drawingSelectionChanged();
     void startCommand(geom::CommandName name);
     // After every call into the session: messages, undo steps, prompt,
@@ -151,6 +155,7 @@ private:
     geom::DynamicInput m_dynamic;
     bool m_dynamicOn = false;
     std::uint64_t m_shownRevision = 0;
+    std::optional<geom::Vec3> m_hotGrip; // REQ-017-33: the grip being edited
     // Feature 009: the size prompt of MESH, its job, and the revision of the
     // drawing in the mesh shown (REQ-009-15).
     bool m_meshPrompt = false;
