@@ -991,6 +991,14 @@ QString DraftingController::messageText(const geom::Message& message)
         return tr("%n copy(ies) made.", nullptr, message.count);
     case geom::MessageId::TooManyCopies:
         return tr("The array would make more than 1 000 000 objects.");
+    case geom::MessageId::Exploded:
+        return tr("%n polyline(s) exploded.", nullptr, message.count);
+    case geom::MessageId::NotExploded:
+        return tr("%n object(s) cannot be exploded.", nullptr, message.count);
+    case geom::MessageId::Joined:
+        return tr("%n object(s) joined into one.", nullptr, message.count);
+    case geom::MessageId::JoinLeftOut:
+        return tr("%n object(s) left out of the join.", nullptr, message.count);
     }
     return {};
 }

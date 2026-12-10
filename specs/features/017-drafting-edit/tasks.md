@@ -746,12 +746,34 @@ de desfazer com os IDs restaurados, as camadas bloqueadas de fora
     limite de 2 000 fantasmas, `TooManyCopies`; a polar de −90° com quatro
     itens com e sem Rotate (o centro da caixa da seleção), os padrões e o
     ângulo por um ponto, e as recusas; os nomes em `test_command_input.cpp`.
-- [ ] **T23** EXPLODE e JOIN (design §5.6): as polilinhas explodidas com a
+- [x] **T23** EXPLODE e JOIN (design §5.6): as polilinhas explodidas com a
   primeira peça no ID e Piece nas outras; o JOIN com o ID da primeira
   escolhida, Joined, e as mensagens das que ficaram de fora.
 
   Arquivos: `src/geom/modify_commands.cpp`, `tests/unit/geom/test_modify_commands.cpp`.
   Cobre: 26, 27, 28, 29, 30.
+
+  Feito em 2026-12-10:
+  - o `ExplodeJoinCommand` em `modify_commands.cpp`: EXPLODE (X) e JOIN
+    (J) pedem Select objects e terminam com Enter, ou na hora com a
+    seleção feita antes; a seleção passa por `keepEditable`;
+  - EXPLODE: cada polilinha vira as peças de `exploded`, com a camada e a
+    cor dela, a primeira com o ID e as outras com `Piece`; as outras
+    entidades ficam como estão e são contadas (`NotExploded`); `Exploded`
+    diz quantas polilinhas foram explodidas;
+  - JOIN: o resultado de `joined` fica com o ID, a camada e a cor da
+    entidade que o `joined` mantém (a primeira escolhida que entra na
+    cadeia), e as outras saem com `Joined`; `Joined` diz quantas foram
+    juntadas e `JoinLeftOut` quantas ficaram de fora; sem cadeia, nada
+    muda (`Joined` 0 e todas de fora);
+  - o aviso das atribuições diferentes (REQ-017-30) fica no `app`, onde
+    estão os alvos (T25);
+  - testes: a polilinha com arco (a primeira peça no ID, o arco com
+    Piece, a camada e a cor, um passo de desfazer), o retângulo escolhido
+    antes, nenhuma polilinha; o JOIN de linhas colineares com o ID da
+    primeira escolhida e o círculo de fora, linha com arco em polilinha,
+    nada que se junte e a camada travada; os nomes em
+    `test_command_input.cpp`.
 - [ ] **T24** Os grips na sessão (design §5.7): `startGrip`, `gripActive`,
   o `GripCommand` com os cinco modos por Espaço ou Enter, os grips
   coincidentes esticados juntos, Copy, Base point, Esc sem mudar nada, um

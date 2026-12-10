@@ -215,6 +215,13 @@ enum class MessageId : std::uint8_t {
     // new entities refused.
     ArrayCreated,
     TooManyCopies,
+    // REQ-017-26 to 28: `count` polylines exploded and `count` other
+    // entities left as they were; `count` entities joined into one and
+    // `count` left out of the JOIN.
+    Exploded,
+    NotExploded,
+    Joined,
+    JoinLeftOut,
 };
 
 struct Prompt

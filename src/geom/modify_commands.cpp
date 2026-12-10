@@ -1,6 +1,6 @@
-// Feature 017 (design §4.3, §5.1, §5.6; REQ-017-01 to 08, 24, 25): ROTATE,
-// SCALE and MIRROR, one state machine for the three, and ARRAYRECT and
-// ARRAYPOLAR.
+// Feature 017 (design §4.3, §5.1, §5.6; REQ-017-01 to 08, 24 to 30):
+// ROTATE, SCALE and MIRROR, one state machine for the three, ARRAYRECT and
+// ARRAYPOLAR, EXPLODE and JOIN.
 
 #include "detail/draft_command.hpp"
 
@@ -16,6 +16,7 @@
 #include <optional>
 #include <span>
 #include <string_view>
+#include <utility>
 #include <variant>
 #include <vector>
 
@@ -852,12 +853,143 @@ private:
     bool m_byCell = false;            // the row spacing came with the cell
 };
 
+// EXPLODE (REQ-017-26) and JOIN (REQ-017-27, 28): Select objects, then
+// done (at once with objects selected before the command). EXPLODE makes
+// each polyline lines and arcs on its layer and with its color, the first
+// piece with the id of the polyline and the others new pieces of it
+// (REQ-017-29); the other entities stay, counted (NotExploded). JOIN makes
+// one entity of the chain, with the id of the first chosen that joins
+// (REQ-017-30), the others gone into it (Derivation::Joined), and counts
+// those left out (JoinLeftOut).
+class ExplodeJoinCommand final : public DraftCommand
+{
+public:
+    explicit ExplodeJoinCommand(CommandName name)
+        : m_name(name)
+    {}
+
+    Outcome start(std::span<const EntityId> preselected, Context& context) override
+    {
+        if (preselected.empty()) {
+            return Outcome::Continue;
+        }
+        m_selection.assign(preselected.begin(), preselected.end());
+        return run(context);
+    }
+
+    [[nodiscard]] Prompt prompt() const override
+    {
+        return {.id = PromptId::SelectObjects, .options = {}};
+    }
+    [[nodiscard]] InputKind inputKind() const override { return InputKind::Text; }
+    [[nodiscard]] bool wantsPoint() const override { return false; }
+    [[nodiscard]] bool wantsSelection() const override { return true; }
+
+    void feedSelection(std::span<const EntityId> ids) override
+    {
+        m_selection.assign(ids.begin(), ids.end());
+    }
+
+    Outcome enter(Context& context) override { return run(context); }
+
+    Outcome feedPoint(const Vec3& /*point*/, Context& /*context*/) override
+    {
+        return Outcome::Continue;
+    }
+
+    void finish(Context& /*context*/) override {}
+
+private:
+    Outcome run(Context& context)
+    {
+        if (!keepEditable(m_selection, context)) {
+            return Outcome::Finished;
+        }
+        if (m_name == CommandName::Explode) {
+            explode(context);
+        } else {
+            join(context);
+        }
+        return Outcome::Finished;
+    }
+
+    void explode(Context& context)
+    {
+        Drawing& drawing = context.drawing();
+        DrawingEdit edit;
+        int done = 0;
+        int left = 0;
+        for (const Entity& entity : entitiesOf(drawing, m_selection)) {
+            const auto* polyline = std::get_if<PolylineEntity>(&entity.shape);
+            const std::vector<EntityShape> pieces =
+                polyline != nullptr ? exploded(*polyline) : std::vector<EntityShape>{};
+            if (pieces.empty()) {
+                ++left;
+                continue;
+            }
+            ++done;
+            edit.removed.push_back(entity);
+            for (std::size_t i = 0; i < pieces.size(); ++i) {
+                const EntityId id = i == 0 ? entity.id : drawing.nextId();
+                edit.added.push_back(
+                    {.id = id, .shape = pieces[i], .layer = entity.layer, .color = entity.color});
+                if (i > 0) {
+                    edit.derived.push_back(
+                        {.kind = Derivation::Kind::Piece, .entity = id, .from = {entity.id}});
+                }
+            }
+        }
+        if (done > 0) {
+            context.apply(edit);
+        }
+        context.message(MessageId::Exploded, done);
+        if (left > 0) {
+            context.message(MessageId::NotExploded, left);
+        }
+    }
+
+    void join(Context& context)
+    {
+        const Drawing& drawing = context.drawing();
+        const std::optional<Joined> result = joined(drawing, m_selection);
+        if (!result) {
+            context.message(MessageId::Joined, 0);
+            context.message(MessageId::JoinLeftOut, static_cast<int>(m_selection.size()));
+            return;
+        }
+        const std::vector<Entity> used = entitiesOf(drawing, result->used);
+        const Entity& kept = used.front();
+        DrawingEdit edit{
+            .removed = used,
+            .added = {
+                {.id = kept.id, .shape = result->shape, .layer = kept.layer, .color = kept.color}}};
+        if (used.size() > 1) {
+            Derivation into{.kind = Derivation::Kind::Joined, .entity = kept.id, .from = {}};
+            for (std::size_t i = 1; i < used.size(); ++i) {
+                into.from.push_back(used[i].id);
+            }
+            edit.derived.push_back(std::move(into));
+        }
+        context.apply(edit);
+        context.message(MessageId::Joined, static_cast<int>(used.size()));
+        if (!result->leftOut.empty()) {
+            context.message(MessageId::JoinLeftOut, static_cast<int>(result->leftOut.size()));
+        }
+    }
+
+    CommandName m_name;
+    std::vector<EntityId> m_selection;
+};
+
 } // namespace
 
 std::unique_ptr<DraftCommand> makeModifyCommand(CommandName name)
 {
     if (name == CommandName::ArrayRect || name == CommandName::ArrayPolar) {
         return std::make_unique<ArrayCommand>(name);
+    }
+    if (name == CommandName::Explode || name == CommandName::Join) {
+        return std::make_unique<ExplodeJoinCommand>(name);
     }
     return std::make_unique<ModifyCommand>(name);
 }

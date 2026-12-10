@@ -1391,3 +1391,151 @@ TEST_CASE("ARRAYPOLAR with and without Rotate", "[geom][modify_commands]")
         CHECK(hasLineFrom(other, {0.0, 1.0, 0.0}));
     }
 }
+
+// Feature 017, T23 (design §4.3, §5.6; REQ-017-26 to 30): EXPLODE and JOIN
+// through the session: the pieces of a polyline with its layer and color,
+// the first with its id and the others Piece; the JOIN with the id of the
+// first chosen and Joined; the counts of those left as they were.
+
+namespace {
+
+// Selects `ids` at the prompt of a running command and presses Enter.
+void selectAndEnter(Run& run, const std::vector<EntityId>& ids)
+{
+    run.session.feedSelection(ids);
+    run.text("");
+}
+
+} // namespace
+
+TEST_CASE("EXPLODE a polyline into lines and arcs", "[geom][modify_commands]")
+{
+    Run run;
+    const EntityId p =
+        add(run, PolylineEntity{.vertices = {Vec3(0, 0, 0), Vec3(4, 0, 0), Vec3(4, 4, 0)},
+                                .bulges = {0.0, 0.5}});
+    const EntityId line = run.ids[0];
+    run.start(CommandName::Explode, false);
+    CHECK(run.prompt() == PromptId::SelectObjects);
+    selectAndEnter(run, {p, line});
+    CHECK_FALSE(run.session.isActive());
+    CHECK(run.countOf(MessageId::Exploded) == 1);
+    CHECK(run.countOf(MessageId::NotExploded) == 1);
+    const LineEntity first = lineOf(run, p);
+    CHECK(close(first.start, Vec3(0, 0, 0)));
+    CHECK(close(first.end, Vec3(4, 0, 0)));
+    REQUIRE(run.edits.size() == 1);
+    const DrawingEdit& edit = run.edits.front();
+    REQUIRE(edit.derived.size() == 1);
+    CHECK(edit.derived[0].kind == fem::geom::Derivation::Kind::Piece);
+    CHECK(edit.derived[0].from == std::vector{p});
+    const Entity* arc = run.drawing.find(edit.derived[0].entity);
+    REQUIRE(arc != nullptr);
+    CHECK(std::holds_alternative<ArcEntity>(arc->shape));
+    CHECK(arc->layer == run.walls);
+    CHECK(arc->color == kRed);
+    // The line stays as it was.
+    CHECK(close(lineOf(run, line).start, Vec3(1, 0, 0)));
+    run.drawing.revert(edit);
+    CHECK(polylineOf(run, p).vertices.size() == 3);
+    CHECK(run.drawing.find(arc->id) == nullptr);
+}
+
+TEST_CASE("EXPLODE at once on a selection, and with no polyline", "[geom][modify_commands]")
+{
+    Run run;
+    SECTION("a rectangle chosen before gives four lines")
+    {
+        const EntityId rect = add(run, PolylineEntity{.vertices = {Vec3(0, 0, 0), Vec3(6, 0, 0),
+                                                                   Vec3(6, 4, 0), Vec3(0, 4, 0)},
+                                                      .closed = true});
+        run.session.start(CommandName::Explode, std::vector{rect});
+        run.drain();
+        CHECK_FALSE(run.session.isActive());
+        CHECK(run.countOf(MessageId::Exploded) == 1);
+        REQUIRE(run.edits.size() == 1);
+        CHECK(run.edits.front().added.size() == 4);
+        CHECK(run.edits.front().derived.size() == 3);
+        CHECK(close(lineOf(run, rect).end, Vec3(6, 0, 0)));
+    }
+    SECTION("no polyline: nothing changes, and the count says so")
+    {
+        run.start(CommandName::Explode);
+        CHECK_FALSE(run.session.isActive());
+        CHECK(run.countOf(MessageId::Exploded) == 0);
+        CHECK(run.countOf(MessageId::NotExploded) == 3);
+        CHECK(run.edits.empty());
+    }
+}
+
+TEST_CASE("JOIN keeps the id of the first chosen", "[geom][modify_commands]")
+{
+    Run run;
+    const EntityId a = add(run, LineEntity{.start = Vec3(10, 0, 0), .end = Vec3(12, 0, 0)});
+    const EntityId b = add(run, LineEntity{.start = Vec3(12, 0, 0), .end = Vec3(15, 0, 0)});
+    const EntityId circle =
+        add(run, fem::geom::CircleEntity{.center = Vec3(30, 0, 0), .radius = 1.0});
+    run.start(CommandName::Join, false);
+    CHECK(run.prompt() == PromptId::SelectObjects);
+
+    SECTION("collinear lines make one line; the circle is left out")
+    {
+        selectAndEnter(run, {b, a, circle});
+        CHECK_FALSE(run.session.isActive());
+        CHECK(run.countOf(MessageId::Joined) == 2);
+        CHECK(run.countOf(MessageId::JoinLeftOut) == 1);
+        CHECK(run.drawing.find(a) == nullptr);
+        const LineEntity line = lineOf(run, b);
+        CHECK(std::abs((line.end - line.start).norm() - 5.0) <= 1e-12);
+        REQUIRE(run.edits.size() == 1);
+        const DrawingEdit& edit = run.edits.front();
+        REQUIRE(edit.derived.size() == 1);
+        CHECK(edit.derived[0].kind == fem::geom::Derivation::Kind::Joined);
+        CHECK(edit.derived[0].entity == b);
+        CHECK(edit.derived[0].from == std::vector{a});
+        CHECK(run.drawing.find(circle) != nullptr);
+        run.drawing.revert(edit);
+        CHECK(close(lineOf(run, a).end, Vec3(12, 0, 0)));
+        CHECK(close(lineOf(run, b).start, Vec3(12, 0, 0)));
+    }
+    SECTION("a line and an arc make a polyline")
+    {
+        const EntityId arc = add(run, ArcEntity{.center = Vec3(15, 1, 0),
+                                                .radius = 1.0,
+                                                .startAngle = -kPi / 2.0,
+                                                .endAngle = 0.0});
+        selectAndEnter(run, {b, arc});
+        CHECK(run.countOf(MessageId::Joined) == 2);
+        CHECK_FALSE(run.said(MessageId::JoinLeftOut).has_value());
+        const PolylineEntity p = polylineOf(run, b);
+        CHECK(p.vertices.size() == 3);
+        CHECK_FALSE(p.closed);
+        CHECK(arcPieces(p) == 1);
+        CHECK(run.drawing.find(arc) == nullptr);
+    }
+    SECTION("nothing joins: nothing changes")
+    {
+        selectAndEnter(run, {a, circle});
+        CHECK(run.countOf(MessageId::Joined) == 0);
+        CHECK(run.countOf(MessageId::JoinLeftOut) == 2);
+        CHECK(run.edits.empty());
+    }
+    SECTION("a locked one is left out before the join")
+    {
+        const auto made = fem::geom::addLayer(run.drawing, "frozen", Color{});
+        REQUIRE(made.has_value());
+        run.drawing.apply(made.value_or(DrawingEdit{}));
+        Layer frozen = run.drawing.layers().back();
+        const EntityId c =
+            addOn(run, frozen.id, LineEntity{.start = Vec3(15, 0, 0), .end = Vec3(16, 0, 0)});
+        frozen.locked = true;
+        const auto lock = fem::geom::changeLayer(run.drawing, frozen);
+        REQUIRE(lock.has_value());
+        run.drawing.apply(lock.value_or(DrawingEdit{}));
+        selectAndEnter(run, {a, b, c});
+        CHECK(run.countOf(MessageId::LockedSkipped) == 1);
+        CHECK(run.countOf(MessageId::Joined) == 2);
+        CHECK(close(lineOf(run, a).end, Vec3(15, 0, 0)));
+        CHECK(run.drawing.find(c) != nullptr);
+    }
+}

@@ -326,6 +326,8 @@ std::unique_ptr<DraftCommand> makeCommand(CommandName name)
     case CommandName::Scale:
     case CommandName::ArrayRect:
     case CommandName::ArrayPolar:
+    case CommandName::Explode:
+    case CommandName::Join:
         return makeModifyCommand(name);
     case CommandName::Offset:
         return makeOffsetCommand();

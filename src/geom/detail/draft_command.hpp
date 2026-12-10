@@ -90,8 +90,8 @@ public:
 // ELLIPSE, RECTANG, POLYGON, SPLINE.
 [[nodiscard]] std::unique_ptr<DraftCommand> makeDrawCommand(CommandName name);
 
-// ROTATE, MIRROR, SCALE, ARRAYRECT and ARRAYPOLAR (modify_commands.cpp;
-// REQ-017-06 to 08, 24, 25).
+// ROTATE, MIRROR, SCALE, ARRAYRECT, ARRAYPOLAR, EXPLODE and JOIN
+// (modify_commands.cpp; REQ-017-06 to 08, 24 to 28).
 [[nodiscard]] std::unique_ptr<DraftCommand> makeModifyCommand(CommandName name);
 
 // OFFSET (offset_commands.cpp; REQ-017-10 to 13).

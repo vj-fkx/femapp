@@ -123,9 +123,9 @@ TEST_CASE("command names, aliases and completion", "[geom][input]")
     CHECK_FALSE(fem::geom::completeCommand("x").has_value());
 }
 
-// REQ-017-06 to 08, 10, 14, 15, 19, 20, 24, 25, 40: the names and aliases of ROTATE,
-// MIRROR, SCALE, OFFSET, TRIM, EXTEND, FILLET, CHAMFER, ARRAYRECT and
-// ARRAYPOLAR.
+// REQ-017-06 to 08, 10, 14, 15, 19, 20, 24 to 27, 40: the names and aliases of ROTATE,
+// MIRROR, SCALE, OFFSET, TRIM, EXTEND, FILLET, CHAMFER, ARRAYRECT,
+// ARRAYPOLAR, EXPLODE and JOIN.
 TEST_CASE("the names of the transform commands", "[geom][input]")
 {
     CHECK(fem::geom::findCommand("rotate") == CommandName::Rotate);
@@ -147,6 +147,10 @@ TEST_CASE("the names of the transform commands", "[geom][input]")
     CHECK(fem::geom::findCommand("AP") == CommandName::ArrayPolar);
     CHECK(fem::geom::findCommand("arraypolar") == CommandName::ArrayPolar);
     CHECK(fem::geom::completeCommand("arr") == std::optional<std::string_view>("ARRAYRECT"));
+    CHECK(fem::geom::findCommand("x") == CommandName::Explode);
+    CHECK(fem::geom::findCommand("J") == CommandName::Join);
+    CHECK(fem::geom::completeCommand("exp") == std::optional<std::string_view>("EXPLODE"));
+    CHECK(fem::geom::completeCommand("j") == std::optional<std::string_view>("JOIN"));
     // ARC still completes from "a".
     CHECK(fem::geom::completeCommand("a") == std::optional<std::string_view>("ARC"));
     CHECK(fem::geom::completeCommand("ex") == std::optional<std::string_view>("EXTEND"));

@@ -38,6 +38,8 @@ enum class CommandName : std::uint8_t {
     Chamfer,    // REQ-017-20
     ArrayRect,  // REQ-017-24
     ArrayPolar, // REQ-017-25
+    Explode,    // REQ-017-26
+    Join,       // REQ-017-27
 };
 
 struct AbsolutePoint // [#]x,y[,z]
