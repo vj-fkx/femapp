@@ -1,3 +1,4 @@
+#include <fem/geom/commands.hpp>
 #include <fem/geom/construction.hpp>
 #include <fem/geom/curve.hpp>
 #include <fem/geom/curve_algorithms.hpp>
@@ -9,6 +10,7 @@
 #include <catch2/generators/catch_generators.hpp>
 
 #include <Eigen/Geometry>
+#include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <memory>
@@ -311,5 +313,256 @@ TEST_CASE("stretching a grip", "[geom][grips]")
         CHECK_THROWS_AS(fem::geom::stretchGrip(make(line), Grip{.kind = Kind::End, .index = 2},
                                                Vec3::Zero(), kTol),
                         std::invalid_argument);
+    }
+}
+
+// Feature 017, T24 (design §4.3, §5.7; REQ-017-33 to 37): the edit of a hot
+// grip through the session: the grips on it stretched together, the five
+// modes by Enter, Copy, Base point, Reference, Esc with nothing changed,
+// one undo step, and the locked layers.
+
+namespace {
+
+using fem::geom::CommandSession;
+using fem::geom::Drawing;
+using fem::geom::DrawingEdit;
+using fem::geom::MessageId;
+using fem::geom::OptionId;
+using fem::geom::PromptId;
+
+// A drawing with the lines a (0,0)-(10,0) and b (10,0)-(10,10), and c
+// (10,0)-(20,0), not selected, all meeting at (10,0).
+struct Grips
+{
+    Drawing drawing;
+    CommandSession session{drawing};
+    EntityId a{};
+    EntityId b{};
+    EntityId c{};
+    std::vector<fem::geom::Message> messages;
+    std::vector<DrawingEdit> edits;
+
+    Grips()
+    {
+        a = add(LineEntity{.start = Vec3(0, 0, 0), .end = Vec3(10, 0, 0)});
+        b = add(LineEntity{.start = Vec3(10, 0, 0), .end = Vec3(10, 10, 0)});
+        c = add(LineEntity{.start = Vec3(10, 0, 0), .end = Vec3(20, 0, 0)});
+    }
+    EntityId add(EntityShape shape)
+    {
+        const EntityId id = drawing.nextId();
+        drawing.apply({.removed = {},
+                       .added = {Entity{
+                           .id = id, .shape = std::move(shape), .layer = drawing.currentLayer()}}});
+        return id;
+    }
+    void drain()
+    {
+        for (const auto& m : session.takeMessages()) {
+            messages.push_back(m);
+        }
+        for (auto& e : session.takeFinishedEdits()) {
+            edits.push_back(std::move(e));
+        }
+    }
+    void grip(const std::vector<EntityId>& selection, const Vec3& at)
+    {
+        session.startGrip(selection, at);
+        drain();
+    }
+    void point(const Vec3& p)
+    {
+        session.feedPoint(p);
+        drain();
+    }
+    void text(std::string_view line)
+    {
+        session.feedText(line);
+        drain();
+    }
+    [[nodiscard]] LineEntity line(EntityId id) const
+    {
+        const Entity* e = drawing.find(id);
+        REQUIRE(e != nullptr);
+        REQUIRE(std::holds_alternative<LineEntity>(e->shape));
+        return std::get<LineEntity>(e->shape);
+    }
+    [[nodiscard]] PromptId prompt() const { return session.prompt().id; }
+};
+
+} // namespace
+
+TEST_CASE("a hot grip stretches every selected grip on it", "[geom][grips]")
+{
+    Grips g;
+    g.grip({g.a, g.b}, {10.0, 0.0, 0.0});
+    REQUIRE(g.session.gripActive());
+    CHECK(g.session.isActive());
+    CHECK(g.prompt() == PromptId::GripStretch);
+    CHECK(g.session.prompt().options ==
+          std::vector{OptionId::BasePoint, OptionId::Copy, OptionId::Exit});
+    CHECK(g.session.referencePoint() == Vec3(10.0, 0.0, 0.0));
+    CHECK(g.session.preview(Vec3(12.0, 1.0, 0.0)).ghosts.size() == 2);
+
+    g.point({12.0, 1.0, 0.0});
+    CHECK_FALSE(g.session.gripActive());
+    CHECK_FALSE(g.session.isActive());
+    requireNear(g.line(g.a).end, {12.0, 1.0, 0.0});
+    requireNear(g.line(g.b).start, {12.0, 1.0, 0.0});
+    // c was not selected: it stays.
+    requireNear(g.line(g.c).start, {10.0, 0.0, 0.0});
+    REQUIRE(g.edits.size() == 1);
+    CHECK(g.edits.front().added.size() == 2);
+    g.drawing.revert(g.edits.front());
+    requireNear(g.line(g.a).end, {10.0, 0.0, 0.0});
+}
+
+TEST_CASE("no grip there, a locked one, and Esc", "[geom][grips]")
+{
+    Grips g;
+    g.grip({g.a}, {5.0, 5.0, 0.0});
+    CHECK_FALSE(g.session.gripActive());
+
+    SECTION("Esc changes nothing")
+    {
+        g.grip({g.a}, {0.0, 0.0, 0.0});
+        REQUIRE(g.session.gripActive());
+        g.session.cancel();
+        g.drain();
+        CHECK_FALSE(g.session.gripActive());
+        CHECK(g.edits.empty());
+        requireNear(g.line(g.a).start, {0.0, 0.0, 0.0});
+    }
+    SECTION("a refused stretch keeps asking")
+    {
+        g.grip({g.a}, {10.0, 0.0, 0.0});
+        g.point({0.0, 0.0, 0.0});
+        CHECK_FALSE(g.messages.empty());
+        CHECK(g.session.gripActive());
+        CHECK(g.edits.empty());
+    }
+    SECTION("an entity of a locked layer has no grips")
+    {
+        const auto made = fem::geom::addLayer(g.drawing, "frozen", fem::geom::Color{});
+        REQUIRE(made.has_value());
+        g.drawing.apply(made.value_or(DrawingEdit{}));
+        fem::geom::Layer frozen = g.drawing.layers().back();
+        frozen.locked = true;
+        const EntityId locked = g.drawing.nextId();
+        g.drawing.apply(
+            {.removed = {},
+             .added = {Entity{.id = locked,
+                              .shape = LineEntity{.start = Vec3(0, 5, 0), .end = Vec3(5, 5, 0)},
+                              .layer = frozen.id}}});
+        const auto lock = fem::geom::changeLayer(g.drawing, frozen);
+        REQUIRE(lock.has_value());
+        g.drawing.apply(lock.value_or(DrawingEdit{}));
+        g.grip({locked}, {0.0, 5.0, 0.0});
+        CHECK_FALSE(g.session.gripActive());
+        // With an editable one, only that one moves.
+        g.grip({locked, g.a}, {0.0, 0.0, 0.0});
+        REQUIRE(g.session.gripActive());
+        g.text("");
+        g.point({0.0, 5.0, 0.0});
+        requireNear(g.line(g.a).start, {0.0, 5.0, 0.0});
+    }
+}
+
+TEST_CASE("Enter goes through the five modes", "[geom][grips]")
+{
+    Grips g;
+    g.grip({g.a}, {0.0, 0.0, 0.0});
+    const std::vector<PromptId> modes{PromptId::GripMove, PromptId::GripRotate, PromptId::GripScale,
+                                      PromptId::GripMirror, PromptId::GripStretch};
+    for (const PromptId mode : modes) {
+        g.text("");
+        CHECK(g.prompt() == mode);
+        CHECK(g.session.gripActive());
+    }
+    g.text("");
+    CHECK(g.session.prompt().options ==
+          std::vector{OptionId::BasePoint, OptionId::Copy, OptionId::Exit});
+    g.text("");
+    CHECK(g.session.prompt().options ==
+          std::vector{OptionId::BasePoint, OptionId::Copy, OptionId::Reference, OptionId::Exit});
+    g.text("x");
+    CHECK_FALSE(g.session.gripActive());
+    CHECK(g.edits.empty());
+}
+
+TEST_CASE("the grip modes act on the whole selection", "[geom][grips]")
+{
+    Grips g;
+    g.grip({g.a, g.b}, {0.0, 0.0, 0.0});
+
+    SECTION("move")
+    {
+        g.text("");
+        g.point({1.0, 1.0, 0.0});
+        requireNear(g.line(g.a).end, {11.0, 1.0, 0.0});
+        requireNear(g.line(g.b).end, {11.0, 11.0, 0.0});
+    }
+    SECTION("rotate by a typed angle about the grip")
+    {
+        g.text("");
+        g.text("");
+        g.text("90");
+        requireNear(g.line(g.a).end, {0.0, 10.0, 0.0});
+        requireNear(g.line(g.b).end, {-10.0, 10.0, 0.0});
+    }
+    SECTION("scale with Reference")
+    {
+        g.text("");
+        g.text("");
+        g.text("");
+        CHECK(g.prompt() == PromptId::GripScale);
+        g.text("r");
+        CHECK(g.prompt() == PromptId::ReferenceLength);
+        g.text("10");
+        CHECK(g.prompt() == PromptId::NewLength);
+        g.text("5");
+        requireNear(g.line(g.a).end, {5.0, 0.0, 0.0});
+    }
+    SECTION("mirror: the grip is the first point of the line")
+    {
+        for (int i = 0; i < 4; ++i) {
+            g.text("");
+        }
+        CHECK(g.prompt() == PromptId::GripMirror);
+        g.point({0.0, 1.0, 0.0});
+        requireNear(g.line(g.a).end, {-10.0, 0.0, 0.0});
+    }
+    CHECK(g.edits.size() == 1);
+    CHECK_FALSE(g.session.gripActive());
+}
+
+TEST_CASE("Copy goes on until Enter; Base point moves the base", "[geom][grips]")
+{
+    Grips g;
+    SECTION("copies of the stretched line, the original kept")
+    {
+        g.grip({g.a}, {0.0, 0.0, 0.0});
+        g.text("c");
+        g.point({0.0, 5.0, 0.0});
+        CHECK(g.session.gripActive());
+        g.point({0.0, 6.0, 0.0});
+        g.text("");
+        CHECK_FALSE(g.session.gripActive());
+        requireNear(g.line(g.a).start, {0.0, 0.0, 0.0});
+        CHECK(g.drawing.entities().size() == 5);
+        REQUIRE(g.edits.size() == 1);
+        CHECK(g.edits.front().added.size() == 2);
+        CHECK(g.edits.front().removed.empty());
+    }
+    SECTION("the stretch goes by the displacement from the new base")
+    {
+        g.grip({g.a}, {0.0, 0.0, 0.0});
+        g.text("b");
+        CHECK(g.prompt() == PromptId::BasePoint);
+        g.point({1.0, 0.0, 0.0});
+        CHECK(g.prompt() == PromptId::GripStretch);
+        g.point({1.0, 2.0, 0.0});
+        requireNear(g.line(g.a).start, {0.0, 2.0, 0.0});
+        requireNear(g.line(g.a).end, {10.0, 0.0, 0.0});
     }
 }

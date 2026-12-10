@@ -96,6 +96,11 @@ public:
 
 // OFFSET (offset_commands.cpp; REQ-017-10 to 13).
 [[nodiscard]] std::unique_ptr<DraftCommand> makeOffsetCommand();
+// REQ-017-33 to 37: the edit of the grip at `grip` (grip_command.cpp): the
+// grips there of the editable entities of `selection`; nullptr when none
+// is there.
+[[nodiscard]] std::unique_ptr<DraftCommand>
+makeGripCommand(const Drawing& drawing, std::span<const EntityId> selection, const Vec3& grip);
 // FILLET and CHAMFER (offset_commands.cpp; REQ-017-19 to 22).
 [[nodiscard]] std::unique_ptr<DraftCommand> makeCornerCommand(CommandName name);
 

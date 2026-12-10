@@ -300,6 +300,25 @@ void CommandSession::feedSelection(std::span<const EntityId> ids)
     m_running->feedSelection(selection);
 }
 
+void CommandSession::startGrip(std::span<const EntityId> selection, const Vec3& grip)
+{
+    if (isActive()) {
+        cancel();
+    }
+    auto command = detail::makeGripCommand(m_drawing, selection, grip);
+    if (command == nullptr) {
+        return;
+    }
+    m_edit = {};
+    m_running = std::move(command);
+    m_grip = true;
+}
+
+bool CommandSession::gripActive() const noexcept
+{
+    return m_grip && m_running != nullptr;
+}
+
 void CommandSession::enter()
 {
     if (!isActive()) {
@@ -341,6 +360,7 @@ void CommandSession::finish()
     m_edit = {};
     m_running.reset();
     m_command.reset();
+    m_grip = false;
 }
 
 Preview CommandSession::preview(const std::optional<Vec3>& cursor) const

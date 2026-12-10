@@ -774,7 +774,7 @@ de desfazer com os IDs restaurados, as camadas bloqueadas de fora
     primeira escolhida e o círculo de fora, linha com arco em polilinha,
     nada que se junte e a camada travada; os nomes em
     `test_command_input.cpp`.
-- [ ] **T24** Os grips na sessão (design §5.7): `startGrip`, `gripActive`,
+- [x] **T24** Os grips na sessão (design §5.7): `startGrip`, `gripActive`,
   o `GripCommand` com os cinco modos por Espaço ou Enter, os grips
   coincidentes esticados juntos, Copy, Base point, Esc sem mudar nada, um
   passo por edição.
@@ -782,6 +782,28 @@ de desfazer com os IDs restaurados, as camadas bloqueadas de fora
   Arquivos: `src/geom/grip_command.cpp`, `commands.cpp`,
   `tests/unit/geom/test_grips.cpp`.
   Cobre: 33, 34, 35, 36, 37.
+
+  Feito em 2026-12-10:
+  - `CommandSession::startGrip(selection, grip)` e `gripActive()`: o
+    `GripCommand` (`grip_command.cpp`) roda como um comando, sem
+    `CommandName` (o `activeCommand` fica vazio e Enter depois dele não
+    repete nada); sem grip de uma entidade editável no ponto, nada começa;
+  - os pedidos `GripStretch`, `GripMove`, `GripRotate`, `GripScale` e
+    `GripMirror`, e as opções `BasePoint` (B) e `Exit` (X), novos nos
+    enums; Copy (C) e Reference (R) são os de hoje, e Reference usa os
+    pedidos do ROTATE e do SCALE;
+  - esticar move cada grip coincidente pelo deslocamento da base ao ponto
+    (com Base point, a base muda e o grip anda o mesmo vetor); uma
+    construção recusada mostra a mensagem e continua pedindo; com Copy,
+    as cópias são das entidades esticadas;
+  - Enter passa ao modo seguinte; depois de uma cópia, Enter termina; fora
+    do modo (Base point, Reference), Enter volta ao pedido do modo; Esc
+    (o `cancel` da sessão) não muda nada além das cópias já feitas;
+  - testes: as duas linhas do nó esticadas juntas e a terceira não
+    escolhida parada, um passo de desfazer, nenhum grip no ponto, Esc, a
+    recusa, a camada travada, os cinco modos por Enter com as opções,
+    mover, girar, escalar com Reference e espelhar a seleção inteira,
+    Copy até Enter e Base point.
 
 ## Fase 4 — Os alvos do modelo
 

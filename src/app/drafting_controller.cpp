@@ -884,6 +884,21 @@ QString DraftingController::promptIdText(geom::PromptId id)
     case geom::PromptId::RotateItems:
         text = tr("Rotate the items as they are copied?");
         break;
+    case geom::PromptId::GripStretch:
+        text = tr("** STRETCH ** Specify the stretch point");
+        break;
+    case geom::PromptId::GripMove:
+        text = tr("** MOVE ** Specify the move point");
+        break;
+    case geom::PromptId::GripRotate:
+        text = tr("** ROTATE ** Specify the rotation angle");
+        break;
+    case geom::PromptId::GripScale:
+        text = tr("** SCALE ** Specify the scale factor");
+        break;
+    case geom::PromptId::GripMirror:
+        text = tr("** MIRROR ** Specify the second point");
+        break;
     }
     return text;
 }
@@ -1070,6 +1085,10 @@ QString DraftingController::optionText(geom::OptionId option)
         return tr("Fillet (F)");
     case geom::OptionId::Chamfer:
         return tr("Chamfer (C)");
+    case geom::OptionId::BasePoint:
+        return tr("Base point (B)");
+    case geom::OptionId::Exit:
+        return tr("eXit (X)");
     }
     return {};
 }

@@ -113,6 +113,12 @@ enum class PromptId : std::uint8_t {
     Items,
     FillAngle,
     RotateItems,
+    // The modes of a hot grip (REQ-017-33, 36); Base point asks BasePoint
+    GripStretch,
+    GripMove,
+    GripRotate,
+    GripScale,
+    GripMirror,
 };
 
 // Options of a prompt, typed by their letter (REQ-005-16, 17).
@@ -149,6 +155,8 @@ enum class OptionId : std::uint8_t {
     Distance,        // D (CHAMFER)
     Fillet,          // F (RECTANG)
     Chamfer,         // C (RECTANG)
+    BasePoint,       // B (grips)
+    Exit,            // X (grips); their Copy is C and Reference R
 };
 
 // Messages for the history (REQ-005-08 and the results of the commands).
@@ -314,6 +322,14 @@ public:
     // refused with InvalidInput and change nothing.
     void feedPick(EntityId entity, const Ray& ray);
     void feedRay(const Ray& ray);
+    // REQ-017-33: a grip of the selection clicked with no command running
+    // (one running is cancelled first). `selection` are the selected
+    // entities, `grip` the point of the grip clicked; the grips there of
+    // the editable ones become hot, and the edit of the grip runs as a
+    // command (Enter and Space go through its modes, cancel() ends it).
+    // Nothing happens when no such grip is there.
+    void startGrip(std::span<const EntityId> selection, const Vec3& grip);
+    [[nodiscard]] bool gripActive() const noexcept;
     void enter();
     void cancel();
 
@@ -337,6 +353,7 @@ private:
     Drawing& m_drawing;
     std::unique_ptr<detail::DraftCommand> m_running;
     std::optional<CommandName> m_command;
+    bool m_grip = false;                      // the running command is the edit of a grip
     std::optional<CommandName> m_lastCommand; // repeated by Enter (REQ-005-06)
     std::optional<Vec3> m_lastPoint;          // last point given, for @ between commands
     DrawingEdit m_edit;                       // everything the running command changed
