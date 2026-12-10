@@ -807,7 +807,7 @@ de desfazer com os IDs restaurados, as camadas bloqueadas de fora
 
 ## Fase 4 — Os alvos do modelo
 
-- [ ] **T25** `setup::followEntities` (design §5.8): Piece, Joined e Bridge
+- [x] **T25** `setup::followEntities` (design §5.8): Piece, Joined e Bridge
   sobre itens de cada tipo, a ordem dos IDs, os avisos (`lostAssignments`,
   `endDetails`), e o `apply` e o `revert` da `DocumentEdit` que voltam o
   documento.
@@ -815,6 +815,20 @@ de desfazer com os IDs restaurados, as camadas bloqueadas de fora
   Arquivos: `src/setup/include/fem/setup/follow_entities.hpp`,
   `src/setup/follow_entities.cpp`, `tests/unit/setup/test_follow_entities.cpp`.
   Cobre: 29, 30, 31, 32.
+
+  Feito em 2026-12-10:
+  - `followEntities` como no design §4.4, com as derivações na ordem dada
+    (uma derivação vê o resultado das anteriores) e cada item mudado uma
+    vez na `DocumentEdit`, na ordem do documento;
+  - escolhas além do design: `lostAssignments` só traz absorvidas com
+    itens próprios (uma sem atribuição nada perde, como diz o comentário
+    do §4.4); cada ID é relatado uma vez; o `FollowReport` ganhou
+    `empty()`;
+  - testes: duas peças no fim das entidades da barra e da ligação, o apoio
+    de outra entidade parado, `endDetails`; o JOIN com a absorvida que
+    tinha a carga e a de outra barra relatadas e a sem itens não; os
+    mesmos itens sem aviso; a ponte nos itens das duas; nenhum alvo dá a
+    edição vazia; `apply` e `revert` voltam os alvos.
 
 ## Fase 5 — `render` e `app`
 

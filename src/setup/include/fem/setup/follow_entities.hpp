@@ -1,0 +1,47 @@
+#pragma once
+
+// Feature 017 (design §4.4, §5.8; ADR 0015): the targets of the model follow
+// the lineage of a drawing edit.
+
+#include <fem/geom/drawing.hpp>
+#include <fem/setup/document.hpp>
+
+#include <span>
+#include <vector>
+
+namespace fem::setup {
+
+// REQ-017-30, and the open question on end details: what the caller warns
+// about.
+struct FollowReport
+{
+    // JOIN: absorbed entities with items of their own, not those of the
+    // one kept.
+    std::vector<geom::EntityId> lostAssignments;
+    // Split entities named by an end connection, a rigid offset or a warping
+    // end: those act at the ends of the bar, now at the ends of each piece.
+    std::vector<geom::EntityId> endDetails;
+
+    [[nodiscard]] bool empty() const noexcept
+    {
+        return lostAssignments.empty() && endDetails.empty();
+    }
+};
+
+struct Followed
+{
+    DocumentEdit edit; // empty when no target names the entities
+    FollowReport report;
+};
+
+// REQ-017-29 to 31 (design §5.8), the derivations in order:
+//  - Piece: the new piece goes at the end of the entities of every item
+//    that names the entity split;
+//  - Joined: the absorbed entities leave every target;
+//  - Bridge: the new entity goes into the items that name both.
+// Each item changed is one removed and added again, in the order of the
+// document. Each id is reported once, in the order met.
+[[nodiscard]] Followed followEntities(const Document& document,
+                                      std::span<const geom::Derivation> derived);
+
+} // namespace fem::setup

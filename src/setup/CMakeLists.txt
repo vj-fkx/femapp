@@ -7,6 +7,7 @@ femapp_add_module(setup
         convert.cpp
         document.cpp
         editing.cpp
+        follow_entities.cpp
         library.cpp
         units.cpp
     PUBLIC_DEPS

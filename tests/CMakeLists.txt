@@ -117,6 +117,7 @@ femapp_add_test(setup SOURCES
     test_curved_frame.cpp
     test_document.cpp
     test_editing.cpp
+    test_follow_entities.cpp
     test_library.cpp
     test_units.cpp)
 # 016: the curved frame against the arc reference of 008b (tests/unit/core).
