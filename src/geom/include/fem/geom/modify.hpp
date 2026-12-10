@@ -6,6 +6,7 @@
 
 #include <fem/geom/box_tree.hpp>
 #include <fem/geom/command_input.hpp>
+#include <fem/geom/construction.hpp>
 #include <fem/geom/curve.hpp>
 #include <fem/geom/drawing.hpp>
 
@@ -328,5 +329,55 @@ struct Joined
     std::vector<EntityId> leftOut;
 };
 [[nodiscard]] std::optional<Joined> joined(const Drawing& drawing, std::span<const EntityId> ids);
+
+// REQ-017-34 (design §5.7): the grips of an entity, the points that can be
+// dragged:
+//  - a point: the point; a line: its ends (End 0, 1) and its middle (Mid);
+//  - a polyline: its vertices (Vertex i);
+//  - a circle: its center and quadrants (Quadrant 0 to 3, on the axes x,
+//    y, -x, -y of planeFrame(normal));
+//  - an arc: its center and ends (End 0 at the start, 1 at the end);
+//  - an ellipse (also an arc of one): its center and the ends of its axes
+//    (AxisEnd 0 to 3: +major, +minor, -major, -minor);
+//  - a spline: its fit points when it has them, else its control points
+//    (a closed one without the `degree` repeated at the end).
+struct Grip
+{
+    enum class Kind : std::uint8_t {
+        End,
+        Mid,
+        Vertex,
+        Center,
+        Quadrant,
+        AxisEnd,
+        FitPoint,
+        ControlPoint,
+        Point
+    };
+    Kind kind = Kind::End;
+    std::size_t index = 0; // which end, vertex, quadrant, axis end or spline point
+    Vec3 point = Vec3::Zero();
+};
+[[nodiscard]] std::vector<Grip> gripsOf(const Entity& entity);
+// REQ-017-34 (design §5.7): the entity with `grip` stretched to `to`:
+//  - a point, a line end, a polyline vertex (the bulges stay): the point
+//    moves (Coincident when it falls on a neighbour); the middle of a line
+//    and every center: the entity moves;
+//  - an arc end: the arc through the new end (projected on its plane), the
+//    old middle and the other end, keeping its normal;
+//  - a circle quadrant: the radius is the distance to the center in its
+//    plane;
+//  - an ellipse axis end: that axis takes the distance to the center in
+//    its plane (the major one also the direction); when the minor one
+//    would be the longer, the axes swap (the parameters shift by -pi / 2,
+//    so that an arc of one keeps its parameters on the stretched axes);
+//  - a spline fit point: the spline through the fit points again
+//    (splineThroughPoints); a control point: only that point (on a closed
+//    spline also its repeat at the end).
+// ZeroLength for a radius or an axis at or below tol; the errors of the
+// constructions otherwise. Throws std::invalid_argument for a grip that the
+// entity does not have.
+[[nodiscard]] Constructed<EntityShape> stretchGrip(const Entity& entity, const Grip& grip,
+                                                   const Vec3& to, double tol);
 
 } // namespace fem::geom

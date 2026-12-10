@@ -519,13 +519,43 @@ Regras:
     os arcos em arco e em círculo (também com a normal oposta), a polilinha
     com arco e linha (a linha fora do plano fica de fora), a cadeia 3D sem
     arcos, o ramo pela ordem da seleção e o que fica de fora.
-- [ ] **T17** `gripsOf` e `stretchGrip` (design §5.7): os grips de cada
+- [x] **T17** `gripsOf` e `stretchGrip` (design §5.7): os grips de cada
   forma e o esticar de cada um (o arco pelo ponto do meio, o raio pelo
   quadrante, os eixos da elipse com a troca acima de 1, a spline por
   ponto de passagem e de controle); as recusas mantêm a entidade.
 
   Arquivos: `src/geom/grips.cpp`, `tests/unit/geom/test_grips.cpp`.
   Cobre: 34.
+
+  Feito em 2026-12-09:
+  - `Grip`, `gripsOf` e `stretchGrip` em `modify.hpp` (que agora inclui
+    `construction.hpp` pelo `Constructed`), como no design §4.2 e §5.7;
+  - os índices: as pontas 0 (começo) e 1 (fim); os quadrantes do círculo
+    nos eixos x, y, −x, −y de `planeFrame(normal)`; as pontas dos eixos da
+    elipse +maior, +menor, −maior, −menor (o menor em normal × maior, como
+    a `EllipseCurve`); a spline fechada sem os `degree` pontos repetidos;
+  - decisões além do design:
+    - o ponto novo da ponta do arco é projetado no plano dele, e o arco
+      refeito por `arcThreePoints` fica com a normal original (se a
+      construção virar a normal, os ângulos são trocados);
+    - o quadrante e as pontas dos eixos usam a distância no plano;
+    - a elipse troca os eixos também quando a ponta do maior o encolhe
+      abaixo do menor, não só quando o menor cresce; na troca os
+      parâmetros voltam π/2, e o arco de elipse fica com os mesmos
+      parâmetros sobre os eixos esticados;
+    - o ponto de controle de 0 a `degree − 1` da spline fechada move também
+      a sua repetição no fim;
+    - a ponta da linha ou o vértice da polilinha sobre o vizinho dão
+      `Coincident`; o grip que a entidade não tem lança
+      `std::invalid_argument`;
+    - o ponto de passagem refaz a spline por `splineThroughPoints`, que
+      achata no Z do primeiro ponto como na criação (016);
+  - testes: os grips de cada forma, e o esticar de cada um: o ponto, a
+    ponta e o meio da linha, o vértice com bulges, os centros, o quadrante
+    (a altura não conta), a ponta do arco num plano inclinado (passa pelo
+    meio antigo e pela outra ponta, a normal fica), a elipse (o maior
+    girado, o menor, a troca com o arco de elipse), a spline pelo ponto de
+    passagem e pelo de controle da fechada, e as recusas.
 
 ## Fase 3 — Os comandos
 

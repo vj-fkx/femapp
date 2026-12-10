@@ -91,6 +91,7 @@ femapp_add_test(geom SOURCES
     test_ellipse_curve.cpp
     test_entity_piece.cpp
     test_fillet_chamfer.cpp
+    test_grips.cpp
     test_layers.cpp
     test_nurbs_curve.cpp
     test_offset.cpp
