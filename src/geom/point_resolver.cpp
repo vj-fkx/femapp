@@ -191,8 +191,9 @@ void PointResolver::refresh(const Drawing& drawing) const
     m_pieceMidpoint.clear();
     m_pieceCenter.clear();
     for (const Entity& entity : drawing.entities()) {
-        // REQ-016-25: no snaps on a hidden layer (a locked one keeps them).
-        if (!drawing.visible(entity)) {
+        // REQ-016-25: no snaps on a hidden layer (a locked one keeps them);
+        // REQ-018-18: none on a dimension.
+        if (!drawing.visible(entity) || isDimension(entity)) {
             continue;
         }
         const auto base = static_cast<std::uint32_t>(m_points.size());

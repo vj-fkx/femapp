@@ -330,34 +330,7 @@ struct Joined
 };
 [[nodiscard]] std::optional<Joined> joined(const Drawing& drawing, std::span<const EntityId> ids);
 
-// REQ-017-34 (design §5.7): the grips of an entity, the points that can be
-// dragged:
-//  - a point: the point; a line: its ends (End 0, 1) and its middle (Mid);
-//  - a polyline: its vertices (Vertex i);
-//  - a circle: its center and quadrants (Quadrant 0 to 3, on the axes x,
-//    y, -x, -y of planeFrame(normal));
-//  - an arc: its center and ends (End 0 at the start, 1 at the end);
-//  - an ellipse (also an arc of one): its center and the ends of its axes
-//    (AxisEnd 0 to 3: +major, +minor, -major, -minor);
-//  - a spline: its fit points when it has them, else its control points
-//    (a closed one without the `degree` repeated at the end).
-struct Grip
-{
-    enum class Kind : std::uint8_t {
-        End,
-        Mid,
-        Vertex,
-        Center,
-        Quadrant,
-        AxisEnd,
-        FitPoint,
-        ControlPoint,
-        Point
-    };
-    Kind kind = Kind::End;
-    std::size_t index = 0; // which end, vertex, quadrant, axis end or spline point
-    Vec3 point = Vec3::Zero();
-};
+// REQ-017-34 (design §5.7): the grips of an entity (Grip, in drawing.hpp).
 [[nodiscard]] std::vector<Grip> gripsOf(const Entity& entity);
 // REQ-017-34 (design §5.7): the entity with `grip` stretched to `to`:
 //  - a point, a line end, a polyline vertex (the bulges stay): the point

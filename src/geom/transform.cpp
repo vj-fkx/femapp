@@ -86,7 +86,13 @@ Entity transformed(const Entity& entity, const Similarity& s, EntityId id)
     std::visit(
         [&](auto& shape) {
             using Shape = std::decay_t<decltype(shape)>;
-            if constexpr (std::is_same_v<Shape, PointEntity>) {
+            if constexpr (std::is_same_v<Shape, DimensionEntity>) {
+                // 018 T11 makes the plane of a mirrored one again, so that
+                // its text stays readable.
+                mapPoints(shape, [&](const Vec3& p) -> Vec3 { return s.apply(p); });
+                shape.normal = s.q * shape.normal;
+                shape.xAxis = s.q * shape.xAxis;
+            } else if constexpr (std::is_same_v<Shape, PointEntity>) {
                 shape.position = s.apply(shape.position);
             } else if constexpr (std::is_same_v<Shape, LineEntity>) {
                 shape.start = s.apply(shape.start);

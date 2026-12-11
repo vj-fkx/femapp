@@ -240,7 +240,10 @@ entitiesOf(const geom::Drawing& drawing, const LineMeshOptions& options)
     std::vector<const geom::Entity*> out;
     if (options.entities.empty()) {
         for (const geom::Entity& e : drawing.entities()) {
-            out.push_back(&e);
+            // REQ-018-18: the dimensions are not meshed.
+            if (!geom::isDimension(e)) {
+                out.push_back(&e);
+            }
         }
         return out;
     }
@@ -257,7 +260,8 @@ entitiesOf(const geom::Drawing& drawing, const LineMeshOptions& options)
     }
     std::ranges::sort(wanted);
     for (const geom::Entity& e : drawing.entities()) {
-        if (std::ranges::binary_search(wanted, static_cast<std::uint64_t>(e.id))) {
+        if (std::ranges::binary_search(wanted, static_cast<std::uint64_t>(e.id)) &&
+            !geom::isDimension(e)) {
             out.push_back(&e);
         }
     }

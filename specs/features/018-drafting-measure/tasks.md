@@ -1,6 +1,6 @@
 # Tarefas — 018 drafting-measure
 
-Status: aprovado
+Status: em andamento
 Design: [design.md](design.md) · Requisitos: [requirements.md](requirements.md) · ADR: [0016](../../decisions/0016-cotas-associativas.md)
 
 Regras:
@@ -22,7 +22,7 @@ Regras:
 
 ## Fase 1 — Base
 
-- [ ] **T01** A entidade cota no `EntityShape` (design §4.1, ADR 0016):
+- [x] **T01** A entidade cota no `EntityShape` (design §4.1, ADR 0016):
   - `DimStyleId`, `DimensionKind`, `Anchor`, `DimensionGraphics` e
     `DimensionEntity`; o `Grip` desce de `modify.hpp` para `drawing.hpp`;
   - o caso da cota em cada `std::visit`: sem curva (`curveOf` nulo),
@@ -37,6 +37,17 @@ Regras:
   `src/mesher/line_mesher.cpp`, `src/setup/build.cpp`,
   `src/app/section_geometry.cpp`, `tests/unit/geom/test_dimension_edit.cpp`.
   Cobre: 06, 18, 31.
+  Feito em 2026-12-11: `isDimension` e `mapPoints` em `drawing.hpp`;
+  `translated` e `transformed` levam todos os pontos (e o plano); `segmentsOf`
+  dá as linhas da `graphics` e as caixas (`bounds`) a deixam de fora; sem grips
+  (`stretchGrip` recusa); `offsetOf` dá Vanishes; `fields.cpp` mostra o tipo
+  "Dimension" (os dados vêm na T28); `writeShape` recusa até o formato v3
+  (T23). `section_geometry.cpp` e `setup/build.cpp` não precisaram mudar: a
+  seção já recusa o que não é polilinha fechada, e o `setup` só vê os
+  elementos da malha. Testes: `test_dimension_edit.cpp` (snaps, `EdgeSet`,
+  `bounds`, movimento) e um caso em `test_line_mesher.cpp` (a malha igual, e
+  só a cota pedida dá NoLines). 1016 testes passando, clang-tidy limpo, g++
+  limpo.
 - [ ] **T02** A tabela de estilos no `Drawing` (design §4.2, §5.2):
   - `DimStyle`, `dimStyles`, `findDimStyle`, `currentDimStyle`,
     `nextDimStyleId`; o "Standard" com ID 0;

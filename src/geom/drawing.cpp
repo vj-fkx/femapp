@@ -410,6 +410,15 @@ namespace {
 
 std::vector<Segment> segmentsOf(const Entity& entity, std::optional<double> sag)
 {
+    // REQ-018-13: a dimension is drawn and picked by its derived lines.
+    if (const auto* dimension = std::get_if<DimensionEntity>(&entity.shape)) {
+        std::vector<Segment> segments;
+        segments.reserve(dimension->graphics.lines.size());
+        for (const auto& [a, b] : dimension->graphics.lines) {
+            segments.push_back({.a = a, .b = b, .entity = entity.id});
+        }
+        return segments;
+    }
     const std::unique_ptr<Curve> curve = curveOfEntity(entity);
     if (curve == nullptr) {
         return {};
@@ -479,6 +488,8 @@ Entity translated(const Entity& entity, const Vec3& by, EntityId id)
             } else if constexpr (std::is_same_v<Shape, SplineEntity>) {
                 move(shape.controlPoints);
                 move(shape.fitPoints);
+            } else if constexpr (std::is_same_v<Shape, DimensionEntity>) {
+                mapPoints(shape, [&](const Vec3& p) -> Vec3 { return p + by; });
             } else {
                 // Circle, arc and ellipse.
                 shape.center += by;

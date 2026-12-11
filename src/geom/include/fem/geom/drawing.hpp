@@ -3,6 +3,7 @@
 #include <tl/expected.hpp>
 
 #include <Eigen/Core>
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <numbers>
@@ -97,8 +98,124 @@ struct SplineEntity
     bool closed = false;
 };
 
+// REQ-017-34 (design §5.7): the grips of an entity, the points that can be
+// dragged:
+//  - a point: the point; a line: its ends (End 0, 1) and its middle (Mid);
+//  - a polyline: its vertices (Vertex i);
+//  - a circle: its center and quadrants (Quadrant 0 to 3, on the axes x,
+//    y, -x, -y of planeFrame(normal));
+//  - an arc: its center and ends (End 0 at the start, 1 at the end);
+//  - an ellipse (also an arc of one): its center and the ends of its axes
+//    (AxisEnd 0 to 3: +major, +minor, -major, -minor);
+//  - a spline: its fit points when it has them, else its control points
+//    (a closed one without the `degree` repeated at the end).
+struct Grip
+{
+    enum class Kind : std::uint8_t {
+        End,
+        Mid,
+        Vertex,
+        Center,
+        Quadrant,
+        AxisEnd,
+        FitPoint,
+        ControlPoint,
+        Point
+    };
+    Kind kind = Kind::End;
+    std::size_t index = 0; // which end, vertex, quadrant, axis end or spline point
+    Vec3 point = Vec3::Zero();
+};
+
+// REQ-018-25 (design 018 §4.2): the stable identity of a dimension style;
+// DimStyleId{0} is "Standard".
+enum class DimStyleId : std::uint32_t {};
+
+// REQ-018-19 (design 018 §5.3): where an origin of a dimension is held.
+struct Anchor
+{
+    enum class Kind : std::uint8_t {
+        Grip,         // a grip of `entity` (017): its kind and index
+        Intersection, // the intersection of `entity` and `other` nearest the origin
+        Radial,       // the point of the circle or arc `entity` at `angle` from its center
+    };
+    Kind kind = Kind::Grip;
+    EntityId entity{};
+    Grip::Kind grip = Grip::Kind::End; // Grip
+    std::size_t index = 0;             // Grip
+    EntityId other{};                  // Intersection
+    double angle = 0.0;                // Radial: radians in the plane of the curve
+
+    friend bool operator==(const Anchor&, const Anchor&) = default;
+};
+
+enum class DimensionKind : std::uint8_t { Linear, Aligned, Angular, Radius, Diameter };
+
+// Design 018 §5.4: what a dimension draws, made from its data and its
+// style: the lines (also the strokes of the text), the filled arrows, and
+// the box of the text for the picking.
+struct DimensionGraphics
+{
+    // NOLINTBEGIN(readability-redundant-member-init): see PolylineEntity::bulges.
+    std::vector<std::pair<Vec3, Vec3>> lines{};
+    std::vector<std::array<Vec3, 3>> triangles{};
+    std::array<Vec3, 4> textBox{};
+    // NOLINTEND(readability-redundant-member-init)
+};
+
+// REQ-018-06 to 12 (design 018 §4.1): a dimension, as the DXF DIMENSION.
+struct DimensionEntity
+{
+    DimensionKind kind = DimensionKind::Linear;
+    // The plane (REQ-018-12): its normal points to the viewer it was made
+    // for, and `xAxis` is "horizontal" in it; both unit and orthogonal.
+    Vec3 normal = Vec3::UnitZ();
+    Vec3 xAxis = Vec3::UnitX();
+    // NOLINTBEGIN(readability-redundant-member-init): see PolylineEntity::bulges.
+    // Linear, Aligned: the two origins. Angular: the vertex and a point on
+    // each arm. Radius, Diameter: the center and the point on the curve.
+    std::vector<Vec3> origins{};
+    // A point of the dimension line (Linear, Aligned), of the dimension arc
+    // (Angular), or where the text goes (Radius, Diameter).
+    Vec3 line = Vec3::Zero();
+    double rotation = 0.0; // Linear: direction of the dimension line in the plane, radians
+    std::optional<Vec3> textAt = std::nullopt;      // the text moved by the user
+    std::optional<double> textAngle = std::nullopt; // option Angle, radians
+    std::string text{};                             // empty: the measure; "<>" stands for it
+    DimStyleId style{};
+    std::vector<std::optional<Anchor>> anchors{}; // one per origin
+    DimensionGraphics graphics{};                 // derived, not saved (design 018 §5.4)
+    // NOLINTEND(readability-redundant-member-init)
+};
+
 using EntityShape = std::variant<PointEntity, LineEntity, PolylineEntity, CircleEntity, ArcEntity,
-                                 EllipseEntity, SplineEntity>;
+                                 EllipseEntity, SplineEntity, DimensionEntity>;
+
+// Every point of a dimension (origins, line, text, graphics) through `map`;
+// the plane is left to the caller.
+template <typename Map>
+void mapPoints(DimensionEntity& dimension, const Map& map)
+{
+    for (Vec3& p : dimension.origins) {
+        p = map(p);
+    }
+    dimension.line = map(dimension.line);
+    if (dimension.textAt) {
+        dimension.textAt = map(*dimension.textAt);
+    }
+    for (auto& [a, b] : dimension.graphics.lines) {
+        a = map(a);
+        b = map(b);
+    }
+    for (auto& triangle : dimension.graphics.triangles) {
+        for (Vec3& p : triangle) {
+            p = map(p);
+        }
+    }
+    for (Vec3& p : dimension.graphics.textBox) {
+        p = map(p);
+    }
+}
 
 // REQ-016-22: the stable identity of a layer; LayerId{0} is the layer "0".
 enum class LayerId : std::uint32_t {};
@@ -134,6 +251,12 @@ struct Entity
     LayerId layer{};                           // REQ-016-23
     std::optional<Color> color = std::nullopt; // nullopt: the color of the layer
 };
+
+// REQ-018-18: a dimension, which snaps, cuts, meshes and the model leave out.
+[[nodiscard]] inline bool isDimension(const Entity& entity) noexcept
+{
+    return std::holds_alternative<DimensionEntity>(entity.shape);
+}
 
 // A straight piece of an entity.
 struct Segment

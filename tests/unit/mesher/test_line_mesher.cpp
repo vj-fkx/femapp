@@ -1498,3 +1498,30 @@ TEST_CASE("curves meshed alike with any threads", "[mesher][line][curve]")
     options.threads = 0;
     CHECK(fingerprintOf(drawing, options) == one);
 }
+
+// Feature 018, T01 (REQ-018-18): a dimension is not meshed, also when it is
+// named among the entities to mesh, and its lines split nothing.
+TEST_CASE("the dimensions are not meshed", "[mesher][line][dimension]")
+{
+    Frame f;
+    drawFrame(f);
+    fem::geom::DimensionEntity dimension{.origins = {Vec3(0, 0, 0), Vec3(4, 0, 0)},
+                                         .line = Vec3(2, -1, 0),
+                                         .anchors = {std::nullopt, std::nullopt}};
+    // Across the columns, where a line would split them.
+    dimension.graphics.lines = {{Vec3(-1, 1.5, 0), Vec3(9, 1.5, 0)}};
+    const EntityId id = f.drawing.nextId();
+    fem::geom::DrawingEdit edit;
+    edit.added.push_back({.id = id, .shape = dimension});
+    f.drawing.apply(edit);
+    const auto result = meshLines(f.drawing);
+    REQUIRE(result.has_value());
+    CHECK(result->mesh.nodeCount() == 9);
+    CHECK(result->mesh.elementCount() == 10);
+    CHECK(result->report.splits.empty());
+    fem::mesher::LineMeshOptions only;
+    only.entities = {id};
+    const auto named = meshLines(f.drawing, only);
+    REQUIRE_FALSE(named.has_value());
+    CHECK(named.error().kind == LineMeshError::Kind::NoLines);
+}

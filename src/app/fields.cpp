@@ -818,6 +818,8 @@ QString typeText(const geom::EntityShape& shape)
                 return FieldText::tr("Arc");
             } else if constexpr (std::is_same_v<S, geom::EllipseEntity>) {
                 return FieldText::tr("Ellipse");
+            } else if constexpr (std::is_same_v<S, geom::DimensionEntity>) {
+                return FieldText::tr("Dimension");
             } else {
                 return FieldText::tr("Spline");
             }
@@ -864,6 +866,8 @@ std::vector<EntityDatum> dataOf(const geom::Entity& entity)
                 add(FieldText::tr("Center"), pointText(s.center), q::kLength);
                 add(FieldText::tr("Major axis"), pointText(s.majorAxis), q::kLength);
                 add(FieldText::tr("Ratio"), formatNumber(s.ratio));
+            } else if constexpr (std::is_same_v<S, geom::DimensionEntity>) {
+                // 018 T28: the kind, the measure, the style and the text.
             } else {
                 add(FieldText::tr("Degree"), QString::number(s.degree));
                 add(FieldText::tr("Control points"), QString::number(s.controlPoints.size()));
@@ -872,7 +876,7 @@ std::vector<EntityDatum> dataOf(const geom::Entity& entity)
             }
         },
         entity.shape);
-    if (!std::holds_alternative<geom::PointEntity>(entity.shape)) {
+    if (!std::holds_alternative<geom::PointEntity>(entity.shape) && !geom::isDimension(entity)) {
         data.push_back(lengthOf(entity));
     }
     return data;

@@ -237,6 +237,8 @@ std::vector<Grip> gripsOf(const Entity& entity)
                     Grip{.kind = Kind::AxisEnd,
                          .index = 3,
                          .point = shape.center - axes.b * axes.y}};
+            } else if constexpr (std::is_same_v<Shape, DimensionEntity>) {
+                return {}; // 018 T11
             } else {
                 static_assert(std::is_same_v<Shape, SplineEntity>);
                 std::vector<Grip> out;
@@ -260,10 +262,16 @@ std::vector<Grip> gripsOf(const Entity& entity)
 Constructed<EntityShape> stretchGrip(const Entity& entity, const Grip& grip, const Vec3& to,
                                      double tol)
 {
+    if (isDimension(entity)) {
+        noSuchGrip(); // none yet: 018 T11
+    }
     return std::visit(
+        // NOLINTNEXTLINE(performance-unnecessary-value-param): the dimension, refused above.
         [&](auto shape) -> Constructed<EntityShape> {
             using Shape = std::decay_t<decltype(shape)>;
-            if constexpr (std::is_same_v<Shape, PointEntity>) {
+            if constexpr (std::is_same_v<Shape, DimensionEntity>) {
+                noSuchGrip(); // refused above
+            } else if constexpr (std::is_same_v<Shape, PointEntity>) {
                 if (grip.kind != Kind::Point) {
                     noSuchGrip();
                 }

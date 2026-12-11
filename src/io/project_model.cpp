@@ -20,6 +20,7 @@
 #include <initializer_list>
 #include <optional>
 #include <set>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <type_traits>
@@ -274,6 +275,10 @@ Json writeShape(const geom::EntityShape& shape)
                                       {"weights", writeNumbers(spline.weights)},
                                       {"fitPoints", writeVectors<3>(spline.fitPoints)},
                                       {"closed", spline.closed}});
+                   },
+                   [](const geom::DimensionEntity&) -> Json {
+                       // Feature 018: version 3 of the format saves them (T23).
+                       throw std::logic_error("writeShape: dimensions need format version 3");
                    }},
         shape);
 }
