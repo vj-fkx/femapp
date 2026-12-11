@@ -366,6 +366,37 @@ mensagens saem como IDs e são traduzidos no `app`. O desenho não usa o OCCT
   a linha da sintaxe da linha de comando. O prefixo `#` marca um ponto
   absoluto nas duas.
 
+**Já implementado (feature 017, ADR 0015):**
+
+- **Transformações** (`modify.hpp`): `Similarity` (rotação em Z, escala,
+  espelho vertical e translação) e `transformed`, que leva cada forma na
+  mesma forma, com a camada e a cor. ROTATE, SCALE e MIRROR usam a base e
+  a referência; com Copy, as cópias não recebem atribuições.
+- **Offset**: exato para linha, arco, círculo e polilinha (com os cantos
+  refeitos e os trechos que somem tirados); a elipse e a spline viram uma
+  spline aproximada a 1e-6 × a diagonal. As recusas são `OffsetError`.
+- **TRIM e EXTEND**: o `EdgeSet` guarda as curvas das arestas numa
+  `BoxTree` e acrescenta ao lado o que muda, até reconstruir. `trimAt`
+  corta entre os cortes vizinhos ao clique (uma fechada precisa de dois);
+  `extendAt` leva a ponta mais perto até a primeira aresta no caminho. O
+  clique chega como raio (`pickParameter`) e a cerca como o par de raios,
+  em vista ortográfica ou em perspectiva.
+- **Cantos**: FILLET e CHAMFER entre duas entidades ou em todos os cantos
+  de uma polilinha (opção Polyline), e o RECTANG com as opções Fillet e
+  Chamfer.
+- **Matrizes, EXPLODE e JOIN**: ARRAYRECT e ARRAYPOLAR (até 1 milhão de
+  cópias, a pré-visualização limitada a 2 000 fantasmas); EXPLODE de
+  polilinhas em retas e arcos; JOIN de retas colineares, arcos do mesmo
+  círculo e trechos que se tocam numa polilinha.
+- **Linhagem**: o `DrawingEdit` traz `derived` (`Derivation` com Piece,
+  Joined ou Bridge, a entidade e as de origem). A primeira peça mantém o
+  ID; o `setup` a usa para que os alvos do modelo sigam a edição.
+- **Grips** (`grip_command.cpp`): `gripsOf` dá as pontas, o meio, os
+  vértices, o centro, os quadrantes e os pontos de spline; `stretchGrip`
+  refaz a forma pelo grip arrastado. O `GripCommand` alterna Stretch,
+  Move, Rotate, Scale e Mirror com Enter, com Base point, Copy, Reference
+  e Exit; cada ponto aceito sem Copy é um passo do desfazer.
+
 ## 3b. Geração de malha (`mesher`)
 
 | Gerador | Algoritmo |
@@ -482,6 +513,15 @@ Qt) guarda o que o usuário prepara sobre o desenho e a malha, e monta dele o
 - **`summarize`**: os extremos de deslocamento, rotação e esforços, com os
   ids externos, as somas das reações e das cargas, as iterações e os
   fatores de flambagem.
+
+**Já implementado (feature 017):** `followEntities` (`follow_entities.hpp`)
+recebe as derivações de uma edição do desenho e devolve a `DocumentEdit`
+dos alvos e um relatório. Uma peça entra no fim dos alvos de cada item que
+tem a entidade dividida; as entidades absorvidas pelo JOIN saem de todos os
+alvos (e vão para `lostAssignments` quando tinham itens diferentes dos da
+que fica); a entidade de uma concordância ou de um chanfro entra nos itens
+que têm as duas. Ligações, excentricidades e pontas de empenamento da
+entidade dividida vão para `endDetails`, para o aviso.
 
 ## 4. Renderização (`render`)
 
@@ -709,6 +749,25 @@ Qt) guarda o que o usuário prepara sobre o desenho e a malha, e monta dele o
     A seção desenhada (010) aproxima os arcos das polilinhas com flecha de
     1e-5 × a diagonal. O relatório do `MESH` lista as curvas fechadas que
     ganharam elementos.
+- **Edição do desenho (feature 017)**:
+  - **Comandos.** O menu Modify ganha Rotate, Mirror, Scale, Offset, Trim,
+    Extend, Fillet, Chamfer, Array (Rectangular e Polar), Explode e Join;
+    os textos novos dos pedidos, das opções e das mensagens são traduzidos
+    no `DraftingController`.
+  - **Pick.** O modo do viewport segue o `InputKind` da sessão: `Pick` usa
+    o `MouseMode::PickEntity`, e o viewport emite `entityPicked(id, raio)`
+    com a entidade do `DrawingPicker`; a cerca recebe o raio do clique
+    (`rayAt`).
+  - **Grips.** Os marcadores da seleção são os grips; sem comando, um
+    clique num grip de uma entidade editável emite `gripClicked`, o
+    controlador inicia o `GripCommand` e o grip quente sai em vermelho. A
+    seleção continua depois da edição.
+  - **Passo composto.** Um comando com linhagem vira um `QUndoCommand` pai
+    com dois filhos: o `DrawingUndoCommand` (já aplicado) e, quando os
+    alvos mudam, o `DocumentUndoCommand` do `ModelController::followEntities`.
+    Desfazer volta o documento e depois o desenho. Os avisos (JOIN que tira
+    atribuições, peças com detalhes de ponta) vão para o histórico com os
+    IDs.
 - **`MeshRunner`**: mesma mecânica do `AnalysisJob`, para os geradores de malha.
 - Internacionalização com `tr()` + arquivos `.ts`.
 

@@ -980,12 +980,19 @@ de desfazer com os IDs restaurados, as camadas bloqueadas de fora
   - malhar e analisar depois das edições, e os avisos das atribuições.
 
   Cobre: 01 a 40.
-- [ ] **T31** A documentação:
+- [x] **T31** A documentação:
   - `architecture.md`: §3a com a edição, os grips e a linhagem; §3c com o
     `followEntities`; §5 com o menu Modify, o pick e o passo composto;
   - o README com os comandos novos e os grips.
 
   Arquivos: `specs/architecture.md`, `README.md`.
+
+  Feito em 2026-12-10: `architecture.md` ganhou o bloco da 017 na §3a
+  (transformações, offset, TRIM e EXTEND com o `EdgeSet`, cantos, matrizes,
+  EXPLODE, JOIN, a linhagem e os grips), na §3c (`followEntities`) e na §5
+  (o menu Modify, o pick por raio, os grips no viewport e o passo composto
+  do desfazer); o README ganhou os doze comandos na tabela do desenho e um
+  parágrafo sobre os grips e as atribuições que seguem as peças.
 
 ## Fase 9 — Fechamento
 

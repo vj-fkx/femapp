@@ -128,6 +128,18 @@ AutoCAD:
 | `MOVE` | `M` | Move os objetos selecionados (ponto base e segundo ponto) |
 | `COPY` | `CO` | Copia, quantas vezes quiser, até Enter |
 | `ERASE` | `E` ou Delete | Apaga os objetos selecionados |
+| `ROTATE` | `RO` | Gira em torno de um ponto base; `C` (cópia) e `R` (referência) |
+| `SCALE` | `SC` | Escala a partir de um ponto base; `C` e `R` |
+| `MIRROR` | `MI` | Espelha por uma linha, mantendo ou apagando os originais |
+| `OFFSET` | `O` | Paralela a uma distância ou passando por um ponto (`T`) |
+| `TRIM` | `TR` | Apara até as arestas escolhidas (Enter: todas), por clique ou cerca (`F`) |
+| `EXTEND` | `EX` | Estende até as arestas escolhidas, por clique ou cerca |
+| `FILLET` | `F` | Concordância de raio dado entre duas entidades, ou nos cantos de uma polilinha (`P`) |
+| `CHAMFER` | `CHA` | Chanfro por duas distâncias ou distância e ângulo, também em polilinhas |
+| `ARRAYRECT` | `AR` | Matriz de colunas, linhas e níveis, ou pela célula de dois pontos |
+| `ARRAYPOLAR` | `AP` | Matriz em torno de um centro, com o ângulo e se as cópias giram |
+| `EXPLODE` | `X` | Separa polilinhas em retas e arcos |
+| `JOIN` | `J` | Une retas colineares, arcos do mesmo círculo e trechos que se tocam |
 | `UNDO` / `REDO` | Ctrl+Z / Ctrl+Y | Desfaz e refaz um comando inteiro |
 | `MESH` | `ME` | Gera a malha de barras do desenho (feature 009) |
 
@@ -147,6 +159,15 @@ Teclas do desenho (menu Tools e botões na barra de status):
 | F9 | Encaixe na grade |
 | F10 | Rastreamento polar, nos múltiplos do incremento (desliga o ortogonal) |
 | F12 | Entrada dinâmica: caixas junto ao cursor; Tab trava o valor e passa à próxima caixa, Enter aceita, Esc limpa e depois cancela |
+
+Grips (feature 017): as entidades selecionadas mostram quadrados nas pontas,
+no meio, nos vértices, no centro e nos quadrantes. Sem comando, um clique
+num deles o deixa vermelho e o arrasta (Stretch); Enter ou Espaço passam
+por Move, Rotate, Scale e Mirror, com as opções Base point, Copy, Reference
+e Exit. Cada edição se desfaz com Ctrl+Z. Quando uma edição divide ou une
+barras do modelo, as atribuições (seção, apoios, cargas) seguem as peças no
+mesmo passo do desfazer, e a linha de comando avisa o que precisa ser
+conferido.
 
 O passo da grade, a abertura do snap, os modos e o incremento polar ficam em
 Tools ▸ Drafting Settings. No macOS, F10 e F12 podem pedir a tecla Fn. O
