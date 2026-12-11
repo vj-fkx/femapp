@@ -1,7 +1,9 @@
 #pragma once
 
 // REQ-005-31, 016-27: one change of the drawing in the shared undo history,
-// a finished drafting command or a change of the layer panel.
+// a finished drafting command or a change of the layer panel. REQ-017-32:
+// with lineage, the child of a step whose next child changes the targets of
+// the document (redone in order, undone in reverse).
 
 #include <fem/geom/drawing.hpp>
 
@@ -18,8 +20,8 @@ public:
     // `applied`: the edit already changed the drawing (a drafting command),
     // so the first redo, which push() makes, does nothing.
     DrawingUndoCommand(geom::Drawing& drawing, geom::DrawingEdit edit, const QString& text,
-                       bool applied)
-        : QUndoCommand(text)
+                       bool applied, QUndoCommand* parent = nullptr)
+        : QUndoCommand(text, parent)
         , m_drawing(drawing)
         , m_edit(std::move(edit))
         , m_skipRedo(applied)

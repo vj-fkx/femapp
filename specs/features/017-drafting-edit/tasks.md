@@ -888,7 +888,7 @@ de desfazer com os IDs restaurados, as camadas bloqueadas de fora
     desfeito; um grip clicado estica a linha num passo do desfazer e a
     seleção fica; fora dos grips nada começa.
 
-- [ ] **T28** O passo composto e os avisos (design §4.5, §5.8):
+- [x] **T28** O passo composto e os avisos (design §4.5, §5.8):
   - `setFollowTargets` ligado ao `ModelController::followEntities`;
   - o `DrawingUndoCommand` pai com o filho do documento quando há
     linhagem;
@@ -903,6 +903,30 @@ de desfazer com os IDs restaurados, as camadas bloqueadas de fora
   `src/app/model_controller.*`, `src/app/main_window.cpp`,
   `tests/unit/app/test_drafting_edit.cpp`.
   Cobre: 29, 30, 31, 32, 37, 39.
+
+  Feito em 2026-12-10:
+  - `DraftingController::setFollowTargets` recebe as derivações e o
+    `QUndoCommand` pai; o `MainWindow` liga a ele o
+    `ModelController::followEntities`, que põe o `DocumentUndoCommand`
+    como segundo filho quando algum alvo muda. Uma edição sem linhagem
+    continua um `DrawingUndoCommand` sozinho;
+  - o relatório vai para o histórico da linha de comando (o console), com
+    os IDs: as entidades do JOIN que perderam atribuições e as barras
+    divididas com detalhes de ponta;
+  - o teste ficou em `tests/unit/app_widgets/test_drafting_edit.cpp`, não em
+    `tests/unit/app`: o `DraftingController` precisa do viewport e da linha
+    de comando, que só o `test_app_widgets` monta. Ele cobre o pórtico com
+    seção, apoios e carga distribuída na viga (uma polilinha de dois vãos).
+    O EXPLODE põe o segundo vão na seção e na carga, e a análise das peças
+    é igual à da viga inteira (1e-9 relativo, nó a nó). O JOIN tira o vão
+    dos alvos sem aviso. Duas linhas cortam o pilar, e o TRIM do meio dele
+    põe a peça de cima na seção. Desfazer e refazer, três vezes, voltam o
+    desenho (por ID: o desfazer devolve a entidade ao fim da lista) e os
+    alvos a cada passo. O projeto salvo segue na versão 2 e é lido de
+    volta. Outro caso: o JOIN de uma reta sem itens com uma barra avisa com
+    o ID da barra;
+  - a comparação da análise foi feita no EXPLODE: o TRIM do meio tira um
+    trecho da barra e muda a estrutura, então ali se conferem os alvos.
 
 ## Fase 6 — Medidas, roteiro e documentação
 

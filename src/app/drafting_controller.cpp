@@ -599,9 +599,20 @@ void DraftingController::sync()
     }
     bool finished = false;
     for (geom::DrawingEdit& edit : m_session.takeFinishedEdits()) {
-        // NOLINTNEXTLINE(cppcoreguidelines-owning-memory): the stack takes it.
-        m_undo->push(new DrawingUndoCommand(*m_drawing, std::move(edit), tr("drafting"), true));
         finished = true;
+        if (edit.derived.empty() || !m_follow) {
+            // NOLINTNEXTLINE(cppcoreguidelines-owning-memory): the stack takes it.
+            m_undo->push(new DrawingUndoCommand(*m_drawing, std::move(edit), tr("drafting"), true));
+            continue;
+        }
+        // REQ-017-32: the drawing and the targets in one step.
+        auto parent = std::make_unique<QUndoCommand>(tr("drafting"));
+        const std::vector<geom::Derivation> derived = edit.derived;
+        // NOLINTNEXTLINE(cppcoreguidelines-owning-memory): owned by its parent.
+        new DrawingUndoCommand(*m_drawing, std::move(edit), tr("drafting"), true, parent.get());
+        const setup::FollowReport followed = m_follow(derived, parent.get());
+        m_undo->push(parent.release());
+        report(followed);
     }
     if (const auto request = m_session.takeApplicationRequest()) {
         if (*request == geom::CommandName::Undo) {
@@ -644,6 +655,27 @@ void DraftingController::sync()
     // Every step of the session starts the boxes over.
     m_dynamic.reset(m_session.inputKind());
     updateDynamic();
+}
+
+void DraftingController::report(const setup::FollowReport& report)
+{
+    const auto ids = [](const std::vector<geom::EntityId>& list) {
+        QStringList texts;
+        for (const geom::EntityId id : list) {
+            texts.append(QString::number(static_cast<qulonglong>(id)));
+        }
+        return texts.join(QStringLiteral(", "));
+    };
+    if (!report.lostAssignments.empty()) {
+        m_commandLine->appendHistory(tr("Joined entities that lost their own assignments: %1")
+                                         .arg(ids(report.lostAssignments)));
+    }
+    if (!report.endDetails.empty()) {
+        m_commandLine->appendHistory(
+            tr("Split bars with end connections, offsets or warping ends, now at the ends of "
+               "each piece; check them: %1")
+                .arg(ids(report.endDetails)));
+    }
 }
 
 void DraftingController::updatePreview()

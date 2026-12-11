@@ -77,6 +77,7 @@
 #include <array>
 #include <chrono>
 #include <iostream>
+#include <span>
 #include <string_view>
 #include <type_traits>
 #include <utility>
@@ -1599,6 +1600,11 @@ void MainWindow::createDraftingUi()
     m_drafting = new DraftingController(m_viewport, m_commandLine, this);
     // Feature 010: the model document shares the undo stack of the drawing.
     m_model = new ModelController(m_drafting->undoStack(), m_drafting->drawing(), this);
+    // REQ-017-29 to 32: the targets follow the edits of the drawing.
+    m_drafting->setFollowTargets(
+        [this](std::span<const geom::Derivation> derived, QUndoCommand* parent) {
+            return m_model->followEntities(derived, parent);
+        });
     // NOLINTEND(cppcoreguidelines-owning-memory)
     dock->setObjectName(QStringLiteral("commandLine"));
     dock->setWidget(m_commandLine);

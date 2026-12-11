@@ -398,13 +398,15 @@ catch_discover_tests(test_app DISCOVERY_MODE PRE_TEST)
 get_property(FEMAPP_APP_SOURCES GLOBAL PROPERTY FEMAPP_APP_SOURCES)
 add_executable(test_app_widgets
     unit/app_widgets/test_drafting_commands.cpp
+    unit/app_widgets/test_drafting_edit.cpp
     unit/app_widgets/test_main_window_project.cpp
     unit/app_widgets/test_result_display_bar.cpp
     unit/app_widgets/test_view_state.cpp
     ${FEMAPP_APP_SOURCES})
 set_target_properties(test_app_widgets PROPERTIES AUTOMOC ON)
 target_include_directories(test_app_widgets PRIVATE "${PROJECT_SOURCE_DIR}/src/app"
-                                                    "${PROJECT_SOURCE_DIR}/src/render")
+                                                    "${PROJECT_SOURCE_DIR}/src/render"
+                                                    "${PROJECT_SOURCE_DIR}/tests/unit/setup")
 target_compile_features(test_app_widgets PRIVATE cxx_std_20)
 target_compile_definitions(test_app_widgets PRIVATE FEMAPP_TEST_DATA_DIR="${PROJECT_SOURCE_DIR}/tests/data")
 target_link_libraries(test_app_widgets PRIVATE fem::core fem::geom fem::mesher fem::io fem::render

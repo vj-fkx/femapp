@@ -19,8 +19,9 @@ namespace fem::app {
 class DocumentUndoCommand : public QUndoCommand
 {
 public:
-    DocumentUndoCommand(ModelController& controller, setup::DocumentEdit edit, const QString& text)
-        : QUndoCommand(text)
+    DocumentUndoCommand(ModelController& controller, setup::DocumentEdit edit, const QString& text,
+                        QUndoCommand* parent = nullptr)
+        : QUndoCommand(text, parent)
         , m_controller(controller)
         , m_edit(std::move(edit))
     {}
@@ -107,6 +108,17 @@ void ModelController::push(setup::DocumentEdit edit, const QString& text)
     }
     // NOLINTNEXTLINE(cppcoreguidelines-owning-memory): the stack takes it.
     m_undo->push(new DocumentUndoCommand(*this, std::move(edit), text));
+}
+
+setup::FollowReport ModelController::followEntities(std::span<const geom::Derivation> derived,
+                                                    QUndoCommand* parent)
+{
+    setup::Followed followed = setup::followEntities(m_document, derived);
+    if (!followed.edit.empty()) {
+        // NOLINTNEXTLINE(cppcoreguidelines-owning-memory): owned by its parent.
+        new DocumentUndoCommand(*this, std::move(followed.edit), tr("targets"), parent);
+    }
+    return followed.report;
 }
 
 setup::Targets ModelController::targetsFrom(std::span<const geom::EntityId> entities,

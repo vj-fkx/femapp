@@ -16,6 +16,7 @@
 #include <fem/setup/build.hpp>
 #include <fem/setup/document.hpp>
 #include <fem/setup/editing.hpp>
+#include <fem/setup/follow_entities.hpp>
 
 #include <QObject>
 #include <QString>
@@ -27,6 +28,7 @@
 #include <optional>
 #include <span>
 
+class QUndoCommand;
 class QUndoStack;
 
 namespace fem::app {
@@ -58,6 +60,11 @@ public:
     // pushed.
     bool push(const setup::EditResult& edit, const QString& text);
     void push(setup::DocumentEdit edit, const QString& text);
+    // REQ-017-29 to 32 (design §5.8): the targets after a drawing edit with
+    // these derivations, as a child of `parent` (applied by its first redo),
+    // when any changes; the report of what to warn about.
+    setup::FollowReport followEntities(std::span<const geom::Derivation> derived,
+                                       QUndoCommand* parent);
 
     // REQ-010-05: section `id` becomes the solid polygon of the closed
     // polylines `entities` of the drawing (the largest the outline, the

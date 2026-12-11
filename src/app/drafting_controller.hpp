@@ -7,6 +7,7 @@
 #include <fem/mesher/line_mesher.hpp>
 #include <fem/render/camera.hpp>
 #include <fem/render/mesh_scene.hpp>
+#include <fem/setup/follow_entities.hpp>
 
 #include <QObject>
 #include <QPointer>
@@ -16,9 +17,11 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <span>
 #include <utility>
 #include <vector>
 
+class QUndoCommand;
 class QUndoStack;
 
 namespace fem::render {
@@ -54,6 +57,14 @@ public:
     // REQ-011-17: asked first on Esc; true when it took the key (the
     // cancel of a running analysis), and the drawing does not see it.
     void setEscapeHandler(std::function<bool()> handler) { m_escapeHandler = std::move(handler); }
+
+    // REQ-017-29 to 32 (design §4.5, §6): the targets of the model follow
+    // an edit with lineage. Given its derivations and the parent undo step
+    // (whose first child is the drawing's), adds the child that changes the
+    // document, if any, and gives what to warn about.
+    using FollowTargets =
+        std::function<setup::FollowReport(std::span<const geom::Derivation>, QUndoCommand* parent)>;
+    void setFollowTargets(FollowTargets follow) { m_follow = std::move(follow); }
 
     // REQ-014-03 (design §5.4), 016-35: the drawing of an opened project,
     // with its ids, layers and current layer, in place of this one. A command or the MESH prompt is
@@ -119,6 +130,9 @@ signals:
 
 private:
     std::function<bool()> m_escapeHandler;
+    FollowTargets m_follow;
+    // REQ-017-30: the warnings of a follow, in the history.
+    void report(const setup::FollowReport& report);
     void cursorMoved(render::Vec2 pixel);
     void pointRequested(render::Vec2 pixel);
     // REQ-017-14 to 22: an entity clicked while the command asks for one.
