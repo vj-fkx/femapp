@@ -351,6 +351,9 @@ std::unique_ptr<DraftCommand> makeCommand(CommandName name)
     case CommandName::DimReassociate:
     case CommandName::DimDisassociate:
         return makeDimensionCommand(name);
+    case CommandName::Ucs:
+    case CommandName::Plan:
+        return makeUcsCommand(name);
     case CommandName::Undo:
     case CommandName::Redo:
     case CommandName::Layer:

@@ -270,3 +270,45 @@ TEST_CASE("the commands of 018 by name and alias", "[geom][command_input]")
     CHECK(fem::geom::completeCommand("di") == std::optional<std::string_view>("DIST"));
     CHECK(fem::geom::completeCommand("dima") == std::optional<std::string_view>("DIMALIGNED"));
 }
+
+// Feature 019, T04 (design §5.1; REQ-019-06, NFR-019-01): the points typed
+// in a UCS, against the exact transformation.
+TEST_CASE("points typed in a turned UCS", "[geom][input][ucs]")
+{
+    using fem::geom::Ucs;
+    // X along (0,1,0), Y along (0,0,1): Z along (1,0,0); far from the origin.
+    for (const Vec3& origin : {Vec3(2.0, 3.0, 4.0), Vec3(1e6, -1e6, 2e6)}) {
+        const Ucs ucs{.origin = origin, .x = Vec3::UnitY(), .y = Vec3::UnitZ()};
+        const auto at = [&](std::string_view text, const std::optional<Vec3>& last) {
+            const auto p = fem::geom::resolvePoint(parsed(text), last, Vec3::UnitX(), ucs);
+            INFO("input: " << text);
+            REQUIRE(p.has_value());
+            return p.value_or(Vec3::Zero());
+        };
+        const auto close = [&](const Vec3& a, const Vec3& b) {
+            return (a - b).norm() <= 1e-12 * std::max(1.0, origin.norm());
+        };
+        const Vec3 last = origin + Vec3(7.0, 8.0, 9.0);
+        // Absolute, 2D and 3D: in the UCS.
+        CHECK(close(at("3,4", std::nullopt), origin + Vec3(0.0, 3.0, 4.0)));
+        CHECK(close(at("#3,4,5", std::nullopt), origin + Vec3(5.0, 3.0, 4.0)));
+        // Relative: the delta in the axes of the UCS.
+        CHECK(close(at("@1,2,3", last), last + Vec3(3.0, 1.0, 2.0)));
+        // Polar: the angle in the XY of the UCS, from its +X.
+        CHECK(close(at("2<90", std::nullopt), origin + Vec3(0.0, 0.0, 2.0)));
+        CHECK(close(at("@2<0", last), last + Vec3(0.0, 2.0, 0.0)));
+        // "*": in the WCS, whatever the UCS.
+        CHECK(std::get<AbsolutePoint>(parsed("*3,4,5")).world);
+        CHECK(at("*3,4,5", last) == Vec3(3.0, 4.0, 5.0));
+        CHECK(near(at("*2<90", last), Vec3(0.0, 2.0, 0.0)));
+        // A distance follows the cursor, already in the WCS.
+        const auto typed =
+            fem::geom::resolvePoint(Distance{.value = 5.0}, last, Vec3::UnitZ(), ucs);
+        REQUIRE(typed.has_value());
+        CHECK(close(typed.value_or(Vec3::Zero()), last + Vec3(0.0, 0.0, 5.0)));
+    }
+    // "*" takes no relative point.
+    CHECK_FALSE(fem::geom::parseInput("*@1,2").has_value());
+    // In the World nothing changes.
+    CHECK(point("3,4,5") == Vec3(3.0, 4.0, 5.0));
+}

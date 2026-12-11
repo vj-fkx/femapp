@@ -53,21 +53,26 @@ enum class CommandName : std::uint8_t {
     DimReassociate,
     DimDisassociate,
     DimStyle, // the dock of the styles (REQ-018-26): a request to the application
+    // REQ-019-02 to 05, 10: the UCS and the view in plan
+    Ucs,
+    Plan,
 };
 
-struct AbsolutePoint // [#]x,y[,z]
+struct AbsolutePoint // [#|*]x,y[,z]
 {
     Vec3 point = Vec3::Zero();
+    bool world = false; // REQ-019-06: "*", in the WCS rather than the UCS
 };
 struct RelativePoint // @dx,dy[,dz]
 {
     Vec3 delta = Vec3::Zero();
 };
-struct PolarPoint // [@|#]d<a, angle in degrees in the XY plane from +X
+struct PolarPoint // [@|#|*]d<a, angle in degrees in the XY plane from +X
 {
     double distance = 0.0;
     double angleDeg = 0.0;
     bool relative = false;
+    bool world = false; // REQ-019-06: "*", in the XY of the WCS
 };
 struct Distance // a single number: direct distance entry
 {
@@ -88,6 +93,7 @@ using ParsedInput =
 // it is malformed. The decimal separator is the point, whatever the locale.
 // REQ-016-21: a point may start with "#", absolute ("#x,y", "#d<a"), which
 // is the same as no prefix here; the dynamic input relies on it.
+// REQ-019-06: "*" makes an absolute point one of the WCS ("*x,y", "*d<a").
 [[nodiscard]] std::optional<ParsedInput> parseInput(std::string_view text);
 
 // REQ-005-05, REQ-016-07 to 12, 24: a command name or alias, in any case.
@@ -113,10 +119,13 @@ struct Ray
     Vec3 direction = Vec3::UnitZ();
 };
 
-// Turns a parsed point, or a distance along `direction`, into a point;
-// std::nullopt when it needs a previous point that does not exist (or a
-// direction of zero length).
-[[nodiscard]] std::optional<Vec3>
-resolvePoint(const ParsedInput& input, const std::optional<Vec3>& last, const Vec3& direction);
+// Turns a parsed point, or a distance along `direction`, into a point of
+// the WCS; std::nullopt when it needs a previous point that does not exist
+// (or a direction of zero length). REQ-019-06: the absolute points are in
+// `ucs` (in the WCS with "*"), the relative deltas and the polar angles in
+// its axes; `last` and `direction` are in the WCS.
+[[nodiscard]] std::optional<Vec3> resolvePoint(const ParsedInput& input,
+                                               const std::optional<Vec3>& last,
+                                               const Vec3& direction, const Ucs& ucs = Ucs{});
 
 } // namespace fem::geom

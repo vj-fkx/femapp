@@ -287,3 +287,34 @@ TEST_CASE("a pick or a ray prompt has the boxes of a text prompt", "[geom][dynam
     CHECK(input.boxes().size() == 1);
     CHECK(input.accept(Vec3::Zero(), std::nullopt) == std::optional<std::string>("F"));
 }
+
+// Feature 019, T04 (REQ-019-06): the boxes hold coordinates of the UCS.
+TEST_CASE("the boxes read and write coordinates of the UCS", "[geom][dynamic][ucs]")
+{
+    const fem::geom::Ucs ucs{
+        .origin = Vec3(10.0, 0.0, 0.0), .x = Vec3::UnitY(), .y = -Vec3::UnitX()};
+    // x and y typed: a point of the UCS.
+    DynamicInput point = boxes(InputKind::Point, "3");
+    point.tab();
+    typeText(point, "4");
+    const auto line = point.accept(Vec3(10.0, 0.0, 0.0), std::nullopt, ucs);
+    REQUIRE(line.has_value());
+    const auto input = fem::geom::parseInput(line.value_or(std::string{}));
+    REQUIRE(input.has_value());
+    const auto placed = fem::geom::resolvePoint(input.value_or(fem::geom::ParsedInput{}),
+                                                std::nullopt, Vec3::UnitX(), ucs);
+    REQUIRE(placed.has_value());
+    CHECK(near(placed.value_or(Vec3::Zero()), Vec3(6.0, 3.0, 0.0)));
+
+    // A distance locked from the previous point, along the cursor, in the
+    // plane of the UCS.
+    DynamicInput polar = boxes(InputKind::PointFromPrevious, "5");
+    polar.tab();
+    const Vec3 last(10.0, 0.0, 0.0);
+    const Vec3 held = polar.constrain(Vec3(10.0, 1.0, 0.0), last, ucs);
+    CHECK(near(held, Vec3(10.0, 5.0, 0.0)));
+
+    // A box with "*" is a point of the WCS.
+    const DynamicInput world = boxes(InputKind::Point, "*1,2");
+    CHECK(world.accept(Vec3::Zero(), std::nullopt, ucs) == std::optional<std::string>("*1,2"));
+}

@@ -13,6 +13,7 @@
 #include <memory>
 #include <optional>
 #include <span>
+#include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
@@ -34,13 +35,21 @@ public:
     virtual void message(MessageId id, int count = 0) = 0;
     // REQ-018-01 to 05: a message with what was measured.
     virtual void report(MessageId id, std::vector<double> values) = 0;
+    // REQ-019-05: a message with names of named UCS.
+    virtual void list(MessageId id, std::vector<std::string> names) = 0;
     // REQ-018-19: what the point being fed snapped to; none for a typed
     // point and outside feedPoint.
     [[nodiscard]] virtual std::optional<Anchor> pointAnchor() const = 0;
-    // REQ-018-12: the standard view the dimensions are made in.
-    [[nodiscard]] virtual std::optional<StandardPlane> workPlane() const = 0;
+    // REQ-019-07, 08 (design 019 §5.2): the plane of the new planar
+    // entities and of the dimensions (018), and the view it came from.
+    [[nodiscard]] virtual WorkPlane workPlane() const = 0;
+    [[nodiscard]] virtual const ViewOrientation& view() const = 0;
     // The values the edit commands remember between runs (design 017 §4.3).
     [[nodiscard]] virtual EditDefaults& defaults() = 0;
+    // REQ-019-04: the UCS made current before, the last at the back.
+    [[nodiscard]] virtual std::vector<Ucs>& ucsHistory() = 0;
+    // REQ-019-10: PLAN asks the application to look at `ucs`.
+    virtual void requestPlan(const Ucs& ucs) = 0;
 };
 
 // Whether the command goes on after an input.
@@ -128,6 +137,8 @@ makeGripCommand(const Drawing& drawing, std::span<const EntityId> selection, con
 // DIMLINEAR, DIMALIGNED, DIMANGULAR, DIMRADIUS, DIMDIAMETER, DIMREASSOCIATE
 // and DIMDISASSOCIATE (dimension_commands.cpp; REQ-018-07 to 10, 24).
 [[nodiscard]] std::unique_ptr<DraftCommand> makeDimensionCommand(CommandName name);
+// UCS and PLAN (ucs_commands.cpp; REQ-019-02 to 05, 10).
+[[nodiscard]] std::unique_ptr<DraftCommand> makeUcsCommand(CommandName name);
 // The point of `entity` under the click `ray` (its own position for a
 // point entity).
 [[nodiscard]] Vec3 pickedPoint(const Entity& entity, const Ray& ray, double tol);

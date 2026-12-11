@@ -105,7 +105,7 @@ std::optional<std::pair<Vec3, double>> circleAt(const Entity& entity, const Vec3
 
 // The plane of a dimension (REQ-018-12): through `origin`, with the normal
 // and the x axis of the view.
-struct WorkPlane
+struct DimensionPlane
 {
     Vec3 origin = Vec3::Zero();
     Vec3 normal = Vec3::UnitZ();
@@ -122,7 +122,7 @@ struct WorkPlane
 
 // The two lines, in the plane, meet at the returned point; none when they
 // are parallel there.
-std::optional<Vec3> meet(const WorkPlane& plane, const std::pair<Vec3, Vec3>& a,
+std::optional<Vec3> meet(const DimensionPlane& plane, const std::pair<Vec3, Vec3>& a,
                          const std::pair<Vec3, Vec3>& b)
 {
     const Vec3 a0 = plane.project(a.first);
@@ -167,9 +167,9 @@ public:
 
     Outcome start(std::span<const EntityId> /*preselected*/, Context& context) override
     {
-        const auto [normal, x] = dimensionPlane(context.workPlane());
-        m_plane.normal = normal;
-        m_plane.x = x;
+        const WorkPlane plane = context.workPlane();
+        m_plane.normal = plane.axes.z;
+        m_plane.x = plane.axes.x;
         return Outcome::Continue;
     }
 
@@ -655,7 +655,7 @@ private:
 
     DimensionKind m_kind = DimensionKind::Linear;
     Step m_step = Step::First;
-    WorkPlane m_plane;
+    DimensionPlane m_plane;
     std::vector<Vec3> m_origins;
     std::vector<std::optional<Anchor>> m_anchors;
     std::optional<double> m_rotation;

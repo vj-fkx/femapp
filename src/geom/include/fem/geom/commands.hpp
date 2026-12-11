@@ -3,12 +3,14 @@
 #include <fem/geom/command_input.hpp>
 #include <fem/geom/dimension.hpp>
 #include <fem/geom/drawing.hpp>
+#include <fem/geom/ucs.hpp>
 
 #include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <optional>
 #include <span>
+#include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
@@ -149,6 +151,25 @@ enum class PromptId : std::uint8_t {
     // DIMREASSOCIATE (REQ-018-24): the dimensions are SelectObjects; then a
     // point for each origin (Enter: the next)
     ReassociateOrigin,
+    // UCS (REQ-019-02 to 05): the origin or an option (Enter: World); the
+    // new origin (Origin, 3point, ZAxis; Enter: the current one); the point
+    // on +X and on the +Y side (3point); the entity (Object); the angle
+    // about an axis (X, Y, Z; Enter: 90); the point on +Z (ZAxis; Enter:
+    // the current Z); Named: Restore, Save, Delete or ?, then a name, and
+    // whether to replace a UCS of that name
+    UcsOrigin,
+    UcsNewOrigin,
+    UcsXAxisPoint,
+    UcsXYPoint,
+    UcsObject,
+    UcsRotation,
+    UcsZAxisPoint,
+    UcsNamedOption,
+    UcsName,
+    UcsReplace,
+    // PLAN (REQ-019-10): Current (Enter), World or Named, then the name
+    PlanOption,
+    PlanName,
 };
 
 // Options of a prompt, typed by their letter (REQ-005-16, 17).
@@ -199,6 +220,25 @@ enum class OptionId : std::uint8_t {
     Horizontal,
     Vertical,
     Rotated,
+    // REQ-019-02, 05, 10: UCS World (W), Origin (O), 3point (3P, as
+    // ThreePoint), Object (OB), View (V), X, Y, Z, ZAxis (ZA), Previous (P)
+    // and Named (NA); Named Restore (R), Save (S), Delete (D) and ? (the
+    // list); PLAN Current (C), World (W) and Named (NA)
+    World,
+    Origin,
+    ObjectPlane,
+    View,
+    AxisX,
+    AxisY,
+    AxisZ,
+    ZAxis,
+    Previous,
+    Named,
+    Restore,
+    Save,
+    Delete,
+    List,
+    Current,
 };
 
 // Messages for the history (REQ-005-08 and the results of the commands).
@@ -298,6 +338,18 @@ enum class MessageId : std::uint8_t {
     // that let go of their entities.
     DimensionsReassociated,
     DimensionsDisassociated,
+    // REQ-019-03 to 05: the points of 3point or ZAxis are coincident or on
+    // a line; the entity of Object has no plane; no UCS to go back to; a
+    // name refused (UcsRefusal); no named UCS of that name (in `names`);
+    // the named UCS, in `names`.
+    UcsPointsInvalid,
+    UcsObjectNotPlanar,
+    NoPreviousUcs,
+    UcsNameInvalid,
+    UcsNameReserved,
+    UcsNameTaken,
+    UcsUnknown,
+    UcsList,
 };
 
 struct Prompt
@@ -313,6 +365,8 @@ struct Message
     // REQ-018-01 to 05: what was measured. The {} lets designated
     // initializers leave it out without the -Wmissing-field-initializers of g++.
     std::vector<double> values{}; // NOLINT(readability-redundant-member-init)
+    // REQ-019-05: the names of the named UCS of a message.
+    std::vector<std::string> names{}; // NOLINT(readability-redundant-member-init)
 };
 
 // What to draw while a command runs (REQ-005-18, 28, 29).
@@ -387,10 +441,13 @@ public:
     // REQ-018-19: `anchor` is what the point snapped to (from the snap of
     // the cursor); a typed point has none.
     void feedPoint(const Vec3& point, const std::optional<Anchor>& anchor = std::nullopt);
-    // REQ-018-12: the standard view the dimensions are made in; none when
-    // the camera is in no standard view.
-    void setWorkPlane(std::optional<StandardPlane> view) noexcept;
-    [[nodiscard]] std::optional<StandardPlane> workPlane() const noexcept;
+    // REQ-019-07 (design 019 §5.2): what the app knows of the view, from
+    // which the work plane comes.
+    void setViewOrientation(const ViewOrientation& view) noexcept;
+    [[nodiscard]] const ViewOrientation& viewOrientation() const noexcept { return m_view; }
+    // REQ-019-07, 08: the XY of the current UCS; in the World, the plane of
+    // the standard view, or the XY (workPlaneOf).
+    [[nodiscard]] WorkPlane workPlane() const;
     // The objects selected so far, while "Select objects" is asked.
     void feedSelection(std::span<const EntityId> ids);
     // REQ-017-14 to 22: the entity under a click and the ray of the click,
@@ -418,8 +475,10 @@ public:
     [[nodiscard]] std::vector<Message> takeMessages();
     [[nodiscard]] std::vector<DrawingEdit> takeFinishedEdits();
     // UNDO, REDO, LAYER or DIMSTYLE: the application acts, as it owns the
-    // undo history and the panels (REQ-016-24, REQ-018-26).
+    // undo history and the panels (REQ-016-24, REQ-018-26). PLAN: the
+    // camera, looking at the UCS of takePlanRequest (REQ-019-10).
     [[nodiscard]] std::optional<CommandName> takeApplicationRequest();
+    [[nodiscard]] std::optional<Ucs> takePlanRequest();
 
 private:
     class SessionContext;
@@ -433,7 +492,7 @@ private:
     bool m_grip = false;                      // the running command is the edit of a grip
     std::optional<CommandName> m_lastCommand; // repeated by Enter (REQ-005-06)
     std::optional<Anchor> m_pointAnchor;      // of the point being fed (REQ-018-19)
-    std::optional<StandardPlane> m_workPlane; // REQ-018-12
+    ViewOrientation m_view;                   // REQ-019-07
     std::optional<Vec3> m_lastPoint;          // last point given, for @ between commands
     DrawingEdit m_edit;                       // everything the running command changed
     std::size_t m_applies = 0;                // the applies of the running command
@@ -442,6 +501,8 @@ private:
     std::vector<Message> m_messages;
     std::vector<DrawingEdit> m_finished;
     std::optional<CommandName> m_applicationRequest;
+    std::optional<Ucs> m_planRequest;
+    std::vector<Ucs> m_ucsHistory; // REQ-019-04: the UCS before, the last at the back
 };
 
 } // namespace fem::geom

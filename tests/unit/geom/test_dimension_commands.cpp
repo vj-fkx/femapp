@@ -276,7 +276,7 @@ TEST_CASE("DIMLINEAR and DIMALIGNED by object", "[geom][dimension_commands]")
 TEST_CASE("a dimension is in the plane of the view", "[geom][dimension_commands]")
 {
     Run run;
-    run.session.setWorkPlane(fem::geom::StandardPlane::Front);
+    run.session.setViewOrientation({.standard = fem::geom::StandardPlane::Front});
     run.start(CommandName::DimAligned);
     run.point(Vec3(0, 0, 0));
     // Off the plane XZ through the first origin: projected on it.
@@ -473,4 +473,21 @@ TEST_CASE("DIMREASSOCIATE, DIMDISASSOCIATE and the grip of an origin", "[geom][d
         CHECK_FALSE(run.dim(dimension).anchors[1].has_value());
         CHECK(near(run.dim(dimension).origins[1], Vec3(12, 7, 0)));
     }
+}
+
+// Feature 019, T07 (REQ-019-08): a linear dimension in an inclined UCS is
+// in its plane, "horizontal" along its X.
+TEST_CASE("DIMLINEAR in an inclined UCS", "[geom][dimension_commands][ucs]")
+{
+    Run run;
+    const fem::geom::Ucs ucs{
+        .origin = Vec3(5, 5, 5), .x = Vec3(0, 1, 0), .y = Vec3(0, 0, 1)}; // Z along +X
+    run.drawing.setCurrentUcs(ucs);
+    run.start(CommandName::DimLinear);
+    run.text("0,0");
+    run.text("3,4");
+    run.text("1.5,6"); // above: horizontal
+    CHECK(near(run.made().normal, ucs.z()));
+    CHECK(near(run.made().xAxis, ucs.x));
+    CHECK(near(run.measure(), 3.0));
 }

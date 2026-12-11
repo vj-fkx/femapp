@@ -168,17 +168,30 @@ public:
         m_session.m_messages.push_back({.id = id, .count = 0, .values = std::move(values)});
     }
 
+    void list(MessageId id, std::vector<std::string> names) override
+    {
+        m_session.m_messages.push_back(
+            {.id = id, .count = 0, .values = {}, .names = std::move(names)});
+    }
+
     [[nodiscard]] std::optional<Anchor> pointAnchor() const override
     {
         return m_session.m_pointAnchor;
     }
 
-    [[nodiscard]] std::optional<StandardPlane> workPlane() const override
-    {
-        return m_session.m_workPlane;
-    }
+    [[nodiscard]] WorkPlane workPlane() const override { return m_session.workPlane(); }
+
+    [[nodiscard]] const ViewOrientation& view() const override { return m_session.m_view; }
 
     EditDefaults& defaults() override { return m_session.m_defaults; }
+
+    std::vector<Ucs>& ucsHistory() override { return m_session.m_ucsHistory; }
+
+    void requestPlan(const Ucs& ucs) override
+    {
+        m_session.m_applicationRequest = CommandName::Plan;
+        m_session.m_planRequest = ucs;
+    }
 
 private:
     CommandSession& m_session;
@@ -305,7 +318,7 @@ void CommandSession::feedText(std::string_view text, const Vec3& cursorDirection
     const std::optional<Vec3> reference = previous ? previous : m_lastPoint;
     const std::optional<Vec3> from =
         std::holds_alternative<Distance>(*input) ? previous : reference;
-    const auto point = resolvePoint(*input, from, cursorDirection);
+    const auto point = resolvePoint(*input, from, cursorDirection, m_drawing.currentUcs());
     if (!point) {
         m_messages.push_back({.id = MessageId::NoPreviousPoint, .count = 0});
         return;
@@ -326,14 +339,14 @@ void CommandSession::feedPoint(const Vec3& point, const std::optional<Anchor>& a
     settle(finished);
 }
 
-void CommandSession::setWorkPlane(std::optional<StandardPlane> view) noexcept
+void CommandSession::setViewOrientation(const ViewOrientation& view) noexcept
 {
-    m_workPlane = view;
+    m_view = view;
 }
 
-std::optional<StandardPlane> CommandSession::workPlane() const noexcept
+WorkPlane CommandSession::workPlane() const
 {
-    return m_workPlane;
+    return workPlaneOf(m_drawing.currentUcs(), m_view, m_drawing.tolerance());
 }
 
 void CommandSession::feedPick(EntityId entity, const Ray& ray)
@@ -456,6 +469,11 @@ std::vector<DrawingEdit> CommandSession::takeFinishedEdits()
 std::optional<CommandName> CommandSession::takeApplicationRequest()
 {
     return std::exchange(m_applicationRequest, std::nullopt);
+}
+
+std::optional<Ucs> CommandSession::takePlanRequest()
+{
+    return std::exchange(m_planRequest, std::nullopt);
 }
 
 } // namespace fem::geom

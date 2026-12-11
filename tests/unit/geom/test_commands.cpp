@@ -343,10 +343,12 @@ TEST_CASE("the anchor of a point and the work plane reach the command", "[geom][
                                 .entity = lines[0],
                                 .grip = fem::geom::Grip::Kind::End,
                                 .index = 1};
-    CHECK_FALSE(session.workPlane().has_value());
-    session.setWorkPlane(fem::geom::StandardPlane::Front);
-    CHECK(session.workPlane() == fem::geom::StandardPlane::Front);
-    session.setWorkPlane(fem::geom::StandardPlane::Top);
+    // No standard view: the XY of the WCS (feature 019, T06).
+    CHECK(session.workPlane().axes.z == Vec3::UnitZ());
+    session.setViewOrientation({.standard = fem::geom::StandardPlane::Front});
+    CHECK(session.viewOrientation().standard == fem::geom::StandardPlane::Front);
+    CHECK(session.workPlane().axes.z == -Vec3::UnitY());
+    session.setViewOrientation({.standard = fem::geom::StandardPlane::Top});
     session.start(CommandName::DimAligned);
     CHECK(session.prompt().id == PromptId::FirstOrigin);
     session.feedPoint(Vec3(1, 0, 0), end);
@@ -365,4 +367,25 @@ TEST_CASE("the anchor of a point and the work plane reach the command", "[geom][
     session.feedText("D");
     CHECK_FALSE(session.isActive());
     CHECK(session.takeApplicationRequest() == CommandName::DimStyle);
+}
+
+// Feature 019, T06 (design §5.2; REQ-019-07): the work plane of the session
+// comes from the current UCS, and from the view in the World.
+TEST_CASE("the work plane of the session follows the UCS and the view", "[geom][commands][ucs]")
+{
+    Drawing drawing;
+    CommandSession session(drawing);
+    session.setViewOrientation({.standard = fem::geom::StandardPlane::Left});
+    CHECK(session.workPlane().axes.z == -Vec3::UnitX());
+    CHECK(session.workPlane().origin == Vec3::Zero());
+
+    const fem::geom::Ucs ucs{.origin = Vec3(1, 2, 3), .x = Vec3::UnitY(), .y = Vec3::UnitZ()};
+    drawing.setCurrentUcs(ucs);
+    const fem::geom::WorkPlane plane = session.workPlane();
+    CHECK(plane.origin == ucs.origin);
+    CHECK(plane.axes.x == ucs.x);
+    CHECK(plane.axes.z == ucs.z());
+
+    drawing.setCurrentUcs(fem::geom::Ucs{});
+    CHECK(session.workPlane().axes.z == -Vec3::UnitX());
 }

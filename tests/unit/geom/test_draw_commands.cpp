@@ -1539,3 +1539,142 @@ TEST_CASE("RECTANG with Fillet and Chamfer", "[geom][draw_commands]")
             rect->vertices, [](const Vec3& p) { return near(p, Vec3(11.0, 0.0, 0.0), 10.0); }));
     }
 }
+
+// Feature 019, T07 (design §5.2; REQ-019-08): the planar entities are made
+// in the work plane of the current UCS, with its X; the points typed are
+// read in the UCS (REQ-019-06).
+namespace {
+
+fem::geom::Ucs inclinedUcs()
+{
+    const Eigen::Matrix3d r =
+        (Eigen::AngleAxisd(0.6, Vec3::UnitX()) * Eigen::AngleAxisd(-0.3, Vec3::UnitY()) *
+         Eigen::AngleAxisd(1.2, Vec3::UnitZ()))
+            .toRotationMatrix();
+    return {.origin = Vec3(10.0, -20.0, 30.0), .x = r.col(0), .y = r.col(1)};
+}
+
+// In the plane of the UCS, at (x, y).
+bool atLocal(const fem::geom::Ucs& ucs, const Vec3& world, double x, double y)
+{
+    return near(ucs.toLocal(world), Vec3(x, y, 0.0), 100.0);
+}
+
+bool sameDirection(const Vec3& a, const Vec3& b)
+{
+    return near(a.normalized(), b.normalized(), 10.0);
+}
+
+} // namespace
+
+TEST_CASE("CIRCLE, ARC and ELLIPSE in an inclined UCS", "[geom][draw_commands][ucs]")
+{
+    Run run;
+    const fem::geom::Ucs ucs = inclinedUcs();
+    run.drawing.setCurrentUcs(ucs);
+
+    SECTION("circle by center and radius")
+    {
+        run.start(CommandName::Circle);
+        run.text("2,3");
+        CHECK(atLocal(ucs, run.session.referencePoint().value_or(Vec3::Zero()), 2.0, 3.0));
+        run.text("1.5");
+        const auto& c = run.only<CircleEntity>();
+        CHECK(atLocal(ucs, c.center, 2.0, 3.0));
+        CHECK(sameDirection(c.normal, ucs.z()));
+        CHECK(near(c.radius, 1.5));
+    }
+    SECTION("circle by two points")
+    {
+        run.start(CommandName::Circle);
+        run.text("2P");
+        run.text("0,0");
+        run.text("4,0");
+        const auto& c = run.only<CircleEntity>();
+        CHECK(atLocal(ucs, c.center, 2.0, 0.0));
+        CHECK(sameDirection(c.normal, ucs.z()));
+    }
+    SECTION("arc by center, start and end")
+    {
+        run.start(CommandName::Arc);
+        run.text("C");
+        run.text("1,1");
+        run.text("2,1");
+        run.text("1,3");
+        const auto& arc = run.only<ArcEntity>();
+        CHECK(atLocal(ucs, arc.center, 1.0, 1.0));
+        CHECK(sameDirection(arc.normal, ucs.z()));
+        CHECK(atLocal(ucs, arcPoint(arc, arc.startAngle), 2.0, 1.0));
+        CHECK(atLocal(ucs, arcPoint(arc, arc.endAngle), 1.0, 2.0));
+        CHECK(near(sweepOf(arc), kPi / 2.0));
+    }
+    SECTION("ellipse by the ends of an axis")
+    {
+        run.start(CommandName::Ellipse);
+        run.text("0,0");
+        run.text("4,0");
+        run.text("1");
+        const auto& e = run.only<fem::geom::EllipseEntity>();
+        CHECK(atLocal(ucs, e.center, 2.0, 0.0));
+        CHECK(near(e.majorAxis, 2.0 * ucs.x, 100.0));
+        CHECK(sameDirection(e.normal, ucs.z()));
+    }
+}
+
+TEST_CASE("RECTANG, POLYGON and a PLINE arc in an inclined UCS", "[geom][draw_commands][ucs]")
+{
+    Run run;
+    const fem::geom::Ucs ucs = inclinedUcs();
+    run.drawing.setCurrentUcs(ucs);
+
+    SECTION("rectangle along the axes of the UCS")
+    {
+        run.start(CommandName::Rectang);
+        run.text("0,0");
+        run.text("3,2");
+        const auto& p = run.only<PolylineEntity>();
+        REQUIRE(p.vertices.size() == 4);
+        CHECK(atLocal(ucs, p.vertices[0], 0.0, 0.0));
+        CHECK(atLocal(ucs, p.vertices[1], 3.0, 0.0));
+        CHECK(atLocal(ucs, p.vertices[2], 3.0, 2.0));
+        CHECK(atLocal(ucs, p.vertices[3], 0.0, 2.0));
+    }
+    SECTION("polygon by an edge, on its left in the UCS")
+    {
+        run.start(CommandName::Polygon);
+        run.text("4");
+        run.text("E");
+        run.text("0,0");
+        run.text("2,0");
+        const auto& p = run.only<PolylineEntity>();
+        REQUIRE(p.vertices.size() == 4);
+        CHECK(atLocal(ucs, p.vertices[2], 2.0, 2.0));
+    }
+    SECTION("a tangent arc of a polyline turns about the Z of the UCS")
+    {
+        run.start(CommandName::Pline);
+        run.text("0,0");
+        run.text("2,0");
+        run.text("A");
+        run.text("4,2"); // a quarter turn left, center (2, 2)
+        run.text("");
+        const auto& p = run.only<PolylineEntity>();
+        REQUIRE(p.vertices.size() == 3);
+        CHECK(sameDirection(p.normal, ucs.z()));
+        REQUIRE(p.bulges.size() == 2);
+        CHECK(near(p.bulges[1], std::tan(kPi / 8.0)));
+        CHECK(atLocal(ucs, p.vertices[2], 4.0, 2.0));
+    }
+}
+
+TEST_CASE("in the World and no standard view, the entities stay in the XY",
+          "[geom][draw_commands][ucs]")
+{
+    Run run;
+    run.start(CommandName::Circle);
+    run.point({1.0, 2.0, 3.0});
+    run.text("2");
+    const auto& c = run.only<CircleEntity>();
+    CHECK(c.normal == Vec3::UnitZ());
+    CHECK(c.center == Vec3(1.0, 2.0, 3.0));
+}

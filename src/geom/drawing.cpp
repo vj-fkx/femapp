@@ -64,6 +64,11 @@ std::uint32_t key(LayerId id) noexcept
     return static_cast<std::uint32_t>(id);
 }
 
+std::uint32_t key(UcsId id) noexcept
+{
+    return static_cast<std::uint32_t>(id);
+}
+
 char lower(char c) noexcept
 {
     return (c >= 'A' && c <= 'Z') ? static_cast<char>(c - 'A' + 'a') : c;
@@ -217,6 +222,7 @@ void DrawingEdit::append(const DrawingEdit& next)
         current = {current ? current->first : next.current->first, next.current->second};
     }
     fold(stylesRemoved, stylesAdded, next.stylesRemoved, next.stylesAdded, &DimStyle::id);
+    fold(ucsRemoved, ucsAdded, next.ucsRemoved, next.ucsAdded, &NamedUcs::id);
     if (next.currentStyle) {
         currentStyle = {currentStyle ? currentStyle->first : next.currentStyle->first,
                         next.currentStyle->second};
@@ -275,6 +281,25 @@ const DimStyle* Drawing::findDimStyle(std::string_view name) const
 DimStyleId Drawing::nextDimStyleId() noexcept
 {
     return DimStyleId{++m_lastDimStyleId};
+}
+
+const NamedUcs* Drawing::findUcs(UcsId id) const
+{
+    const auto at = std::ranges::lower_bound(m_namedUcs, key(id), {},
+                                             [](const NamedUcs& u) { return key(u.id); });
+    return at != m_namedUcs.end() && at->id == id ? &*at : nullptr;
+}
+
+const NamedUcs* Drawing::findUcs(std::string_view name) const
+{
+    const auto at = std::ranges::find_if(
+        m_namedUcs, [name](const NamedUcs& u) { return sameName(u.name, name); });
+    return at != m_namedUcs.end() ? &*at : nullptr;
+}
+
+UcsId Drawing::nextUcsId() noexcept
+{
+    return UcsId{++m_lastUcsId};
 }
 
 std::span<const EntityId> Drawing::dimensionsOn(EntityId entity) const
@@ -364,6 +389,12 @@ void Drawing::apply(const DrawingEdit& edit)
     if (edit.currentStyle) {
         m_currentDimStyle = edit.currentStyle->second;
     }
+    for (const NamedUcs& ucs : edit.ucsRemoved) {
+        eraseUcs(ucs.id);
+    }
+    for (const NamedUcs& ucs : edit.ucsAdded) {
+        insertUcs(ucs);
+    }
     m_earlier.push_back(m_revision);
     m_revision = ++m_lastRevision;
     m_earlierGeometry.push_back(m_geometryRevision);
@@ -397,6 +428,12 @@ void Drawing::revert(const DrawingEdit& edit)
     }
     if (edit.currentStyle) {
         m_currentDimStyle = edit.currentStyle->first;
+    }
+    for (const NamedUcs& ucs : edit.ucsAdded) {
+        eraseUcs(ucs.id);
+    }
+    for (const NamedUcs& ucs : edit.ucsRemoved) {
+        insertUcs(ucs);
     }
     if (m_earlier.empty()) {
         m_revision = ++m_lastRevision; // not the inverse of an apply here
@@ -446,6 +483,19 @@ void Drawing::restore(std::vector<Entity> entities, std::vector<Layer> layers, L
 void Drawing::restore(std::vector<Entity> entities, std::vector<Layer> layers, LayerId current,
                       std::vector<DimStyle> styles, DimStyleId currentStyle, std::uint64_t lastId)
 {
+    restore(std::move(entities), std::move(layers), current, std::move(styles), currentStyle,
+            lastId, UcsTable{}, false);
+}
+
+void Drawing::restore(std::vector<Entity> entities, std::vector<Layer> layers, LayerId current,
+                      std::vector<DimStyle> styles, DimStyleId currentStyle, std::uint64_t lastId,
+                      UcsTable ucs, bool keepRegionSources)
+{
+    std::ranges::sort(ucs.named, {}, [](const NamedUcs& u) { return key(u.id); });
+    m_namedUcs = std::move(ucs.named);
+    m_lastUcsId = std::max(ucs.lastId, m_namedUcs.empty() ? 0U : key(m_namedUcs.back().id));
+    m_currentUcs = ucs.current;
+    m_keepRegionSources = keepRegionSources;
     std::ranges::sort(styles, {}, [](const DimStyle& style) { return key(style.id); });
     m_dimStyles = std::move(styles);
     assert(!m_dimStyles.empty() && m_dimStyles.front().id == DimStyleId{});
@@ -519,6 +569,27 @@ void Drawing::insertStyle(const DimStyle& style)
         m_dimStyles.insert(at, style);
     }
     m_lastDimStyleId = std::max(m_lastDimStyleId, key(style.id));
+}
+
+void Drawing::insertUcs(const NamedUcs& ucs)
+{
+    const auto at = std::ranges::lower_bound(m_namedUcs, key(ucs.id), {},
+                                             [](const NamedUcs& u) { return key(u.id); });
+    if (at != m_namedUcs.end() && at->id == ucs.id) {
+        *at = ucs;
+    } else {
+        m_namedUcs.insert(at, ucs);
+    }
+    m_lastUcsId = std::max(m_lastUcsId, key(ucs.id));
+}
+
+void Drawing::eraseUcs(UcsId id)
+{
+    const auto at = std::ranges::lower_bound(m_namedUcs, key(id), {},
+                                             [](const NamedUcs& u) { return key(u.id); });
+    if (at != m_namedUcs.end() && at->id == id) {
+        m_namedUcs.erase(at);
+    }
 }
 
 void Drawing::eraseStyle(DimStyleId id)

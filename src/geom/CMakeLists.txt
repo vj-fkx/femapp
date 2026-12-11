@@ -61,6 +61,8 @@ femapp_add_module(geom
         transform.cpp
         trim_commands.cpp
         trim_extend.cpp
+        ucs_commands.cpp
+        ucs.cpp
     PUBLIC_DEPS
         Eigen3::Eigen
         tl::expected

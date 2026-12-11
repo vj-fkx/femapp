@@ -277,6 +277,49 @@ struct DimStyle
     friend bool operator==(const DimStyle&, const DimStyle&) = default;
 };
 
+// REQ-019-01 (design 019 §4.1): a user coordinate system, an origin and
+// right-handed orthonormal axes given in the WCS. Ucs{} is the World.
+struct Ucs
+{
+    Vec3 origin = Vec3::Zero();
+    Vec3 x = Vec3::UnitX();
+    Vec3 y = Vec3::UnitY();
+
+    [[nodiscard]] Vec3 z() const; // x cross y
+    // The origin and the axes of the WCS, within `tol` (a length; the axes
+    // are compared as unit vectors).
+    [[nodiscard]] bool isWorld(double tol) const;
+    // A point given in this system, in the WCS, and the other way round.
+    [[nodiscard]] Vec3 toWorld(const Vec3& local) const;
+    [[nodiscard]] Vec3 toLocal(const Vec3& world) const;
+    // A vector given in this system, in the WCS.
+    [[nodiscard]] Vec3 directionToWorld(const Vec3& local) const;
+
+    friend bool operator==(const Ucs&, const Ucs&) = default;
+};
+
+// REQ-019-05: the stable identity of a named UCS; ids are never reused.
+enum class UcsId : std::uint32_t {};
+
+// REQ-019-05: a saved UCS.
+struct NamedUcs
+{
+    UcsId id{};
+    std::string name;
+    Ucs ucs;
+
+    friend bool operator==(const NamedUcs&, const NamedUcs&) = default;
+};
+
+// REQ-019-01, 05, 15 (design 019 §5.9): what a project keeps of the UCS and
+// of REGION besides the entities.
+struct UcsTable
+{
+    Ucs current;
+    std::vector<NamedUcs> named{}; // NOLINT(readability-redundant-member-init)
+    std::uint32_t lastId = 0;      // the last named UCS id reserved
+};
+
 // REQ-005-01, 016-23
 struct Entity
 {
@@ -349,6 +392,10 @@ struct DrawingEdit
     // REQ-018-23 (design 018 §5.3): the copies the edit made among `added`,
     // as (original, copy); apply() and revert() ignore them.
     std::vector<std::pair<EntityId, EntityId>> copies{};
+    // REQ-019-34: the named UCS, as the layers. The current UCS is not here
+    // (REQ-019-11).
+    std::vector<NamedUcs> ucsRemoved{};
+    std::vector<NamedUcs> ucsAdded{};
     // NOLINTEND(readability-redundant-member-init)
 
     // A lineage and the copies always come with entities added, so they are
@@ -357,7 +404,7 @@ struct DrawingEdit
     {
         return removed.empty() && added.empty() && layersRemoved.empty() && layersAdded.empty() &&
                !current.has_value() && stylesRemoved.empty() && stylesAdded.empty() &&
-               !currentStyle.has_value();
+               !currentStyle.has_value() && ucsRemoved.empty() && ucsAdded.empty();
     }
     // Folds `next` (applied after this edit) into this one, so that a whole
     // command is a single undo step. The lineages and the copies are
@@ -412,6 +459,22 @@ public:
     [[nodiscard]] DimStyleId currentDimStyle() const noexcept { return m_currentDimStyle; }
     // Reserves a fresh style id; ids are never reused.
     [[nodiscard]] DimStyleId nextDimStyleId() noexcept;
+    // REQ-019-01, 11: the current UCS; a new drawing has the World. Setting
+    // it is not an edit: no revision, nothing to undo.
+    [[nodiscard]] const Ucs& currentUcs() const noexcept { return m_currentUcs; }
+    void setCurrentUcs(const Ucs& ucs) noexcept { m_currentUcs = ucs; }
+    // REQ-019-05: the named UCS, in the order of their ids.
+    [[nodiscard]] std::span<const NamedUcs> namedUcs() const noexcept { return m_namedUcs; }
+    [[nodiscard]] const NamedUcs* findUcs(UcsId id) const;
+    // Without telling capitals from small letters (ASCII).
+    [[nodiscard]] const NamedUcs* findUcs(std::string_view name) const;
+    // Reserves a fresh named UCS id; ids are never reused.
+    [[nodiscard]] UcsId nextUcsId() noexcept;
+    // REQ-019-29: the last named UCS id reserved, which the project keeps.
+    [[nodiscard]] std::uint32_t lastUcsId() const noexcept { return m_lastUcsId; }
+    // REQ-019-15: REGION keeps the curves it used (DELOBJ); saved, not undone.
+    [[nodiscard]] bool keepRegionSources() const noexcept { return m_keepRegionSources; }
+    void setKeepRegionSources(bool keep) noexcept { m_keepRegionSources = keep; }
     // REQ-018-20, NFR-018-02 (design 018 §5.3): the dimensions with an
     // anchor on `entity`, in no particular order.
     [[nodiscard]] std::span<const EntityId> dimensionsOn(EntityId entity) const;
@@ -424,7 +487,7 @@ public:
     [[nodiscard]] bool editable(const Entity& entity) const;
 
     // Removes `edit.removed`, then inserts `edit.added`; the same with the
-    // layers and the dimension styles; then makes `edit.current->second` the
+    // layers, the dimension styles and the named UCS; then makes `edit.current->second` the
     // current layer and `edit.currentStyle->second` the current style.
     void apply(const DrawingEdit& edit);
     // The inverse of apply.
@@ -450,6 +513,12 @@ public:
     // The layers, entities and styles are as the other restore checks.
     void restore(std::vector<Entity> entities, std::vector<Layer> layers, LayerId current,
                  std::vector<DimStyle> styles, DimStyleId currentStyle, std::uint64_t lastId);
+    // REQ-019-29: and the UCS (the current one, the named ones with distinct
+    // ids and names, none called "World") and the option of REGION. The
+    // other restores give the World, no named UCS and the option off.
+    void restore(std::vector<Entity> entities, std::vector<Layer> layers, LayerId current,
+                 std::vector<DimStyle> styles, DimStyleId currentStyle, std::uint64_t lastId,
+                 UcsTable ucs, bool keepRegionSources);
 
 private:
     void insert(const Entity& entity);
@@ -459,6 +528,8 @@ private:
     void eraseLayer(LayerId id);
     void insertStyle(const DimStyle& style);
     void eraseStyle(DimStyleId id);
+    void insertUcs(const NamedUcs& ucs);
+    void eraseUcs(UcsId id);
     // The index of the dimensions by the entities of their anchors.
     void indexAnchors(const Entity& entity);
     void unindexAnchors(const Entity& entity);
@@ -471,6 +542,10 @@ private:
     std::vector<DimStyle> m_dimStyles{DimStyle{}}; // sorted by id
     DimStyleId m_currentDimStyle{};
     std::uint32_t m_lastDimStyleId = 0;
+    Ucs m_currentUcs;
+    std::vector<NamedUcs> m_namedUcs; // sorted by id
+    std::uint32_t m_lastUcsId = 0;
+    bool m_keepRegionSources = false;
     std::unordered_map<std::uint64_t, std::vector<EntityId>> m_dimensionsOn;
     std::uint64_t m_lastId = 0;
     std::uint64_t m_revision = 0;

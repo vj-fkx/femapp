@@ -90,9 +90,29 @@ public:
 
     [[nodiscard]] bool wantsPoint() const override { return true; }
 
+    // REQ-019-08 (design 019 §5.2): the planar entities are made in the
+    // axes of the work plane, as in the XY of 016, and placed on it.
+    Outcome start(std::span<const EntityId> preselected, Context& context) override
+    {
+        const WorkPlane plane = context.workPlane();
+        m_origin = plane.origin;
+        m_axes.col(0) = plane.axes.x;
+        m_axes.col(1) = plane.axes.y;
+        m_axes.col(2) = plane.axes.z;
+        m_local = planar() && !(plane.origin == Vec3::Zero() && m_axes.isIdentity(0.0));
+        return DraftCommand::start(preselected, context);
+    }
+
+    // In the WCS: the session draws the rubber band from it.
+    [[nodiscard]] std::optional<Vec3> referencePoint() const final
+    {
+        const std::optional<Vec3> local = localReference();
+        return local ? std::optional(toWorld(*local)) : std::nullopt;
+    }
+
     Outcome feedPoint(const Vec3& point, Context& context) override
     {
-        return take(nextOf(point), context);
+        return take(nextOf(toLocal(point)), context);
     }
 
     Outcome feedNumber(double value, Context& context) override
@@ -110,7 +130,7 @@ public:
     {
         Preview result = DraftCommand::preview(cursor, drawing);
         if (cursor) {
-            if (auto shape = ghost(nextOf(*cursor), drawing.tolerance())) {
+            if (auto shape = ghost(nextOf(toLocal(*cursor)), drawing.tolerance())) {
                 result.ghosts.push_back({.id = EntityId{}, .shape = std::move(*shape)});
             }
         }
@@ -124,10 +144,47 @@ protected:
     // not complete it or the construction is refused.
     [[nodiscard]] virtual std::optional<EntityShape> ghost(const Next& next, double tol) const = 0;
 
+    // The previous point, in the axes of the work plane.
+    [[nodiscard]] virtual std::optional<Vec3> localReference() const { return std::nullopt; }
+    // Whether the entity lies in the work plane (SPLINE does not: its points
+    // are taken as they come).
+    [[nodiscard]] virtual bool planar() const { return true; }
+
+    // A point of the WCS in the axes of the work plane, and back.
+    [[nodiscard]] Vec3 toLocal(const Vec3& world) const
+    {
+        return m_local ? Vec3(m_axes.transpose() * (world - m_origin)) : world;
+    }
+    [[nodiscard]] Vec3 toWorld(const Vec3& local) const
+    {
+        return m_local ? Vec3(m_axes * local + m_origin) : local;
+    }
+
+    // A shape made in the axes of the work plane, on it in the WCS.
+    template <typename Shape>
+    [[nodiscard]] Constructed<Shape> placed(const Constructed<Shape>& shape) const
+    {
+        if (!shape || !m_local) {
+            return shape;
+        }
+        return placedShape(*shape);
+    }
+    template <typename Shape>
+    [[nodiscard]] Shape placedShape(const Shape& shape) const
+    {
+        if (!m_local) {
+            return shape;
+        }
+        Similarity toPlane;
+        toPlane.q = m_axes;
+        toPlane.shift = m_origin;
+        return std::get<Shape>(
+            transformed(Entity{.id = EntityId{}, .shape = shape}, toPlane, EntityId{}).shape);
+    }
     // The value a point gives at a number or angle step.
     [[nodiscard]] virtual double valueOf(const Vec3& point) const
     {
-        const Vec3 d = point - referencePoint().value_or(point);
+        const Vec3 d = point - localReference().value_or(point);
         return ask() == Ask::Number ? std::hypot(d.x(), d.y()) : polarDegrees(d);
     }
 
@@ -160,6 +217,10 @@ private:
         return {
             .point = point, .value = ask() == Ask::Point ? 0.0 : valueOf(point), .typed = false};
     }
+
+    Vec3 m_origin = Vec3::Zero();
+    Eigen::Matrix3d m_axes = Eigen::Matrix3d::Identity(); // columns: x, y, normal
+    bool m_local = false;                                 // the work plane is not the XY of the WCS
 };
 
 // REQ-016-07: center and radius (or Diameter), 3P and 2P.
@@ -190,7 +251,7 @@ public:
         return {};
     }
 
-    [[nodiscard]] std::optional<Vec3> referencePoint() const override
+    [[nodiscard]] std::optional<Vec3> localReference() const override
     {
         switch (m_step) {
         case Step::Radius:
@@ -298,13 +359,14 @@ private:
     {
         switch (m_step) {
         case Step::Radius:
-            return circleCenterRadius(m_a, next.value, Vec3::UnitZ(), tol);
+            return placed(circleCenterRadius(m_a, next.value, Vec3::UnitZ(), tol));
         case Step::Diameter:
-            return circleCenterRadius(m_a, next.value / 2.0, Vec3::UnitZ(), tol);
+            return placed(circleCenterRadius(m_a, next.value / 2.0, Vec3::UnitZ(), tol));
         case Step::Third3:
-            return circleThreePoints(m_a, m_b, next.point, tol);
+            // In the plane of the three points (016), whatever the work plane.
+            return circleThreePoints(toWorld(m_a), toWorld(m_b), toWorld(next.point), tol);
         case Step::Second2:
-            return circleTwoPoints(m_a, next.point, tol);
+            return placed(circleTwoPoints(m_a, next.point, tol));
         case Step::Center:
         case Step::First3:
         case Step::Second3:
@@ -357,7 +419,7 @@ public:
         return {};
     }
 
-    [[nodiscard]] std::optional<Vec3> referencePoint() const override
+    [[nodiscard]] std::optional<Vec3> localReference() const override
     {
         switch (m_step) {
         case Step::Second:
@@ -546,26 +608,27 @@ private:
     {
         switch (m_step) {
         case Step::End3:
-            return arcThreePoints(m_start, m_second, next.point, tol);
+            // In the plane of the three points (016), whatever the work plane.
+            return arcThreePoints(toWorld(m_start), toWorld(m_second), toWorld(next.point), tol);
         case Step::EndAfterCenter:
-            return arcStartCenterEnd(m_start, m_center, next.point, tol);
+            return placed(arcStartCenterEnd(m_start, m_center, next.point, tol));
         case Step::AngleAfterCenter:
-            return arcStartCenterAngle(m_start, m_center, next.value * kDegree, tol);
+            return placed(arcStartCenterAngle(m_start, m_center, next.value * kDegree, tol));
         case Step::ChordAfterCenter:
-            return arcStartCenterChord(m_start, m_center, next.value, tol);
+            return placed(arcStartCenterChord(m_start, m_center, next.value, tol));
         case Step::CenterAfterEnd:
-            return arcStartCenterEnd(m_start, next.point, m_end, tol);
+            return placed(arcStartCenterEnd(m_start, next.point, m_end, tol));
         case Step::AngleAfterEnd:
-            return arcStartEndAngle(m_start, m_end, next.value * kDegree, tol);
+            return placed(arcStartEndAngle(m_start, m_end, next.value * kDegree, tol));
         case Step::DirectionAfterEnd: {
             // As long as the chord, so the tolerance does not refuse it.
             const double angle = next.value * kDegree;
             const double length = std::max(1.0, (m_end - m_start).norm());
-            return arcStartEndDirection(m_start, m_end,
-                                        length * Vec3(std::cos(angle), std::sin(angle), 0.0), tol);
+            return placed(arcStartEndDirection(
+                m_start, m_end, length * Vec3(std::cos(angle), std::sin(angle), 0.0), tol));
         }
         case Step::RadiusAfterEnd:
-            return arcStartEndRadius(m_start, m_end, next.value, tol);
+            return placed(arcStartEndRadius(m_start, m_end, next.value, tol));
         default:
             return tl::unexpected(ConstructionError::ZeroLength);
         }
@@ -607,7 +670,7 @@ public:
         return {};
     }
 
-    [[nodiscard]] std::optional<Vec3> referencePoint() const override
+    [[nodiscard]] std::optional<Vec3> localReference() const override
     {
         switch (m_step) {
         case Step::OtherEnd:
@@ -689,7 +752,7 @@ protected:
             return Outcome::Continue;
         case Step::Half:
             if (!m_arc) {
-                return make(full(next.value, tol), MessageId::EllipseCreated, context);
+                return make(placed(full(next.value, tol)), MessageId::EllipseCreated, context);
             }
             if (const auto ellipse = full(next.value, tol)) {
                 m_full = *ellipse;
@@ -705,18 +768,18 @@ protected:
         case Step::End:
             break;
         }
-        return make(arc(next.value), MessageId::EllipseCreated, context);
+        return make(placed(arc(next.value)), MessageId::EllipseCreated, context);
     }
 
     [[nodiscard]] std::optional<EntityShape> ghost(const Next& next, double tol) const override
     {
         switch (m_step) {
         case Step::Half:
-            return shown(full(next.value, tol));
+            return shown(placed(full(next.value, tol)));
         case Step::Start:
-            return EntityShape(m_full);
+            return EntityShape(placedShape(m_full));
         case Step::End:
-            return shown(arc(next.value));
+            return shown(placed(arc(next.value)));
         default:
             return std::nullopt;
         }
@@ -759,8 +822,9 @@ private:
 class RectangCommand final : public DrawCommand
 {
 public:
-    Outcome start(std::span<const EntityId> /*preselected*/, Context& context) override
+    Outcome start(std::span<const EntityId> preselected, Context& context) override
     {
+        (void)DrawCommand::start(preselected, context);
         const EditDefaults& d = context.defaults();
         m_radius = d.rectangFillet;
         m_chamferFirst = d.rectangChamferFirst;
@@ -785,7 +849,7 @@ public:
         return {.id = PromptId::OtherCorner, .options = {}};
     }
 
-    [[nodiscard]] std::optional<Vec3> referencePoint() const override
+    [[nodiscard]] std::optional<Vec3> localReference() const override
     {
         return m_step == Step::Other ? m_first : std::nullopt;
     }
@@ -884,7 +948,7 @@ protected:
             context.message(MessageId::TooLarge);
             return Outcome::Continue;
         }
-        const Entity entity = newEntity(context, *shape);
+        const Entity entity = newEntity(context, placedShape(*shape));
         context.apply({.removed = {}, .added = {entity}});
         context.message(MessageId::RectangleCreated, 1);
         return Outcome::Finished;
@@ -903,7 +967,7 @@ protected:
         if (!shape) {
             return std::nullopt;
         }
-        return EntityShape(std::move(*shape));
+        return EntityShape(placedShape(*shape));
     }
 
 private:
@@ -982,7 +1046,7 @@ public:
     // The number of sides is only typed.
     [[nodiscard]] bool wantsPoint() const override { return m_step != Step::Sides; }
 
-    [[nodiscard]] std::optional<Vec3> referencePoint() const override
+    [[nodiscard]] std::optional<Vec3> localReference() const override
     {
         if (m_step == Step::Radius || m_step == Step::EdgeEnd) {
             return m_a;
@@ -1067,17 +1131,17 @@ private:
     [[nodiscard]] Constructed<PolylineEntity> build(const Next& next, double tol) const
     {
         if (m_step == Step::EdgeEnd) {
-            return polygonEdge(m_sides, m_a, next.point, tol);
+            return placed(polygonEdge(m_sides, m_a, next.point, tol));
         }
         if (!next.typed) {
-            return polygonCenter(m_sides, m_a, next.point, m_fit, tol);
+            return placed(polygonCenter(m_sides, m_a, next.point, m_fit, tol));
         }
         // A typed radius: the bottom side horizontal, as AutoCAD.
         const double half = std::numbers::pi / m_sides;
         const double angle = m_fit == PolygonFit::Inscribed ? -std::numbers::pi / 2.0 + half
                                                             : -std::numbers::pi / 2.0;
         const Vec3 at = m_a + next.value * Vec3(std::cos(angle), std::sin(angle), 0.0);
-        return polygonCenter(m_sides, m_a, at, m_fit, tol);
+        return placed(polygonCenter(m_sides, m_a, at, m_fit, tol));
     }
 
     Step m_step = Step::Sides;
@@ -1123,7 +1187,13 @@ public:
 
     [[nodiscard]] bool wantsPoint() const override { return m_step == Step::Points; }
 
-    [[nodiscard]] std::optional<Vec3> referencePoint() const override
+protected:
+    // REQ-019-08 (design 019 §5.2): the points of a spline are taken as
+    // they come.
+    [[nodiscard]] bool planar() const override { return false; }
+
+public:
+    [[nodiscard]] std::optional<Vec3> localReference() const override
     {
         if (m_step != Step::Points || m_points.empty()) {
             return std::nullopt;

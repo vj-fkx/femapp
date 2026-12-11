@@ -1,6 +1,6 @@
 # Tarefas — 019 ucs-regions
 
-Status: aprovado
+Status: em andamento
 Design: [design.md](design.md) · Requisitos: [requirements.md](requirements.md) · ADR: [0017](../../decisions/0017-regioes-com-lacos-proprios.md)
 
 Regras:
@@ -25,7 +25,7 @@ Regras:
 
 ## Fase 1 — UCS e plano de trabalho em `geom`
 
-- [ ] **T01** O `Ucs` e as construções (design §4.1, §5.1):
+- [x] **T01** O `Ucs` e as construções (design §4.1, §5.1):
   - `Ucs` (`isWorld`, `toWorld`, `toLocal`, `directionToWorld`), `UcsId`,
     `NamedUcs`, `WorkPlane` e `ViewOrientation`;
   - `ucsFrom3Points`, `ucsFromZAxis`, `ucsFromView` e `ucsRotated`, com
@@ -38,7 +38,12 @@ Regras:
   Arquivos: `include/fem/geom/ucs.hpp`, `src/geom/ucs.cpp`,
   `src/geom/CMakeLists.txt`, `tests/unit/geom/test_ucs.cpp`.
   Cobre: 01, 03, N01.
-- [ ] **T02** Os UCS no `Drawing` (design §4.1):
+  Feito em 2026-12-11: `Ucs`, `UcsId` e `NamedUcs` ficaram em `drawing.hpp`
+  (o `Drawing` e o `DrawingEdit` os guardam), com `z()` e as conversões em
+  `ucs.cpp`; `ucs.hpp` tem `WorkPlane`, `ViewOrientation` e as construções.
+  O ZAxis toma o X e o Y do `planeFrame` da normal (o algoritmo do eixo
+  arbitrário do DXF). Testes em `test_ucs.cpp`.
+- [x] **T02** Os UCS no `Drawing` (design §4.1):
   - `currentUcs`/`setCurrentUcs` (sem revisão, sem desfazer), `namedUcs`,
     `findUcs` por ID e por nome, `nextUcsId`, `keepRegionSources`;
   - `DrawingEdit::ucsRemoved/ucsAdded` no `apply`, `revert`, `append` e
@@ -52,7 +57,13 @@ Regras:
   Arquivos: `drawing.hpp`, `drawing.cpp`, `ucs.hpp`, `ucs.cpp`,
   `tests/unit/geom/test_ucs.cpp`.
   Cobre: 01, 05, 11, 34.
-- [ ] **T03** [P] `workPlaneOf` (design §5.2): o XY do UCS; no World, o
+  Feito em 2026-12-11: o `restore` de oito argumentos recebe um `UcsTable`
+  (atual, com nome, `lastId`) e o `keepRegionSources`; os outros `restore`
+  dão o World. "Os caracteres proibidos" do REQ-019-05 (as camadas não têm
+  essa regra) ficaram os dos nomes de tabela do AutoCAD: `< > / \ " : ; ?
+  * | , = `` ` `` e os de controle (`UcsRefusal::BadName`). Testes em
+  `test_ucs.cpp`.
+- [x] **T03** [P] `workPlaneOf` (design §5.2): o XY do UCS; no World, o
   plano da vista padrão pela origem, com o x e o y da tela; senão o XY.
 
   Testes: um UCS inclinado; o World com cada uma das seis vistas padrão
@@ -60,7 +71,9 @@ Regras:
   padrão.
   Arquivos: `ucs.hpp`, `ucs.cpp`, `tests/unit/geom/test_ucs.cpp`.
   Cobre: 07.
-- [ ] **T04** A entrada de coordenadas no UCS (design §4.3, §5.1):
+  Feito em 2026-12-11: no World com vista padrão, os eixos do
+  `dimensionPlane` da 018 (x, normal × x, normal). Testes em `test_ucs.cpp`.
+- [x] **T04** A entrada de coordenadas no UCS (design §4.3, §5.1):
   - o prefixo `*` em `parseInput` (absolutas e polares);
   - `resolvePoint` com o `Ucs`: absolutas no UCS (no WCS com `*`),
     relativas e polares nos eixos dele; a distância direta segue o cursor;
@@ -73,10 +86,15 @@ Regras:
   Arquivos: `command_input.hpp`, `command_input.cpp`, `dynamic_input.cpp`,
   `commands.cpp`, `tests/unit/geom/test_command_input.cpp`.
   Cobre: 06, N01.
+  Feito em 2026-12-11: `resolvePoint` recebe o `Ucs` (o World por padrão);
+  a sessão passa o `currentUcs()`. A `DynamicInput` converte o cursor e o
+  ponto anterior para o UCS antes de montar a linha e o ponto preso de
+  volta para o WCS; um campo com `*` passa como está. Testes em
+  `test_command_input.cpp` e `test_dynamic_input.cpp`.
 
 ## Fase 2 — O plano de trabalho nos comandos
 
-- [ ] **T05** O `PointResolver` no `WorkPlane` (design §4.3, §5.2):
+- [x] **T05** O `PointResolver` no `WorkPlane` (design §4.3, §5.2):
   - o plano no lugar de z = 0; com ortogonal ou polar e um ponto anterior,
     o plano paralelo pelo ponto anterior;
   - a grade, o ortogonal e o polar nos eixos do plano;
@@ -88,7 +106,12 @@ Regras:
   Arquivos: `point_resolver.hpp`, `point_resolver.cpp`,
   `tests/unit/geom/test_point_resolver.cpp`.
   Cobre: 07.
-- [ ] **T06** A sessão com a orientação da vista (design §4.3):
+  Feito em 2026-12-11: o `resolve` recebe o `WorkPlane` (o XY do WCS por
+  padrão) e trabalha nos eixos do plano a partir da origem dele, o que no
+  XY do WCS dá exatamente as contas de antes. Nenhum teste da 005 e da 016
+  precisou de revisão: o `app` só passa o plano da sessão na T30, onde a
+  mudança da vista Front aparece. Testes em `test_point_resolver.cpp`.
+- [x] **T06** A sessão com a orientação da vista (design §4.3):
   - `setViewOrientation` no lugar do `setWorkPlane` da 018; `workPlane()`
     da sessão e do `DraftCommand` (com `view()`);
   - o `dimensionPlane` da 018 recebe o `WorkPlane`;
@@ -101,7 +124,13 @@ Regras:
   `dimension.cpp`, `dimension_commands.cpp`, `drafting_controller.cpp`,
   `tests/unit/geom/test_commands.cpp`.
   Cobre: 07.
-- [ ] **T07** As entidades planas e as cotas no plano de trabalho (design
+  Feito em 2026-12-11: `setViewOrientation`, `viewOrientation()` e
+  `workPlane()` na sessão; `workPlane()` e `view()` no `Context`; o DIM toma
+  a normal e o x do `WorkPlane`; o `DraftingController` passa a vista
+  padrão e os eixos da câmera. O `WorkPlane` local de
+  `dimension_commands.cpp` virou `DimensionPlane`. Testes em
+  `test_commands.cpp` e `test_dimension_commands.cpp`.
+- [x] **T07** As entidades planas e as cotas no plano de trabalho (design
   §5.2): CIRCLE, ARC pelo centro, ELLIPSE e os arcos da PLINE tomam a
   normal; RECTANG e POLYGON tomam a normal e o x; as cotas tomam o plano e
   o x como horizontal.
@@ -113,14 +142,24 @@ Regras:
   `dimension_commands.cpp`, `tests/unit/geom/test_draw_commands.cpp`,
   `tests/unit/geom/test_dimension_commands.cpp`.
   Cobre: 08.
-- [ ] **T08** [P] `ucsFromObject` (design §5.3): círculo, arco, elipse,
+  Feito em 2026-12-11: o `DrawCommand` guarda o plano no `start`, leva os
+  pontos para os eixos dele, usa as construções da 016 como estão e põe o
+  resultado no plano com `transformed` (017); no XY do WCS nada é
+  convertido. O CIRCLE e o ARC por três pontos seguem no plano dos pontos;
+  a SPLINE não muda. A PLINE toma a normal do plano para os arcos (as
+  retas seguem com +Z). Testes em `test_draw_commands.cpp` e
+  `test_dimension_commands.cpp`.
+- [x] **T08** [P] `ucsFromObject` (design §5.3): círculo, arco, elipse,
   polilinha plana, linha, spline plana e cota (a região vem na T12); a
   recusa de ponto, de curva não plana e de linha paralela ao Z atual.
 
   Testes: a origem e os eixos de cada tipo; cada recusa.
   Arquivos: `ucs.cpp`, `tests/unit/geom/test_ucs.cpp`.
   Cobre: 02, 03.
-- [ ] **T09** O comando UCS (design §5.3): o pedido inicial com as opções
+  Feito em 2026-12-11: polilinha sem arcos e spline pelo plano de Newell
+  dos pontos, do lado do Z atual; pontos numa reta viram o caso da linha.
+  Testes em `test_ucs.cpp`.
+- [x] **T09** O comando UCS (design §5.3): o pedido inicial com as opções
   World, Origin, 3point, Object, View, X, Y, Z, ZAxis, Previous e Named;
   um ponto direto é a origem; Enter vazio é o World; o histórico do
   Previous (10) na sessão; as recusas repetem o pedido; nada no desfazer.
@@ -131,7 +170,14 @@ Regras:
   `command_input.cpp`, `src/geom/CMakeLists.txt`,
   `tests/unit/geom/test_ucs_commands.cpp`.
   Cobre: 02, 03, 04, 11.
-- [ ] **T10** O UCS Named: Save (com Yes/No para substituir), Restore,
+  Feito em 2026-12-11: `UcsCommand` em `ucs_commands.cpp`; o 3point é
+  `3P` (um "3" sozinho é uma distância) e o Object é `OB` (o `O` é o
+  Origin), com o `OptionId::ObjectPlane`. Enter no 3point e no ZAxis aceita
+  a origem e os eixos atuais; no X, Y e Z, 90°. O histórico fica na
+  sessão (`Context::ucsHistory`). Os textos dos prompts, opções e
+  mensagens novos já entraram no `DraftingController`, porque os `switch`
+  dele não têm `default`. Testes em `test_ucs_commands.cpp`.
+- [x] **T10** O UCS Named: Save (com Yes/No para substituir), Restore,
   Delete e "?" (a lista numa mensagem); Save e Delete como passos do
   desfazer.
 
@@ -140,13 +186,19 @@ Regras:
   Arquivos: `ucs_commands.cpp`, `commands.hpp`,
   `tests/unit/geom/test_ucs_commands.cpp`.
   Cobre: 05, 34.
-- [ ] **T11** [P] O PLAN: Current, World e Named; `takePlanRequest()` com
+  Feito em 2026-12-11: o nome e a opção do Named são lidos como texto
+  (`wantsText`), para aceitar "?" e nomes com espaços; a lista e o nome
+  desconhecido vão em `Message::names` (`Context::list`). Testes em
+  `test_ucs_commands.cpp`.
+- [x] **T11** [P] O PLAN: Current, World e Named; `takePlanRequest()` com
   o pedido `Plan`.
 
   Testes: cada opção dá o UCS certo; o nome inexistente.
   Arquivos: `ucs_commands.cpp`, `commands.hpp`, `commands.cpp`,
   `tests/unit/geom/test_ucs_commands.cpp`.
   Cobre: 10.
+  Feito em 2026-12-11: `PlanCommand`; `Context::requestPlan` põe o pedido
+  `Plan` e o UCS. Testes em `test_ucs_commands.cpp`.
 
 ## Fase 3 — As regiões em `geom`
 

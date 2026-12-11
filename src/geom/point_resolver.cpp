@@ -357,7 +357,8 @@ void PointResolver::projectRange(const ScreenView& view, std::size_t from, std::
 
 std::optional<ResolvedPoint> PointResolver::resolve(const Drawing& drawing, const ScreenView& view,
                                                     const DraftingSettings& settings,
-                                                    const std::optional<Vec3>& last) const
+                                                    const std::optional<Vec3>& last,
+                                                    const WorkPlane& plane) const
 {
     // 1. Object snap (REQ-005-19).
     if (settings.objectSnap) {
@@ -616,32 +617,45 @@ std::optional<ResolvedPoint> PointResolver::resolve(const Drawing& drawing, cons
         }
     }
 
-    // 2. The plane z = 0, or the height of the last point with ortho or
-    // polar tracking on.
-    const double z = (settings.ortho || settings.polar) && last ? last->z() : 0.0;
-    if (std::abs(view.rayDirection.z()) < kTiny) {
+    // 2. The work plane (REQ-019-07, design §5.2), or its parallel through
+    // the last point with ortho or polar tracking on. The rest is worked in
+    // the axes of the plane, from its origin: in the XY of the WCS, the
+    // coordinates of the WCS themselves, exactly.
+    const PlaneFrame& axes = plane.axes;
+    const auto direction = [&axes](const Vec3& v) {
+        return Vec3(axes.x.dot(v), axes.y.dot(v), axes.z.dot(v));
+    };
+    const auto local = [&](const Vec3& w) { return direction(Vec3(w - plane.origin)); };
+    const auto world = [&](const Vec3& l) {
+        return Vec3(plane.origin + l.x() * axes.x + l.y() * axes.y + l.z() * axes.z);
+    };
+    const std::optional<Vec3> from = last ? std::optional(local(*last)) : std::nullopt;
+    const double z = (settings.ortho || settings.polar) && from ? from->z() : 0.0;
+    const Vec3 rayOrigin = local(view.rayOrigin);
+    const Vec3 rayDirection = direction(view.rayDirection);
+    if (std::abs(rayDirection.z()) < kTiny) {
         return std::nullopt;
     }
-    const double t = (z - view.rayOrigin.z()) / view.rayDirection.z();
+    const double t = (z - rayOrigin.z()) / rayDirection.z();
     if (!view.orthographic && !(t > 0.0)) {
         return std::nullopt;
     }
-    Vec3 p = view.rayOrigin + t * view.rayDirection;
+    Vec3 p = rayOrigin + t * rayDirection;
     p.z() = z;
 
     // REQ-016-18, 19 (design §5.6): polar tracking, after the object snap
     // and instead of the grid. The multiple of the increment closest to the
     // direction of the cursor; caught when the cursor, on the screen, is
     // within the aperture of its foot on that ray.
-    if (settings.polar && last && settings.polarIncrementDeg > 0.0 &&
+    if (settings.polar && from && settings.polarIncrementDeg > 0.0 &&
         std::isfinite(settings.polarIncrementDeg)) {
-        const Vec3 delta = p - *last;
+        const Vec3 delta = p - *from;
         if (delta.x() != 0.0 || delta.y() != 0.0) {
             const double step = settings.polarIncrementDeg * std::numbers::pi / 180.0;
             const double angle = std::round(std::atan2(delta.y(), delta.x()) / step) * step;
             const Vec3 direction(std::cos(angle), std::sin(angle), 0.0);
             const double distance = delta.dot(direction);
-            const Vec3 foot = *last + distance * direction;
+            const Vec3 foot = world(*from + distance * direction);
             const auto pixel = project(view, foot);
             if (distance > 0.0 && pixel && (*pixel - view.cursor).norm() <= settings.aperturePx) {
                 double degrees = std::fmod(angle * 180.0 / std::numbers::pi, 360.0);
@@ -662,13 +676,13 @@ std::optional<ResolvedPoint> PointResolver::resolve(const Drawing& drawing, cons
         p.y() = std::round(p.y() / settings.gridStep) * settings.gridStep;
     }
 
-    // 4. Ortho (REQ-005-23): along X or Y from the last point.
-    if (settings.ortho && last) {
-        const Vec3 delta = p - *last;
-        p = std::abs(delta.x()) >= std::abs(delta.y()) ? Vec3(*last + Vec3(delta.x(), 0.0, 0.0))
-                                                       : Vec3(*last + Vec3(0.0, delta.y(), 0.0));
+    // 4. Ortho (REQ-005-23): along x or y of the plane from the last point.
+    if (settings.ortho && from) {
+        const Vec3 delta = p - *from;
+        p = std::abs(delta.x()) >= std::abs(delta.y()) ? Vec3(*from + Vec3(delta.x(), 0.0, 0.0))
+                                                       : Vec3(*from + Vec3(0.0, delta.y(), 0.0));
     }
-    return ResolvedPoint{.point = p, .snap = std::nullopt, .polar = std::nullopt};
+    return ResolvedPoint{.point = world(p), .snap = std::nullopt, .polar = std::nullopt};
 }
 
 } // namespace fem::geom

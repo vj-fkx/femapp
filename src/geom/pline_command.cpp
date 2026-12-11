@@ -27,6 +27,15 @@ constexpr double kDegree = std::numbers::pi / 180.0;
 class PlineCommand final : public DraftCommand
 {
 public:
+    // REQ-019-08 (design 019 §5.2): the arcs in the plane of the work plane.
+    Outcome start(std::span<const EntityId> /*preselected*/, Context& context) override
+    {
+        const WorkPlane plane = context.workPlane();
+        m_normal = plane.axes.z;
+        m_x = plane.axes.x;
+        return Outcome::Continue;
+    }
+
     [[nodiscard]] Prompt prompt() const override
     {
         if (m_points.empty()) {
@@ -213,7 +222,7 @@ private:
 
     Outcome direction(const Vec3& d, Context& context)
     {
-        const Vec3 flat{d.x(), d.y(), 0.0};
+        const Vec3 flat = d - d.dot(m_normal) * m_normal;
         if (!(flat.norm() > 0.0)) {
             context.message(MessageId::ZeroLength);
             return Outcome::Continue;
@@ -223,18 +232,18 @@ private:
         return Outcome::Continue;
     }
 
-    // The direction at the end of the last piece, in the XY plane: along a
-    // straight piece; for an arc, its chord turned by half the sweep.
+    // The direction at the end of the last piece, in the plane of the
+    // arcs: along a straight piece; for an arc, its chord turned by half the
+    // sweep about the normal.
     [[nodiscard]] Vec3 endTangent() const
     {
         if (m_bulges.empty()) {
-            return m_direction.value_or(Vec3::UnitX());
+            return m_direction.value_or(m_x);
         }
-        const Vec3 chord = m_points.back() - m_points[m_points.size() - 2];
+        const Vec3 along = m_points.back() - m_points[m_points.size() - 2];
+        const Vec3 chord = along - along.dot(m_normal) * m_normal;
         const double turn = 2.0 * std::atan(m_bulges.back());
-        const double c = std::cos(turn);
-        const double s = std::sin(turn);
-        return {c * chord.x() - s * chord.y(), s * chord.x() + c * chord.y(), 0.0};
+        return Vec3(std::cos(turn) * chord + std::sin(turn) * m_normal.cross(chord));
     }
 
     // The bulge of the arc from the last vertex to `point`: tangent, or
@@ -242,9 +251,9 @@ private:
     [[nodiscard]] Constructed<double> arcTo(const Vec3& point, double tol) const
     {
         if (m_step == Step::End3) {
-            return threePointBulge(m_points.back(), m_through, point, Vec3::UnitZ(), tol);
+            return threePointBulge(m_points.back(), m_through, point, m_normal, tol);
         }
-        return tangentBulge(m_points.back(), endTangent(), point, Vec3::UnitZ(), tol);
+        return tangentBulge(m_points.back(), endTangent(), point, m_normal, tol);
     }
 
     void undo()
@@ -280,7 +289,7 @@ private:
         double closing = 0.0;
         if (m_arc) {
             const Constructed<double> bulge =
-                tangentBulge(m_points.back(), endTangent(), m_points.front(), Vec3::UnitZ(),
+                tangentBulge(m_points.back(), endTangent(), m_points.front(), m_normal,
                              context.drawing().tolerance());
             if (!bulge) {
                 context.message(messageFor(bulge.error()));
@@ -303,16 +312,18 @@ private:
     }
 
     // Without arcs the bulges stay empty: the polyline of feature 005.
-    static PolylineEntity polyline(const std::vector<Vec3>& vertices,
-                                   const std::vector<double>& bulges, bool closed)
+    [[nodiscard]] PolylineEntity polyline(const std::vector<Vec3>& vertices,
+                                          const std::vector<double>& bulges, bool closed) const
     {
         const bool arcs = std::ranges::any_of(bulges, [](double b) { return b != 0.0; });
         return {.vertices = vertices,
                 .closed = closed,
                 .bulges = arcs ? bulges : std::vector<double>{},
-                .normal = Vec3::UnitZ()};
+                .normal = arcs ? m_normal : Vec3::UnitZ()};
     }
 
+    Vec3 m_normal = Vec3::UnitZ(); // of the work plane
+    Vec3 m_x = Vec3::UnitX();
     std::vector<Vec3> m_points;
     std::vector<double> m_bulges; // one per piece so far
     bool m_arc = false;

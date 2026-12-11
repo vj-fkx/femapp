@@ -2,6 +2,7 @@
 
 #include <fem/geom/curve.hpp>
 #include <fem/geom/drawing.hpp>
+#include <fem/geom/ucs.hpp>
 
 #include <Eigen/Core>
 #include <array>
@@ -73,8 +74,8 @@ struct ScreenView
 };
 
 // REQ-016-18: where polar tracking caught the cursor, from the last point:
-// the angle in degrees in [0, 360), counterclockwise from +X in the plane
-// of the last point, and the distance along it.
+// the angle in degrees in [0, 360), counterclockwise from the x of the work
+// plane about its normal (REQ-019-06), and the distance along it.
 struct PolarTrack
 {
     double angleDeg = 0.0;
@@ -105,14 +106,15 @@ class PointResolver
 {
 public:
     // Object snap first, on the entities of visible layers (REQ-016-25);
-    // else the cursor on the plane z = 0 (z of `last` with ortho or polar
-    // tracking on); caught by polar tracking (REQ-016-18, 19, without the
-    // grid), or else rounded to the grid and constrained by ortho.
-    // std::nullopt when there is neither a snap nor a plane point.
-    [[nodiscard]] std::optional<ResolvedPoint> resolve(const Drawing& drawing,
-                                                       const ScreenView& view,
-                                                       const DraftingSettings& settings,
-                                                       const std::optional<Vec3>& last) const;
+    // else the cursor on the work plane `plane` (REQ-019-07), or on its
+    // parallel through `last` with ortho or polar tracking on; caught by
+    // polar tracking (REQ-016-18, 19, without the grid), or else rounded to
+    // the grid and constrained by ortho, both in the axes of the plane.
+    // std::nullopt when there is neither a snap nor a plane point. The
+    // default plane is the XY of the WCS.
+    [[nodiscard]] std::optional<ResolvedPoint>
+    resolve(const Drawing& drawing, const ScreenView& view, const DraftingSettings& settings,
+            const std::optional<Vec3>& last, const WorkPlane& plane = WorkPlane{}) const;
 
 private:
     void refresh(const Drawing& drawing) const;

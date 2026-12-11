@@ -43,18 +43,19 @@ std::optional<double> numberOf(std::string_view box)
 // A box holding a whole point rather than one value.
 bool holdsPoint(std::string_view box)
 {
-    return !box.empty() && (box.front() == '#' || box.front() == '@' ||
+    return !box.empty() && (box.front() == '#' || box.front() == '@' || box.front() == '*' ||
                             box.find_first_of(",<") != std::string_view::npos);
 }
 
 // REQ-016-21: a whole point, relative to `last` when there is one; "#"
-// makes it absolute, "@" relative.
+// makes it absolute, "@" relative. REQ-019-06: "*" makes it absolute in the
+// WCS, and is kept.
 std::optional<std::string> pointLine(std::string_view box, const std::optional<Vec3>& last)
 {
     std::string line;
     if (box.front() == '#') {
         line = box.substr(1);
-    } else if (box.front() == '@' || !last) {
+    } else if (box.front() == '@' || box.front() == '*' || !last) {
         line = box;
     } else {
         line = "@" + std::string(box);
@@ -160,7 +161,21 @@ bool DynamicInput::empty() const noexcept
     return std::ranges::all_of(m_boxes, [](const std::string& box) { return box.empty(); });
 }
 
-Vec3 DynamicInput::constrain(const Vec3& cursor, const std::optional<Vec3>& last) const
+Vec3 DynamicInput::constrain(const Vec3& cursor, const std::optional<Vec3>& last,
+                             const Ucs& ucs) const
+{
+    const std::optional<Vec3> from = last ? std::optional(ucs.toLocal(*last)) : std::nullopt;
+    return ucs.toWorld(constrainLocal(ucs.toLocal(cursor), from));
+}
+
+std::optional<std::string> DynamicInput::accept(const Vec3& cursor, const std::optional<Vec3>& last,
+                                                const Ucs& ucs) const
+{
+    const std::optional<Vec3> from = last ? std::optional(ucs.toLocal(*last)) : std::nullopt;
+    return acceptLocal(ucs.toLocal(cursor), from);
+}
+
+Vec3 DynamicInput::constrainLocal(const Vec3& cursor, const std::optional<Vec3>& last) const
 {
     // The number of a locked box, if any.
     const auto lockedValue = [&](std::size_t k) -> std::optional<double> {
@@ -200,8 +215,8 @@ Vec3 DynamicInput::constrain(const Vec3& cursor, const std::optional<Vec3>& last
     return cursor;
 }
 
-std::optional<std::string> DynamicInput::accept(const Vec3& cursor,
-                                                const std::optional<Vec3>& last) const
+std::optional<std::string> DynamicInput::acceptLocal(const Vec3& cursor,
+                                                     const std::optional<Vec3>& last) const
 {
     if (kind() == InputKind::Text) {
         return m_boxes.front();

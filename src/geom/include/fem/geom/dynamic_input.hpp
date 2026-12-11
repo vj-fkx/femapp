@@ -50,8 +50,11 @@ public:
     // `last`, the distance (the radius) and the angle (the direction) in
     // the XY plane; or the number of a Number or Angle prompt, as a
     // distance or a direction from `last`. A locked box that is not a
-    // number is left out.
-    [[nodiscard]] Vec3 constrain(const Vec3& cursor, const std::optional<Vec3>& last) const;
+    // number is left out. REQ-019-06: the boxes hold coordinates of `ucs`
+    // (and the angles are in its XY); `cursor`, `last` and the point given
+    // are in the WCS.
+    [[nodiscard]] Vec3 constrain(const Vec3& cursor, const std::optional<Vec3>& last,
+                                 const Ucs& ucs = Ucs{}) const;
 
     // Enter: the line the command line would have taken, in its syntax
     // (REQ-005-10 to 13), with the boxes left empty taken from the cursor;
@@ -62,10 +65,17 @@ public:
     //   absolute and "@" relative.
     //   Number and Angle: the number; an empty box gives the cursor point.
     //   Text: the text.
-    [[nodiscard]] std::optional<std::string> accept(const Vec3& cursor,
-                                                    const std::optional<Vec3>& last) const;
+    //   REQ-019-06: the numbers are coordinates of `ucs` (the line is read
+    //   in it); a box that starts with "*" is taken as it is (the WCS).
+    [[nodiscard]] std::optional<std::string>
+    accept(const Vec3& cursor, const std::optional<Vec3>& last, const Ucs& ucs = Ucs{}) const;
 
 private:
+    // The same, with every point in the coordinates of the UCS.
+    [[nodiscard]] Vec3 constrainLocal(const Vec3& cursor, const std::optional<Vec3>& last) const;
+    [[nodiscard]] std::optional<std::string> acceptLocal(const Vec3& cursor,
+                                                         const std::optional<Vec3>& last) const;
+
     InputKind m_kind = InputKind::Text;
     bool m_text = false; // a letter typed first
     std::vector<std::string> m_boxes;

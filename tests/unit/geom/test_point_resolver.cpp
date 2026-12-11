@@ -913,3 +913,120 @@ TEST_CASE("polar tracking comes after the object snap and ignores the grid", "[g
     REQUIRE(typed.has_value());
     CHECK(near(*typed, Vec3(5, 0, 0)));
 }
+
+// Feature 019, T05 (design §5.2; REQ-019-07): the cursor, the grid, ortho
+// and polar tracking on the work plane.
+namespace {
+
+// Orthographic view looking down the Z of `ucs`, 40 pixels per unit, with
+// the cursor over its local point (x, y).
+ScreenView ucsView(const fem::geom::Ucs& ucs, double x, double y)
+{
+    const Vec3 z = ucs.z();
+    Eigen::Matrix4d rotation = Eigen::Matrix4d::Identity();
+    rotation.block<1, 3>(0, 0) = ucs.x.transpose();
+    rotation.block<1, 3>(1, 0) = ucs.y.transpose();
+    rotation.block<1, 3>(2, 0) = z.transpose();
+    Eigen::Matrix4d translation = Eigen::Matrix4d::Identity();
+    translation.block<3, 1>(0, 3) = -ucs.origin;
+    Eigen::Matrix4d scale = Eigen::Matrix4d::Identity();
+    scale(0, 0) = 1.0 / kHalfWidth;
+    scale(1, 1) = 1.0 / kHalfHeight;
+    scale(2, 2) = -0.01;
+    ScreenView view;
+    view.viewProjection = scale * rotation * translation;
+    view.width = kWidth;
+    view.height = kHeight;
+    view.orthographic = true;
+    view.rayOrigin = ucs.toWorld(Vec3(x, y, 100.0));
+    view.rayDirection = -z;
+    view.cursor = {(x / kHalfWidth + 1.0) * 0.5 * kWidth, (1.0 - y / kHalfHeight) * 0.5 * kHeight};
+    return view;
+}
+
+fem::geom::Ucs inclined()
+{
+    const Eigen::Matrix3d r =
+        (Eigen::AngleAxisd(0.4, Vec3::UnitX()) * Eigen::AngleAxisd(-0.9, Vec3::UnitZ()))
+            .toRotationMatrix();
+    return {.origin = Vec3(100.0, -50.0, 20.0), .x = r.col(0), .y = r.col(1)};
+}
+
+fem::geom::WorkPlane planeOf(const fem::geom::Ucs& ucs)
+{
+    return fem::geom::workPlaneOf(ucs, fem::geom::ViewOrientation{}, kTolerance);
+}
+
+ResolvedPoint onPlane(const fem::geom::Ucs& ucs, double x, double y,
+                      const DraftingSettings& settings = {},
+                      const std::optional<Vec3>& last = std::nullopt)
+{
+    const Drawing drawing;
+    const PointResolver resolver;
+    const auto point = resolver.resolve(drawing, ucsView(ucs, x, y), settings, last, planeOf(ucs));
+    REQUIRE(point.has_value());
+    return point.value_or(ResolvedPoint{});
+}
+
+} // namespace
+
+TEST_CASE("the cursor falls on the XY of the UCS", "[geom][snap][ucs]")
+{
+    const auto ucs = inclined();
+    const ResolvedPoint p = onPlane(ucs, 1.25, -2.5);
+    CHECK(near(ucs.toLocal(p.point), Vec3(1.25, -2.5, 0.0)));
+}
+
+TEST_CASE("the grid and ortho follow the axes of the UCS", "[geom][snap][ucs]")
+{
+    const auto ucs = inclined();
+    DraftingSettings grid;
+    grid.objectSnap = false;
+    grid.gridSnap = true;
+    grid.gridStep = 1.0;
+    CHECK(near(ucs.toLocal(onPlane(ucs, 1.3, 2.6, grid).point), Vec3(1.0, 3.0, 0.0)));
+
+    DraftingSettings ortho;
+    ortho.objectSnap = false;
+    ortho.setOrtho(true);
+    const Vec3 last = ucs.toWorld(Vec3(1.0, 1.0, 0.0));
+    CHECK(near(ucs.toLocal(onPlane(ucs, 4.0, 1.5, ortho, last).point), Vec3(4.0, 1.0, 0.0)));
+    CHECK(near(ucs.toLocal(onPlane(ucs, 1.2, -3.0, ortho, last).point), Vec3(1.0, -3.0, 0.0)));
+    // Above the plane, ortho stays on the parallel through the last point.
+    const Vec3 high = ucs.toWorld(Vec3(1.0, 1.0, 2.0));
+    CHECK(near(ucs.toLocal(onPlane(ucs, 4.0, 1.5, ortho, high).point), Vec3(4.0, 1.0, 2.0)));
+}
+
+TEST_CASE("polar tracking measures the angles from the X of the UCS", "[geom][snap][ucs]")
+{
+    const auto ucs = inclined();
+    DraftingSettings polar;
+    polar.objectSnap = false;
+    polar.setPolar(true);
+    polar.polarIncrementDeg = 45.0;
+    const Vec3 last = ucs.toWorld(Vec3::Zero());
+    const ResolvedPoint p = onPlane(ucs, 3.0, 3.05, polar, last);
+    REQUIRE(p.polar.has_value());
+    CHECK(std::abs(p.polar.value_or(fem::geom::PolarTrack{}).angleDeg - 45.0) < kTolerance);
+    const Vec3 local = ucs.toLocal(p.point);
+    CHECK(std::abs(local.x() - local.y()) < kTolerance);
+    CHECK(std::abs(local.z()) < kTolerance);
+}
+
+TEST_CASE("in the World, the Front view puts the cursor on the XZ", "[geom][snap][ucs]")
+{
+    const auto plane = fem::geom::workPlaneOf(
+        fem::geom::Ucs{}, fem::geom::ViewOrientation{.standard = fem::geom::StandardPlane::Front},
+        kTolerance);
+    // Looking along +Y, the screen right is +X and up is +Z.
+    const fem::geom::Ucs screen{.origin = Vec3::Zero(), .x = Vec3::UnitX(), .y = Vec3::UnitZ()};
+    const Drawing drawing;
+    const PointResolver resolver;
+    const auto p = resolver.resolve(drawing, ucsView(screen, 2.0, 3.0), DraftingSettings{},
+                                    std::nullopt, plane);
+    REQUIRE(p.has_value());
+    CHECK(near(p.value_or(ResolvedPoint{}).point, Vec3(2.0, 0.0, 3.0)));
+    // The default plane (the XY) finds no point there, as in 005.
+    CHECK_FALSE(
+        resolver.resolve(drawing, ucsView(screen, 2.0, 3.0), DraftingSettings{}, std::nullopt));
+}

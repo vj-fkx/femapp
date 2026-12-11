@@ -325,7 +325,7 @@ bool DraftingController::dynamicKey(int key, const QString& text)
             return true;
         }
         const std::optional<std::string> line =
-            m_dynamic.accept(dynamicCursor(), m_session.referencePoint());
+            m_dynamic.accept(dynamicCursor(), m_session.referencePoint(), m_drawing->currentUcs());
         if (!line) {
             m_commandLine->appendHistory(
                 messageText(geom::Message{.id = geom::MessageId::InvalidInput}));
@@ -558,7 +558,8 @@ void DraftingController::cursorMoved(render::Vec2 pixel)
     m_cursor = m_resolver.resolve(*m_drawing, view, settings, m_session.referencePoint());
     // REQ-016-20: the values locked in the boxes hold the cursor.
     if (m_cursor && m_dynamicOn && m_session.wantsPoint()) {
-        const geom::Vec3 held = m_dynamic.constrain(m_cursor->point, m_session.referencePoint());
+        const geom::Vec3 held = m_dynamic.constrain(m_cursor->point, m_session.referencePoint(),
+                                                    m_drawing->currentUcs());
         if (held != m_cursor->point) {
             m_cursor->point = held;
             m_cursor->snap.reset();
@@ -639,7 +640,13 @@ void DraftingController::pointRequested(render::Vec2 pixel)
 void DraftingController::syncWorkPlane()
 {
     if (m_viewport) {
-        m_session.setWorkPlane(planeOf(m_viewport->camera().standardView()));
+        // REQ-019-07: the work plane comes from the view and the UCS.
+        const render::Camera& camera = m_viewport->camera();
+        m_session.setViewOrientation(
+            geom::ViewOrientation{.standard = planeOf(camera.standardView()),
+                                  .right = camera.right(),
+                                  .up = camera.up(),
+                                  .toward = -camera.forward()});
     }
 }
 
@@ -1094,6 +1101,42 @@ QString DraftingController::promptIdText(geom::PromptId id)
     case geom::PromptId::ReassociateOrigin:
         text = tr("Specify the point to associate the origin with (Enter: the next)");
         break;
+    case geom::PromptId::UcsOrigin:
+        text = tr("Specify the origin of the UCS (Enter: World)");
+        break;
+    case geom::PromptId::UcsNewOrigin:
+        text = tr("Specify the new origin (Enter: the current one)");
+        break;
+    case geom::PromptId::UcsXAxisPoint:
+        text = tr("Specify a point on the positive X axis");
+        break;
+    case geom::PromptId::UcsXYPoint:
+        text = tr("Specify a point on the positive Y side of the XY plane");
+        break;
+    case geom::PromptId::UcsObject:
+        text = tr("Select the object to align the UCS with");
+        break;
+    case geom::PromptId::UcsRotation:
+        text = tr("Specify the rotation angle about the axis (Enter: 90)");
+        break;
+    case geom::PromptId::UcsZAxisPoint:
+        text = tr("Specify a point on the positive Z axis (Enter: the current Z)");
+        break;
+    case geom::PromptId::UcsNamedOption:
+        text = tr("Enter an option for the named UCS");
+        break;
+    case geom::PromptId::UcsName:
+        text = tr("Enter the name of the UCS");
+        break;
+    case geom::PromptId::UcsReplace:
+        text = tr("A UCS of this name exists. Replace it?");
+        break;
+    case geom::PromptId::PlanOption:
+        text = tr("Plan view of the UCS (Enter: the current one)");
+        break;
+    case geom::PromptId::PlanName:
+        text = tr("Enter the name of the UCS");
+        break;
     }
     return text;
 }
@@ -1254,6 +1297,31 @@ QString DraftingController::messageText(const geom::Message& message, const Meas
     case geom::MessageId::DimensionsDisassociated:
         return tr("%n dimension(s) no longer associated with their objects.", nullptr,
                   message.count);
+    case geom::MessageId::UcsPointsInvalid:
+        return tr("The points are the same or on a line: they give no UCS.");
+    case geom::MessageId::UcsObjectNotPlanar:
+        return tr("This object has no plane to align the UCS with.");
+    case geom::MessageId::NoPreviousUcs:
+        return tr("There is no previous UCS.");
+    case geom::MessageId::UcsNameInvalid:
+        return tr("Invalid name: it cannot be empty nor have any of < > / \\ \" : ; ? * | , = `.");
+    case geom::MessageId::UcsNameReserved:
+        return tr("\"World\" is reserved.");
+    case geom::MessageId::UcsNameTaken:
+        return tr("Another named UCS has this name.");
+    case geom::MessageId::UcsUnknown:
+        return tr("No named UCS is called \"%1\".")
+            .arg(message.names.empty() ? QString() : QString::fromStdString(message.names[0]));
+    case geom::MessageId::UcsList: {
+        if (message.names.empty()) {
+            return tr("There are no named UCS.");
+        }
+        QStringList names;
+        for (const std::string& name : message.names) {
+            names.append(QString::fromStdString(name));
+        }
+        return tr("Named UCS: %1").arg(names.join(QStringLiteral(", ")));
+    }
     }
     return {};
 }
@@ -1345,6 +1413,36 @@ QString DraftingController::optionText(geom::OptionId option)
         return tr("Vertical (V)");
     case geom::OptionId::Rotated:
         return tr("Rotated (R)");
+    case geom::OptionId::World:
+        return tr("World (W)");
+    case geom::OptionId::Origin:
+        return tr("Origin (O)");
+    case geom::OptionId::ObjectPlane:
+        return tr("Object (OB)");
+    case geom::OptionId::View:
+        return tr("View (V)");
+    case geom::OptionId::AxisX:
+        return tr("X");
+    case geom::OptionId::AxisY:
+        return tr("Y");
+    case geom::OptionId::AxisZ:
+        return tr("Z");
+    case geom::OptionId::ZAxis:
+        return tr("ZAxis (ZA)");
+    case geom::OptionId::Previous:
+        return tr("Previous (P)");
+    case geom::OptionId::Named:
+        return tr("Named (NA)");
+    case geom::OptionId::Restore:
+        return tr("Restore (R)");
+    case geom::OptionId::Save:
+        return tr("Save (S)");
+    case geom::OptionId::Delete:
+        return tr("Delete (D)");
+    case geom::OptionId::List:
+        return tr("? (list)");
+    case geom::OptionId::Current:
+        return tr("Current (C)");
     }
     return {};
 }

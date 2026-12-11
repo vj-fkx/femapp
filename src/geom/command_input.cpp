@@ -21,9 +21,9 @@ struct CommandEntry
 };
 
 // REQ-005-05, REQ-016-07 to 12, 24, REQ-017-06 to 08, 10, 14, 15, 19, 20, 24 to 27 and
-// REQ-018-01 to 03, 07 to 10, 24, 26, in
+// REQ-018-01 to 03, 07 to 10, 24, 26 and REQ-019-02, 10, in
 // completion order: those of 005 first, so that Tab still completes "RE" to REDO and "E" to ERASE.
-constexpr std::array<CommandEntry, 38> kCommands = {{
+constexpr std::array<CommandEntry, 40> kCommands = {{
     {.name = CommandName::Point, .text = "POINT", .aliases = {"PO", ""}},
     {.name = CommandName::Line, .text = "LINE", .aliases = {"L", ""}},
     {.name = CommandName::Pline, .text = "PLINE", .aliases = {"PL", ""}},
@@ -62,6 +62,8 @@ constexpr std::array<CommandEntry, 38> kCommands = {{
     {.name = CommandName::DimReassociate, .text = "DIMREASSOCIATE", .aliases = {"DRE", ""}},
     {.name = CommandName::DimDisassociate, .text = "DIMDISASSOCIATE", .aliases = {"DDA", ""}},
     {.name = CommandName::DimStyle, .text = "DIMSTYLE", .aliases = {"D", "DST"}},
+    {.name = CommandName::Ucs, .text = "UCS", .aliases = {"", ""}},
+    {.name = CommandName::Plan, .text = "PLAN", .aliases = {"", ""}},
 }};
 
 std::string_view trim(std::string_view text)
@@ -131,7 +133,9 @@ std::optional<ParsedInput> parseInput(std::string_view text)
     }
 
     // REQ-016-21: "#" makes a point absolute, as it is without a prefix.
-    const bool absolute = text.front() == '#';
+    // REQ-019-06: "*" makes it absolute in the WCS.
+    const bool world = text.front() == '*';
+    const bool absolute = text.front() == '#' || world;
     const bool relative = text.front() == '@';
     const std::string_view body = absolute || relative ? trim(text.substr(1)) : text;
 
@@ -142,7 +146,8 @@ std::optional<ParsedInput> parseInput(std::string_view text)
         if (!distance || !degrees) {
             return std::nullopt;
         }
-        return PolarPoint{.distance = *distance, .angleDeg = *degrees, .relative = relative};
+        return PolarPoint{
+            .distance = *distance, .angleDeg = *degrees, .relative = relative, .world = world};
     }
 
     // Cartesian: [@]x,y[,z]
@@ -162,7 +167,7 @@ std::optional<ParsedInput> parseInput(std::string_view text)
         if (relative) {
             return RelativePoint{.delta = point};
         }
-        return AbsolutePoint{.point = point};
+        return AbsolutePoint{.point = point, .world = world};
     }
 
     if (relative || absolute) {
@@ -222,24 +227,30 @@ std::optional<std::string_view> completeCommand(std::string_view prefix)
 }
 
 std::optional<Vec3> resolvePoint(const ParsedInput& input, const std::optional<Vec3>& last,
-                                 const Vec3& direction)
+                                 const Vec3& direction, const Ucs& ucs)
 {
     if (const auto* absolute = std::get_if<AbsolutePoint>(&input)) {
-        return absolute->point;
+        return absolute->world ? absolute->point : ucs.toWorld(absolute->point);
     }
     if (const auto* relative = std::get_if<RelativePoint>(&input)) {
         if (!last) {
             return std::nullopt;
         }
-        return Vec3(*last + relative->delta);
+        return Vec3(*last + ucs.directionToWorld(relative->delta));
     }
     if (const auto* polar = std::get_if<PolarPoint>(&input)) {
         if (polar->relative && !last) {
             return std::nullopt;
         }
-        const Vec3 from = polar->relative ? *last : Vec3::Zero();
         const double radians = polar->angleDeg * std::numbers::pi / 180.0;
-        return Vec3(from + polar->distance * Vec3(std::cos(radians), std::sin(radians), 0.0));
+        const Vec3 along = polar->distance * Vec3(std::cos(radians), std::sin(radians), 0.0);
+        if (polar->world) {
+            return along;
+        }
+        if (polar->relative) {
+            return Vec3(*last + ucs.directionToWorld(along));
+        }
+        return ucs.toWorld(along);
     }
     if (const auto* distance = std::get_if<Distance>(&input)) {
         const double length = direction.norm();
