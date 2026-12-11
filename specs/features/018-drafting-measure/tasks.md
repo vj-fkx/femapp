@@ -405,6 +405,10 @@ Regras:
   EXPLODE, JOIN) e ver as cotas seguirem; medir com DIST, MEASUREGEOM e
   AREA; trocar o estilo; salvar e reabrir; os 30 FPS com 10 mil cotas.
   Cobre: 01 a 33, N03.
+
+  Adiado em 2026-12-11, como os roteiros da 009 à 017: fica para a sessão
+  de testes manuais, registrado no roadmap (pendências). A feature segue em
+  `implementando` até ele.
 - [x] **T31** A documentação: `architecture.md` (§3a com as cotas, os
   estilos, a fonte e a associação; §4 com os triângulos; §5 com os menus, o
   dock e as propriedades; §6 com a versão 3) e o README (os comandos, as
@@ -416,9 +420,14 @@ Regras:
 ## Fase 9 — Fechamento
 
 - [ ] **T90** Build e testes verdes nos presets das três plataformas (CI)
-- [ ] **T91** `clang-format` e `clang-tidy` sem pendências; `core`, `geom`,
+- [x] **T91** `clang-format` e `clang-tidy` sem pendências; `core`, `geom`,
   `mesher`, `setup` e `io` sem headers do Qt (`check_no_qt_includes`) e
   `geom` sem OCCT nos headers (`check_no_occt_in_public_headers`). Cobre: 31.
+  Feito em 2026-12-11: os 73 arquivos `.cpp`/`.hpp` mudados na 018 passaram
+  pelo `clang-format`; o `clang-tidy` rodou em todos os `.cpp` mudados e
+  ficou sem avisos depois das correções; o g++ 13 com `-Werror -O2` compila
+  todos; `check_no_qt_includes` e `check_no_occt_in_public_headers` passam
+  no `ctest` (1093 testes, todos verdes, no preset `dev` do Windows).
 - [ ] **T92** Conferir todos os critérios de aceite de `requirements.md`,
   com a cobertura de `geom` ≥ 80% no CI. Cobre: N04.
 - [ ] **T93** Atualizar `specs/roadmap.md` (status) e documentação afetada
