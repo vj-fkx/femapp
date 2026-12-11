@@ -14,6 +14,7 @@
 #include <limits>
 #include <memory>
 #include <optional>
+#include <unordered_map>
 #include <unordered_set>
 #include <utility>
 #include <variant>
@@ -103,19 +104,32 @@ std::optional<Vec3> nearestCrossing(const Entity& a, const Entity& b, const Vec3
 // --- followDimensions ----------------------------------------------------------
 
 // What the edit did to the entities: the ids it touched, the copies, and
-// the lineage.
+// the lineage, indexed by id once, so that each dimension costs the same
+// whatever the size of the edit (NFR-018-02).
 class EditFacts
 {
 public:
     explicit EditFacts(const DrawingEdit& edit)
         : m_edit(edit)
     {
-        for (const Entity& e : edit.removed) {
-            m_touched.insert(key(e.id));
+        for (std::size_t i = 0; i < edit.removed.size(); ++i) {
+            m_touched.insert(key(edit.removed[i].id));
+            m_removed.try_emplace(key(edit.removed[i].id), i);
         }
         for (const Entity& e : edit.added) {
             m_touched.insert(key(e.id));
             m_added.insert(key(e.id));
+        }
+        for (const auto& [from, to] : edit.copies) {
+            m_copies[key(from)].push_back(to);
+            m_copied.insert(key(to));
+        }
+        for (std::size_t i = 0; i < edit.derived.size(); ++i) {
+            const Derivation& d = edit.derived[i];
+            m_derivations[key(d.entity)].push_back(i);
+            for (const EntityId from : d.from) {
+                m_derivations[key(from)].push_back(i);
+            }
         }
     }
 
@@ -124,25 +138,17 @@ public:
 
     [[nodiscard]] const Entity* before(EntityId id) const
     {
-        const auto at = std::ranges::find(m_edit.removed, id, &Entity::id);
-        return at != m_edit.removed.end() ? &*at : nullptr;
+        const auto at = m_removed.find(key(id));
+        return at != m_removed.end() ? &m_edit.removed[at->second] : nullptr;
     }
 
     // REQ-018-23: whether `id` is a copy made by the edit, and the copies
     // of `original`.
-    [[nodiscard]] bool isCopy(EntityId id) const
-    {
-        return std::ranges::any_of(m_edit.copies, [id](const auto& c) { return c.second == id; });
-    }
+    [[nodiscard]] bool isCopy(EntityId id) const { return m_copied.contains(key(id)); }
     [[nodiscard]] std::vector<EntityId> copiesOf(EntityId original) const
     {
-        std::vector<EntityId> out;
-        for (const auto& [from, to] : m_edit.copies) {
-            if (from == original) {
-                out.push_back(to);
-            }
-        }
-        return out;
+        const auto at = m_copies.find(key(original));
+        return at != m_copies.end() ? at->second : std::vector<EntityId>{};
     }
 
     // REQ-018-21: the entities that may hold now what `id` held: itself
@@ -152,7 +158,12 @@ public:
     {
         std::vector<EntityId> out;
         bool related = false;
-        for (const Derivation& d : m_edit.derived) {
+        const auto at = m_derivations.find(key(id));
+        if (at == m_derivations.end()) {
+            return out;
+        }
+        for (const std::size_t index : at->second) {
+            const Derivation& d = m_edit.derived[index];
             const bool from = std::ranges::find(d.from, id) != d.from.end();
             // The entity that absorbed others (JOIN keeps the id of one) is
             // its own lineage: its points may be of another kind now.
@@ -177,6 +188,11 @@ private:
     const DrawingEdit& m_edit;
     std::unordered_set<std::uint64_t> m_touched;
     std::unordered_set<std::uint64_t> m_added;
+    std::unordered_map<std::uint64_t, std::size_t> m_removed; // the first, by id
+    std::unordered_map<std::uint64_t, std::vector<EntityId>> m_copies;
+    std::unordered_set<std::uint64_t> m_copied;
+    // The derivations an id is the entity or a source of.
+    std::unordered_map<std::uint64_t, std::vector<std::size_t>> m_derivations;
 };
 
 // REQ-018-21: the anchor moved to the candidate whose point of the same

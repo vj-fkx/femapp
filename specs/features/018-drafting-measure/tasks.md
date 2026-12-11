@@ -381,13 +381,25 @@ Regras:
   `test_dimensions.cpp`.
 ## Fase 8 — Medidas, roteiro e documentação
 
-- [ ] **T29** `bench_dimensions` em Release, o melhor de três: 100 mil
+- [x] **T29** `bench_dimensions` em Release, o melhor de três: 100 mil
   trechos e 10 mil cotas associadas; a edição de uma entidade e o MOVE de
   todas, com e sem as cotas; a geometria das 10 mil cotas; os números
   registrados aqui.
 
   Arquivos: `tests/perf/bench_dimensions.cpp`, `tests/CMakeLists.txt`.
   Cobre: N02, N03.
+  Feito em 2026-12-11 (Release, Windows, MSVC; o melhor de três):
+
+  | Medida | Com as cotas | Sem | Diferença | Limite |
+  |--------|--------------|-----|-----------|--------|
+  | Edição de uma linha cotada | 8,73 ms | 8,29 ms | +0,43 ms | +10 ms |
+  | MOVE de todas as 100 mil linhas | 174,5 ms | 84,9 ms | +89,6 ms | +500 ms |
+  | Geometria de 10 mil cotas | 33,3 ms | — | — | 200 ms |
+
+  A primeira medida do MOVE deu +2 080 ms: o `EditFacts` do
+  `followDimensions` procurava cada cota no edit inteiro (`before`,
+  `isCopy`, `copiesOf` e a linhagem). Agora ele indexa o edit por ID uma
+  vez.
 - [ ] **T30** [M] Roteiro manual (AC-8): cotar um pórtico 3D nas vistas
   Front e Top com os cinco tipos; editar a geometria (MOVE, grips, TRIM,
   EXPLODE, JOIN) e ver as cotas seguirem; medir com DIST, MEASUREGEOM e
