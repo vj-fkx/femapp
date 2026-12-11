@@ -307,11 +307,11 @@ desenho (`1e-9 × diagonal`):
 **Núcleo geométrico (OpenCASCADE)** — restrito ao B-rep (ADR 0014),
 encapsulado e nunca exposto fora de `geom`:
 
-- Regiões, sólidos, extrusão, revolução e operações booleanas (019).
+- Regiões e suas booleanas (019); sólidos, extrusão, revolução e booleanas de sólidos (019b).
 - Leitura e escrita de STEP e IGES, com o reparo da geometria importada (020).
 - As superfícies das faces que o `SurfaceMesher` vai malhar.
 - A ponte com as curvas próprias: elas viram arestas do OCCT, e as arestas
-  importadas viram curvas nossas (019, 020).
+  importadas viram curvas nossas (019, 019b, 020).
 
 Os headers públicos de `geom` não incluem headers do OCCT (padrão pimpl), para
 manter os tempos de compilação e permitir trocar o núcleo no futuro. O teste
