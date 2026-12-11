@@ -23,6 +23,7 @@ femapp_add_module(geom
     SOURCES
         arc_curve.cpp
         array_join.cpp
+        associate.cpp
         box_tree.cpp
         command_input.cpp
         commands.cpp
@@ -32,6 +33,9 @@ femapp_add_module(geom
         curve_division.cpp
         curve_intersection.cpp
         curve_length.cpp
+        dim_style.cpp
+        dimension.cpp
+        dimension_commands.cpp
         draw_commands.cpp
         entity_piece.cpp
         drawing.cpp
@@ -43,6 +47,8 @@ femapp_add_module(geom
         grips.cpp
         kernel_check.cpp
         layers.cpp
+        measure.cpp
+        measure_commands.cpp
         modify_commands.cpp
         nurbs_curve.cpp
         offset.cpp
@@ -51,6 +57,7 @@ femapp_add_module(geom
         pline_command.cpp
         point_resolver.cpp
         segment_contact.cpp
+        stroke_font.cpp
         transform.cpp
         trim_commands.cpp
         trim_extend.cpp

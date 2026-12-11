@@ -34,7 +34,8 @@ bool LineMeshJob::start(const geom::Drawing& drawing, const mesher::LineMeshOpti
     };
     auto result = std::make_shared<Result>();
     result->drawing = drawing;
-    result->revision = drawing.revision();
+    // REQ-018-33: a dimension does not make the mesh out of date.
+    result->revision = drawing.geometryRevision();
     result->options = options;
 
     // NOLINTNEXTLINE(bugprone-exception-escape): only allocation failures can escape.

@@ -1,5 +1,7 @@
 #include "project_migration.hpp"
 
+#include "project_model.hpp"
+
 #include <fem/io/project.hpp>
 
 #include <cassert>
@@ -34,6 +36,18 @@ void fromVersion1(Json& tree)
     }
 }
 
+// Feature 018 (design §5.9, REQ-018-30): the dimension styles hold only
+// the "Standard", which is the current one.
+void fromVersion2(Json& tree)
+{
+    if (!tree.is_object() || !tree.contains("drawing") || !tree["drawing"].is_object()) {
+        return;
+    }
+    Json& drawing = tree["drawing"];
+    drawing["dimStyles"] = Json::array({writeDimStyle(geom::DimStyle{})});
+    drawing["currentDimStyle"] = 0;
+}
+
 } // namespace
 
 void migrate(Json& tree, int from)
@@ -42,9 +56,12 @@ void migrate(Json& tree, int from)
     // One step per version, in order, each changing the tree in place. A
     // new version must add its step here, and the frame_v1 and frame_v2
     // files of the tests must keep opening.
-    static_assert(kProjectFormatVersion == 2, "add the step to the new version below");
+    static_assert(kProjectFormatVersion == 3, "add the step to the new version below");
     if (from < 2) {
         fromVersion1(tree);
+    }
+    if (from < 3) {
+        fromVersion2(tree);
     }
 }
 

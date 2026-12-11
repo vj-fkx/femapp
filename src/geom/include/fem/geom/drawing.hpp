@@ -108,7 +108,9 @@ struct SplineEntity
 //  - an ellipse (also an arc of one): its center and the ends of its axes
 //    (AxisEnd 0 to 3: +major, +minor, -major, -minor);
 //  - a spline: its fit points when it has them, else its control points
-//    (a closed one without the `degree` repeated at the end).
+//    (a closed one without the `degree` repeated at the end);
+//  - a dimension (018): its origins (Origin i), the point of its dimension
+//    line (DimensionLine) and the middle of its text (DimensionText).
 struct Grip
 {
     enum class Kind : std::uint8_t {
@@ -120,7 +122,12 @@ struct Grip
         AxisEnd,
         FitPoint,
         ControlPoint,
-        Point
+        Point,
+        // REQ-018-15: of a dimension, its origins (by index), the point of
+        // its dimension line, and its text.
+        Origin,
+        DimensionLine,
+        DimensionText
     };
     Kind kind = Kind::End;
     std::size_t index = 0; // which end, vertex, quadrant, axis end or spline point
@@ -161,6 +168,8 @@ struct DimensionGraphics
     std::vector<std::array<Vec3, 3>> triangles{};
     std::array<Vec3, 4> textBox{};
     // NOLINTEND(readability-redundant-member-init)
+
+    friend bool operator==(const DimensionGraphics&, const DimensionGraphics&) = default;
 };
 
 // REQ-018-06 to 12 (design 018 §4.1): a dimension, as the DXF DIMENSION.
@@ -186,6 +195,8 @@ struct DimensionEntity
     std::vector<std::optional<Anchor>> anchors{}; // one per origin
     DimensionGraphics graphics{};                 // derived, not saved (design 018 §5.4)
     // NOLINTEND(readability-redundant-member-init)
+
+    friend bool operator==(const DimensionEntity&, const DimensionEntity&) = default;
 };
 
 using EntityShape = std::variant<PointEntity, LineEntity, PolylineEntity, CircleEntity, ArcEntity,
@@ -241,6 +252,29 @@ struct Layer
     bool locked = false;
 
     friend bool operator==(const Layer&, const Layer&) = default;
+};
+
+// REQ-018-25 (design 018 §4.2): a dimension style. DimStyle{} is the
+// "Standard" of a new drawing; the lengths are in drawing units.
+struct DimStyle
+{
+    DimStyleId id{};
+    std::string name = "Standard";
+    double textHeight = 2.5;
+    double arrowSize = 2.5;
+    double extensionOffset = 0.625; // from the origin to the start of an extension line
+    double extensionBeyond = 1.25;  // how far an extension line passes the dimension line
+    double textGap = 0.625;         // between the text and the dimension line
+    int decimals = 2;               // 0 to 8
+    int angleDecimals = 0;          // 0 to 8
+    double scale = 1.0;             // the linear measure times this (> 0)
+    // NOLINTBEGIN(readability-redundant-member-init): see PolylineEntity::bulges.
+    std::string prefix{};
+    std::string suffix{};
+    // NOLINTEND(readability-redundant-member-init)
+    bool textAbove = true; // over the dimension line, or in a gap in its middle
+
+    friend bool operator==(const DimStyle&, const DimStyle&) = default;
 };
 
 // REQ-005-01, 016-23
@@ -306,16 +340,28 @@ struct DrawingEdit
     // REQ-017-29 to 31: the lineage of entities among `added`, in the order
     // it happened; apply() and revert() ignore it.
     std::vector<Derivation> derived{}; // NOLINT(readability-redundant-member-init)
+    // REQ-018-25: the dimension styles, as the layers, and the current one
+    // before and after.
+    // NOLINTBEGIN(readability-redundant-member-init): see PolylineEntity::bulges.
+    std::vector<DimStyle> stylesRemoved{};
+    std::vector<DimStyle> stylesAdded{};
+    std::optional<std::pair<DimStyleId, DimStyleId>> currentStyle = std::nullopt;
+    // REQ-018-23 (design 018 §5.3): the copies the edit made among `added`,
+    // as (original, copy); apply() and revert() ignore them.
+    std::vector<std::pair<EntityId, EntityId>> copies{};
+    // NOLINTEND(readability-redundant-member-init)
 
-    // A lineage always comes with entities added, so it is not looked at.
+    // A lineage and the copies always come with entities added, so they are
+    // not looked at.
     [[nodiscard]] bool empty() const noexcept
     {
         return removed.empty() && added.empty() && layersRemoved.empty() && layersAdded.empty() &&
-               !current.has_value();
+               !current.has_value() && stylesRemoved.empty() && stylesAdded.empty() &&
+               !currentStyle.has_value();
     }
     // Folds `next` (applied after this edit) into this one, so that a whole
-    // command is a single undo step. The lineages are concatenated; one whose
-    // entity `next` takes out again goes with it.
+    // command is a single undo step. The lineages and the copies are
+    // concatenated; one whose entity `next` takes out again goes with it.
     void append(const DrawingEdit& next);
 };
 
@@ -338,6 +384,10 @@ public:
     // never seen before; revert() brings back the one before the edit it
     // reverts (the undo is LIFO).
     [[nodiscard]] std::uint64_t revision() const noexcept { return m_revision; }
+    // REQ-018-33 (design 018 §5.8): as the revision, but it only moves on
+    // with an apply that changes entities that are not dimensions, or the
+    // layers: what the mesh and the results depend on.
+    [[nodiscard]] std::uint64_t geometryRevision() const noexcept { return m_geometryRevision; }
     [[nodiscard]] std::optional<Box> bounds() const;
     // Distance under which two points are the same: 1e-9 x max(1, diagonal).
     [[nodiscard]] double tolerance() const;
@@ -352,6 +402,20 @@ public:
     [[nodiscard]] LayerId currentLayer() const noexcept { return m_currentLayer; }
     // Reserves a fresh layer id; ids are never reused, as the entity ids.
     [[nodiscard]] LayerId nextLayerId() noexcept;
+    // REQ-018-25: the dimension styles, in the order of their ids; the
+    // "Standard" (id 0) always comes first.
+    [[nodiscard]] std::span<const DimStyle> dimStyles() const noexcept { return m_dimStyles; }
+    [[nodiscard]] const DimStyle* findDimStyle(DimStyleId id) const;
+    // Without telling capitals from small letters (ASCII).
+    [[nodiscard]] const DimStyle* findDimStyle(std::string_view name) const;
+    // The style of the new dimensions.
+    [[nodiscard]] DimStyleId currentDimStyle() const noexcept { return m_currentDimStyle; }
+    // Reserves a fresh style id; ids are never reused.
+    [[nodiscard]] DimStyleId nextDimStyleId() noexcept;
+    // REQ-018-20, NFR-018-02 (design 018 §5.3): the dimensions with an
+    // anchor on `entity`, in no particular order.
+    [[nodiscard]] std::span<const EntityId> dimensionsOn(EntityId entity) const;
+
     // REQ-016-23: its own color, or else the color of its layer.
     [[nodiscard]] Color colorOf(const Entity& entity) const;
     // REQ-016-25: its layer is visible.
@@ -360,7 +424,8 @@ public:
     [[nodiscard]] bool editable(const Entity& entity) const;
 
     // Removes `edit.removed`, then inserts `edit.added`; the same with the
-    // layers; then makes `edit.current->second` the current layer.
+    // layers and the dimension styles; then makes `edit.current->second` the
+    // current layer and `edit.currentStyle->second` the current style.
     void apply(const DrawingEdit& edit);
     // The inverse of apply.
     void revert(const DrawingEdit& edit);
@@ -380,6 +445,11 @@ public:
                  std::uint64_t lastId);
     // The same, with only the layer "0" (a project of version 1).
     void restore(std::vector<Entity> entities, std::uint64_t lastId);
+    // REQ-018-29: and the dimension styles, with `currentStyle` among them
+    // and the "Standard" (id 0) as well; every dimension of one of them.
+    // The layers, entities and styles are as the other restore checks.
+    void restore(std::vector<Entity> entities, std::vector<Layer> layers, LayerId current,
+                 std::vector<DimStyle> styles, DimStyleId currentStyle, std::uint64_t lastId);
 
 private:
     void insert(const Entity& entity);
@@ -387,16 +457,28 @@ private:
 
     void insertLayer(const Layer& layer);
     void eraseLayer(LayerId id);
+    void insertStyle(const DimStyle& style);
+    void eraseStyle(DimStyleId id);
+    // The index of the dimensions by the entities of their anchors.
+    void indexAnchors(const Entity& entity);
+    void unindexAnchors(const Entity& entity);
 
     std::vector<Entity> m_entities;
     std::unordered_map<std::uint64_t, std::size_t> m_index;
     std::vector<Layer> m_layers{Layer{}}; // sorted by id
     LayerId m_currentLayer{};
     std::uint32_t m_lastLayerId = 0;
+    std::vector<DimStyle> m_dimStyles{DimStyle{}}; // sorted by id
+    DimStyleId m_currentDimStyle{};
+    std::uint32_t m_lastDimStyleId = 0;
+    std::unordered_map<std::uint64_t, std::vector<EntityId>> m_dimensionsOn;
     std::uint64_t m_lastId = 0;
     std::uint64_t m_revision = 0;
     std::uint64_t m_lastRevision = 0;     // the revisions handed out so far
     std::vector<std::uint64_t> m_earlier; // the revision before each apply
+    std::uint64_t m_geometryRevision = 0;
+    std::uint64_t m_lastGeometryRevision = 0;
+    std::vector<std::uint64_t> m_earlierGeometry; // the geometry revision before each apply
 };
 
 // REQ-016-24: why a change of the layers was refused; nothing changes.

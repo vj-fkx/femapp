@@ -81,11 +81,23 @@ struct PolarTrack
     double distance = 0.0;
 };
 
+// REQ-018-19 (design 018 §4.3): where an object snap came from: its mode,
+// the entity, and the other one of an intersection.
+struct SnapSource
+{
+    SnapMode mode = SnapMode::Endpoint;
+    EntityId entity{};
+    std::optional<EntityId> other = std::nullopt;
+
+    friend bool operator==(const SnapSource&, const SnapSource&) = default;
+};
+
 struct ResolvedPoint
 {
     Vec3 point = Vec3::Zero();
-    std::optional<SnapMode> snap;    // set when an object snap was taken
-    std::optional<PolarTrack> polar; // set when polar tracking caught it
+    std::optional<SnapMode> snap;                    // set when an object snap was taken
+    std::optional<PolarTrack> polar;                 // set when polar tracking caught it
+    std::optional<SnapSource> source = std::nullopt; // with the snap
 };
 
 // REQ-005-14, 19, 22, 23: the point a click would give.
@@ -107,7 +119,7 @@ private:
     // Adds a curve whose approximation has these pieces, its first point at
     // `base` in m_points.
     void addCurve(std::unique_ptr<Curve> curve, const std::vector<Segment>& segments,
-                  std::uint32_t base, const std::vector<Vec3>& centers) const;
+                  std::uint32_t base, const std::vector<Vec3>& centers, EntityId entity) const;
     // Projects the points [from, to) of m_points.
     void projectRange(const ScreenView& view, std::size_t from, std::size_t to) const;
     // The parameters of the ends of the piece k of the approximation on its
@@ -134,6 +146,7 @@ private:
         std::uint32_t firstPiece = 0;
         std::uint32_t endPiece = 0;
         Box box;
+        EntityId entity{};
     };
 
     // The midpoint of a piece of a curve between two breaks, and the pieces
@@ -153,6 +166,7 @@ private:
     mutable const Drawing* m_drawing = nullptr;
     mutable std::uint64_t m_revision = 0;
     mutable std::vector<Vec3> m_points;
+    mutable std::vector<EntityId> m_pointEntity; // per point, its entity (018)
     mutable std::vector<std::array<std::uint32_t, 2>> m_segments;
     mutable std::vector<std::uint32_t> m_endpoints;
     mutable std::vector<Midpoint> m_midpoints;

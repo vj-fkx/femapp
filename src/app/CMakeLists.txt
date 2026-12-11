@@ -15,6 +15,10 @@ set(FEMAPP_APP_SOURCES
     cli_options.hpp
     command_line_widget.cpp
     command_line_widget.hpp
+    dim_style_model.cpp
+    dim_style_model.hpp
+    dim_style_panel.cpp
+    dim_style_panel.hpp
     drafting_controller.cpp
     drafting_controller.hpp
     drafting_settings_dialog.cpp

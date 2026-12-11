@@ -1,5 +1,6 @@
 #include <fem/geom/curve.hpp>
 #include <fem/geom/curve_algorithms.hpp>
+#include <fem/geom/dimension.hpp>
 #include <fem/geom/drawing.hpp>
 
 #include <algorithm>
@@ -22,6 +23,40 @@ namespace {
 std::uint64_t key(EntityId id) noexcept
 {
     return static_cast<std::uint64_t>(id);
+}
+
+std::uint32_t key(DimStyleId id) noexcept
+{
+    return static_cast<std::uint32_t>(id);
+}
+
+// REQ-018-33: the edit changes what the mesh and the results depend on:
+// entities that are not dimensions, or the layers.
+bool changesGeometry(const DrawingEdit& edit)
+{
+    const auto geometric = [](const Entity& e) { return !isDimension(e); };
+    return std::ranges::any_of(edit.removed, geometric) ||
+           std::ranges::any_of(edit.added, geometric) || !edit.layersRemoved.empty() ||
+           !edit.layersAdded.empty() || edit.current.has_value();
+}
+
+// The entities an anchor holds on to.
+template <typename F>
+void forEachAnchored(const Entity& entity, const F& f)
+{
+    const auto* dimension = std::get_if<DimensionEntity>(&entity.shape);
+    if (dimension == nullptr) {
+        return;
+    }
+    for (const std::optional<Anchor>& anchor : dimension->anchors) {
+        if (!anchor) {
+            continue;
+        }
+        f(anchor->entity);
+        if (anchor->kind == Anchor::Kind::Intersection) {
+            f(anchor->other);
+        }
+    }
 }
 
 std::uint32_t key(LayerId id) noexcept
@@ -181,14 +216,21 @@ void DrawingEdit::append(const DrawingEdit& next)
     if (next.current) {
         current = {current ? current->first : next.current->first, next.current->second};
     }
+    fold(stylesRemoved, stylesAdded, next.stylesRemoved, next.stylesAdded, &DimStyle::id);
+    if (next.currentStyle) {
+        currentStyle = {currentStyle ? currentStyle->first : next.currentStyle->first,
+                        next.currentStyle->second};
+    }
     // An entity this edit made and `next` took out for good has no lineage
     // left (one taken out and put back changed keeps it).
     for (const Entity& gone : next.removed) {
         if (std::ranges::find(next.added, gone.id, &Entity::id) == next.added.end()) {
             std::erase_if(derived, [&gone](const Derivation& d) { return d.entity == gone.id; });
+            std::erase_if(copies, [&gone](const auto& c) { return c.second == gone.id; });
         }
     }
     derived.insert(derived.end(), next.derived.begin(), next.derived.end());
+    copies.insert(copies.end(), next.copies.begin(), next.copies.end());
 }
 
 EntityId Drawing::nextId() noexcept
@@ -214,6 +256,34 @@ const Layer* Drawing::findLayer(std::string_view name) const
     const auto found = std::ranges::find_if(
         m_layers, [name](const Layer& layer) { return sameName(layer.name, name); });
     return found == m_layers.end() ? nullptr : &*found;
+}
+
+const DimStyle* Drawing::findDimStyle(DimStyleId id) const
+{
+    const auto at = std::ranges::lower_bound(m_dimStyles, key(id), {},
+                                             [](const DimStyle& s) { return key(s.id); });
+    return at != m_dimStyles.end() && at->id == id ? &*at : nullptr;
+}
+
+const DimStyle* Drawing::findDimStyle(std::string_view name) const
+{
+    const auto at = std::ranges::find_if(
+        m_dimStyles, [name](const DimStyle& s) { return sameName(s.name, name); });
+    return at != m_dimStyles.end() ? &*at : nullptr;
+}
+
+DimStyleId Drawing::nextDimStyleId() noexcept
+{
+    return DimStyleId{++m_lastDimStyleId};
+}
+
+std::span<const EntityId> Drawing::dimensionsOn(EntityId entity) const
+{
+    const auto found = m_dimensionsOn.find(key(entity));
+    if (found == m_dimensionsOn.end()) {
+        return {};
+    }
+    return found->second;
 }
 
 LayerId Drawing::nextLayerId() noexcept
@@ -285,8 +355,21 @@ void Drawing::apply(const DrawingEdit& edit)
     if (edit.current) {
         m_currentLayer = edit.current->second;
     }
+    for (const DimStyle& style : edit.stylesRemoved) {
+        eraseStyle(style.id);
+    }
+    for (const DimStyle& style : edit.stylesAdded) {
+        insertStyle(style);
+    }
+    if (edit.currentStyle) {
+        m_currentDimStyle = edit.currentStyle->second;
+    }
     m_earlier.push_back(m_revision);
     m_revision = ++m_lastRevision;
+    m_earlierGeometry.push_back(m_geometryRevision);
+    if (changesGeometry(edit)) {
+        m_geometryRevision = ++m_lastGeometryRevision;
+    }
 }
 
 void Drawing::revert(const DrawingEdit& edit)
@@ -306,11 +389,28 @@ void Drawing::revert(const DrawingEdit& edit)
     if (edit.current) {
         m_currentLayer = edit.current->first;
     }
+    for (const DimStyle& style : edit.stylesAdded) {
+        eraseStyle(style.id);
+    }
+    for (const DimStyle& style : edit.stylesRemoved) {
+        insertStyle(style);
+    }
+    if (edit.currentStyle) {
+        m_currentDimStyle = edit.currentStyle->first;
+    }
     if (m_earlier.empty()) {
         m_revision = ++m_lastRevision; // not the inverse of an apply here
     } else {
         m_revision = m_earlier.back();
         m_earlier.pop_back();
+    }
+    if (m_earlierGeometry.empty()) {
+        if (changesGeometry(edit)) {
+            m_geometryRevision = ++m_lastGeometryRevision;
+        }
+    } else {
+        m_geometryRevision = m_earlierGeometry.back();
+        m_earlierGeometry.pop_back();
     }
 }
 
@@ -324,8 +424,11 @@ void Drawing::foldApplies(std::size_t applies, bool empty)
     if (empty) {
         m_revision = m_earlier[first];
         m_earlier.resize(first);
+        m_geometryRevision = m_earlierGeometry[first];
+        m_earlierGeometry.resize(first);
     } else {
         m_earlier.resize(first + 1);
+        m_earlierGeometry.resize(first + 1);
     }
 }
 
@@ -337,6 +440,18 @@ void Drawing::restore(std::vector<Entity> entities, std::uint64_t lastId)
 void Drawing::restore(std::vector<Entity> entities, std::vector<Layer> layers, LayerId current,
                       std::uint64_t lastId)
 {
+    restore(std::move(entities), std::move(layers), current, {DimStyle{}}, DimStyleId{}, lastId);
+}
+
+void Drawing::restore(std::vector<Entity> entities, std::vector<Layer> layers, LayerId current,
+                      std::vector<DimStyle> styles, DimStyleId currentStyle, std::uint64_t lastId)
+{
+    std::ranges::sort(styles, {}, [](const DimStyle& style) { return key(style.id); });
+    m_dimStyles = std::move(styles);
+    assert(!m_dimStyles.empty() && m_dimStyles.front().id == DimStyleId{});
+    m_lastDimStyleId = m_dimStyles.empty() ? 0 : key(m_dimStyles.back().id);
+    m_currentDimStyle = currentStyle;
+    assert(findDimStyle(currentStyle) != nullptr);
     std::ranges::sort(layers, {}, [](const Layer& layer) { return key(layer.id); });
     m_layers = std::move(layers);
     assert(!m_layers.empty() && m_layers.front().id == LayerId{});
@@ -347,24 +462,36 @@ void Drawing::restore(std::vector<Entity> entities, std::vector<Layer> layers, L
     m_index.clear();
     m_index.reserve(m_entities.size());
     m_lastId = lastId;
+    m_dimensionsOn.clear();
     for (std::size_t i = 0; i < m_entities.size(); ++i) {
         assert(findLayer(m_entities[i].layer) != nullptr);
+        // Design 018 §5.9: the graphics are not saved; they are made again.
+        if (auto* dimension = std::get_if<DimensionEntity>(&m_entities[i].shape)) {
+            const DimStyle* style = findDimStyle(dimension->style);
+            refreshGraphics(*dimension, style != nullptr ? *style : m_dimStyles.front());
+        }
         m_index.emplace(key(m_entities[i].id), i);
         m_lastId = std::max(m_lastId, key(m_entities[i].id));
+        indexAnchors(m_entities[i]);
     }
     m_earlier.clear();
     m_revision = ++m_lastRevision;
+    m_earlierGeometry.clear();
+    m_geometryRevision = ++m_lastGeometryRevision;
 }
 
 void Drawing::insert(const Entity& entity)
 {
     const auto found = m_index.find(key(entity.id));
     if (found != m_index.end()) {
+        unindexAnchors(m_entities[found->second]);
         m_entities[found->second] = entity;
+        indexAnchors(entity);
         return;
     }
     m_index.emplace(key(entity.id), m_entities.size());
     m_entities.push_back(entity);
+    indexAnchors(entity);
     // Ids coming back with an undo never lower the counter.
     m_lastId = std::max(m_lastId, key(entity.id));
 }
@@ -380,6 +507,51 @@ void Drawing::insertLayer(const Layer& layer)
     }
     // Ids coming back with an undo never lower the counter.
     m_lastLayerId = std::max(m_lastLayerId, key(layer.id));
+}
+
+void Drawing::insertStyle(const DimStyle& style)
+{
+    const auto at = std::ranges::lower_bound(m_dimStyles, key(style.id), {},
+                                             [](const DimStyle& s) { return key(s.id); });
+    if (at != m_dimStyles.end() && at->id == style.id) {
+        *at = style;
+    } else {
+        m_dimStyles.insert(at, style);
+    }
+    m_lastDimStyleId = std::max(m_lastDimStyleId, key(style.id));
+}
+
+void Drawing::eraseStyle(DimStyleId id)
+{
+    const auto at = std::ranges::lower_bound(m_dimStyles, key(id), {},
+                                             [](const DimStyle& s) { return key(s.id); });
+    if (at != m_dimStyles.end() && at->id == id) {
+        m_dimStyles.erase(at);
+    }
+}
+
+void Drawing::indexAnchors(const Entity& entity)
+{
+    forEachAnchored(entity, [&](EntityId on) {
+        std::vector<EntityId>& list = m_dimensionsOn[key(on)];
+        if (std::ranges::find(list, entity.id) == list.end()) {
+            list.push_back(entity.id);
+        }
+    });
+}
+
+void Drawing::unindexAnchors(const Entity& entity)
+{
+    forEachAnchored(entity, [&](EntityId on) {
+        const auto found = m_dimensionsOn.find(key(on));
+        if (found == m_dimensionsOn.end()) {
+            return;
+        }
+        std::erase(found->second, entity.id);
+        if (found->second.empty()) {
+            m_dimensionsOn.erase(found);
+        }
+    });
 }
 
 void Drawing::eraseLayer(LayerId id)
@@ -399,6 +571,7 @@ void Drawing::erase(EntityId id)
     }
     const std::size_t index = found->second;
     m_index.erase(found);
+    unindexAnchors(m_entities[index]);
     if (index + 1 != m_entities.size()) {
         m_entities[index] = std::move(m_entities.back());
         m_index[key(m_entities[index].id)] = index;

@@ -7,12 +7,14 @@
 
 #include <fem/geom/commands.hpp>
 #include <fem/geom/construction.hpp>
+#include <fem/geom/dimension.hpp>
 
 #include <cstdint>
 #include <memory>
 #include <optional>
 #include <span>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace fem::geom::detail {
@@ -24,9 +26,19 @@ public:
     virtual ~Context() = default;
 
     [[nodiscard]] virtual Drawing& drawing() = 0;
-    // Applies `edit` to the drawing as part of the running command.
-    virtual void apply(const DrawingEdit& edit) = 0;
+    // Applies `edit` to the drawing as part of the running command, and
+    // after it what the dimensions held by its entities must do (design
+    // 018 §5.3); returns all that was applied, so that a command undoing a
+    // step of its own (TRIM, EXTEND) undoes the dimensions too.
+    virtual DrawingEdit apply(const DrawingEdit& edit) = 0;
     virtual void message(MessageId id, int count = 0) = 0;
+    // REQ-018-01 to 05: a message with what was measured.
+    virtual void report(MessageId id, std::vector<double> values) = 0;
+    // REQ-018-19: what the point being fed snapped to; none for a typed
+    // point and outside feedPoint.
+    [[nodiscard]] virtual std::optional<Anchor> pointAnchor() const = 0;
+    // REQ-018-12: the standard view the dimensions are made in.
+    [[nodiscard]] virtual std::optional<StandardPlane> workPlane() const = 0;
     // The values the edit commands remember between runs (design 017 §4.3).
     [[nodiscard]] virtual EditDefaults& defaults() = 0;
 };
@@ -52,6 +64,10 @@ public:
     [[nodiscard]] virtual InputKind inputKind() const = 0;
     [[nodiscard]] virtual bool wantsPoint() const = 0;
     [[nodiscard]] virtual bool wantsSelection() const { return false; }
+    // REQ-018-07: the prompt takes the line typed as it is (the text of a
+    // dimension), given to feedText; an empty line too.
+    [[nodiscard]] virtual bool wantsText() const { return false; }
+    [[nodiscard]] virtual Outcome feedText(std::string_view text, Context& context);
     // The previous point: rubber band, ortho and direct distance start here.
     [[nodiscard]] virtual std::optional<Vec3> referencePoint() const { return std::nullopt; }
 
@@ -106,6 +122,22 @@ makeGripCommand(const Drawing& drawing, std::span<const EntityId> selection, con
 
 // TRIM and EXTEND (trim_commands.cpp; REQ-017-14 to 18).
 [[nodiscard]] std::unique_ptr<DraftCommand> makeTrimCommand(CommandName name);
+
+// DIST, MEASUREGEOM and AREA (measure_commands.cpp; REQ-018-01 to 05).
+[[nodiscard]] std::unique_ptr<DraftCommand> makeMeasureCommand(CommandName name);
+// DIMLINEAR, DIMALIGNED, DIMANGULAR, DIMRADIUS, DIMDIAMETER, DIMREASSOCIATE
+// and DIMDISASSOCIATE (dimension_commands.cpp; REQ-018-07 to 10, 24).
+[[nodiscard]] std::unique_ptr<DraftCommand> makeDimensionCommand(CommandName name);
+// The point of `entity` under the click `ray` (its own position for a
+// point entity).
+[[nodiscard]] Vec3 pickedPoint(const Entity& entity, const Ray& ray, double tol);
+// The line, or the straight piece of a polyline nearest to `near`, as its
+// two ends; none for any other (or a piece of no length).
+[[nodiscard]] std::optional<std::pair<Vec3, Vec3>> straightPieceAt(const Entity& entity,
+                                                                   const Vec3& near);
+// REQ-018-16: takes the dimensions out of `selection`, with
+// DimensionsSkipped and their number; true when any was taken out.
+bool skipDimensions(std::vector<EntityId>& selection, Context& context);
 
 // REQ-016-25, REQ-017-01: takes out of `selection` the entities that are
 // gone or on locked or hidden layers, with LockedSkipped for those; false

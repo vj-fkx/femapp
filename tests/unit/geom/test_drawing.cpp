@@ -12,7 +12,10 @@
 #include <cstdint>
 #include <memory>
 #include <numbers>
+#include <optional>
+#include <span>
 #include <stdexcept>
+#include <utility>
 #include <variant>
 #include <vector>
 
@@ -618,4 +621,159 @@ TEST_CASE("a drawing is restored as it was saved", "[geom][drawing][project]")
     drawing.restore({}, 40);
     CHECK(drawing.empty());
     CHECK(value(drawing.nextId()) == 41);
+}
+
+namespace {
+
+// A dimension between two points, held by the anchors given.
+Entity dimension(EntityId id, std::vector<std::optional<fem::geom::Anchor>> anchors)
+{
+    return {.id = id,
+            .shape = fem::geom::DimensionEntity{.origins = {Vec3(0, 0, 0), Vec3(1, 0, 0)},
+                                                .line = Vec3(0, 1, 0),
+                                                .anchors = std::move(anchors)}};
+}
+
+fem::geom::Anchor endOf(EntityId entity, std::size_t index)
+{
+    return {.kind = fem::geom::Anchor::Kind::Grip,
+            .entity = entity,
+            .grip = fem::geom::Grip::Kind::End,
+            .index = index};
+}
+
+std::vector<EntityId> sorted(std::span<const EntityId> ids)
+{
+    std::vector<EntityId> out(ids.begin(), ids.end());
+    std::ranges::sort(out, {}, value);
+    return out;
+}
+
+} // namespace
+
+// Feature 018, T03 (REQ-018-33, design 018 §5.8): the geometry revision
+// moves with what the mesh and the results depend on, and comes back with
+// the undo as the revision does.
+TEST_CASE("the geometry revision skips edits of dimensions and styles", "[geom][drawing]")
+{
+    Drawing drawing;
+    const auto g0 = drawing.geometryRevision();
+    const DrawingEdit lines{.removed = {},
+                            .added = {line(drawing.nextId(), Vec3(0, 0, 0), Vec3(1, 0, 0))}};
+    drawing.apply(lines);
+    const auto g1 = drawing.geometryRevision();
+    CHECK(g1 != g0);
+
+    // Only a dimension: the revision moves, the geometry revision does not.
+    const auto r1 = drawing.revision();
+    const DrawingEdit dims{.removed = {}, .added = {dimension(drawing.nextId(), {})}};
+    drawing.apply(dims);
+    CHECK(drawing.revision() != r1);
+    CHECK(drawing.geometryRevision() == g1);
+
+    // Only a style.
+    DrawingEdit styles;
+    styles.stylesAdded.push_back({.id = drawing.nextDimStyleId(), .name = "S"});
+    drawing.apply(styles);
+    CHECK(drawing.geometryRevision() == g1);
+
+    // A layer counts: it may hide entities from the mesh.
+    DrawingEdit layers;
+    layers.layersAdded.push_back({.id = drawing.nextLayerId(), .name = "L"});
+    drawing.apply(layers);
+    const auto g2 = drawing.geometryRevision();
+    CHECK(g2 != g1);
+
+    drawing.revert(layers);
+    CHECK(drawing.geometryRevision() == g1);
+    drawing.revert(styles);
+    CHECK(drawing.geometryRevision() == g1);
+    drawing.revert(dims);
+    CHECK(drawing.geometryRevision() == g1);
+    drawing.revert(lines);
+    CHECK(drawing.geometryRevision() == g0);
+
+    // A command of a line and a dimension folded into one step.
+    const Entity made = line(drawing.nextId(), Vec3(0, 5, 0), Vec3(1, 5, 0));
+    drawing.apply({.removed = {}, .added = {made}});
+    drawing.apply({.removed = {}, .added = {dimension(drawing.nextId(), {})}});
+    const auto g3 = drawing.geometryRevision();
+    CHECK(g3 != g0);
+    drawing.foldApplies(2, false);
+    CHECK(drawing.geometryRevision() == g3);
+    // A restore gives a new one.
+    drawing.restore({}, 0);
+    CHECK(drawing.geometryRevision() != g3);
+    CHECK(drawing.geometryRevision() != g0);
+}
+
+// Feature 018, T04 (REQ-018-20, 23; design 018 §4.2, §5.3): the index of
+// the dimensions by the entities of their anchors, and the copies of an
+// edit.
+TEST_CASE("the dimensions on an entity are indexed", "[geom][drawing]")
+{
+    Drawing drawing;
+    const EntityId a = drawing.nextId();
+    const EntityId b = drawing.nextId();
+    drawing.apply(
+        {.removed = {},
+         .added = {line(a, Vec3(0, 0, 0), Vec3(1, 0, 0)), line(b, Vec3(0, 1, 0), Vec3(1, 1, 0))}});
+    const EntityId d1 = drawing.nextId();
+    const EntityId d2 = drawing.nextId();
+    const Entity first = dimension(d1, {endOf(a, 0), endOf(a, 1)});
+    fem::geom::Anchor crossing{
+        .kind = fem::geom::Anchor::Kind::Intersection, .entity = a, .other = b};
+    const DrawingEdit add{.removed = {}, .added = {first, dimension(d2, {endOf(b, 0), crossing})}};
+    drawing.apply(add);
+    CHECK(sorted(drawing.dimensionsOn(a)) == std::vector{d1, d2});
+    CHECK(sorted(drawing.dimensionsOn(b)) == std::vector{d2});
+    CHECK(drawing.dimensionsOn(d1).empty());
+
+    // Changed: the first dimension lets go of a, and holds b.
+    const DrawingEdit change{.removed = {first},
+                             .added = {dimension(d1, {std::nullopt, endOf(b, 1)})}};
+    drawing.apply(change);
+    CHECK(sorted(drawing.dimensionsOn(a)) == std::vector{d2});
+    CHECK(sorted(drawing.dimensionsOn(b)) == std::vector{d1, d2});
+
+    // Erased, and the undo of each.
+    const DrawingEdit erase{.removed = {*drawing.find(d2)}, .added = {}};
+    drawing.apply(erase);
+    CHECK(drawing.dimensionsOn(a).empty());
+    CHECK(sorted(drawing.dimensionsOn(b)) == std::vector{d1});
+    drawing.revert(erase);
+    drawing.revert(change);
+    CHECK(sorted(drawing.dimensionsOn(a)) == std::vector{d1, d2});
+    CHECK(sorted(drawing.dimensionsOn(b)) == std::vector{d2});
+    drawing.revert(add);
+    CHECK(drawing.dimensionsOn(a).empty());
+    CHECK(drawing.dimensionsOn(b).empty());
+
+    // A restore indexes the dimensions it brings.
+    drawing.restore({line(a, Vec3(0, 0, 0), Vec3(1, 0, 0)), first}, 9);
+    CHECK(sorted(drawing.dimensionsOn(a)) == std::vector{d1});
+}
+
+TEST_CASE("the copies of an edit are kept by append and ignored by apply", "[geom][drawing]")
+{
+    Drawing drawing;
+    const EntityId a = drawing.nextId();
+    const EntityId copy = drawing.nextId();
+    const EntityId gone = drawing.nextId();
+    DrawingEdit first{.removed = {},
+                      .added = {line(copy, Vec3(0, 1, 0), Vec3(1, 1, 0)),
+                                line(gone, Vec3(0, 2, 0), Vec3(1, 2, 0))}};
+    first.copies = {{a, copy}, {a, gone}};
+    // Copies alone do not make an edit.
+    DrawingEdit only;
+    only.copies = {{a, copy}};
+    CHECK(only.empty());
+    drawing.apply(first);
+    CHECK(drawing.size() == 2);
+    // `gone` is taken out again by the next edit: its copy goes with it.
+    DrawingEdit next{.removed = {*drawing.find(gone)}, .added = {}};
+    next.copies = {{copy, gone}};
+    DrawingEdit both = first;
+    both.append(next);
+    CHECK(both.copies == std::vector<std::pair<EntityId, EntityId>>{{a, copy}, {copy, gone}});
 }

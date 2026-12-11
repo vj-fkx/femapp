@@ -77,6 +77,9 @@ struct Geometry
     std::vector<LineVertex> lines;
     std::vector<Rgba> lineColors;
     std::vector<PointInstance> points;
+    // REQ-018-13: the filled arrows of the dimensions.
+    std::vector<LineVertex> triangles;
+    std::vector<Rgba> triangleColors;
 
     // A curve with the chords of `sag`; the others from their vertices.
     void add(const geom::Entity& entity, const Eigen::Vector3d& origin, Rgba color,
@@ -86,6 +89,12 @@ struct Geometry
             const Eigen::Vector3f r = (p - origin).cast<float>();
             return std::array<float, 3>{r.x(), r.y(), r.z()};
         };
+        for (const auto& triangle : detail::trianglesOf(entity)) {
+            for (const geom::Vec3& p : triangle) {
+                triangles.push_back({relative(p)});
+            }
+            triangleColors.insert(triangleColors.end(), 3, color | kOwnColorFlag);
+        }
         const auto segments = sag ? geom::segmentsOf(entity, *sag) : geom::segmentsOf(entity);
         if (segments.empty()) {
             for (const auto& p : geom::verticesOf(entity)) {
@@ -119,6 +128,8 @@ struct DrawingGpu::Impl
     std::unique_ptr<QRhiGraphicsPipeline> pointPipeline;
     std::unique_ptr<QRhiGraphicsPipeline> previewLinePipeline;
     std::unique_ptr<QRhiGraphicsPipeline> previewPointPipeline;
+    std::unique_ptr<QRhiGraphicsPipeline> trianglePipeline; // REQ-018-13
+    std::unique_ptr<QRhiGraphicsPipeline> previewTrianglePipeline;
     bool uploaded = false;
 
     struct Buffers
@@ -126,8 +137,11 @@ struct DrawingGpu::Impl
         std::unique_ptr<QRhiBuffer> lines;
         std::unique_ptr<QRhiBuffer> lineColors;
         std::unique_ptr<QRhiBuffer> points;
+        std::unique_ptr<QRhiBuffer> triangles;
+        std::unique_ptr<QRhiBuffer> triangleColors;
         quint32 lineVertices = 0;
         quint32 pointCount = 0;
+        quint32 triangleVertices = 0;
     };
     Buffers entities; // points, lines and straight polylines
     Buffers curves;   // REQ-016-30: the other curves, by their level of detail
@@ -197,15 +211,31 @@ struct DrawingGpu::Impl
         into.lineColors =
             staticBuffer(bytes(geometry.lineColors), geometry.lineColors.data(), updates, error);
         into.points = staticBuffer(bytes(geometry.points), geometry.points.data(), updates, error);
+        into.triangles =
+            staticBuffer(bytes(geometry.triangles), geometry.triangles.data(), updates, error);
+        into.triangleColors = staticBuffer(bytes(geometry.triangleColors),
+                                           geometry.triangleColors.data(), updates, error);
         into.lineVertices = static_cast<quint32>(geometry.lines.size());
         into.pointCount = static_cast<quint32>(geometry.points.size());
+        into.triangleVertices = static_cast<quint32>(geometry.triangles.size());
         return error->isEmpty();
     }
 
     void drawBuffers(QRhiCommandBuffer* commandBuffer, const QRhiViewport& viewport,
                      const Buffers& buffers, QRhiGraphicsPipeline* lines,
-                     QRhiGraphicsPipeline* points) const
+                     QRhiGraphicsPipeline* points, QRhiGraphicsPipeline* triangles) const
     {
+        if (buffers.triangles && buffers.triangleColors && buffers.triangleVertices > 0) {
+            commandBuffer->setGraphicsPipeline(triangles);
+            commandBuffer->setViewport(viewport);
+            commandBuffer->setShaderResources();
+            const std::array<QRhiCommandBuffer::VertexInput, 2> inputs = {{
+                {buffers.triangles.get(), 0},
+                {buffers.triangleColors.get(), 0},
+            }};
+            commandBuffer->setVertexInput(0, 2, inputs.data());
+            commandBuffer->draw(buffers.triangleVertices);
+        }
         if (buffers.lines && buffers.lineColors && buffers.lineVertices > 0) {
             commandBuffer->setGraphicsPipeline(lines);
             commandBuffer->setViewport(viewport);
@@ -294,8 +324,15 @@ bool DrawingGpu::create(QRhi* rhi, QRhiRenderPassDescriptor* renderPass, int sam
     d.previewPointPipeline.reset(d.makePipeline(pointVert, pointFrag, points,
                                                 QRhiGraphicsPipeline::Triangles, renderPass,
                                                 sampleCount, false));
+    // REQ-018-13: the arrows, filled in the color of their dimension.
+    d.trianglePipeline.reset(d.makePipeline(
+        lineVert, lineFrag, lines, QRhiGraphicsPipeline::Triangles, renderPass, sampleCount, true));
+    d.previewTrianglePipeline.reset(d.makePipeline(lineVert, lineFrag, lines,
+                                                   QRhiGraphicsPipeline::Triangles, renderPass,
+                                                   sampleCount, false));
     if (!d.linePipeline->create() || !d.pointPipeline->create() ||
-        !d.previewLinePipeline->create() || !d.previewPointPipeline->create()) {
+        !d.previewLinePipeline->create() || !d.previewPointPipeline->create() ||
+        !d.trianglePipeline->create() || !d.previewTrianglePipeline->create()) {
         *error = QStringLiteral("could not create the drawing pipelines");
         return false;
     }
@@ -468,10 +505,12 @@ void DrawingGpu::draw(QRhiCommandBuffer* commandBuffer, const QRhiViewport& view
     if (d.rhi == nullptr) {
         return;
     }
-    d.drawBuffers(commandBuffer, viewport, d.entities, d.linePipeline.get(), d.pointPipeline.get());
-    d.drawBuffers(commandBuffer, viewport, d.curves, d.linePipeline.get(), d.pointPipeline.get());
+    d.drawBuffers(commandBuffer, viewport, d.entities, d.linePipeline.get(), d.pointPipeline.get(),
+                  d.trianglePipeline.get());
+    d.drawBuffers(commandBuffer, viewport, d.curves, d.linePipeline.get(), d.pointPipeline.get(),
+                  d.trianglePipeline.get());
     d.drawBuffers(commandBuffer, viewport, d.preview, d.previewLinePipeline.get(),
-                  d.previewPointPipeline.get());
+                  d.previewPointPipeline.get(), d.previewTrianglePipeline.get());
 }
 
 } // namespace fem::render

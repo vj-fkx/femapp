@@ -58,6 +58,8 @@ class ModelSectionView;
 class SectionSink;
 class CommandLineWidget;
 class DraftingController;
+class DimStyleModel;
+class DimStylePanel;
 class LayerModel;
 class LayerPanel;
 class ModelController;
@@ -306,6 +308,10 @@ private:
     LayerModel* m_layerModel = nullptr;
     LayerPanel* m_layerPanel = nullptr;
     QDockWidget* m_layerDock = nullptr;
+    // REQ-018-26: the dimension styles, shown by DIMSTYLE.
+    DimStyleModel* m_dimStyleModel = nullptr;
+    DimStylePanel* m_dimStylePanel = nullptr;
+    QDockWidget* m_dimStyleDock = nullptr;
     // Feature 010: the model document and the mesh it is built on.
     ModelController* m_model = nullptr;
     ModelTree* m_tree = nullptr;

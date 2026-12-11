@@ -60,6 +60,9 @@ public:
     void zoomAt(const Vec2& cursorPx, double wheelSteps,
                 const std::optional<Vec3>& anchor = std::nullopt);
     void setStandardView(StandardView view);
+    // REQ-018-12: the standard view the camera looks from now, by its yaw
+    // and pitch (pan, zoom and the projection keep it); none after an orbit.
+    [[nodiscard]] std::optional<StandardView> standardView() const;
     void setProjection(Projection projection) noexcept { m_projection = projection; }
     // Frames `bounds`; an empty or invalid box frames defaultSceneBounds().
     void fit(const Aabb& bounds);

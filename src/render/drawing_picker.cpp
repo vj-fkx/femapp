@@ -6,9 +6,11 @@
 #include <fem/render/drawing_picker.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <limits>
 #include <optional>
+#include <variant>
 
 namespace fem::render {
 
@@ -80,6 +82,37 @@ std::vector<geom::Segment> piecesOf(const geom::Entity& entity, const Camera& ca
     return geom::segmentsOf(entity);
 }
 
+// REQ-018-15: a dimension is its lines and the edges of the box of its
+// text; none for any other entity.
+std::vector<geom::Segment> dimensionPieces(const geom::Entity& entity)
+{
+    const auto* dimension = std::get_if<geom::DimensionEntity>(&entity.shape);
+    if (dimension == nullptr) {
+        return {};
+    }
+    std::vector<geom::Segment> pieces = geom::segmentsOf(entity);
+    const auto& box = dimension->graphics.textBox;
+    for (std::size_t k = 0; k < box.size(); ++k) {
+        pieces.push_back({.a = box[k], .b = box[(k + 1) % box.size()]});
+    }
+    return pieces;
+}
+
+// Whether `pixel` is in the convex quadrilateral `quad` (in either turn).
+bool inQuad(const Vec2& pixel, const std::array<Vec2, 4>& quad)
+{
+    int positive = 0;
+    int negative = 0;
+    for (std::size_t k = 0; k < quad.size(); ++k) {
+        const Vec2 edge = quad[(k + 1) % quad.size()] - quad[k];
+        const Vec2 to = pixel - quad[k];
+        const double cross = edge.x() * to.y() - edge.y() * to.x();
+        positive += cross > 0.0 ? 1 : 0;
+        negative += cross < 0.0 ? 1 : 0;
+    }
+    return positive == 0 || negative == 0;
+}
+
 } // namespace
 
 std::optional<geom::EntityId> DrawingPicker::pick(const geom::Drawing& drawing,
@@ -120,6 +153,22 @@ std::optional<geom::EntityId> DrawingPicker::pick(const geom::Drawing& drawing,
             }
             continue;
         }
+        // REQ-018-15: a click in the box of the text of a dimension.
+        if (const auto* dimension = std::get_if<geom::DimensionEntity>(&entity.shape)) {
+            std::array<Vec2, 4> quad;
+            double depth = 0.0;
+            bool inFront = true;
+            for (std::size_t k = 0; k < quad.size(); ++k) {
+                const ScreenPoint s =
+                    projector.project(Eigen::Vector3d(dimension->graphics.textBox[k] - origin));
+                inFront = inFront && s.inFront;
+                quad[k] = s.pixel;
+                depth += s.depth / 4.0;
+            }
+            if (inFront && inQuad(pixel, quad)) {
+                offer(entity.id, 0.0, depth);
+            }
+        }
         // 016 §5.7: the chords of a curve within a quarter of the tolerance.
         for (const geom::Segment& segment :
              piecesOf(entity, camera, projector, origin, 0.25 * tolerancePx, click, tolerancePx)) {
@@ -155,11 +204,14 @@ std::vector<geom::EntityId> DrawingPicker::pickRect(const geom::Drawing& drawing
         bool allInside = true;
         bool anyInside = false;
         bool allInFront = true;
-        // A curve is inside when all of its chords are.
-        const bool curve = !detail::straightEntity(entity);
+        // A curve is inside when all of its chords are; a dimension when
+        // all of its lines and its text are (REQ-018-15).
+        const bool dimension = geom::isDimension(entity);
+        const bool curve = !detail::straightEntity(entity) || dimension;
         const std::vector<geom::Segment> pieces =
-            curve ? piecesOf(entity, camera, projector, origin, kRectSagPx, box, 0.0)
-                  : std::vector<geom::Segment>{};
+            dimension ? dimensionPieces(entity)
+            : curve   ? piecesOf(entity, camera, projector, origin, kRectSagPx, box, 0.0)
+                      : std::vector<geom::Segment>{};
         if (curve && pieces.empty()) {
             continue; // its box is apart from the rectangle
         }

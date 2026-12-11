@@ -16,8 +16,18 @@ bool straightEntity(const geom::Entity& entity)
     if (const auto* polyline = std::get_if<geom::PolylineEntity>(&entity.shape)) {
         return std::ranges::all_of(polyline->bulges, [](double b) { return b == 0.0; });
     }
+    // REQ-018-13: a dimension by its derived lines (and arrows).
     return std::holds_alternative<geom::PointEntity>(entity.shape) ||
-           std::holds_alternative<geom::LineEntity>(entity.shape);
+           std::holds_alternative<geom::LineEntity>(entity.shape) ||
+           std::holds_alternative<geom::DimensionEntity>(entity.shape);
+}
+
+std::vector<std::array<geom::Vec3, 3>> trianglesOf(const geom::Entity& entity)
+{
+    if (const auto* dimension = std::get_if<geom::DimensionEntity>(&entity.shape)) {
+        return dimension->graphics.triangles;
+    }
+    return {};
 }
 
 std::vector<geom::Vec3> markersOf(const geom::Entity& entity)

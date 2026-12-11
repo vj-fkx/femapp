@@ -103,6 +103,9 @@ struct EnumNames<core::BarEnd>
 // {"lastId": n, "entities": [{"id": n, "line": {...}}, ...]}, in the order of
 // the drawing.
 [[nodiscard]] Json writeDrawing(const geom::Drawing& drawing);
+// Feature 018 (design §5.9): a dimension style, as in the drawing (and in
+// the migration of version 2).
+[[nodiscard]] Json writeDimStyle(const geom::DimStyle& style);
 // A drawing restored from `value`; the ids must be non-zero and distinct.
 [[nodiscard]] Decoded<geom::Drawing> readDrawing(const JsonReader& value);
 

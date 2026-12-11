@@ -97,8 +97,10 @@ termsOf(std::span<const std::pair<setup::ItemId, QString>> typed);
 // Feature 016 (design §5.10; REQ-016-26, 27): the fields of the entities
 // selected in the drawing: the type, the layer and the color, which can be
 // chosen, and the data of the shape and the length, only shown. With
-// several entities a field whose values differ is empty.
-enum class EntityFieldRole : std::uint8_t { Type, Layer, Color, Data };
+// several entities a field whose values differ is empty. Feature 018
+// (REQ-018-17, 28): of dimensions, also the style (chosen) and the text
+// (typed).
+enum class EntityFieldRole : std::uint8_t { Type, Layer, Color, Data, DimStyle, DimText };
 
 struct EntityField
 {
@@ -109,13 +111,15 @@ struct EntityField
     // NOLINTBEGIN(readability-redundant-member-init)
     setup::Quantity quantity{}; // the unit of a Data number or point
     QString text{};             // Type and Data: the common text, or empty
-    QStringList choices{};      // Layer and Color
-    int current = -1;           // Layer and Color: the common choice, or -1
+    QStringList choices{};      // Layer, Color and DimStyle
+    int current = -1;           // Layer, Color and DimStyle: the common choice, or -1
     // Layer: the layer of each choice.
     std::vector<geom::LayerId> layers{};
     // Color: the color of each choice (nullopt: ByLayer), and the index of
     // "Other...", which asks for a color (no entry in `colors`).
     std::vector<std::optional<geom::Color>> colors{};
+    // DimStyle: the style of each choice.
+    std::vector<geom::DimStyleId> styles{};
     // NOLINTEND(readability-redundant-member-init)
     int otherIndex = -1;
 };
@@ -123,16 +127,21 @@ struct EntityField
 // The fields of the entities of `ids` that are in `drawing` (none for no
 // such entity): Type, Layer, Color, then the data. The data of one kind of
 // entity (several of the same kind: each field common or empty); of
-// different kinds, only the length when none is a point.
+// different kinds, only the length when none is a point nor a dimension.
+// Dimensions: the kind, the measure, the style and the text, then whether
+// each origin is associated.
 [[nodiscard]] std::vector<EntityField> entityFieldsOf(const geom::Drawing& drawing,
                                                       std::span<const geom::EntityId> ids);
 
-// REQ-016-27: the edit of picking the choice `index` of a Layer or Color
-// field for the entities of `ids` (an empty edit when nothing changes);
-// none for "Other..." or an index out of range.
+// REQ-016-27: the edit of picking the choice `index` of a Layer, Color or
+// DimStyle field for the entities of `ids` (an empty edit when nothing
+// changes); none for "Other..." or an index out of range.
 [[nodiscard]] std::optional<geom::DrawingEdit> entityChoiceEdit(const geom::Drawing& drawing,
                                                                 std::span<const geom::EntityId> ids,
                                                                 const EntityField& field,
                                                                 int index);
+// REQ-018-17: the edit of typing `text` for the dimensions among `ids`.
+[[nodiscard]] geom::DrawingEdit
+dimTextEdit(const geom::Drawing& drawing, std::span<const geom::EntityId> ids, const QString& text);
 
 } // namespace fem::app

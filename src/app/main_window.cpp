@@ -5,6 +5,8 @@
 #include "analysis_text.hpp"
 #include "check_panel.hpp"
 #include "command_line_widget.hpp"
+#include "dim_style_model.hpp"
+#include "dim_style_panel.hpp"
 #include "drafting_controller.hpp"
 #include "drafting_settings_dialog.hpp"
 #include "layer_model.hpp"
@@ -31,6 +33,7 @@
 #include <fem/render/selection.hpp>
 #include <fem/render/viewport.hpp>
 #include <fem/setup/editing.hpp>
+#include <fem/setup/units.hpp>
 
 #include <QAction>
 #include <QActionGroup>
@@ -1605,6 +1608,13 @@ void MainWindow::createDraftingUi()
         [this](std::span<const geom::Derivation> derived, QUndoCommand* parent) {
             return m_model->followEntities(derived, parent);
         });
+    // REQ-018-05: the measurements in the length unit of the model.
+    const auto lengthUnit = [this] {
+        m_drafting->setLengthUnit(QString::fromStdString(
+            setup::unitLabel(m_model->document().units(), setup::quantity::kLength)));
+    };
+    lengthUnit();
+    connect(m_model, &ModelController::documentChanged, this, lengthUnit);
     // NOLINTEND(cppcoreguidelines-owning-memory)
     dock->setObjectName(QStringLiteral("commandLine"));
     dock->setWidget(m_commandLine);
@@ -1629,6 +1639,30 @@ void MainWindow::createDraftingUi()
     connect(m_drafting, &DraftingController::drawingRestored, m_layerModel, &LayerModel::refresh);
     // REQ-016-24: a refusal, in the status bar and the console.
     connect(m_layerModel, &LayerModel::refused, this, [this](const QString& message) {
+        statusBar()->showMessage(message, 5000);
+        m_commandLine->appendHistory(message);
+    });
+
+    // REQ-018-26: the dimension styles, docked on the right, shown by
+    // DIMSTYLE; REQ-018-27: a refusal in the status bar and the console.
+    // NOLINTBEGIN(cppcoreguidelines-owning-memory): owned by their Qt parents.
+    m_dimStyleModel =
+        new DimStyleModel(m_drafting->editableDrawing(), m_drafting->undoStack(), this);
+    m_dimStylePanel = new DimStylePanel(m_dimStyleModel, this);
+    m_dimStyleDock = new QDockWidget(tr("Dimension Styles"), this);
+    // NOLINTEND(cppcoreguidelines-owning-memory)
+    m_dimStyleDock->setObjectName(QStringLiteral("dimStyles"));
+    m_dimStyleDock->setWidget(m_dimStylePanel);
+    addDockWidget(Qt::RightDockWidgetArea, m_dimStyleDock);
+    m_dimStyleDock->hide();
+    connect(m_drafting, &DraftingController::dimStylePanelRequested, this, [this] {
+        m_dimStyleDock->show();
+        m_dimStyleDock->raise();
+        m_dimStylePanel->view()->setFocus();
+    });
+    connect(m_drafting, &DraftingController::drawingRestored, m_dimStyleModel,
+            &DimStyleModel::refresh);
+    connect(m_dimStyleModel, &DimStyleModel::refused, this, [this](const QString& message) {
         statusBar()->showMessage(message, 5000);
         m_commandLine->appendHistory(message);
     });
@@ -1689,6 +1723,19 @@ void MainWindow::createDraftingMenus()
     command(modifyMenu, tr("Ex&plode"), CommandName::Explode);
     command(modifyMenu, tr("&Join"), CommandName::Join);
 
+    // REQ-018-32: the dimensions.
+    QMenu* dimensionMenu = menuBar()->addMenu(tr("Dime&nsion"));
+    command(dimensionMenu, tr("&Linear"), CommandName::DimLinear);
+    command(dimensionMenu, tr("&Aligned"), CommandName::DimAligned);
+    command(dimensionMenu, tr("An&gular"), CommandName::DimAngular);
+    command(dimensionMenu, tr("&Radius"), CommandName::DimRadius);
+    command(dimensionMenu, tr("&Diameter"), CommandName::DimDiameter);
+    dimensionMenu->addSeparator();
+    command(dimensionMenu, tr("Reass&ociate"), CommandName::DimReassociate);
+    command(dimensionMenu, tr("Di&sassociate"), CommandName::DimDisassociate);
+    dimensionMenu->addSeparator();
+    command(dimensionMenu, tr("Dimension &Style..."), CommandName::DimStyle);
+
     // REQ-005-21 to 24: toggles in the Tools menu and on the status bar.
     QMenu* toolsMenu = menuBar()->addMenu(tr("&Tools"));
     const auto toggle = [&](const QString& text, const QString& button, Qt::Key key, bool on,
@@ -1747,6 +1794,24 @@ void MainWindow::createDraftingMenus()
         m_viewActions.append(action);
         modeActions.at(i) = action;
     }
+
+    // REQ-018-32: the measurements.
+    toolsMenu->addSeparator();
+    QMenu* inquiryMenu = toolsMenu->addMenu(tr("In&quiry"));
+    // Radius and Angle are the options of MEASUREGEOM.
+    const auto measure = [this, inquiryMenu](const QString& text, const QString& option) {
+        QAction* action = inquiryMenu->addAction(text, m_drafting, [this, option] {
+            m_drafting->run(CommandName::MeasureGeom);
+            if (m_drafting->isCommandActive()) {
+                m_drafting->enterText(option);
+            }
+        });
+        m_viewActions.append(action);
+    };
+    command(inquiryMenu, tr("&Distance"), CommandName::Dist);
+    measure(tr("&Radius"), QStringLiteral("R"));
+    measure(tr("An&gle"), QStringLiteral("A"));
+    command(inquiryMenu, tr("A&rea"), CommandName::Area);
 
     toolsMenu->addSeparator();
     QAction* settingsAction =

@@ -157,18 +157,18 @@ TEST_CASE("every prompt, message and option has a text", "[app][drafting][text]"
     ensureApplication();
     // The last enumerators; -Wswitch (in CI) catches a case left out of the
     // texts, this the empty ones.
-    const auto lastPrompt = static_cast<int>(geom::PromptId::GripMirror);
+    const auto lastPrompt = static_cast<int>(geom::PromptId::ReassociateOrigin);
     for (int id = 0; id <= lastPrompt; ++id) {
         INFO("prompt " << id);
         CHECK_FALSE(DraftingController::promptIdText(static_cast<geom::PromptId>(id)).isEmpty());
     }
-    const auto lastMessage = static_cast<int>(geom::MessageId::JoinLeftOut);
+    const auto lastMessage = static_cast<int>(geom::MessageId::DimensionsDisassociated);
     for (int id = 0; id <= lastMessage; ++id) {
         INFO("message " << id);
         const geom::Message message{.id = static_cast<geom::MessageId>(id), .count = 2};
         CHECK_FALSE(DraftingController::messageText(message).isEmpty());
     }
-    const auto lastOption = static_cast<int>(geom::OptionId::Exit);
+    const auto lastOption = static_cast<int>(geom::OptionId::Rotated);
     QSet<QString> options;
     for (int id = 0; id <= lastOption; ++id) {
         INFO("option " << id);

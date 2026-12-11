@@ -151,7 +151,8 @@ struct Best
     double distancePx = std::numeric_limits<double>::infinity();
     std::optional<ResolvedPoint> point;
 
-    void offer(const ScreenView& view, const Vec3& p, SnapMode mode, double aperturePx)
+    void offer(const ScreenView& view, const Vec3& p, SnapMode mode, double aperturePx,
+               EntityId entity, std::optional<EntityId> other = std::nullopt)
     {
         const auto pixel = project(view, p);
         if (!pixel) {
@@ -167,7 +168,11 @@ struct Best
             (d <= distancePx + kTiePx && point->snap && rank(mode) < rank(*point->snap));
         if (better) {
             distancePx = d;
-            point = ResolvedPoint{.point = p, .snap = mode, .polar = std::nullopt};
+            point =
+                ResolvedPoint{.point = p,
+                              .snap = mode,
+                              .polar = std::nullopt,
+                              .source = SnapSource{.mode = mode, .entity = entity, .other = other}};
         }
     }
 };
@@ -183,6 +188,7 @@ void PointResolver::refresh(const Drawing& drawing) const
     m_revision = drawing.revision();
     m_points.clear();
     m_segments.clear();
+    m_pointEntity.clear();
     m_endpoints.clear();
     m_midpoints.clear();
     m_centers.clear();
@@ -203,10 +209,11 @@ void PointResolver::refresh(const Drawing& drawing) const
             for (const Vec3& p : verticesOf(entity)) {
                 m_endpoints.push_back(static_cast<std::uint32_t>(m_points.size()));
                 m_points.push_back(p);
+                m_pointEntity.push_back(entity.id);
             }
             continue;
         }
-        addCurve(curveOf(entity), segments, base, centersOf(entity));
+        addCurve(curveOf(entity), segments, base, centersOf(entity), entity.id);
     }
     m_tolerance = drawing.tolerance();
     m_near.assign(m_segments.size(), 0);
@@ -215,7 +222,8 @@ void PointResolver::refresh(const Drawing& drawing) const
 }
 
 void PointResolver::addCurve(std::unique_ptr<Curve> owned, const std::vector<Segment>& segments,
-                             std::uint32_t base, const std::vector<Vec3>& centers) const
+                             std::uint32_t base, const std::vector<Vec3>& centers,
+                             EntityId entity) const
 {
     const Curve& curve = *owned;
     // The breaks of a straight curve are points of its approximation.
@@ -233,6 +241,7 @@ void PointResolver::addCurve(std::unique_ptr<Curve> owned, const std::vector<Seg
     }
     const auto count = static_cast<std::uint32_t>(points.size());
     m_points.insert(m_points.end(), points.begin(), points.end());
+    m_pointEntity.insert(m_pointEntity.end(), points.size(), entity);
     const auto firstSegment = static_cast<std::uint32_t>(m_segments.size());
     const auto index = static_cast<std::uint32_t>(m_curves.size());
     for (std::uint32_t k = 0; k < segments.size(); ++k) {
@@ -316,7 +325,8 @@ void PointResolver::addCurve(std::unique_ptr<Curve> owned, const std::vector<Seg
                         .end = base + count,
                         .firstPiece = firstSegment,
                         .endPiece = firstSegment + static_cast<std::uint32_t>(segments.size()),
-                        .box = box});
+                        .box = box,
+                        .entity = entity});
 }
 
 PointResolver::PieceParameters PointResolver::parametersOf(std::uint32_t k, const Vec3& near) const
@@ -386,7 +396,7 @@ std::optional<ResolvedPoint> PointResolver::resolve(const Drawing& drawing, cons
         if (settings.isOn(SnapMode::Endpoint)) {
             for (const std::uint32_t k : m_endpoints) {
                 if (m_visible[k] != 0 && (m_screen[k] - view.cursor).norm() <= aperture) {
-                    best.offer(view, m_points[k], SnapMode::Endpoint, aperture);
+                    best.offer(view, m_points[k], SnapMode::Endpoint, aperture, m_pointEntity[k]);
                 }
             }
         }
@@ -430,7 +440,8 @@ std::optional<ResolvedPoint> PointResolver::resolve(const Drawing& drawing, cons
         }
         if (settings.isOn(SnapMode::Midpoint)) {
             for (const std::uint32_t i : midpoints) {
-                best.offer(view, m_midpoints[i].point, SnapMode::Midpoint, aperture);
+                best.offer(view, m_midpoints[i].point, SnapMode::Midpoint, aperture,
+                           m_curves[m_segmentCurve[m_midpoints[i].first]].entity);
             }
         }
         if (settings.isOn(SnapMode::Center)) {
@@ -443,7 +454,8 @@ std::optional<ResolvedPoint> PointResolver::resolve(const Drawing& drawing, cons
             }
             for (std::size_t i = 0; i < m_centers.size(); ++i) {
                 best.offer(view, m_centers[i].point, SnapMode::Center,
-                           m_centerUnder[i] != 0 ? kAnywhere : aperture);
+                           m_centerUnder[i] != 0 ? kAnywhere : aperture,
+                           m_curves[m_centers[i].curve].entity);
             }
             for (const std::uint32_t i : centers) {
                 m_centerUnder[i] = 0;
@@ -461,7 +473,8 @@ std::optional<ResolvedPoint> PointResolver::resolve(const Drawing& drawing, cons
                     const double length2 = ab.squaredNorm();
                     const double s = length2 > 0.0 ? (*last - a).dot(ab) / length2 : -1.0;
                     if (s >= 0.0 && s <= 1.0) {
-                        best.offer(view, a + s * ab, SnapMode::Perpendicular, aperture);
+                        best.offer(view, a + s * ab, SnapMode::Perpendicular, aperture,
+                                   cached.entity);
                     }
                     continue;
                 }
@@ -477,7 +490,8 @@ std::optional<ResolvedPoint> PointResolver::resolve(const Drawing& drawing, cons
                                      (d.second.dot(away) + d.first.squaredNorm()) / speed};
                 };
                 if (const auto t = newton(step, piece.start, piece.low, piece.high, m_tolerance)) {
-                    best.offer(view, curve.point(*t), SnapMode::Perpendicular, aperture);
+                    best.offer(view, curve.point(*t), SnapMode::Perpendicular, aperture,
+                               cached.entity);
                 }
             }
         }
@@ -505,7 +519,8 @@ std::optional<ResolvedPoint> PointResolver::resolve(const Drawing& drawing, cons
                             parametersOf(k, 0.5 * (a + m_points[m_segments[k][1]]));
                         if (const auto t =
                                 newton(step, piece.start, piece.low, piece.high, m_tolerance)) {
-                            best.offer(view, curve.point(*t), SnapMode::Tangent, aperture);
+                            best.offer(view, curve.point(*t), SnapMode::Tangent, aperture,
+                                       m_curves[center.curve].entity);
                         }
                     }
                     continue;
@@ -518,7 +533,8 @@ std::optional<ResolvedPoint> PointResolver::resolve(const Drawing& drawing, cons
                         : static_cast<const PolylineCurve&>(curve).arcAt(center.piece);
                 for (const Vec3& p : tangentPoints(arc, *last, m_tolerance)) {
                     if (closestPoint(arc, p, m_tolerance).distance <= m_tolerance) {
-                        best.offer(view, p, SnapMode::Tangent, aperture);
+                        best.offer(view, p, SnapMode::Tangent, aperture,
+                                   m_curves[center.curve].entity);
                     }
                 }
             }
@@ -543,7 +559,8 @@ std::optional<ResolvedPoint> PointResolver::resolve(const Drawing& drawing, cons
                                                                  m_points[t[0]], m_points[t[1]]);
                     if (closest.distance <= m_tolerance) {
                         best.offer(view, 0.5 * (closest.first + closest.second),
-                                   SnapMode::Intersection, aperture);
+                                   SnapMode::Intersection, aperture, m_curves[ci].entity,
+                                   m_curves[cj].entity);
                     }
                 }
             }
@@ -560,7 +577,8 @@ std::optional<ResolvedPoint> PointResolver::resolve(const Drawing& drawing, cons
                     ci == cj ? selfIntersections(a, m_tolerance)
                              : intersect(a, *m_curves[cj].curve, m_tolerance);
                 for (const CurveCrossing& crossing : found.crossings) {
-                    best.offer(view, crossing.point, SnapMode::Intersection, aperture);
+                    best.offer(view, crossing.point, SnapMode::Intersection, aperture,
+                               m_curves[ci].entity, m_curves[cj].entity);
                 }
             }
         }
@@ -590,7 +608,8 @@ std::optional<ResolvedPoint> PointResolver::resolve(const Drawing& drawing, cons
             const CachedCurve& curve = m_curves[m_segmentCurve[closest]];
             const Vec3 p =
                 curve.straight ? onChord : closestPoint(*curve.curve, onChord, m_tolerance).point;
-            best.offer(view, p, SnapMode::Nearest, std::numeric_limits<double>::infinity());
+            best.offer(view, p, SnapMode::Nearest, std::numeric_limits<double>::infinity(),
+                       curve.entity);
         }
         if (best.point) {
             return best.point;

@@ -473,17 +473,17 @@ TEST_CASE("a bad project file says what and where", "[io][project]")
     SECTION("a newer text format")
     {
         Json root = treeOf(writeProject(Project{}, "0.2.0", ProjectFormat::Text));
-        root["formatVersion"] = 3;
+        root["formatVersion"] = 4;
         const ProjectError error = readError(detail::writeText(root));
         CHECK(error.kind == ProjectError::Kind::NewerFormat);
-        CHECK(error.version == 3);
+        CHECK(error.version == 4);
     }
     SECTION("a newer binary format")
     {
         const ProjectError error =
-            readError(withBinaryVersion(writeProject(Project{}, "0.2.0"), 3));
+            readError(withBinaryVersion(writeProject(Project{}, "0.2.0"), 4));
         CHECK(error.kind == ProjectError::Kind::NewerFormat);
-        CHECK(error.version == 3);
+        CHECK(error.version == 4);
     }
 }
 
@@ -530,17 +530,18 @@ TEST_CASE("a bad project content has the same pointer in both formats", "[io][pr
     }
 }
 
-// Feature 016 (T06): writes the examples of the version 2 in
-// tests/data/project. Run once by hand, with
+// Feature 016 (T06): wrote the examples of the version 2 in
+// tests/data/project, run once by hand with
 // `test_io "[generate-project-data]"`; the files are kept in the repository
-// and must keep opening as they are (REQ-014-09). The frame_v1 files were
-// written by the version 1 and cannot be written again.
+// and must keep opening as they are (REQ-014-09). Like the frame_v1 files,
+// they cannot be written again since version 3 (feature 018): this writes
+// the same project in the current version, to a scratch name.
 TEST_CASE("generate the project test files", "[.][generate-project-data]")
 {
     std::filesystem::create_directories(kDataDir);
     const Project project = v2Project();
-    writeBytes(kDataDir / "frame_v2.femapp", writeProject(project, kDataVersion));
-    writeBytes(kDataDir / "frame_v2.femapp.json",
+    writeBytes(kDataDir / "frame_current.femapp", writeProject(project, kDataVersion));
+    writeBytes(kDataDir / "frame_current.femapp.json",
                writeProject(project, kDataVersion, ProjectFormat::Text));
 }
 
@@ -637,14 +638,15 @@ TEST_CASE("the version 1 examples open migrated, as the project built here", "[i
         CHECK_FALSE(entity.color.has_value());
     }
 
-    // Written back, it is a version 2 file holding the project built here:
+    // Written back, it is a file of the current version holding the project
+    // built here:
     // every count, id and flag equal, and the doubles equal but for the last
     // bits of another compiler.
     const std::string written = writeProject(loaded->project, kDataVersion, loaded->format);
     const Json built = treeOf(writeProject(frameProject(), kDataVersion, loaded->format));
     CHECK(firstDifference(treeOf(written), built, "") == "");
     if (!binary) {
-        CHECK(treeOf(written).at("formatVersion") == 2);
+        CHECK(treeOf(written).at("formatVersion") == fem::io::kProjectFormatVersion);
     }
 }
 
@@ -653,16 +655,14 @@ TEST_CASE("the version 2 examples open as the project built here", "[io][project
     const std::string name = GENERATE("frame_v2.femapp", "frame_v2.femapp.json");
     INFO(name);
     const bool binary = !name.ends_with(".json");
-    const std::string file = fileBytes(kDataDir / name);
-
     const auto loaded = loadProject(kDataDir / name);
     REQUIRE(loaded.has_value());
     CHECK(loaded->format == (binary ? ProjectFormat::Binary : ProjectFormat::Text));
-    // REQ-016-35: written back, the same file.
-    CHECK(writeProject(loaded->project, kDataVersion, loaded->format) == file);
-
+    // REQ-016-35, REQ-018-30: written back, a file of the current version
+    // holding the project built here (version 3 adds only the styles).
+    const std::string written = writeProject(loaded->project, kDataVersion, loaded->format);
     const Json built = treeOf(writeProject(v2Project(), kDataVersion, loaded->format));
-    CHECK(firstDifference(treeOf(file), built, "") == "");
+    CHECK(firstDifference(treeOf(written), built, "") == "");
 
     const geom::Drawing& drawing = loaded->project.drawing;
     REQUIRE(drawing.layers().size() == 4);

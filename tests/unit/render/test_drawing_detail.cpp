@@ -4,6 +4,7 @@
 #include "drawing_detail.hpp"
 #include "selection_overlay.hpp"
 
+#include <fem/geom/dimension.hpp>
 #include <fem/geom/drawing.hpp>
 #include <fem/render/camera.hpp>
 #include <fem/render/drawing_picker.hpp>
@@ -281,4 +282,25 @@ TEST_CASE("the snap markers", "[render][drawing][snap]")
         }
         paths.push_back(path);
     }
+}
+
+// Feature 018, T24 (REQ-018-13): a dimension is drawn by its lines and its
+// arrows, filled.
+TEST_CASE("a dimension is drawn by its lines and its arrows", "[render][drawing]")
+{
+    fem::geom::DimensionEntity d{.kind = fem::geom::DimensionKind::Aligned,
+                                 .origins = {Vec3(0, 0, 0), Vec3(100, 0, 0)},
+                                 .line = Vec3(50, 20, 0),
+                                 .anchors = {std::nullopt, std::nullopt}};
+    fem::geom::refreshGraphics(d, fem::geom::DimStyle{});
+    const fem::geom::Entity dimension{.id = EntityId{1}, .shape = d};
+    CHECK(detail::straightEntity(dimension));
+    const auto triangles = detail::trianglesOf(dimension);
+    CHECK(triangles.size() == d.graphics.triangles.size());
+    CHECK(triangles.size() >= 2);
+    CHECK(triangles == d.graphics.triangles);
+    const fem::geom::Entity line{
+        .id = EntityId{2},
+        .shape = fem::geom::LineEntity{.start = Vec3(0, 0, 0), .end = Vec3(1, 0, 0)}};
+    CHECK(detail::trianglesOf(line).empty());
 }

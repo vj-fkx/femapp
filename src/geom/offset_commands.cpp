@@ -188,6 +188,11 @@ public:
             context.message(MessageId::LockedSkipped, 1);
             return Outcome::Continue;
         }
+        if (isDimension(*picked)) {
+            // REQ-018-16: a dimension is left out.
+            context.message(MessageId::DimensionsSkipped, 1);
+            return Outcome::Continue;
+        }
         m_object = entity;
         m_step = Step::Side;
         return Outcome::Continue;
@@ -500,6 +505,11 @@ public:
         const Entity* picked = drawing.find(entity);
         if (picked == nullptr || !drawing.editable(*picked)) {
             context.message(MessageId::LockedSkipped, 1);
+            return Outcome::Continue;
+        }
+        if (isDimension(*picked)) {
+            // REQ-018-16: a dimension is left out.
+            context.message(MessageId::DimensionsSkipped, 1);
             return Outcome::Continue;
         }
         const std::unique_ptr<Curve> curve = curveOf(*picked);

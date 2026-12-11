@@ -5,14 +5,18 @@
 #include "line_mesh_job.hpp"
 #include "line_mesh_text.hpp"
 
+#include <fem/geom/associate.hpp>
 #include <fem/geom/command_input.hpp>
+#include <fem/geom/dimension.hpp>
 #include <fem/render/viewport.hpp>
 
 #include <QStringList>
 #include <QUndoStack>
 
+#include <algorithm>
 #include <cmath>
 #include <numbers>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -30,6 +34,43 @@ QString commandName(geom::CommandName name)
 QString coordinate(double value)
 {
     return QString::number(value, 'f', 4);
+}
+
+// REQ-018-05: a number with `places` decimals, "-0" written as "0".
+QString fixed(double value, int places)
+{
+    QString text = QString::number(value, 'f', std::clamp(places, 0, 8));
+    if (text.startsWith(QLatin1Char('-')) &&
+        !std::ranges::any_of(text, [](QChar c) { return c.isDigit() && c != QLatin1Char('0'); })) {
+        text.remove(0, 1);
+    }
+    return text;
+}
+
+// REQ-018-12: the plane of the dimensions in a standard view; none in the
+// isometric one and after an orbit.
+std::optional<geom::StandardPlane> planeOf(std::optional<render::StandardView> view)
+{
+    if (!view) {
+        return std::nullopt;
+    }
+    switch (*view) {
+    case render::StandardView::Top:
+        return geom::StandardPlane::Top;
+    case render::StandardView::Bottom:
+        return geom::StandardPlane::Bottom;
+    case render::StandardView::Front:
+        return geom::StandardPlane::Front;
+    case render::StandardView::Back:
+        return geom::StandardPlane::Back;
+    case render::StandardView::Left:
+        return geom::StandardPlane::Left;
+    case render::StandardView::Right:
+        return geom::StandardPlane::Right;
+    case render::StandardView::Isometric:
+        break;
+    }
+    return std::nullopt;
 }
 
 } // namespace
@@ -112,6 +153,7 @@ void DraftingController::run(geom::CommandName name)
 void DraftingController::startCommand(geom::CommandName name)
 {
     m_meshPrompt = false;
+    syncWorkPlane();
     // REQ-005-27: objects selected before the command are used by it.
     const std::vector<geom::EntityId> selection =
         m_viewport ? m_viewport->drawingSelection() : std::vector<geom::EntityId>{};
@@ -124,6 +166,7 @@ void DraftingController::enterText(const QString& text)
     m_commandLine->appendHistory(text.isEmpty() ? promptText()
                                                 : promptText() + QLatin1Char(' ') + text);
     const std::string input = text.toStdString();
+    syncWorkPlane();
     if (m_meshPrompt) {
         enterMeshSize(text);
         return;
@@ -426,8 +469,9 @@ void DraftingController::restore(const geom::Drawing& drawing, bool meshCurrent)
     m_undo->clear();
     m_drawing->restore({drawing.entities().begin(), drawing.entities().end()},
                        {drawing.layers().begin(), drawing.layers().end()}, drawing.currentLayer(),
-                       drawing.lastId());
-    m_meshedRevision = meshCurrent ? std::optional(m_drawing->revision()) : std::nullopt;
+                       {drawing.dimStyles().begin(), drawing.dimStyles().end()},
+                       drawing.currentDimStyle(), drawing.lastId());
+    m_meshedRevision = meshCurrent ? std::optional(m_drawing->geometryRevision()) : std::nullopt;
     m_outdatedWarned = false;
     m_cursor.reset();
     if (m_viewport) {
@@ -482,8 +526,10 @@ void DraftingController::enterMeshSize(const QString& text)
 
 void DraftingController::warnIfMeshOutdated()
 {
-    // REQ-009-15: once per mesh, the first time the drawing differs from it.
-    if (m_meshedRevision && *m_meshedRevision != m_drawing->revision() && !m_outdatedWarned) {
+    // REQ-009-15: once per mesh, the first time the drawing differs from it;
+    // not for a dimension (REQ-018-33).
+    if (m_meshedRevision && *m_meshedRevision != m_drawing->geometryRevision() &&
+        !m_outdatedWarned) {
         m_outdatedWarned = true;
         m_commandLine->appendHistory(meshOutOfDate());
     }
@@ -580,9 +626,30 @@ void DraftingController::pointRequested(render::Vec2 pixel)
     }
     cursorMoved(pixel);
     if (m_cursor && m_session.wantsPoint()) {
-        m_session.feedPoint(m_cursor->point);
+        // REQ-018-19: what the point snapped to, for a dimension to follow.
+        const std::optional<geom::Anchor> anchor =
+            m_cursor->source ? geom::anchorAt(*m_drawing, *m_cursor->source, m_cursor->point)
+                             : std::nullopt;
+        syncWorkPlane();
+        m_session.feedPoint(m_cursor->point, anchor);
         sync();
     }
+}
+
+void DraftingController::syncWorkPlane()
+{
+    if (m_viewport) {
+        m_session.setWorkPlane(planeOf(m_viewport->camera().standardView()));
+    }
+}
+
+DraftingController::MeasureFormat DraftingController::measureFormat() const
+{
+    const geom::DimStyle* style = m_drawing->findDimStyle(m_drawing->currentDimStyle());
+    const geom::DimStyle standard;
+    return {.decimals = (style != nullptr ? *style : standard).decimals,
+            .angleDecimals = (style != nullptr ? *style : standard).angleDecimals,
+            .unit = m_lengthUnit};
 }
 
 void DraftingController::drawingSelectionChanged()
@@ -595,7 +662,7 @@ void DraftingController::drawingSelectionChanged()
 void DraftingController::sync()
 {
     for (const geom::Message& message : m_session.takeMessages()) {
-        m_commandLine->appendHistory(messageText(message));
+        m_commandLine->appendHistory(messageText(message, measureFormat()));
     }
     bool finished = false;
     for (geom::DrawingEdit& edit : m_session.takeFinishedEdits()) {
@@ -621,6 +688,8 @@ void DraftingController::sync()
             redo();
         } else if (*request == geom::CommandName::Layer) {
             emit layerPanelRequested();
+        } else if (*request == geom::CommandName::DimStyle) {
+            emit dimStylePanelRequested();
         }
     }
     if (m_viewport) {
@@ -968,12 +1037,82 @@ QString DraftingController::promptIdText(geom::PromptId id)
     case geom::PromptId::GripMirror:
         text = tr("** MIRROR ** Specify the second point");
         break;
+    case geom::PromptId::MeasureOption:
+        text = tr("Enter an option");
+        break;
+    case geom::PromptId::SelectArcOrCircle:
+        text = tr("Select an arc or a circle");
+        break;
+    case geom::PromptId::SelectArcLineOrVertex:
+        text = tr("Select an arc, a circle or a line, or Enter to specify the vertex");
+        break;
+    case geom::PromptId::SecondLine:
+        text = tr("Select the second line");
+        break;
+    case geom::PromptId::AngleVertex:
+        text = tr("Specify the vertex of the angle");
+        break;
+    case geom::PromptId::AngleFirstEnd:
+        text = tr("Specify the first end point of the angle");
+        break;
+    case geom::PromptId::AngleSecondEnd:
+        text = tr("Specify the second end point of the angle");
+        break;
+    case geom::PromptId::AreaFirstCorner:
+        text = tr("Specify the first corner point");
+        break;
+    case geom::PromptId::AreaNextCorner:
+        text = tr("Specify the next corner point or Enter for the total");
+        break;
+    case geom::PromptId::AreaObject:
+        text = tr("Select an object");
+        break;
+    case geom::PromptId::FirstOrigin:
+        text = tr("Specify the first extension line origin or Enter to select an object");
+        break;
+    case geom::PromptId::SecondOrigin:
+        text = tr("Specify the second extension line origin");
+        break;
+    case geom::PromptId::SelectObject:
+        text = tr("Select the object to dimension");
+        break;
+    case geom::PromptId::DimensionLine:
+        text = tr("Specify the dimension line location");
+        break;
+    case geom::PromptId::ArcLocation:
+        text = tr("Specify the dimension arc line location");
+        break;
+    case geom::PromptId::DimText:
+        text = tr("Enter the dimension text (<> for the measurement)");
+        break;
+    case geom::PromptId::TextAngle:
+        text = tr("Specify the angle of the dimension text");
+        break;
+    case geom::PromptId::DimRotation:
+        text = tr("Specify the angle of the dimension line");
+        break;
+    case geom::PromptId::ReassociateOrigin:
+        text = tr("Specify the point to associate the origin with (Enter: the next)");
+        break;
     }
     return text;
 }
 
-QString DraftingController::messageText(const geom::Message& message)
+QString DraftingController::messageText(const geom::Message& message, const MeasureFormat& format)
 {
+    // REQ-018-05: the values measured, with the places and the unit.
+    const auto value = [&](std::size_t i) {
+        return i < message.values.size() ? message.values[i] : 0.0;
+    };
+    const QString unit = format.unit.isEmpty() ? QString() : QLatin1Char(' ') + format.unit;
+    const auto length = [&](std::size_t i) { return fixed(value(i), format.decimals) + unit; };
+    const auto angle = [&](std::size_t i) {
+        return fixed(value(i), format.angleDecimals) + QChar(0x00B0);
+    };
+    const auto area = [&](std::size_t i) {
+        return fixed(value(i), format.decimals) +
+               (format.unit.isEmpty() ? QString() : unit + QChar(0x00B2));
+    };
     switch (message.id) {
     case geom::MessageId::InvalidInput:
         return tr("Invalid input.");
@@ -1083,6 +1222,38 @@ QString DraftingController::messageText(const geom::Message& message)
         return tr("%n object(s) joined into one.", nullptr, message.count);
     case geom::MessageId::JoinLeftOut:
         return tr("%n object(s) left out of the join.", nullptr, message.count);
+    case geom::MessageId::Disassociated:
+        return tr("%n dimension(s) disassociated.", nullptr, message.count);
+    case geom::MessageId::DistanceMeasured:
+        return tr("Distance = %1, Delta X = %2, Delta Y = %3, Delta Z = %4, Angle in XY plane = "
+                  "%5, Angle from XY plane = %6")
+            .arg(length(0), length(1), length(2), length(3), angle(4), angle(5));
+    case geom::MessageId::RadiusMeasured:
+        return tr("Radius = %1, Diameter = %2").arg(length(0), length(1));
+    case geom::MessageId::AngleMeasured:
+        return tr("Angle = %1").arg(angle(0));
+    case geom::MessageId::AreaMeasured:
+        return tr("Area = %1, Perimeter = %2").arg(area(0), length(1));
+    case geom::MessageId::AreaTotal:
+        return tr("Total area = %1").arg(area(0));
+    case geom::MessageId::ClosedByChord:
+        return tr("The object is open: its area is closed by the chord between its ends.");
+    case geom::MessageId::NoArea:
+        return tr("There is no area: fewer than three points, or all on a line.");
+    case geom::MessageId::NotACurve:
+        return tr("This object cannot be measured or dimensioned so.");
+    case geom::MessageId::DimensionCreated:
+        return tr("Dimension text = %1")
+            .arg(static_cast<int>(value(1)) == static_cast<int>(geom::DimensionKind::Angular)
+                     ? angle(0)
+                     : length(0));
+    case geom::MessageId::DimensionsSkipped:
+        return tr("%n dimension(s) left out.", nullptr, message.count);
+    case geom::MessageId::DimensionsReassociated:
+        return tr("%n origin(s) associated again.", nullptr, message.count);
+    case geom::MessageId::DimensionsDisassociated:
+        return tr("%n dimension(s) no longer associated with their objects.", nullptr,
+                  message.count);
     }
     return {};
 }
@@ -1158,6 +1329,22 @@ QString DraftingController::optionText(geom::OptionId option)
         return tr("Base point (B)");
     case geom::OptionId::Exit:
         return tr("eXit (X)");
+    case geom::OptionId::Area:
+        return tr("ARea (AR)");
+    case geom::OptionId::Object:
+        return tr("Object (O)");
+    case geom::OptionId::AddArea:
+        return tr("Add area (A)");
+    case geom::OptionId::SubtractArea:
+        return tr("Subtract area (S)");
+    case geom::OptionId::Text:
+        return tr("Text (T)");
+    case geom::OptionId::Horizontal:
+        return tr("Horizontal (H)");
+    case geom::OptionId::Vertical:
+        return tr("Vertical (V)");
+    case geom::OptionId::Rotated:
+        return tr("Rotated (R)");
     }
     return {};
 }

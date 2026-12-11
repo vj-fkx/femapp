@@ -580,3 +580,28 @@ TEST_CASE("a pose is clamped to the camera limits", "[render][camera][project]")
     CHECK(camera.pitch() == -kPi / 2.0);
     CHECK(camera.distance() == distance);
 }
+
+// Feature 018, T24 (REQ-018-12): the standard view the camera is in, kept by
+// pan, zoom and the projection, lost by an orbit.
+TEST_CASE("the standard view of the camera, and none after an orbit", "[render][camera]")
+{
+    Camera camera = makeCamera();
+    CHECK(camera.standardView() == StandardView::Isometric);
+    for (const StandardView view : {StandardView::Front, StandardView::Back, StandardView::Left,
+                                    StandardView::Right, StandardView::Top, StandardView::Bottom}) {
+        camera.setStandardView(view);
+        CHECK(camera.standardView() == view);
+    }
+    camera.setStandardView(StandardView::Front);
+    camera.pan(Vec2(100, 100), Vec2(150, 120));
+    camera.zoomAt(Vec2(200, 200), 2.0);
+    camera.setProjection(fem::render::Projection::Perspective);
+    CHECK(camera.standardView() == StandardView::Front);
+    camera.orbit(3.0, 0.0);
+    CHECK_FALSE(camera.standardView().has_value());
+    // A pose saved in a view comes back in it.
+    Camera other = makeCamera();
+    other.setStandardView(StandardView::Left);
+    camera.setPose(other.target(), other.yaw(), other.pitch(), other.distance());
+    CHECK(camera.standardView() == StandardView::Left);
+}

@@ -147,6 +147,11 @@ public:
             context.message(MessageId::LockedSkipped, 1);
             return Outcome::Continue;
         }
+        if (isDimension(*picked)) {
+            // REQ-018-16: a dimension is left out.
+            context.message(MessageId::DimensionsSkipped, 1);
+            return Outcome::Continue;
+        }
         const std::unique_ptr<Curve> curve = curveOf(*picked);
         if (curve == nullptr) {
             context.message(trims() ? MessageId::NoCut : MessageId::NotExtendable);
@@ -227,6 +232,8 @@ private:
                 }
             }
         } else {
+            // REQ-018-16: never a dimension as an edge.
+            skipDimensions(m_selection, context);
             edges = entitiesOf(drawing, m_selection);
         }
         m_edges = std::make_unique<EdgeSet>(edges);
@@ -272,9 +279,9 @@ private:
 
     void commit(const DrawingEdit& edit, int count, Context& context)
     {
-        context.apply(edit);
+        const DrawingEdit applied = context.apply(edit);
         updateEdges(edit);
-        m_done.push_back({.edit = edit, .count = count});
+        m_done.push_back({.edit = applied, .count = count});
         m_count += count;
     }
 

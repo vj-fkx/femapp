@@ -20,9 +20,10 @@ struct CommandEntry
     std::array<std::string_view, 2> aliases;
 };
 
-// REQ-005-05, REQ-016-07 to 12, 24 and REQ-017-06 to 08, 10, 14, 15, 19, 20, 24 to 27, in
+// REQ-005-05, REQ-016-07 to 12, 24, REQ-017-06 to 08, 10, 14, 15, 19, 20, 24 to 27 and
+// REQ-018-01 to 03, 07 to 10, 24, 26, in
 // completion order: those of 005 first, so that Tab still completes "RE" to REDO and "E" to ERASE.
-constexpr std::array<CommandEntry, 27> kCommands = {{
+constexpr std::array<CommandEntry, 38> kCommands = {{
     {.name = CommandName::Point, .text = "POINT", .aliases = {"PO", ""}},
     {.name = CommandName::Line, .text = "LINE", .aliases = {"L", ""}},
     {.name = CommandName::Pline, .text = "PLINE", .aliases = {"PL", ""}},
@@ -50,6 +51,17 @@ constexpr std::array<CommandEntry, 27> kCommands = {{
     {.name = CommandName::ArrayPolar, .text = "ARRAYPOLAR", .aliases = {"AP", ""}},
     {.name = CommandName::Explode, .text = "EXPLODE", .aliases = {"X", ""}},
     {.name = CommandName::Join, .text = "JOIN", .aliases = {"J", ""}},
+    {.name = CommandName::Dist, .text = "DIST", .aliases = {"DI", ""}},
+    {.name = CommandName::MeasureGeom, .text = "MEASUREGEOM", .aliases = {"MEA", ""}},
+    {.name = CommandName::Area, .text = "AREA", .aliases = {"AA", ""}},
+    {.name = CommandName::DimLinear, .text = "DIMLINEAR", .aliases = {"DLI", ""}},
+    {.name = CommandName::DimAligned, .text = "DIMALIGNED", .aliases = {"DAL", ""}},
+    {.name = CommandName::DimAngular, .text = "DIMANGULAR", .aliases = {"DAN", ""}},
+    {.name = CommandName::DimRadius, .text = "DIMRADIUS", .aliases = {"DRA", ""}},
+    {.name = CommandName::DimDiameter, .text = "DIMDIAMETER", .aliases = {"DDI", ""}},
+    {.name = CommandName::DimReassociate, .text = "DIMREASSOCIATE", .aliases = {"DRE", ""}},
+    {.name = CommandName::DimDisassociate, .text = "DIMDISASSOCIATE", .aliases = {"DDA", ""}},
+    {.name = CommandName::DimStyle, .text = "DIMSTYLE", .aliases = {"D", "DST"}},
 }};
 
 std::string_view trim(std::string_view text)

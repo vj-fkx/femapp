@@ -330,3 +330,39 @@ TEST_CASE("a command is one revision step", "[geom][commands]")
     CHECK(session.takeFinishedEdits().empty());
     CHECK(drawing.revision() == before);
 }
+
+// Feature 018, T16 (REQ-018-12, 19, 26): the anchor of a point reaches the
+// command, a typed point has none; the work plane; DIMSTYLE goes to the
+// application.
+TEST_CASE("the anchor of a point and the work plane reach the command", "[geom][commands]")
+{
+    Drawing drawing;
+    CommandSession session(drawing);
+    const auto lines = twoLines(drawing);
+    const fem::geom::Anchor end{.kind = fem::geom::Anchor::Kind::Grip,
+                                .entity = lines[0],
+                                .grip = fem::geom::Grip::Kind::End,
+                                .index = 1};
+    CHECK_FALSE(session.workPlane().has_value());
+    session.setWorkPlane(fem::geom::StandardPlane::Front);
+    CHECK(session.workPlane() == fem::geom::StandardPlane::Front);
+    session.setWorkPlane(fem::geom::StandardPlane::Top);
+    session.start(CommandName::DimAligned);
+    CHECK(session.prompt().id == PromptId::FirstOrigin);
+    session.feedPoint(Vec3(1, 0, 0), end);
+    CHECK(session.prompt().id == PromptId::SecondOrigin);
+    session.feedText("3,0");
+    session.feedPoint(Vec3(2, 2, 0));
+    CHECK_FALSE(session.isActive());
+    const auto edits = session.takeFinishedEdits();
+    REQUIRE(edits.size() == 1);
+    REQUIRE(edits[0].added.size() == 1);
+    const auto& d = std::get<fem::geom::DimensionEntity>(edits[0].added[0].shape);
+    REQUIRE(d.anchors.size() == 2);
+    CHECK(d.anchors[0] == end);
+    CHECK_FALSE(d.anchors[1].has_value());
+
+    session.feedText("D");
+    CHECK_FALSE(session.isActive());
+    CHECK(session.takeApplicationRequest() == CommandName::DimStyle);
+}

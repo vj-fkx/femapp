@@ -1,4 +1,5 @@
 #include <fem/geom/curve.hpp>
+#include <fem/geom/dimension.hpp>
 #include <fem/geom/drawing.hpp>
 #include <fem/geom/modify.hpp>
 #include <fem/render/camera.hpp>
@@ -195,4 +196,53 @@ TEST_CASE("a click on a grip of the selection, and off it", "[render][drawing]")
                     .gripAt(frame.drawing, std::vector{frame.beam}, camera,
                             toPixel(camera, Vec3(0, 1.5, 0)), kTolerance)
                     .has_value());
+}
+
+// Feature 018, T24 (REQ-018-15): a dimension is picked by its text, by its
+// lines, by a window around all of it and by a crossing.
+TEST_CASE("a dimension is picked by its text and its lines", "[render][drawing]")
+{
+    Drawing drawing;
+    fem::geom::DimensionEntity d{.kind = fem::geom::DimensionKind::Aligned,
+                                 .origins = {Vec3(0, 0, 0), Vec3(100, 0, 0)},
+                                 .line = Vec3(50, 20, 0),
+                                 .anchors = {std::nullopt, std::nullopt}};
+    fem::geom::refreshGraphics(d, fem::geom::DimStyle{});
+    const EntityId id = drawing.nextId();
+    drawing.apply({.removed = {}, .added = {{.id = id, .shape = d}}});
+    const auto& box = d.graphics.textBox;
+    // Room around it.
+    Camera camera;
+    camera.setViewportSize(kWidth, kHeight);
+    camera.setProjection(fem::render::Projection::Orthographic);
+    camera.setStandardView(fem::render::StandardView::Top);
+    camera.fit({.min = Vec3(-50, -50, 0), .max = Vec3(150, 80, 0)});
+    const DrawingPicker picker;
+
+    // Inside the box of the text, away from its strokes and lines.
+    const Vec3 center = (box[0] + box[1] + box[2] + box[3]) / 4.0;
+    CHECK(picker.pick(drawing, camera, toPixel(camera, center), 1.0) == id);
+    // On a line of the dimension.
+    const auto& [p, q] = d.graphics.lines.front();
+    CHECK(picker.pick(drawing, camera, toPixel(camera, (p + q) / 2.0), kTolerance) == id);
+    // Off it.
+    CHECK_FALSE(picker.pick(drawing, camera, toPixel(camera, Vec3(50, -30, 0)), kTolerance));
+
+    const auto rect = [&](const Vec3& a, const Vec3& b, bool crossing) {
+        const Vec2 pa = toPixel(camera, a);
+        const Vec2 pb = toPixel(camera, b);
+        const Vec2 low = pa.cwiseMin(pb);
+        const Vec2 high = pa.cwiseMax(pb);
+        return crossing ? PickRect{.from = Vec2(high.x(), low.y()), .to = Vec2(low.x(), high.y())}
+                        : PickRect{.from = low, .to = high};
+    };
+    CHECK(picker.pickRect(drawing, camera, rect(Vec3(-10, -10, 0), Vec3(110, 40, 0), false)) ==
+          std::vector{id});
+    // A window around the lines below the text leaves it out.
+    CHECK(
+        picker.pickRect(drawing, camera, rect(Vec3(-10, -10, 0), Vec3(110, 19, 0), false)).empty());
+    // A crossing that only meets the box of the text.
+    const Vec3 corner = box[2];
+    CHECK(picker.pickRect(drawing, camera, rect(center, corner + Vec3(30, 30, 0), true)) ==
+          std::vector{id});
 }

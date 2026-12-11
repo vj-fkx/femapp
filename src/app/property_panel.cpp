@@ -13,6 +13,7 @@
 #include <QComboBox>
 #include <QFormLayout>
 #include <QLabel>
+#include <QLineEdit>
 #include <QPushButton>
 #include <QUndoStack>
 #include <QVBoxLayout>
@@ -238,6 +239,19 @@ void PropertyPanel::addEntityField(QFormLayout* form, const EntityField& field)
         auto* label = new QLabel(text, m_body);
         label->setTextInteractionFlags(Qt::TextSelectableByMouse);
         form->addRow(field.label, label);
+        return;
+    }
+    // REQ-018-17: the text of dimensions, "<>" for the measure; empty
+    // when they differ.
+    if (field.role == EntityFieldRole::DimText) {
+        auto* line = new QLineEdit(field.text, m_body);
+        line->setPlaceholderText(tr("<> (the measure)"));
+        connect(line, &QLineEdit::editingFinished, this, [this, line] {
+            if (m_drawing != nullptr) {
+                pushEntityEdit(dimTextEdit(*m_drawing, m_entities, line->text()));
+            }
+        });
+        form->addRow(field.label, line);
         return;
     }
     auto* combo = new QComboBox(m_body);

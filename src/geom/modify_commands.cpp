@@ -339,7 +339,9 @@ private:
                 edit.removed.push_back(entity);
                 edit.added.push_back(transformed(entity, s, entity.id));
             } else {
+                // REQ-018-23: the copies are told, for the dimensions.
                 edit.added.push_back(transformed(entity, s, drawing.nextId()));
+                edit.copies.emplace_back(entity.id, edit.added.back().id);
             }
         }
         context.apply(edit);
@@ -821,6 +823,7 @@ private:
         for (std::size_t k = 1; k < places.size(); ++k) {
             for (const Entity& entity : entities) {
                 edit.added.push_back(transformed(entity, places[k], drawing.nextId()));
+                edit.copies.emplace_back(entity.id, edit.added.back().id);
             }
         }
         if (!edit.added.empty()) {
@@ -902,6 +905,8 @@ public:
 private:
     Outcome run(Context& context)
     {
+        // REQ-018-16: the dimensions are not exploded nor joined.
+        skipDimensions(m_selection, context);
         if (!keepEditable(m_selection, context)) {
             return Outcome::Finished;
         }

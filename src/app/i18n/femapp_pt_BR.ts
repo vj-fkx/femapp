@@ -348,6 +348,58 @@
         <translation>&amp;Unir</translation>
     </message>
     <message>
+        <source>Dime&amp;nsion</source>
+        <translation>Co&amp;ta</translation>
+    </message>
+    <message>
+        <source>&amp;Linear</source>
+        <translation>&amp;Linear</translation>
+    </message>
+    <message>
+        <source>&amp;Aligned</source>
+        <translation>&amp;Alinhada</translation>
+    </message>
+    <message>
+        <source>An&amp;gular</source>
+        <translation>An&amp;gular</translation>
+    </message>
+    <message>
+        <source>&amp;Radius</source>
+        <translation>&amp;Raio</translation>
+    </message>
+    <message>
+        <source>&amp;Diameter</source>
+        <translation>&amp;Diâmetro</translation>
+    </message>
+    <message>
+        <source>Reass&amp;ociate</source>
+        <translation>Reass&amp;ociar</translation>
+    </message>
+    <message>
+        <source>Di&amp;sassociate</source>
+        <translation>De&amp;sassociar</translation>
+    </message>
+    <message>
+        <source>Dimension &amp;Style...</source>
+        <translation>&amp;Estilo de cota...</translation>
+    </message>
+    <message>
+        <source>In&amp;quiry</source>
+        <translation>Consul&amp;ta</translation>
+    </message>
+    <message>
+        <source>&amp;Distance</source>
+        <translation>&amp;Distância</translation>
+    </message>
+    <message>
+        <source>An&amp;gle</source>
+        <translation>Ân&amp;gulo</translation>
+    </message>
+    <message>
+        <source>A&amp;rea</source>
+        <translation>Á&amp;rea</translation>
+    </message>
+    <message>
         <source>&amp;Tools</source>
         <translation>&amp;Ferramentas</translation>
     </message>

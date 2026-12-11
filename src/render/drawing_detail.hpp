@@ -6,6 +6,7 @@
 #include <fem/geom/drawing.hpp>
 #include <fem/render/camera.hpp>
 
+#include <array>
 #include <vector>
 
 namespace fem::render::detail {
@@ -16,9 +17,14 @@ inline constexpr double kRelativeSag = 1e-3;
 // The finest level of detail.
 inline constexpr int kMaxCurveLevel = 20;
 
-// Whether the entity is drawn from its own vertices: a point, a line or a
-// polyline without arc pieces. The others are curves, with a level of detail.
+// Whether the entity is drawn from its own vertices: a point, a line, a
+// polyline without arc pieces, or a dimension (its derived lines). The
+// others are curves, with a level of detail.
 [[nodiscard]] bool straightEntity(const geom::Entity& entity);
+
+// REQ-018-13: the filled triangles of an entity: the arrows of a dimension;
+// none for the others.
+[[nodiscard]] std::vector<std::array<geom::Vec3, 3>> trianglesOf(const geom::Entity& entity);
 
 // REQ-016-28, REQ-017-33: the points a selected entity is marked at, its
 // grips (geom::gripsOf): what is marked is what can be dragged.

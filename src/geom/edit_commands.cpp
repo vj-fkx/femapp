@@ -235,7 +235,9 @@ public:
                 edit.removed.push_back(entity);
                 edit.added.push_back(translated(entity, delta, entity.id));
             } else {
+                // REQ-018-23: the copies are told, for the dimensions.
                 edit.added.push_back(translated(entity, delta, context.drawing().nextId()));
+                edit.copies.emplace_back(entity.id, edit.added.back().id);
             }
         }
         context.apply(edit);
@@ -337,9 +339,22 @@ std::unique_ptr<DraftCommand> makeCommand(CommandName name)
     case CommandName::Fillet:
     case CommandName::Chamfer:
         return makeCornerCommand(name);
+    case CommandName::Dist:
+    case CommandName::MeasureGeom:
+    case CommandName::Area:
+        return makeMeasureCommand(name);
+    case CommandName::DimLinear:
+    case CommandName::DimAligned:
+    case CommandName::DimAngular:
+    case CommandName::DimRadius:
+    case CommandName::DimDiameter:
+    case CommandName::DimReassociate:
+    case CommandName::DimDisassociate:
+        return makeDimensionCommand(name);
     case CommandName::Undo:
     case CommandName::Redo:
     case CommandName::Layer:
+    case CommandName::DimStyle:
         break;
     }
     return nullptr;

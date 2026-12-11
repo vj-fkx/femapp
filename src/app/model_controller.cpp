@@ -126,7 +126,13 @@ setup::Targets ModelController::targetsFrom(std::span<const geom::EntityId> enti
 {
     setup::Targets targets;
     if (!entities.empty()) {
-        targets.entities.assign(entities.begin(), entities.end());
+        // REQ-018-18: the dimensions of the selection are left out.
+        for (const geom::EntityId id : entities) {
+            const geom::Entity* entity = m_drawing.find(id);
+            if (entity == nullptr || !geom::isDimension(*entity)) {
+                targets.entities.push_back(id);
+            }
+        }
         return targets;
     }
     if (!m_mesh.mesh) {
@@ -242,7 +248,8 @@ void ModelController::restore(const io::Project& project,
         m_mesh.map = saved.map;
         // An imported mesh has no revision of the drawing.
         if (saved.map) {
-            m_mesh.drawingRevision = project.meshCurrent ? m_drawing.revision() : kNeverRevision;
+            m_mesh.drawingRevision =
+                project.meshCurrent ? m_drawing.geometryRevision() : kNeverRevision;
         }
     }
 
@@ -282,8 +289,8 @@ io::Project ModelController::snapshot() const
         project.mesh = 0;
     }
     project.meshGeneration = m_mesh.generation;
-    project.meshCurrent =
-        m_mesh.mesh && m_mesh.drawingRevision && *m_mesh.drawingRevision == m_drawing.revision();
+    project.meshCurrent = m_mesh.mesh && m_mesh.drawingRevision &&
+                          *m_mesh.drawingRevision == m_drawing.geometryRevision();
     const setup::AnalysedState now = state();
     for (const setup::AnalysisResult& result : m_results.all()) {
         const bool known =
@@ -328,7 +335,8 @@ void ModelController::setAnalysis(const setup::AnalysisSettings& settings)
 setup::AnalysedState ModelController::state() const noexcept
 {
     return {.documentRevision = m_document.revision(),
-            .drawingRevision = m_drawing.revision(),
+            // REQ-018-33: the dimensions leave the results current.
+            .drawingRevision = m_drawing.geometryRevision(),
             .meshGeneration = m_mesh.generation};
 }
 

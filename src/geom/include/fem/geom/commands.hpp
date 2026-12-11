@@ -1,6 +1,7 @@
 #pragma once
 
 #include <fem/geom/command_input.hpp>
+#include <fem/geom/dimension.hpp>
 #include <fem/geom/drawing.hpp>
 
 #include <cstddef>
@@ -119,6 +120,35 @@ enum class PromptId : std::uint8_t {
     GripRotate,
     GripScale,
     GripMirror,
+    // MEASUREGEOM (REQ-018-02): Distance, Radius, Angle, Area or Exit; the
+    // Distance asks FirstPoint and SecondPoint, like DIST
+    MeasureOption,
+    // Radius (REQ-018-02), DIMRADIUS, DIMDIAMETER (REQ-018-10): a pick
+    SelectArcOrCircle,
+    // Angle (REQ-018-02), DIMANGULAR (REQ-018-09): a pick, or Enter for the
+    // vertex and two points
+    SelectArcLineOrVertex,
+    SecondLine,
+    AngleVertex,
+    AngleFirstEnd,
+    AngleSecondEnd,
+    // AREA (REQ-018-03)
+    AreaFirstCorner,
+    AreaNextCorner,
+    AreaObject,
+    // DIMLINEAR, DIMALIGNED (REQ-018-07, 08); Enter at FirstOrigin picks
+    // the object (SelectObject)
+    FirstOrigin,
+    SecondOrigin,
+    SelectObject,
+    DimensionLine, // also where the text of a radius or a diameter goes
+    ArcLocation,   // DIMANGULAR
+    DimText,       // option Text: the text, "<>" for the measure
+    TextAngle,     // option Angle
+    DimRotation,   // DIMLINEAR Rotated
+    // DIMREASSOCIATE (REQ-018-24): the dimensions are SelectObjects; then a
+    // point for each origin (Enter: the next)
+    ReassociateOrigin,
 };
 
 // Options of a prompt, typed by their letter (REQ-005-16, 17).
@@ -156,7 +186,19 @@ enum class OptionId : std::uint8_t {
     Fillet,          // F (RECTANG)
     Chamfer,         // C (RECTANG)
     BasePoint,       // B (grips)
-    Exit,            // X (grips); their Copy is C and Reference R
+    Exit,            // X (grips, MEASUREGEOM, AREA); their Copy is C and Reference R
+    // REQ-018-02, 03: MEASUREGEOM Distance (D), Radius (R), Angle (A) and
+    // Area (AR); AREA Object (O), Add area (A) and Subtract area (S)
+    Area,
+    Object,
+    AddArea,
+    SubtractArea,
+    // REQ-018-07, 08: the dimension line: Text (T), Angle (A) and, in
+    // DIMLINEAR, Horizontal (H), Vertical (V) and Rotated (R)
+    Text,
+    Horizontal,
+    Vertical,
+    Rotated,
 };
 
 // Messages for the history (REQ-005-08 and the results of the commands).
@@ -230,6 +272,32 @@ enum class MessageId : std::uint8_t {
     NotExploded,
     Joined,
     JoinLeftOut,
+    // REQ-018-22: `count` dimensions let go of an entity (or a point) that
+    // is gone.
+    Disassociated,
+    // REQ-018-01 to 05: the measurements, in `values` (lengths in the units
+    // of the drawing, angles in degrees, areas in square units):
+    // DistanceMeasured {distance, dx, dy, dz, angle in XY, angle from XY};
+    // RadiusMeasured {radius, diameter}; AngleMeasured {angle};
+    // AreaMeasured {area, perimeter}; AreaTotal {total}. ClosedByChord: the
+    // area of an open entity, closed by its chord.
+    DistanceMeasured,
+    RadiusMeasured,
+    AngleMeasured,
+    AreaMeasured,
+    AreaTotal,
+    ClosedByChord,
+    NoArea,    // fewer than three points, or all on a line
+    NotACurve, // not an entity that is measured or dimensioned so
+    // REQ-018-07 to 10: a dimension made; `values` {measure, kind}: the
+    // measure (degrees for an angular one) and the DimensionKind.
+    DimensionCreated,
+    // REQ-018-16: `count` dimensions left out of the edit.
+    DimensionsSkipped,
+    // REQ-018-24: `count` origins associated again; `count` dimensions
+    // that let go of their entities.
+    DimensionsReassociated,
+    DimensionsDisassociated,
 };
 
 struct Prompt
@@ -242,6 +310,9 @@ struct Message
 {
     MessageId id = MessageId::InvalidInput;
     int count = 0;
+    // REQ-018-01 to 05: what was measured. The {} lets designated
+    // initializers leave it out without the -Wmissing-field-initializers of g++.
+    std::vector<double> values{}; // NOLINT(readability-redundant-member-init)
 };
 
 // What to draw while a command runs (REQ-005-18, 28, 29).
@@ -313,7 +384,13 @@ public:
     // A line typed on the command line. `cursorDirection` is used by a
     // single number (direct distance).
     void feedText(std::string_view text, const Vec3& cursorDirection = Vec3::UnitX());
-    void feedPoint(const Vec3& point);
+    // REQ-018-19: `anchor` is what the point snapped to (from the snap of
+    // the cursor); a typed point has none.
+    void feedPoint(const Vec3& point, const std::optional<Anchor>& anchor = std::nullopt);
+    // REQ-018-12: the standard view the dimensions are made in; none when
+    // the camera is in no standard view.
+    void setWorkPlane(std::optional<StandardPlane> view) noexcept;
+    [[nodiscard]] std::optional<StandardPlane> workPlane() const noexcept;
     // The objects selected so far, while "Select objects" is asked.
     void feedSelection(std::span<const EntityId> ids);
     // REQ-017-14 to 22: the entity under a click and the ray of the click,
@@ -340,8 +417,8 @@ public:
     // Drained by the caller after every call.
     [[nodiscard]] std::vector<Message> takeMessages();
     [[nodiscard]] std::vector<DrawingEdit> takeFinishedEdits();
-    // UNDO, REDO or LAYER: the application acts, as it owns the undo
-    // history and the panels (REQ-016-24).
+    // UNDO, REDO, LAYER or DIMSTYLE: the application acts, as it owns the
+    // undo history and the panels (REQ-016-24, REQ-018-26).
     [[nodiscard]] std::optional<CommandName> takeApplicationRequest();
 
 private:
@@ -355,6 +432,8 @@ private:
     std::optional<CommandName> m_command;
     bool m_grip = false;                      // the running command is the edit of a grip
     std::optional<CommandName> m_lastCommand; // repeated by Enter (REQ-005-06)
+    std::optional<Anchor> m_pointAnchor;      // of the point being fed (REQ-018-19)
+    std::optional<StandardPlane> m_workPlane; // REQ-018-12
     std::optional<Vec3> m_lastPoint;          // last point given, for @ between commands
     DrawingEdit m_edit;                       // everything the running command changed
     std::size_t m_applies = 0;                // the applies of the running command

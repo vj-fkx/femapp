@@ -87,11 +87,19 @@ Entity transformed(const Entity& entity, const Similarity& s, EntityId id)
         [&](auto& shape) {
             using Shape = std::decay_t<decltype(shape)>;
             if constexpr (std::is_same_v<Shape, DimensionEntity>) {
-                // 018 T11 makes the plane of a mirrored one again, so that
-                // its text stays readable.
+                // REQ-018-16 (design 018 §5.4): a mirror keeps the normal
+                // and turns the x axis back, so that the frame stays right
+                // handed (y' = Q y) and the text made again reads.
                 mapPoints(shape, [&](const Vec3& p) -> Vec3 { return s.apply(p); });
                 shape.normal = s.q * shape.normal;
                 shape.xAxis = s.q * shape.xAxis;
+                if (reflects) {
+                    shape.xAxis = -shape.xAxis;
+                    shape.rotation = -shape.rotation;
+                    if (shape.textAngle) {
+                        shape.textAngle = std::numbers::pi - *shape.textAngle;
+                    }
+                }
             } else if constexpr (std::is_same_v<Shape, PointEntity>) {
                 shape.position = s.apply(shape.position);
             } else if constexpr (std::is_same_v<Shape, LineEntity>) {

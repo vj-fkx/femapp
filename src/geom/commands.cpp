@@ -1,5 +1,6 @@
 #include "detail/draft_command.hpp"
 
+#include <fem/geom/associate.hpp>
 #include <fem/geom/commands.hpp>
 
 #include <algorithm>
@@ -29,6 +30,25 @@ Outcome DraftCommand::option(OptionId /*option*/, Context& /*context*/)
 
 void DraftCommand::feedSelection(std::span<const EntityId> /*ids*/)
 {}
+
+Outcome DraftCommand::feedText(std::string_view /*text*/, Context& context)
+{
+    context.message(MessageId::InvalidInput);
+    return Outcome::Continue;
+}
+
+bool skipDimensions(std::vector<EntityId>& selection, Context& context)
+{
+    const Drawing& drawing = context.drawing();
+    const auto skipped = std::erase_if(selection, [&](EntityId id) {
+        const Entity* entity = drawing.find(id);
+        return entity != nullptr && isDimension(*entity);
+    });
+    if (skipped > 0) {
+        context.message(MessageId::DimensionsSkipped, static_cast<int>(skipped));
+    }
+    return skipped > 0;
+}
 
 Entity newEntity(Context& context, EntityShape shape)
 {
@@ -116,16 +136,46 @@ public:
 
     Drawing& drawing() override { return m_session.m_drawing; }
 
-    void apply(const DrawingEdit& edit) override
+    DrawingEdit apply(const DrawingEdit& edit) override
     {
-        m_session.m_drawing.apply(edit);
+        Drawing& drawing = m_session.m_drawing;
+        drawing.apply(edit);
         m_session.m_edit.append(edit);
         ++m_session.m_applies;
+        // REQ-018-20 to 23: the dimensions follow, in the same undo step.
+        const Followed followed = followDimensions(drawing, edit);
+        if (followed.edit.empty()) {
+            return edit;
+        }
+        drawing.apply(followed.edit);
+        m_session.m_edit.append(followed.edit);
+        ++m_session.m_applies;
+        if (followed.disassociated > 0) {
+            message(MessageId::Disassociated, static_cast<int>(followed.disassociated));
+        }
+        DrawingEdit all = edit;
+        all.append(followed.edit);
+        return all;
     }
 
     void message(MessageId id, int count) override
     {
         m_session.m_messages.push_back({.id = id, .count = count});
+    }
+
+    void report(MessageId id, std::vector<double> values) override
+    {
+        m_session.m_messages.push_back({.id = id, .count = 0, .values = std::move(values)});
+    }
+
+    [[nodiscard]] std::optional<Anchor> pointAnchor() const override
+    {
+        return m_session.m_pointAnchor;
+    }
+
+    [[nodiscard]] std::optional<StandardPlane> workPlane() const override
+    {
+        return m_session.m_workPlane;
     }
 
     EditDefaults& defaults() override { return m_session.m_defaults; }
@@ -180,7 +230,8 @@ void CommandSession::start(CommandName name, std::span<const EntityId> preselect
     if (isActive()) {
         cancel();
     }
-    if (name == CommandName::Undo || name == CommandName::Redo || name == CommandName::Layer) {
+    if (name == CommandName::Undo || name == CommandName::Redo || name == CommandName::Layer ||
+        name == CommandName::DimStyle) {
         m_applicationRequest = name;
         return;
     }
@@ -202,6 +253,12 @@ void CommandSession::start(CommandName name, std::span<const EntityId> preselect
 
 void CommandSession::feedText(std::string_view text, const Vec3& cursorDirection)
 {
+    // REQ-018-07: the text of a dimension, as typed.
+    if (m_running && m_running->wantsText()) {
+        SessionContext context(*this);
+        settle(m_running->feedText(text, context) == detail::Outcome::Finished);
+        return;
+    }
     const auto input = parseInput(text);
     if (!input) {
         m_messages.push_back({.id = MessageId::InvalidInput, .count = 0});
@@ -256,14 +313,27 @@ void CommandSession::feedText(std::string_view text, const Vec3& cursorDirection
     feedPoint(*point);
 }
 
-void CommandSession::feedPoint(const Vec3& point)
+void CommandSession::feedPoint(const Vec3& point, const std::optional<Anchor>& anchor)
 {
     if (!wantsPoint()) {
         return;
     }
     m_lastPoint = point;
+    m_pointAnchor = anchor;
     SessionContext context(*this);
-    settle(m_running->feedPoint(point, context) == detail::Outcome::Finished);
+    const bool finished = m_running->feedPoint(point, context) == detail::Outcome::Finished;
+    m_pointAnchor.reset();
+    settle(finished);
+}
+
+void CommandSession::setWorkPlane(std::optional<StandardPlane> view) noexcept
+{
+    m_workPlane = view;
+}
+
+std::optional<StandardPlane> CommandSession::workPlane() const noexcept
+{
+    return m_workPlane;
 }
 
 void CommandSession::feedPick(EntityId entity, const Ray& ray)

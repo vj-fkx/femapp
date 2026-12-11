@@ -3,6 +3,7 @@
 // left out by what only wants curves: the snaps, the edges of TRIM and
 // EXTEND, and the bounds that set the tolerance.
 
+#include <fem/geom/commands.hpp>
 #include <fem/geom/curve.hpp>
 #include <fem/geom/drawing.hpp>
 #include <fem/geom/modify.hpp>
@@ -11,6 +12,9 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <optional>
+#include <string_view>
+#include <utility>
+#include <variant>
 #include <vector>
 
 using fem::geom::DimensionEntity;
@@ -74,7 +78,8 @@ TEST_CASE("a dimension is drawn by its derived lines, and has no curve", "[geom]
     REQUIRE(dimension != nullptr);
     CHECK(fem::geom::isDimension(*dimension));
     CHECK(fem::geom::curveOf(*dimension) == nullptr);
-    CHECK(fem::geom::gripsOf(*dimension).empty());
+    // Its origins, its line and its text (T11).
+    CHECK(fem::geom::gripsOf(*dimension).size() == 4);
     const auto segments = fem::geom::segmentsOf(*dimension);
     REQUIRE(segments.size() == 2);
     CHECK(segments[0].a == Vec3(-1, 2, 0));
@@ -130,4 +135,132 @@ TEST_CASE("the snaps and the edges leave the dimensions out", "[geom][dimension]
     const auto box = drawing.bounds();
     REQUIRE(box.has_value());
     CHECK(box.value_or(fem::geom::Box{}).max == Vec3(4, 0, 0));
+}
+
+// --- T22 (REQ-018-16; design §7): the dimensions in the edit commands ------------
+
+namespace {
+
+struct Session
+{
+    Drawing drawing;
+    fem::geom::CommandSession session{drawing};
+    std::vector<fem::geom::Message> messages;
+    std::size_t edits = 0;
+
+    void drain()
+    {
+        for (auto& m : session.takeMessages()) {
+            messages.push_back(std::move(m));
+        }
+        edits += session.takeFinishedEdits().size();
+    }
+    void text(std::string_view t)
+    {
+        session.feedText(t);
+        drain();
+    }
+    void point(const Vec3& p)
+    {
+        session.feedPoint(p);
+        drain();
+    }
+    void pick(EntityId id, const Vec3& p)
+    {
+        session.feedPick(id, {.origin = p + Vec3(0, 0, 10), .direction = -Vec3::UnitZ()});
+        drain();
+    }
+    [[nodiscard]] int skipped() const
+    {
+        int count = 0;
+        for (const auto& m : messages) {
+            if (m.id == fem::geom::MessageId::DimensionsSkipped) {
+                count += m.count;
+            }
+        }
+        return count;
+    }
+};
+
+} // namespace
+
+TEST_CASE("the copying commands take the dimensions", "[geom][dimension]")
+{
+    Session s;
+    const EntityId dimension = addDimension(s.drawing);
+    using fem::geom::CommandName;
+    s.session.start(CommandName::Mirror, std::vector{dimension});
+    s.point(Vec3(0, 0, 0));
+    s.point(Vec3(0, 1, 0));
+    s.text("N");
+    s.session.start(CommandName::ArrayRect, std::vector{dimension});
+    for (const std::string_view v : {"2", "10", "1", "10", "1"}) {
+        s.text(v);
+    }
+    s.session.start(CommandName::Erase, std::vector{dimension});
+    s.drain();
+    CHECK(s.drawing.find(dimension) == nullptr);
+    // One mirrored copy and one copy of the array.
+    CHECK(s.drawing.entities().size() == 2);
+    CHECK(s.skipped() == 0);
+}
+
+TEST_CASE("TRIM, EXTEND, OFFSET, FILLET, JOIN and EXPLODE leave the dimensions out",
+          "[geom][dimension]")
+{
+    Session s;
+    using fem::geom::CommandName;
+    const EntityId a = addLine(s.drawing, Vec3(0, 0, 0), Vec3(10, 0, 0));
+    const EntityId b = addLine(s.drawing, Vec3(5, -5, 0), Vec3(5, 5, 0));
+    const EntityId dimension = addDimension(s.drawing);
+    const DimensionEntity before = std::get<DimensionEntity>(s.drawing.find(dimension)->shape);
+
+    SECTION("TRIM: never an edge, never trimmed")
+    {
+        s.session.start(CommandName::Trim);
+        s.session.feedSelection(std::vector{b, dimension});
+        s.text("");
+        CHECK(s.skipped() == 1);
+        s.pick(dimension, Vec3(4, 2, 0));
+        CHECK(s.skipped() == 2);
+        s.pick(a, Vec3(8, 0, 0));
+        s.text("");
+        // Cut by b only: the dimension line across x = 2 was no edge.
+        const auto& line = std::get<LineEntity>(s.drawing.find(a)->shape);
+        CHECK((line.end - Vec3(5, 0, 0)).norm() < 1e-9);
+    }
+    SECTION("EXTEND")
+    {
+        s.session.start(CommandName::Extend);
+        s.text("");
+        s.pick(dimension, Vec3(4, 2, 0));
+        CHECK(s.skipped() == 1);
+        s.text("");
+    }
+    SECTION("OFFSET")
+    {
+        s.session.start(CommandName::Offset);
+        s.text("1");
+        s.pick(dimension, Vec3(4, 2, 0));
+        CHECK(s.skipped() == 1);
+        s.text("");
+    }
+    SECTION("FILLET")
+    {
+        s.session.start(CommandName::Fillet);
+        s.pick(dimension, Vec3(4, 2, 0));
+        CHECK(s.skipped() == 1);
+        s.session.cancel();
+        s.drain();
+    }
+    SECTION("JOIN and EXPLODE")
+    {
+        s.session.start(CommandName::Explode, std::vector{a, dimension});
+        s.drain();
+        CHECK(s.skipped() == 1);
+        s.session.start(CommandName::Join, std::vector{a, dimension});
+        s.drain();
+        CHECK(s.skipped() == 2);
+    }
+    CHECK(std::get<DimensionEntity>(s.drawing.find(dimension)->shape) == before);
 }

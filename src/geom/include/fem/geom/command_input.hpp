@@ -40,6 +40,19 @@ enum class CommandName : std::uint8_t {
     ArrayPolar, // REQ-017-25
     Explode,    // REQ-017-26
     Join,       // REQ-017-27
+    // REQ-018-01 to 03: the measurements
+    Dist,
+    MeasureGeom,
+    Area,
+    // REQ-018-07 to 10, 24: the dimensions
+    DimLinear,
+    DimAligned,
+    DimAngular,
+    DimRadius,
+    DimDiameter,
+    DimReassociate,
+    DimDisassociate,
+    DimStyle, // the dock of the styles (REQ-018-26): a request to the application
 };
 
 struct AbsolutePoint // [#]x,y[,z]

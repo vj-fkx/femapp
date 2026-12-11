@@ -264,7 +264,8 @@ QString ModelTree::infoText(Group group) const
     if (!mesh.map) {
         info += tr(", imported");
     }
-    if (mesh.drawingRevision && *mesh.drawingRevision != m_controller->drawing().revision()) {
+    if (mesh.drawingRevision &&
+        *mesh.drawingRevision != m_controller->drawing().geometryRevision()) {
         info += tr(", out of date");
     }
     return info;

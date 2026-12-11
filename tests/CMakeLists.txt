@@ -85,6 +85,9 @@ femapp_add_test(geom SOURCES
     test_construction.cpp
     test_curve.cpp
     test_curve_algorithms.cpp
+    test_dim_style.cpp
+    test_dimension.cpp
+    test_dimension_commands.cpp
     test_dimension_edit.cpp
     test_draw_commands.cpp
     test_drawing.cpp
@@ -95,14 +98,18 @@ femapp_add_test(geom SOURCES
     test_grips.cpp
     test_modify_commands.cpp
     test_layers.cpp
+    test_measure.cpp
+    test_measure_commands.cpp
     test_nurbs_curve.cpp
     test_offset.cpp
     test_plane_frame.cpp
     test_point_resolver.cpp
     test_polyline_bulge.cpp
     test_array_join.cpp
+    test_associate.cpp
     test_box_tree.cpp
     test_segment_contact.cpp
+    test_stroke_font.cpp
     test_transform.cpp
     test_trim_extend.cpp)
 # 015: the private headers of geom (detail/) are tested directly.
@@ -135,6 +142,7 @@ femapp_add_test(io SOURCES
     test_project_mesh.cpp
     test_project_model.cpp
     test_project_results.cpp
+    test_project_v3.cpp
     test_surface_of_samples.cpp
     test_text_format.cpp
     test_vtu_export.cpp)
@@ -239,6 +247,12 @@ femapp_set_warnings(bench_project_file)
 add_executable(bench_drafting perf/bench_drafting.cpp)
 target_link_libraries(bench_drafting PRIVATE fem::geom)
 femapp_set_warnings(bench_drafting)
+
+# Feature 018 (T29, NFR-018-02, 03): the dimensions in a large drawing;
+# run by hand on a Release build.
+add_executable(bench_dimensions perf/bench_dimensions.cpp)
+target_link_libraries(bench_dimensions PRIVATE fem::geom)
+femapp_set_warnings(bench_dimensions)
 
 # Feature 015 (T16): the curve algorithms on the test circles, for reference;
 # run by hand on a Release build.
@@ -400,6 +414,7 @@ get_property(FEMAPP_APP_SOURCES GLOBAL PROPERTY FEMAPP_APP_SOURCES)
 add_executable(test_app_widgets
     unit/app_widgets/test_drafting_commands.cpp
     unit/app_widgets/test_drafting_edit.cpp
+    unit/app_widgets/test_dimensions.cpp
     unit/app_widgets/test_main_window_project.cpp
     unit/app_widgets/test_result_display_bar.cpp
     unit/app_widgets/test_view_state.cpp

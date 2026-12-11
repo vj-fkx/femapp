@@ -2,6 +2,8 @@
 
 #include <fem/geom/curve.hpp>
 #include <fem/geom/curve_algorithms.hpp>
+#include <fem/geom/dim_style.hpp>
+#include <fem/geom/dimension.hpp>
 #include <fem/setup/actions.hpp>
 
 #include <QCoreApplication>
@@ -835,9 +837,26 @@ EntityDatum lengthOf(const geom::Entity& entity)
             .quantity = q::kLength};
 }
 
+QString kindText(geom::DimensionKind kind)
+{
+    switch (kind) {
+    case geom::DimensionKind::Linear:
+        return FieldText::tr("Linear");
+    case geom::DimensionKind::Aligned:
+        return FieldText::tr("Aligned");
+    case geom::DimensionKind::Angular:
+        return FieldText::tr("Angular");
+    case geom::DimensionKind::Radius:
+        return FieldText::tr("Radius");
+    case geom::DimensionKind::Diameter:
+        return FieldText::tr("Diameter");
+    }
+    return {};
+}
+
 // The data of one entity, in the order shown; the length last (none for a
-// point).
-std::vector<EntityDatum> dataOf(const geom::Entity& entity)
+// point nor a dimension).
+std::vector<EntityDatum> dataOf(const geom::Drawing& drawing, const geom::Entity& entity)
 {
     std::vector<EntityDatum> data;
     const auto add = [&](const QString& label, const QString& text, setup::Quantity quantity = {}) {
@@ -867,7 +886,20 @@ std::vector<EntityDatum> dataOf(const geom::Entity& entity)
                 add(FieldText::tr("Major axis"), pointText(s.majorAxis), q::kLength);
                 add(FieldText::tr("Ratio"), formatNumber(s.ratio));
             } else if constexpr (std::is_same_v<S, geom::DimensionEntity>) {
-                // 018 T28: the kind, the measure, the style and the text.
+                // REQ-018-17: the kind, the measure (with the scale of its
+                // style), and whether each origin is associated.
+                const geom::DimStyle& style = geom::styleOf(drawing, s);
+                add(FieldText::tr("Kind"), kindText(s.kind));
+                const double measure = geom::measureOf(s, style);
+                if (s.kind == geom::DimensionKind::Angular) {
+                    add(FieldText::tr("Measure"), degreesText(measure));
+                } else {
+                    add(FieldText::tr("Measure"), formatNumber(measure), q::kLength);
+                }
+                for (std::size_t k = 0; k < s.anchors.size(); ++k) {
+                    add(FieldText::tr("Origin %1 associated").arg(k + 1),
+                        yesNo(s.anchors[k].has_value()));
+                }
             } else {
                 add(FieldText::tr("Degree"), QString::number(s.degree));
                 add(FieldText::tr("Control points"), QString::number(s.controlPoints.size()));
@@ -978,7 +1010,7 @@ std::vector<EntityField> entityFieldsOf(const geom::Drawing& drawing,
     std::vector<std::vector<EntityDatum>> data;
     for (const geom::Entity* entity : entities) {
         types.push_back(typeText(entity->shape));
-        data.push_back(dataOf(*entity));
+        data.push_back(dataOf(drawing, *entity));
     }
     std::vector<EntityField> fields;
     fields.push_back({.label = FieldText::tr("Type"),
@@ -989,7 +1021,7 @@ std::vector<EntityField> entityFieldsOf(const geom::Drawing& drawing,
 
     const bool oneKind = common(types).has_value();
     const bool allCurves = std::ranges::none_of(entities, [](const geom::Entity* e) {
-        return std::holds_alternative<geom::PointEntity>(e->shape);
+        return std::holds_alternative<geom::PointEntity>(e->shape) || geom::isDimension(*e);
     });
     // The data of the first entity, each kept only where all agree; of
     // several kinds only the length (the last datum of every curve).
@@ -1009,7 +1041,38 @@ std::vector<EntityField> entityFieldsOf(const geom::Drawing& drawing,
                           .quantity = shown[k].quantity,
                           .text = shown[k].text});
     }
+    // REQ-018-17, 28: the style and the text of dimensions, after the
+    // measure.
+    if (oneKind && geom::isDimension(*entities.front())) {
+        std::vector<geom::DimStyleId> styles;
+        std::vector<std::string> texts;
+        for (const geom::Entity* entity : entities) {
+            const auto& d = std::get<geom::DimensionEntity>(entity->shape);
+            styles.push_back(d.style);
+            texts.push_back(d.text);
+        }
+        const std::optional<geom::DimStyleId> shared = common(styles);
+        EntityField style{.label = FieldText::tr("Style"), .role = EntityFieldRole::DimStyle};
+        for (const geom::DimStyle& s : drawing.dimStyles()) {
+            if (shared && s.id == *shared) {
+                style.current = static_cast<int>(style.choices.size());
+            }
+            style.choices.append(QString::fromStdString(s.name));
+            style.styles.push_back(s.id);
+        }
+        const auto after = fields.begin() + 5; // Type, Layer, Color, Kind, Measure
+        const auto at = fields.insert(after, std::move(style));
+        fields.insert(at + 1, {.label = FieldText::tr("Text"),
+                               .role = EntityFieldRole::DimText,
+                               .text = QString::fromStdString(common(texts).value_or(""))});
+    }
     return fields;
+}
+
+geom::DrawingEdit dimTextEdit(const geom::Drawing& drawing, std::span<const geom::EntityId> ids,
+                              const QString& text)
+{
+    return geom::assignDimText(drawing, ids, text.toStdString());
 }
 
 std::optional<geom::DrawingEdit> entityChoiceEdit(const geom::Drawing& drawing,
@@ -1026,6 +1089,9 @@ std::optional<geom::DrawingEdit> entityChoiceEdit(const geom::Drawing& drawing,
     if (field.role == EntityFieldRole::Color && index != field.otherIndex &&
         at < field.colors.size()) {
         return geom::assignColor(drawing, ids, field.colors[at]);
+    }
+    if (field.role == EntityFieldRole::DimStyle && at < field.styles.size()) {
+        return geom::assignDimStyle(drawing, ids, field.styles[at]);
     }
     return std::nullopt;
 }

@@ -33,6 +33,15 @@ namespace fem::app {
 class CommandLineWidget;
 class LineMeshJob;
 
+// REQ-018-05: how the measurements are written: the places of the current
+// dimension style and the symbol of the length unit.
+struct MeasureFormat
+{
+    int decimals = 2;
+    int angleDecimals = 0;
+    QString unit;
+};
+
 // Ties the drafting pieces together (design 005 §5.7, §6): the command line,
 // the viewport, the command session, the point resolver and the undo stack.
 class DraftingController : public QObject
@@ -66,11 +75,11 @@ public:
         std::function<setup::FollowReport(std::span<const geom::Derivation>, QUndoCommand* parent)>;
     void setFollowTargets(FollowTargets follow) { m_follow = std::move(follow); }
 
-    // REQ-014-03 (design §5.4), 016-35: the drawing of an opened project,
-    // with its ids, layers and current layer, in place of this one. A command or the MESH prompt is
-    // cancelled and the undo stack is cleared. `meshCurrent`: the project's mesh is of MESH and was
-    // in step with the drawing, so an edit warns that it is out of date (REQ-009-15); otherwise
-    // there is no mesh of MESH to warn about.
+    // REQ-014-03 (design §5.4), 016-35, 018-29: the drawing of an opened
+    // project, with its ids, layers, current layer and dimension styles, in place of this one. A
+    // command or the MESH prompt is cancelled and the undo stack is cleared. `meshCurrent`: the
+    // project's mesh is of MESH and was in step with the drawing, so an edit warns that it is out
+    // of date (REQ-009-15); otherwise there is no mesh of MESH to warn about.
     void restore(const geom::Drawing& drawing, bool meshCurrent);
 
     // REQ-016-20, 21: the dynamic input (F12). While it is on, the keys
@@ -83,10 +92,16 @@ public:
     [[nodiscard]] const geom::DynamicInput& dynamicBoxes() const noexcept { return m_dynamic; }
     bool dynamicKey(int key, const QString& text);
 
+    using MeasureFormat = app::MeasureFormat;
+    [[nodiscard]] MeasureFormat measureFormat() const;
+    // REQ-018-05: the symbol of the length unit of the model ("m", "mm").
+    void setLengthUnit(const QString& symbol) { m_lengthUnit = symbol; }
+
     // REQ-016-38: the translated texts of the prompts (without options),
     // the messages and the options.
     [[nodiscard]] static QString promptIdText(geom::PromptId id);
-    [[nodiscard]] static QString messageText(const geom::Message& message);
+    [[nodiscard]] static QString messageText(const geom::Message& message,
+                                             const MeasureFormat& format = {});
     [[nodiscard]] static QString optionText(geom::OptionId option);
 
 public slots:
@@ -116,6 +131,8 @@ public slots:
 signals:
     // REQ-016-24: LAYER typed, for the window to show the layer panel.
     void layerPanelRequested();
+    // REQ-018-26: DIMSTYLE typed, for the window to show the style panel.
+    void dimStylePanelRequested();
     // The drawing was replaced (a project opened): the layers start over.
     void drawingRestored();
     // REQ-005-24: the point a click would give, for the status bar.
@@ -151,12 +168,15 @@ private:
     void refreshCursor();
     [[nodiscard]] geom::Vec3 dynamicCursor() const;
     [[nodiscard]] QString promptText() const;
+    // REQ-018-12: the plane of the dimensions, from the view of the camera.
+    void syncWorkPlane();
     // Feature 009: the MESH command.
     void startMeshPrompt();
     void cancelMeshPrompt();
     void enterMeshSize(const QString& text);
     void warnIfMeshOutdated();
 
+    QString m_lengthUnit; // REQ-018-05
     QPointer<render::Viewport> m_viewport;
     QPointer<CommandLineWidget> m_commandLine;
     std::shared_ptr<geom::Drawing> m_drawing;

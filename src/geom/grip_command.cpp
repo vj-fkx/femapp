@@ -325,6 +325,7 @@ private:
         for (const Entity& entity : entitiesOf(drawing, m_selection)) {
             if (m_copy) {
                 edit.added.push_back(transformed(entity, *s, drawing.nextId()));
+                edit.copies.emplace_back(entity.id, edit.added.back().id);
             } else {
                 edit.removed.push_back(entity);
                 edit.added.push_back(transformed(entity, *s, entity.id));
@@ -368,15 +369,30 @@ private:
     {
         Drawing& drawing = context.drawing();
         std::optional<ConstructionError> error;
-        const auto shapes = stretched(point, drawing, &error);
+        auto shapes = stretched(point, drawing, &error);
         if (!shapes) {
             context.message(messageFor(error.value_or(ConstructionError::ZeroLength)));
             return Outcome::Continue;
         }
+        // REQ-018-24: an origin moved by its grip is held by the snap of
+        // the new point, or by nothing.
+        for (const HotGrip& h : m_hot) {
+            if (h.grip.kind != Grip::Kind::Origin) {
+                continue;
+            }
+            const auto it = std::ranges::find(*shapes, h.entity, &Entity::id);
+            auto* d = it == shapes->end() ? nullptr : std::get_if<DimensionEntity>(&it->shape);
+            if (d != nullptr && h.grip.index < d->origins.size()) {
+                d->anchors.resize(d->origins.size());
+                d->anchors[h.grip.index] = context.pointAnchor();
+            }
+        }
         DrawingEdit edit;
         for (Entity entity : *shapes) {
             if (m_copy) {
+                const EntityId original = entity.id;
                 entity.id = drawing.nextId();
+                edit.copies.emplace_back(original, entity.id);
             } else {
                 const Entity* before = drawing.find(entity.id);
                 if (before != nullptr) {

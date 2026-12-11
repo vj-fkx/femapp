@@ -27,7 +27,7 @@ namespace fem::io {
 
 // One for both formats (REQ-014-09). 2: the curves, layers and colors of
 // feature 016 (REQ-016-35).
-inline constexpr int kProjectFormatVersion = 2;
+inline constexpr int kProjectFormatVersion = 3;
 
 // REQ-014-04, 19: the default binary file and the readable text one.
 enum class ProjectFormat : std::uint8_t { Binary, Text };

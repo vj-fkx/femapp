@@ -149,6 +149,22 @@ void Camera::setStandardView(StandardView view)
     }
 }
 
+std::optional<StandardView> Camera::standardView() const
+{
+    constexpr double kSame = 1e-9;
+    for (const StandardView view :
+         {StandardView::Front, StandardView::Back, StandardView::Left, StandardView::Right,
+          StandardView::Top, StandardView::Bottom, StandardView::Isometric}) {
+        Camera standard;
+        standard.setStandardView(view);
+        if (std::abs(std::remainder(m_yaw - standard.m_yaw, 2.0 * kPi)) <= kSame &&
+            std::abs(m_pitch - standard.m_pitch) <= kSame) {
+            return view;
+        }
+    }
+    return std::nullopt;
+}
+
 void Camera::fit(const Aabb& bounds)
 {
     const Aabb box = isUsable(bounds) ? bounds : defaultSceneBounds();

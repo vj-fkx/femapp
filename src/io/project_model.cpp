@@ -6,6 +6,7 @@
 #include <fem/core/mesh.hpp>
 #include <fem/core/model.hpp>
 #include <fem/core/section.hpp>
+#include <fem/geom/dim_style.hpp>
 #include <fem/geom/drawing.hpp>
 #include <fem/setup/analysis_settings.hpp>
 #include <fem/setup/document.hpp>
@@ -29,6 +30,42 @@
 #include <vector>
 
 namespace fem::io::detail {
+
+// Feature 018 (design §5.9): the names of the enumerations of a dimension.
+template <>
+struct EnumNames<geom::DimensionKind>
+{
+    static constexpr std::array kNames{std::pair{geom::DimensionKind::Linear, "Linear"},
+                                       std::pair{geom::DimensionKind::Aligned, "Aligned"},
+                                       std::pair{geom::DimensionKind::Angular, "Angular"},
+                                       std::pair{geom::DimensionKind::Radius, "Radius"},
+                                       std::pair{geom::DimensionKind::Diameter, "Diameter"}};
+};
+
+template <>
+struct EnumNames<geom::Anchor::Kind>
+{
+    static constexpr std::array kNames{std::pair{geom::Anchor::Kind::Grip, "Grip"},
+                                       std::pair{geom::Anchor::Kind::Intersection, "Intersection"},
+                                       std::pair{geom::Anchor::Kind::Radial, "Radial"}};
+};
+
+template <>
+struct EnumNames<geom::Grip::Kind>
+{
+    static constexpr std::array kNames{std::pair{geom::Grip::Kind::End, "End"},
+                                       std::pair{geom::Grip::Kind::Mid, "Mid"},
+                                       std::pair{geom::Grip::Kind::Vertex, "Vertex"},
+                                       std::pair{geom::Grip::Kind::Center, "Center"},
+                                       std::pair{geom::Grip::Kind::Quadrant, "Quadrant"},
+                                       std::pair{geom::Grip::Kind::AxisEnd, "AxisEnd"},
+                                       std::pair{geom::Grip::Kind::FitPoint, "FitPoint"},
+                                       std::pair{geom::Grip::Kind::ControlPoint, "ControlPoint"},
+                                       std::pair{geom::Grip::Kind::Point, "Point"},
+                                       std::pair{geom::Grip::Kind::Origin, "Origin"},
+                                       std::pair{geom::Grip::Kind::DimensionLine, "DimensionLine"},
+                                       std::pair{geom::Grip::Kind::DimensionText, "DimensionText"}};
+};
 
 namespace {
 
@@ -276,11 +313,128 @@ Json writeShape(const geom::EntityShape& shape)
                                       {"fitPoints", writeVectors<3>(spline.fitPoints)},
                                       {"closed", spline.closed}});
                    },
-                   [](const geom::DimensionEntity&) -> Json {
-                       // Feature 018: version 3 of the format saves them (T23).
-                       throw std::logic_error("writeShape: dimensions need format version 3");
+                   [](const geom::DimensionEntity& d) {
+                       // Design 018 §5.9: everything but the graphics.
+                       Json anchors = Json::array();
+                       for (const auto& a : d.anchors) {
+                           if (!a) {
+                               anchors.push_back(nullptr);
+                               continue;
+                           }
+                           anchors.push_back({{"kind", writeEnum(a->kind)},
+                                              {"entity", static_cast<std::uint64_t>(a->entity)},
+                                              {"grip", writeEnum(a->grip)},
+                                              {"index", static_cast<std::uint64_t>(a->index)},
+                                              {"other", static_cast<std::uint64_t>(a->other)},
+                                              {"angle", writeNumber(a->angle)}});
+                       }
+                       return writeVariant(
+                           "dimension",
+                           {{"kind", writeEnum(d.kind)},
+                            {"normal", writeVector<3>(d.normal)},
+                            {"xAxis", writeVector<3>(d.xAxis)},
+                            {"origins", writeVectors<3>(d.origins)},
+                            {"line", writeVector<3>(d.line)},
+                            {"rotation", writeNumber(d.rotation)},
+                            {"textAt", d.textAt ? writeVector<3>(*d.textAt) : Json(nullptr)},
+                            {"textAngle", d.textAngle ? writeNumber(*d.textAngle) : Json(nullptr)},
+                            {"text", d.text},
+                            {"style", static_cast<std::uint32_t>(d.style)},
+                            {"anchors", std::move(anchors)}});
                    }},
         shape);
+}
+
+// Design 018 §5.9: an anchor, or null.
+Decoded<std::optional<geom::Anchor>> readAnchor(const JsonReader& value)
+{
+    if (value.value().is_null()) {
+        return std::optional<geom::Anchor>{};
+    }
+    FEM_IO_ASSIGN(kind, enumAt<geom::Anchor::Kind>(value, "kind"));
+    FEM_IO_ASSIGN(entity, integerAt<std::uint64_t>(value, "entity"));
+    FEM_IO_ASSIGN(grip, enumAt<geom::Grip::Kind>(value, "grip"));
+    FEM_IO_ASSIGN(index, integerAt<std::uint64_t>(value, "index"));
+    FEM_IO_ASSIGN(other, integerAt<std::uint64_t>(value, "other"));
+    FEM_IO_ASSIGN(angle, numberAt(value, "angle"));
+    if (!std::isfinite(angle)) {
+        return tl::unexpected(value.errorAt("angle", Kind::Inconsistent, "must be finite"));
+    }
+    return std::optional<geom::Anchor>{geom::Anchor{.kind = kind,
+                                                    .entity = geom::EntityId{entity},
+                                                    .grip = grip,
+                                                    .index = static_cast<std::size_t>(index),
+                                                    .other = geom::EntityId{other},
+                                                    .angle = angle}};
+}
+
+// A finite vector of length 1 (within rounding).
+Decoded<geom::Vec3> unitAt(const JsonReader& body, std::string_view key)
+{
+    FEM_IO_ASSIGN(vector, vectorAt<3>(body, key));
+    if (!vector.allFinite() || std::abs(vector.norm() - 1.0) > 1e-6) {
+        return tl::unexpected(body.errorAt(key, Kind::Inconsistent, "must be a unit vector"));
+    }
+    return vector;
+}
+
+// Design 018 §5.9 (REQ-018-30): a dimension, with as many anchors as
+// origins and the origins its kind has; its style and the entities of its
+// anchors are checked with the drawing (readDrawing).
+Decoded<geom::EntityShape> readDimension(const JsonReader& body)
+{
+    FEM_IO_ASSIGN(kind, enumAt<geom::DimensionKind>(body, "kind"));
+    FEM_IO_ASSIGN(normal, unitAt(body, "normal"));
+    FEM_IO_ASSIGN(xAxis, unitAt(body, "xAxis"));
+    if (std::abs(normal.dot(xAxis)) > 1e-6) {
+        return tl::unexpected(
+            body.errorAt("xAxis", Kind::Inconsistent, "must be orthogonal to the normal"));
+    }
+    FEM_IO_ASSIGN(originsValue, body.at("origins"));
+    FEM_IO_ASSIGN(origins, readVectors<3>(originsValue));
+    const std::size_t count = kind == geom::DimensionKind::Angular ? 3 : 2;
+    if (origins.size() != count) {
+        return tl::unexpected(originsValue.error(Kind::Inconsistent,
+                                                 "expected " + std::to_string(count) + " origins"));
+    }
+    FEM_IO_ASSIGN(line, vectorAt<3>(body, "line"));
+    FEM_IO_ASSIGN(rotation, numberAt(body, "rotation"));
+    std::optional<geom::Vec3> textAt;
+    FEM_IO_ASSIGN(textAtValue, body.at("textAt"));
+    if (!textAtValue.value().is_null()) {
+        FEM_IO_ASSIGN(at, readVector<3>(textAtValue));
+        textAt = at;
+    }
+    std::optional<double> textAngle;
+    FEM_IO_ASSIGN(textAngleValue, body.at("textAngle"));
+    if (!textAngleValue.value().is_null()) {
+        FEM_IO_ASSIGN(angle, textAngleValue.number());
+        textAngle = angle;
+    }
+    FEM_IO_ASSIGN(text, stringAt(body, "text"));
+    FEM_IO_ASSIGN(style, integerAt<std::uint32_t>(body, "style"));
+    FEM_IO_ASSIGN(anchorsValue, body.at("anchors"));
+    FEM_IO_ASSIGN(anchorElements, anchorsValue.elements());
+    if (anchorElements.size() != origins.size()) {
+        return tl::unexpected(
+            anchorsValue.error(Kind::Inconsistent, "expected one anchor (or null) per origin"));
+    }
+    std::vector<std::optional<geom::Anchor>> anchors;
+    for (const JsonReader& element : anchorElements) {
+        FEM_IO_ASSIGN(anchor, readAnchor(element));
+        anchors.push_back(anchor);
+    }
+    return geom::DimensionEntity{.kind = kind,
+                                 .normal = normal,
+                                 .xAxis = xAxis,
+                                 .origins = std::move(origins),
+                                 .line = line,
+                                 .rotation = rotation,
+                                 .textAt = textAt,
+                                 .textAngle = textAngle,
+                                 .text = std::move(text),
+                                 .style = geom::DimStyleId{style},
+                                 .anchors = std::move(anchors)};
 }
 
 // A normal of a plane: not zero, finite.
@@ -439,6 +593,9 @@ Decoded<geom::EntityShape> readShape(const std::string& kind, const JsonReader& 
     }
     if (kind == "spline") {
         return readSpline(body);
+    }
+    if (kind == "dimension") {
+        return readDimension(body);
     }
     return tl::unexpected(unknownKind(entity, kind));
 }
@@ -1241,7 +1398,116 @@ Decoded<std::vector<geom::Layer>> readLayers(const JsonReader& drawing)
     return layers;
 }
 
+// REQ-018-25, 27, 30: the dimension styles, with distinct ids and names
+// (capitals aside), the "Standard" as the style 0, and the values in range.
+Decoded<std::vector<geom::DimStyle>> readDimStyles(const JsonReader& drawing)
+{
+    FEM_IO_ASSIGN(stylesValue, drawing.at("dimStyles"));
+    FEM_IO_ASSIGN(elements, stylesValue.elements());
+    std::vector<geom::DimStyle> styles;
+    styles.reserve(elements.size());
+    for (const JsonReader& element : elements) {
+        FEM_IO_ASSIGN(id, integerAt<std::uint32_t>(element, "id"));
+        if (std::ranges::find(styles, geom::DimStyleId{id}, &geom::DimStyle::id) != styles.end()) {
+            return tl::unexpected(element.errorAt("id", Kind::Inconsistent, "repeated id"));
+        }
+        FEM_IO_ASSIGN(name, stringAt(element, "name"));
+        if (name.empty() ||
+            std::ranges::any_of(
+                styles,
+                [&name](const geom::DimStyle& style) { return sameName(style.name, name); }) ||
+            ((id == 0) != (name == "Standard"))) {
+            return tl::unexpected(element.errorAt(
+                "name", Kind::Inconsistent,
+                "a style name must be filled and distinct, and \"Standard\" is the style 0"));
+        }
+        geom::DimStyle style{.id = geom::DimStyleId{id}, .name = std::move(name)};
+        FEM_IO_ASSIGN(textHeight, numberAt(element, "textHeight"));
+        FEM_IO_ASSIGN(arrowSize, numberAt(element, "arrowSize"));
+        FEM_IO_ASSIGN(extensionOffset, numberAt(element, "extensionOffset"));
+        FEM_IO_ASSIGN(extensionBeyond, numberAt(element, "extensionBeyond"));
+        FEM_IO_ASSIGN(textGap, numberAt(element, "textGap"));
+        FEM_IO_ASSIGN(decimals, integerAt<int>(element, "decimals"));
+        FEM_IO_ASSIGN(angleDecimals, integerAt<int>(element, "angleDecimals"));
+        FEM_IO_ASSIGN(scale, numberAt(element, "scale"));
+        FEM_IO_ASSIGN(prefix, stringAt(element, "prefix"));
+        FEM_IO_ASSIGN(suffix, stringAt(element, "suffix"));
+        FEM_IO_ASSIGN(textAbove, booleanAt(element, "textAbove"));
+        style.textHeight = textHeight;
+        style.arrowSize = arrowSize;
+        style.extensionOffset = extensionOffset;
+        style.extensionBeyond = extensionBeyond;
+        style.textGap = textGap;
+        style.decimals = decimals;
+        style.angleDecimals = angleDecimals;
+        style.scale = scale;
+        style.prefix = std::move(prefix);
+        style.suffix = std::move(suffix);
+        style.textAbove = textAbove;
+        if (!geom::inRange(style)) {
+            return tl::unexpected(
+                element.error(Kind::Inconsistent, "a value of the style is out of its range"));
+        }
+        styles.push_back(std::move(style));
+    }
+    if (std::ranges::find(styles, geom::DimStyleId{}, &geom::DimStyle::id) == styles.end()) {
+        return tl::unexpected(
+            stylesValue.error(Kind::Inconsistent, "the style \"Standard\" is missing"));
+    }
+    return styles;
+}
+
+// REQ-018-30: a dimension refers to a style of the drawing, and its anchors
+// to entities of the drawing that are not dimensions.
+Decoded<void> checkDimension(const geom::DimensionEntity& d, const JsonReader& element,
+                             const std::vector<geom::DimStyle>& styles,
+                             const std::vector<geom::Entity>& entities)
+{
+    FEM_IO_ASSIGN(body, element.at("dimension"));
+    if (std::ranges::find(styles, d.style, &geom::DimStyle::id) == styles.end()) {
+        return tl::unexpected(body.errorAt("style", Kind::Inconsistent, "no style with this id"));
+    }
+    const auto plain = [&entities](geom::EntityId id) {
+        const auto found = std::ranges::find(entities, id, &geom::Entity::id);
+        return found != entities.end() && !geom::isDimension(*found);
+    };
+    FEM_IO_ASSIGN(anchorsValue, body.at("anchors"));
+    for (std::size_t i = 0; i < d.anchors.size(); ++i) {
+        const auto& anchor = d.anchors[i];
+        if (!anchor) {
+            continue;
+        }
+        FEM_IO_ASSIGN(anchorValue, anchorsValue.at(i));
+        if (!plain(anchor->entity)) {
+            return tl::unexpected(anchorValue.errorAt("entity", Kind::Inconsistent,
+                                                      "no entity with this id, or a dimension"));
+        }
+        if (anchor->kind == geom::Anchor::Kind::Intersection && !plain(anchor->other)) {
+            return tl::unexpected(anchorValue.errorAt("other", Kind::Inconsistent,
+                                                      "no entity with this id, or a dimension"));
+        }
+    }
+    return {};
+}
+
 } // namespace
+
+Json writeDimStyle(const geom::DimStyle& style)
+{
+    return {{"id", static_cast<std::uint32_t>(style.id)},
+            {"name", style.name},
+            {"textHeight", writeNumber(style.textHeight)},
+            {"arrowSize", writeNumber(style.arrowSize)},
+            {"extensionOffset", writeNumber(style.extensionOffset)},
+            {"extensionBeyond", writeNumber(style.extensionBeyond)},
+            {"textGap", writeNumber(style.textGap)},
+            {"decimals", style.decimals},
+            {"angleDecimals", style.angleDecimals},
+            {"scale", writeNumber(style.scale)},
+            {"prefix", style.prefix},
+            {"suffix", style.suffix},
+            {"textAbove", style.textAbove}};
+}
 
 Json writeAnalysisSettings(const setup::AnalysisSettings& settings)
 {
@@ -1281,10 +1547,16 @@ Json writeDrawing(const geom::Drawing& drawing)
                           {"visible", layer.visible},
                           {"locked", layer.locked}});
     }
+    Json styles = Json::array();
+    for (const geom::DimStyle& style : drawing.dimStyles()) {
+        styles.push_back(writeDimStyle(style));
+    }
     return {{"lastId", drawing.lastId()},
             {"entities", std::move(entities)},
             {"layers", std::move(layers)},
-            {"currentLayer", static_cast<std::uint32_t>(drawing.currentLayer())}};
+            {"currentLayer", static_cast<std::uint32_t>(drawing.currentLayer())},
+            {"dimStyles", std::move(styles)},
+            {"currentDimStyle", static_cast<std::uint32_t>(drawing.currentDimStyle())}};
 }
 
 Decoded<geom::Drawing> readDrawing(const JsonReader& value)
@@ -1306,6 +1578,13 @@ Decoded<geom::Drawing> readDrawing(const JsonReader& value)
     if (!currentLayer->visible || currentLayer->locked) {
         return tl::unexpected(currentValue.error(Kind::Inconsistent,
                                                  "the current layer must be visible and unlocked"));
+    }
+    FEM_IO_ASSIGN(styles, readDimStyles(value));
+    FEM_IO_ASSIGN(currentStyleValue, value.at("currentDimStyle"));
+    FEM_IO_ASSIGN(currentStyle, currentStyleValue.integer<std::uint32_t>());
+    if (std::ranges::find(styles, geom::DimStyleId{currentStyle}, &geom::DimStyle::id) ==
+        styles.end()) {
+        return tl::unexpected(currentStyleValue.error(Kind::Inconsistent, "no style with this id"));
     }
     FEM_IO_ASSIGN(entitiesValue, value.at("entities"));
     FEM_IO_ASSIGN(elements, entitiesValue.elements());
@@ -1334,8 +1613,14 @@ Decoded<geom::Drawing> readDrawing(const JsonReader& value)
                             .layer = geom::LayerId{layer},
                             .color = color});
     }
+    for (std::size_t i = 0; i < entities.size(); ++i) {
+        if (const auto* d = std::get_if<geom::DimensionEntity>(&entities[i].shape)) {
+            FEM_IO_TRY(checkDimension(*d, elements[i], styles, entities));
+        }
+    }
     geom::Drawing drawing;
-    drawing.restore(std::move(entities), std::move(layers), geom::LayerId{current}, lastId);
+    drawing.restore(std::move(entities), std::move(layers), geom::LayerId{current},
+                    std::move(styles), geom::DimStyleId{currentStyle}, lastId);
     return drawing;
 }
 

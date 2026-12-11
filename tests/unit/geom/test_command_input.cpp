@@ -236,3 +236,37 @@ TEST_CASE("a point with # is absolute", "[geom][input]")
         CHECK_FALSE(fem::geom::parseInput(bad).has_value());
     }
 }
+
+// Feature 018, T16 (REQ-018-01 to 03, 07 to 10, 24, 26, 32): the names and
+// the aliases of the measurements and the dimensions.
+TEST_CASE("the commands of 018 by name and alias", "[geom][command_input]")
+{
+    struct Name
+    {
+        std::string_view text;
+        std::string_view alias;
+        CommandName name;
+    };
+    for (const Name& n :
+         {Name{.text = "DIST", .alias = "DI", .name = CommandName::Dist},
+          Name{.text = "MEASUREGEOM", .alias = "MEA", .name = CommandName::MeasureGeom},
+          Name{.text = "AREA", .alias = "AA", .name = CommandName::Area},
+          Name{.text = "DIMLINEAR", .alias = "DLI", .name = CommandName::DimLinear},
+          Name{.text = "DIMALIGNED", .alias = "DAL", .name = CommandName::DimAligned},
+          Name{.text = "DIMANGULAR", .alias = "DAN", .name = CommandName::DimAngular},
+          Name{.text = "DIMRADIUS", .alias = "DRA", .name = CommandName::DimRadius},
+          Name{.text = "DIMDIAMETER", .alias = "DDI", .name = CommandName::DimDiameter},
+          Name{.text = "DIMREASSOCIATE", .alias = "DRE", .name = CommandName::DimReassociate},
+          Name{.text = "DIMDISASSOCIATE", .alias = "DDA", .name = CommandName::DimDisassociate},
+          Name{.text = "DIMSTYLE", .alias = "D", .name = CommandName::DimStyle}}) {
+        INFO("command: " << n.text);
+        CHECK(fem::geom::findCommand(n.text) == n.name);
+        CHECK(fem::geom::findCommand(n.alias) == n.name);
+        CHECK(fem::geom::commandText(n.name) == n.text);
+    }
+    CHECK(fem::geom::findCommand("dst") == CommandName::DimStyle);
+    // The older ones still complete first.
+    CHECK(fem::geom::completeCommand("a") == std::optional<std::string_view>("ARC"));
+    CHECK(fem::geom::completeCommand("di") == std::optional<std::string_view>("DIST"));
+    CHECK(fem::geom::completeCommand("dima") == std::optional<std::string_view>("DIMALIGNED"));
+}
