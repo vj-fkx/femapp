@@ -801,11 +801,11 @@ OffsetResult cleaned(const Entity& original, const Entity& raw, const std::vecto
         }
         used[i] = true;
         PolylineEntity chain = kept[i];
-        std::size_t at = i;
+        std::size_t tail = i;
         while ((chain.vertices.back() - chain.vertices.front()).norm() > near) {
             std::optional<std::size_t> next;
             for (std::size_t step = 1; step < kept.size() && !next; ++step) {
-                const std::size_t j = (at + step) % kept.size();
+                const std::size_t j = (tail + step) % kept.size();
                 if (!used[j] && (kept[j].vertices.front() - chain.vertices.back()).norm() <= near) {
                     next = j;
                 }
@@ -814,7 +814,7 @@ OffsetResult cleaned(const Entity& original, const Entity& raw, const std::vecto
                 break;
             }
             used[*next] = true;
-            at = *next;
+            tail = *next;
             const PolylineEntity& part = kept[*next];
             chain.vertices.insert(chain.vertices.end(), part.vertices.begin() + 1,
                                   part.vertices.end());

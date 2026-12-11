@@ -248,7 +248,6 @@ std::vector<Similarity> placements(const PolarArray& a, const Vec3& reference)
     if (a.items < 1 || !std::isfinite(a.fillRadians)) {
         throw std::invalid_argument("placements: a polar array needs an item and a finite angle");
     }
-    constexpr double kTwoPi = 2.0 * std::numbers::pi;
     const bool whole = std::abs(std::abs(a.fillRadians) - kTwoPi) <= 1e-12;
     const double delta = whole         ? a.fillRadians / a.items
                          : a.items > 1 ? a.fillRadians / (a.items - 1)

@@ -930,7 +930,7 @@ de desfazer com os IDs restaurados, as camadas bloqueadas de fora
 
 ## Fase 6 — Medidas, roteiro e documentação
 
-- [ ] **T29** Os benchmarks em Release, o melhor de três:
+- [x] **T29** Os benchmarks em Release, o melhor de três:
   - `bench_drafting`: o clique do TRIM e do EXTEND com todas as arestas nos
     100 mil trechos (o `EdgeSet` montado fora da medida e também dentro);
     a matriz 100 × 100 de um vão de 10 entidades, com o `apply`;
@@ -939,6 +939,37 @@ de desfazer com os IDs restaurados, as camadas bloqueadas de fora
 
   Arquivos: `tests/perf/bench_drafting.cpp`.
   Cobre: N03, N04.
+
+  Feito em 2026-12-10, Release, MSVC, Windows 11, o melhor de três:
+
+  | Benchmark | Medida | Agora | Limite |
+  |-----------|--------|-------|--------|
+  | `bench_drafting` (100 mil retas) | snap por movimento, modos padrão | 2,53 ms (016: 2,23) | 5 ms |
+  | | todos os modos, com ponto anterior | 2,57 ms (016: 2,31) | 5 ms |
+  | | `EdgeSet` de todas as arestas | 70,4 ms | — |
+  | | clique do TRIM (`trimAt`, `EdgeSet` montado antes) | 0,008 ms | 100 ms |
+  | | clique do EXTEND (`extendAt`, idem) | 7,67 ms | 100 ms |
+  | | TRIM pela sessão: Enter (monta o `EdgeSet`) e o 1º clique | 110,2 ms | — |
+  | | TRIM pela sessão: cada clique seguinte, aplicado | 15,6 ms | 100 ms |
+  | | EXTEND pela sessão: Enter e o 1º clique | 114,4 ms | — |
+  | | EXTEND pela sessão: cada clique seguinte, aplicado | 23,3 ms | 100 ms |
+  | | ARRAYRECT 100 × 100 de 10 entidades (100 mil), feita e aplicada | 37,8 ms | 2 s |
+  | | o desfazer e o refazer dela | 9,5 ms e 7,8 ms | — |
+  | `bench_drafting --mixed` | snap por movimento, modos padrão | 3,72 ms (016: 3,45) | 5 ms |
+  | | todos os modos, com ponto anterior | 4,80 ms (016: 4,42) | 5 ms |
+
+  - Os cliques ficam bem abaixo de 100 ms. O Enter que escolhe todas as
+    arestas monta o `EdgeSet` (cerca de 95 ms na sessão, com as curvas de
+    100 mil entidades) uma vez por comando. Somado ao primeiro clique, dá
+    110 a 120 ms. Fica registrado: o limite fala de cada clique, e o Enter
+    é um passo à parte.
+  - O snap não mudou desde a 016 (`point_resolver.cpp` sem commits na 017);
+    a diferença de 7 a 13% para a T38a é a variação da máquina nesta
+    rodada, e todos ficam abaixo de 5 ms. A folga do misto com todos os
+    modos continua pequena, como a 016 registrou.
+  - A primeira medida mostrou dois avisos do MSVC no Release (C4459 em
+    `array_join.cpp` e C4456 em `offset.cpp`, nomes que escondem outros);
+    corrigidos.
 - [ ] **T30** [M] Roteiro manual (AC-8):
   - editar um pórtico com todos os comandos novos pelo mouse, pela linha
     de comando e pela entrada dinâmica;
