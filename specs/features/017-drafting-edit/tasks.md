@@ -874,6 +874,7 @@ de desfazer com os IDs restaurados, as camadas bloqueadas de fora
   Arquivos: `src/app/drafting_controller.*`, `src/app/main_window.cpp`,
   `tests/unit/app/…`.
   Cobre: 33, 40.
+
   Feito em 2026-12-10:
   - menu Modify: Rotate, Mirror, Scale, Offset | Trim, Extend, Fillet,
     Chamfer | Array (Rectangular, Polar), Explode, Join, depois de Move,
@@ -980,6 +981,10 @@ de desfazer com os IDs restaurados, as camadas bloqueadas de fora
   - malhar e analisar depois das edições, e os avisos das atribuições.
 
   Cobre: 01 a 40.
+
+  Adiado em 2026-12-10, como os roteiros da 009 à 016: fica para a sessão
+  de testes manuais, registrado no roadmap (pendências). A feature segue em
+  `implementando` até ele.
 - [x] **T31** A documentação:
   - `architecture.md`: §3a com a edição, os grips e a linhagem; §3c com o
     `followEntities`; §5 com o menu Modify, o pick e o passo composto;
@@ -997,9 +1002,15 @@ de desfazer com os IDs restaurados, as camadas bloqueadas de fora
 ## Fase 9 — Fechamento
 
 - [ ] **T90** Build e testes verdes nos presets das três plataformas (CI)
-- [ ] **T91** `clang-format` e `clang-tidy` sem pendências; `core`, `geom`,
+- [x] **T91** `clang-format` e `clang-tidy` sem pendências; `core`, `geom`,
   `mesher`, `setup` e `io` sem headers do Qt (`check_no_qt_includes`) e
   `geom` sem OCCT nos headers (`check_no_occt_in_public_headers`). Cobre: 38.
+  Feito em 2026-12-10: os 59 arquivos `.cpp`/`.hpp` mudados na 017
+  passam no `clang-format --dry-run --Werror`; o `clang-tidy` rodou sem
+  avisos em cada tarefa; `check_no_qt_includes` e
+  `check_no_occt_in_public_headers` passam no `ctest` (1012 testes, todos
+  verdes, no preset `dev` do Windows); o Release do MSVC compila sem
+  avisos.
 - [ ] **T92** Conferir todos os critérios de aceite de `requirements.md`,
   com a cobertura de `geom` ≥ 80% no CI. Cobre: N05.
 - [ ] **T93** Atualizar `specs/roadmap.md` (status) e documentação afetada
