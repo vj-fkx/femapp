@@ -48,7 +48,7 @@ Regras:
   `bounds`, movimento) e um caso em `test_line_mesher.cpp` (a malha igual, e
   só a cota pedida dá NoLines). 1016 testes passando, clang-tidy limpo, g++
   limpo.
-- [ ] **T02** A tabela de estilos no `Drawing` (design §4.2, §5.2):
+- [x] **T02** A tabela de estilos no `Drawing` (design §4.2, §5.2):
   - `DimStyle`, `dimStyles`, `findDimStyle`, `currentDimStyle`,
     `nextDimStyleId`; o "Standard" com ID 0;
   - `DrawingEdit::stylesRemoved/stylesAdded/currentStyle` no `apply`, no
@@ -60,7 +60,12 @@ Regras:
   Arquivos: `drawing.hpp`, `drawing.cpp`, `dim_style.hpp`,
   `tests/unit/geom/test_dim_style.cpp`.
   Cobre: 25.
-- [ ] **T03** [P] A `geometryRevision` (design §5.8): avança e volta como a
+  Feito em 2026-12-11: `DimStyle` no `drawing.hpp` (o "Standard" com ID 0),
+  `dimStyles`, `findDimStyle` por ID e por nome, `currentDimStyle`,
+  `nextDimStyleId`; `stylesRemoved/stylesAdded/currentStyle` no `apply`,
+  `revert`, `append` e `empty`; o `restore` de seis argumentos. Testes em
+  `test_dim_style.cpp`.
+- [x] **T03** [P] A `geometryRevision` (design §5.8): avança e volta como a
   `revision`, só quando o edit mexe em entidades que não são cotas ou nas
   camadas.
 
@@ -68,7 +73,10 @@ Regras:
   desfazer de cada uma.
   Arquivos: `drawing.hpp`, `drawing.cpp`, `tests/unit/geom/test_drawing.cpp`.
   Cobre: 33.
-- [ ] **T04** O índice `dimensionsOn` e as cópias no `DrawingEdit`
+  Feito em 2026-12-11: a `geometryRevision` com a pilha própria
+  (`m_earlierGeometry`), que só anda com `changesGeometry`. Testes em
+  `test_drawing.cpp`.
+- [x] **T04** O índice `dimensionsOn` e as cópias no `DrawingEdit`
   (design §4.2, §5.3):
   - o índice entidade → cotas, mantido no `insert` e no `erase`;
   - `DrawingEdit::copies`, concatenado no `append` e ignorado no `apply`.
@@ -76,7 +84,10 @@ Regras:
   Testes: o índice depois de acrescentar, mudar, apagar e desfazer.
   Arquivos: `drawing.hpp`, `drawing.cpp`, `tests/unit/geom/test_drawing.cpp`.
   Cobre: 20, 23 (a base).
-- [ ] **T05** [P] A fonte de traços (design §5.5): `strokeGlyph` e
+  Feito em 2026-12-11: o índice `dimensionsOn` no `insert`/`erase`;
+  `DrawingEdit::copies` (pares origem → cópia) no `append`. Testes em
+  `test_drawing.cpp`.
+- [x] **T05** [P] A fonte de traços (design §5.5): `strokeGlyph` e
   `strokeText`, ASCII 32 a 126 mais °, ±, Ø, ², ³ e µ, "?" para o resto.
 
   Testes: todo glifo dentro da grade e com avanço positivo; a largura de um
@@ -84,7 +95,9 @@ Regras:
   Arquivos: `stroke_font.hpp`, `stroke_font.cpp`,
   `tests/unit/geom/test_stroke_font.cpp`.
   Cobre: 13.
-- [ ] **T06** [P] As medições puras (design §4.4, §5.6): `distanceBetween`,
+  Feito em 2026-12-11: `stroke_font.*` com ASCII, °, ±, Ø, ², ³ e µ; "?" para
+  o resto. Testes em `test_stroke_font.cpp`.
+- [x] **T06** [P] As medições puras (design §4.4, §5.6): `distanceBetween`,
   `areaOf` de pontos e de entidades (círculo, elipse, arco, arco de elipse,
   polilinha com bulges, spline), `angleBetween`, e as recusas.
 
@@ -92,17 +105,20 @@ Regras:
   plano; a entidade aberta fechada pela corda.
   Arquivos: `measure.hpp`, `measure.cpp`, `tests/unit/geom/test_measure.cpp`.
   Cobre: 01, 02, 03, 04, N01.
-
+  Feito em 2026-12-11: `measure.*` com as recusas em `MeasureError`. Testes
+  em `test_measure.cpp`.
 ## Fase 2 — A cota em `geom`
 
-- [ ] **T07** Medida, texto e plano (design §5.1): `measureOf`, `textOf`,
+- [x] **T07** Medida, texto e plano (design §5.1): `measureOf`, `textOf`,
   `dimensionPlane` e `StandardPlane`.
 
   Testes: os cinco tipos (decimais, escala, prefixo, sufixo, "<>", R e Ø, o
   replemento do ângulo); o plano das seis vistas e o de nenhuma.
   Arquivos: `dimension.hpp`, `dimension.cpp`, `tests/unit/geom/test_dimension.cpp`.
   Cobre: 06, 11, 12.
-- [ ] **T08** A geometria derivada da linear e da alinhada (design §5.4):
+  Feito em 2026-12-11: `dimension.*`: `StandardPlane`, `dimensionPlane`,
+  `measureOf`, `formatMeasure`, `textOf`. Testes em `test_dimension.cpp`.
+- [x] **T08** A geometria derivada da linear e da alinhada (design §5.4):
   chamadas com afastamento e prolongamento, linha de cota, setas, texto
   sobre a linha ou no meio, legível, as setas e o texto para fora quando
   não cabem, `textAt` e `textAngle`.
@@ -111,14 +127,18 @@ Regras:
   vistas; o caso que não cabe.
   Arquivos: `dimension.cpp`, `tests/unit/geom/test_dimension.cpp`.
   Cobre: 13, 14.
-- [ ] **T09** A geometria derivada da angular, do raio e do diâmetro
+  Feito em 2026-12-11: `dimensionGraphics` da linear e da alinhada, com
+  `refreshGraphics`. Testes em `test_dimension.cpp`.
+- [x] **T09** A geometria derivada da angular, do raio e do diâmetro
   (design §5.4).
 
   Testes: o arco de cota e as setas nos dois setores; as radiais por
   dentro e por fora da curva.
   Arquivos: `dimension.cpp`, `tests/unit/geom/test_dimension.cpp`.
   Cobre: 09, 10, 13.
-- [ ] **T10** As mudanças da tabela de estilos (design §4.2, §5.2):
+  Feito em 2026-12-11: `dimensionGraphics` da angular e das radiais. Testes
+  em `test_dimension.cpp`.
+- [x] **T10** As mudanças da tabela de estilos (design §4.2, §5.2):
   `addDimStyle`, `changeDimStyle` (com as cotas do estilo refeitas no
   mesmo edit), `deleteDimStyle`, `setCurrentDimStyle`, `assignDimStyle`,
   `assignDimText` e as recusas.
@@ -127,7 +147,9 @@ Regras:
   refeitas.
   Arquivos: `dim_style.hpp`, `dim_style.cpp`, `tests/unit/geom/test_dim_style.cpp`.
   Cobre: 25, 26, 27, 28.
-- [ ] **T11** Grips e transformações das cotas (design §5.4):
+  Feito em 2026-12-11: `dim_style.*` com `styleOf` e
+  `refreshGraphics(Entity&, const Drawing&)`. Testes em `test_dim_style.cpp`.
+- [x] **T11** Grips e transformações das cotas (design §5.4):
   - `gripsOf`: as origens, a linha e o texto; `stretchGrip` de cada um (a
     linha e o texto só mudam a posição);
   - `transformed` dos pontos e do plano; no espelho, o plano refeito sem
@@ -137,10 +159,12 @@ Regras:
   MIRROR de uma cota, com o texto legível.
   Arquivos: `grips.cpp`, `transform.cpp`, `tests/unit/geom/test_dimension.cpp`.
   Cobre: 15, 16.
-
+  Feito em 2026-12-11: quatro grips numa linear/alinhada (as origens, a linha
+  e o texto); o caso da T01 em `test_dimension_edit.cpp` passou a esperar 4.
+  Testes em `test_dimension.cpp`.
 ## Fase 3 — A associação
 
-- [ ] **T12** As âncoras (design §4.3): `SnapSource` no `ResolvedPoint`,
+- [x] **T12** As âncoras (design §4.3): `SnapSource` no `ResolvedPoint`,
   `anchorAt` e `evaluate` (grip, interseção mais próxima, radial).
 
   Testes: a âncora de cada snap (ponta, meio, vértice, centro, interseção,
@@ -149,7 +173,10 @@ Regras:
   Arquivos: `point_resolver.*`, `associate.hpp`, `associate.cpp`,
   `tests/unit/geom/test_associate.cpp`.
   Cobre: 19.
-- [ ] **T13** `followDimensions` sem linhagem (design §5.3, passos 1, 4 a
+  Feito em 2026-12-11: `SnapSource` no `ResolvedPoint`; `anchorAt`,
+  `radialAnchor` e `evaluate` em `associate.*`. Testes em
+  `test_associate.cpp`.
+- [x] **T13** `followDimensions` sem linhagem (design §5.3, passos 1, 4 a
   7) e o gancho no `SessionContext::apply`, com a mensagem
   `Disassociated`.
 
@@ -159,13 +186,19 @@ Regras:
   a âncora; uma cota não tocada fica fora do edit.
   Arquivos: `associate.cpp`, `commands.cpp`, `tests/unit/geom/test_associate.cpp`.
   Cobre: 20, 22.
-- [ ] **T14** A linhagem em `followDimensions` (design §5.3, passo 3).
+  Feito em 2026-12-11: `followDimensions` (passos 1, 4 a 7; o passo 5 mantém
+  a âncora que ainda dá a origem, o que permite a reassociação pelo grip)
+  chamado no `SessionContext::apply`. Testes em `test_associate.cpp`.
+- [x] **T14** A linhagem em `followDimensions` (design §5.3, passo 3).
 
   Testes: TRIM da ponta e do meio, EXPLODE e JOIN com cotas nas pontas e
   nos vértices; o caso sem candidata desassocia.
   Arquivos: `associate.cpp`, `tests/unit/geom/test_associate.cpp`.
   Cobre: 21, 22.
-- [ ] **T15** As cópias (design §5.3, passo 2): COPY, ROTATE e SCALE com
+  Feito em 2026-12-11: a linhagem com o ID que ficou à frente das peças (um
+  JOIN não perde a entidade que manteve o ID). Um círculo aparado perde as
+  duas âncoras de quadrante. Testes em `test_associate.cpp`.
+- [x] **T15** As cópias (design §5.3, passo 2): COPY, ROTATE e SCALE com
   Copy, MIRROR sem apagar, ARRAYRECT, ARRAYPOLAR e o grip com Copy
   registram `copies`; `followDimensions` associa as cópias às cópias.
 
@@ -173,10 +206,13 @@ Regras:
   Arquivos: `modify_commands.cpp`, `grip_command.cpp`, `associate.cpp`,
   `tests/unit/geom/test_associate.cpp`.
   Cobre: 23.
-
+  Feito em 2026-12-11: `copies` em COPY, ROTATE/SCALE/MIRROR com cópia, nas
+  matrizes e nas duas cópias do grip. Testes em `test_associate.cpp` (COPY,
+  MIRROR, ROTATE C, ARRAYRECT, ARRAYPOLAR, grip com Copy e a cota copiada
+  sozinha).
 ## Fase 4 — Os comandos
 
-- [ ] **T16** As entradas novas da sessão (design §4.5):
+- [x] **T16** As entradas novas da sessão (design §4.5):
   - os `CommandName`, `PromptId`, `OptionId` e `MessageId` novos, com os
     atalhos;
   - `Message::values`; `feedPoint` com a âncora; `setWorkPlane`;
@@ -187,14 +223,20 @@ Regras:
   Arquivos: `commands.hpp`, `commands.cpp`, `command_input.cpp`,
   `detail/draft_command.hpp`, `tests/unit/geom/test_commands.cpp`.
   Cobre: 19, 32 (a base).
-- [ ] **T17** DIST, MEASUREGEOM e AREA (design §5.6).
+  Feito em 2026-12-11: `DraftCommand::wantsText/feedText` para o texto cru da
+  cota (o `InputKind::Text` também é das seleções); `Context::report`,
+  `pointAnchor`, `workPlane`; `skipDimensions`. Testes em
+  `test_command_input.cpp` e `test_commands.cpp`.
+- [x] **T17** DIST, MEASUREGEOM e AREA (design §5.6).
 
   Testes: pela sessão, com os valores nas mensagens; as quatro opções da
   MEASUREGEOM e Exit; AREA por pontos, Object, Add e Subtract; nenhum
   edit nem passo do desfazer.
   Arquivos: `measure_commands.cpp`, `tests/unit/geom/test_measure_commands.cpp`.
   Cobre: 01, 02, 03, 04, 05.
-- [ ] **T18** DIMLINEAR e DIMALIGNED (design §5.7).
+  Feito em 2026-12-11: `measure_commands.cpp`. Testes em
+  `test_measure_commands.cpp`.
+- [x] **T18** DIMLINEAR e DIMALIGNED (design §5.7).
 
   Testes: por pontos e por objeto (linha, trecho de polilinha, arco); as
   opções Text, Angle, Horizontal, Vertical e Rotated; horizontal ou
@@ -202,20 +244,26 @@ Regras:
   `ZeroLength`; a pré-visualização; um passo do desfazer.
   Arquivos: `dimension_commands.cpp`, `tests/unit/geom/test_dimension_commands.cpp`.
   Cobre: 07, 08, 11, 12, 19, 33.
-- [ ] **T19** DIMANGULAR (design §5.7).
+  Feito em 2026-12-11: `dimension_commands.cpp`; `DimensionCreated` leva
+  {medida, tipo}. Testes em `test_dimension_commands.cpp`.
+- [x] **T19** DIMANGULAR (design §5.7).
 
   Testes: duas linhas (os quatro setores pelo ponto do arco), um arco, um
   círculo por dois pontos, vértice e dois pontos; paralelas recusadas; as
   âncoras.
   Arquivos: `dimension_commands.cpp`, `tests/unit/geom/test_dimension_commands.cpp`.
   Cobre: 09.
-- [ ] **T20** DIMRADIUS e DIMDIAMETER (design §5.7).
+  Feito em 2026-12-11: os braços escolhidos ao posicionar pelo setor do ponto
+  do arco. Testes em `test_dimension_commands.cpp`.
+- [x] **T20** DIMRADIUS e DIMDIAMETER (design §5.7).
 
   Testes: arco, círculo e trecho em arco de polilinha; outro objeto
   recusado; a âncora radial segue o círculo escalado.
   Arquivos: `dimension_commands.cpp`, `tests/unit/geom/test_dimension_commands.cpp`.
   Cobre: 10.
-- [ ] **T21** DIMREASSOCIATE, DIMDISASSOCIATE e a reassociação pelo grip.
+  Feito em 2026-12-11: o texto do lado do cursor, com a âncora radial. Testes
+  em `test_dimension_commands.cpp`.
+- [x] **T21** DIMREASSOCIATE, DIMDISASSOCIATE e a reassociação pelo grip.
 
   Testes: reassociar uma origem livre pelo snap, pular com Enter;
   desassociar todas; o grip de uma origem levado a um snap associa, e sem
@@ -223,7 +271,9 @@ Regras:
   Arquivos: `dimension_commands.cpp`, `grip_command.cpp`,
   `tests/unit/geom/test_dimension_commands.cpp`.
   Cobre: 24.
-- [ ] **T22** As cotas nos comandos de edição (design §7): MOVE, COPY,
+  Feito em 2026-12-11: `AssociationCommand` para os dois; o grip de uma
+  origem grava `pointAnchor()`. Testes em `test_dimension_commands.cpp`.
+- [x] **T22** As cotas nos comandos de edição (design §7): MOVE, COPY,
   ROTATE, SCALE, MIRROR, ERASE e as matrizes as levam; TRIM, EXTEND,
   OFFSET, FILLET, CHAMFER, JOIN e EXPLODE as deixam de fora com
   `DimensionsSkipped` e a contagem, e nunca como arestas.
@@ -232,10 +282,12 @@ Regras:
   Arquivos: `modify_commands.cpp`, `trim_commands.cpp`,
   `offset_commands.cpp`, `tests/unit/geom/test_dimension_edit.cpp`.
   Cobre: 16.
-
+  Feito em 2026-12-11: JOIN e EXPLODE com `skipDimensions`; OFFSET,
+  FILLET/CHAMFER e TRIM/EXTEND recusam a cota com `DimensionsSkipped`. Testes
+  em `test_dimension_edit.cpp`.
 ## Fase 5 — O arquivo
 
-- [ ] **T23** O projeto na versão 3 (design §5.9):
+- [x] **T23** O projeto na versão 3 (design §5.9):
   - as cotas, os estilos e o estilo atual nos dois formatos, com as
     conferências da leitura; a geometria refeita no `restore`;
   - `fromVersion2` na migração; `frame_v2` continua abrindo.
@@ -247,10 +299,14 @@ Regras:
   `src/io/include/fem/io/project.hpp`, `tests/unit/io/test_project_v3.cpp`,
   `tests/data/project/…`.
   Cobre: 29, 30.
-
+  Feito em 2026-12-11: `kProjectFormatVersion` e `kBinaryFormatVersion` 3;
+  `fromVersion2` põe o "Standard"; as conferências com o ponteiro (estilo,
+  âncoras, origens, normal); o `restore` refaz a geometria. Testes em
+  `test_project_v3.cpp`; `test_project_file.cpp` compara o `frame_v2` pela
+  árvore regravada.
 ## Fase 6 — A tela
 
-- [ ] **T24** O `render` (design §4.5):
+- [x] **T24** O `render` (design §4.5):
   - `Camera::standardView()`;
   - o pipeline de triângulos do `DrawingGpu` com as setas, na cor da
     entidade e da seleção;
@@ -263,10 +319,14 @@ Regras:
   Arquivos: `camera.*`, `drawing_gpu.*`, `drawing_detail.cpp`,
   `drawing_picker.cpp`, `tests/unit/render/…`.
   Cobre: 12, 13, 15.
-
+  Feito em 2026-12-11: `Camera::standardView()` sem estado;
+  `detail::trianglesOf` e o pipeline de triângulos (o shader das linhas); o
+  `DrawingPicker` com a caixa do texto no clique e as linhas e a caixa na
+  janela e no cruzamento. Testes em `test_camera.cpp`,
+  `test_drawing_detail.cpp` e `test_drawing_picker.cpp`.
 ## Fase 7 — O `app`
 
-- [ ] **T25** O `DraftingController` (design §4.5):
+- [x] **T25** O `DraftingController` (design §4.5):
   - os textos novos por `tr()` (prompts, opções, mensagens com valores,
     as casas do estilo atual e a unidade de comprimento);
   - a âncora do cursor no `feedPoint`; o plano pela vista;
@@ -278,7 +338,12 @@ Regras:
   Arquivos: `drafting_controller.*`, `model_controller.cpp`,
   `tests/unit/app_widgets/test_dimensions.cpp`.
   Cobre: 05, 12, 19, 32, 33.
-- [ ] **T26** Os menus: Dimension (Linear, Aligned, Angular, Radius,
+  Feito em 2026-12-11: `MeasureFormat` e `setLengthUnit` (ligado ao
+  `documentChanged`); a âncora de `anchorAt` no `feedPoint`; `syncWorkPlane`
+  antes de cada entrada; a `geometryRevision` no `LineMeshJob`, no aviso, no
+  `ModelController` e na árvore; o `restore` do controlador leva os estilos.
+  Testes em `test_dimensions.cpp` e os laços de `test_drafting_commands.cpp`.
+- [x] **T26** Os menus: Dimension (Linear, Aligned, Angular, Radius,
   Diameter, Reassociate, Disassociate, Dimension Style) e Tools ▸ Inquiry
   (Distance, Radius, Angle, Area); os textos dos menus no
   `femapp_pt_BR.ts`.
@@ -287,7 +352,9 @@ Regras:
   Arquivos: `main_window.cpp`, `i18n/femapp_pt_BR.ts`,
   `tests/unit/app_widgets/test_dimensions.cpp`.
   Cobre: 32.
-- [ ] **T27** O dock DIMSTYLE: `DimStyleModel` e `DimStylePanel`, com New,
+  Feito em 2026-12-11: Radius e Angle da Inquiry iniciam a MEASUREGEOM com a
+  opção. Testes em `test_dimensions.cpp`.
+- [x] **T27** O dock DIMSTYLE: `DimStyleModel` e `DimStylePanel`, com New,
   Delete, Set Current e os valores editáveis; as recusas na barra de
   status e no console; tudo na pilha de desfazer.
 
@@ -296,7 +363,9 @@ Regras:
   Arquivos: `dim_style_model.*`, `dim_style_panel.*`, `main_window.cpp`,
   `src/app/CMakeLists.txt`, `tests/unit/app_widgets/test_dimensions.cpp`.
   Cobre: 26, 27.
-- [ ] **T28** As propriedades e o modelo:
+  Feito em 2026-12-11: `dim_style_model.*` e `dim_style_panel.*`, o dock pelo
+  `dimStylePanelRequested`. Testes em `test_dimensions.cpp`.
+- [x] **T28** As propriedades e o modelo:
   - o `PropertyPanel` das cotas: tipo, medida, estilo e texto editáveis,
     camada, cor e a associação de cada origem;
   - `ModelController::targetsFrom` e as atribuições deixam as cotas de fora.
@@ -306,7 +375,10 @@ Regras:
   Arquivos: `property_panel.*`, `fields.cpp`, `model_controller.cpp`,
   `tests/unit/app_widgets/test_dimensions.cpp`.
   Cobre: 17, 18, 28.
-
+  Feito em 2026-12-11: `EntityFieldRole::DimStyle` e `DimText`; Kind,
+  Measure, Style, Text e "Origin N associated"; numa seleção mista com cotas
+  só os campos comuns; `targetsFrom` tira as cotas. Testes em
+  `test_dimensions.cpp`.
 ## Fase 8 — Medidas, roteiro e documentação
 
 - [ ] **T29** `bench_dimensions` em Release, o melhor de três: 100 mil
@@ -321,13 +393,14 @@ Regras:
   EXPLODE, JOIN) e ver as cotas seguirem; medir com DIST, MEASUREGEOM e
   AREA; trocar o estilo; salvar e reabrir; os 30 FPS com 10 mil cotas.
   Cobre: 01 a 33, N03.
-- [ ] **T31** A documentação: `architecture.md` (§3a com as cotas, os
+- [x] **T31** A documentação: `architecture.md` (§3a com as cotas, os
   estilos, a fonte e a associação; §4 com os triângulos; §5 com os menus, o
   dock e as propriedades; §6 com a versão 3) e o README (os comandos, as
   cotas, os estilos e as medições).
 
   Arquivos: `specs/architecture.md`, `README.md`.
-
+  Feito em 2026-12-11: `architecture.md` §3a, §4, §5 e §6 e o README
+  (comandos e o parágrafo das cotas).
 ## Fase 9 — Fechamento
 
 - [ ] **T90** Build e testes verdes nos presets das três plataformas (CI)

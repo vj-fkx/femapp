@@ -397,6 +397,35 @@ mensagens saem como IDs e são traduzidos no `app`. O desenho não usa o OCCT
   Move, Rotate, Scale e Mirror com Enter, com Base point, Copy, Reference
   e Exit; cada ponto aceito sem Copy é um passo do desfazer.
 
+**Já implementado (feature 018, ADR 0016):**
+
+- **Cotas** (`dimension.hpp`): a `DimensionEntity` (linear, alinhada,
+  angular, raio e diâmetro) guarda o plano (normal e eixo x, de
+  `dimensionPlane` pela vista padrão; sem vista, o XY), as origens, o
+  ponto da linha, a rotação, o texto do usuário ("<>" é a medida), o
+  estilo e uma âncora opcional por origem. A geometria derivada
+  (`DimensionGraphics`: linhas, setas em triângulos e a caixa do texto) é
+  refeita por `refreshGraphics` e não vai ao arquivo. O texto é desenhado
+  em traços pela `stroke_font` (ASCII, "°", "Ø" e "²"), sem Qt.
+- **Estilos** (`dim_style.hpp`): a tabela vive no `Drawing` como as
+  camadas, com o "Standard" (ID 0) sempre presente e o atual;
+  `addDimStyle`, `changeDimStyle`, `deleteDimStyle`, `setCurrentDimStyle`
+  devolvem edições com as recusas em `DimStyleProblem`. Trocar um estilo
+  redesenha as cotas dele no mesmo passo.
+- **Associação** (`associate.hpp`): `anchorAt` dá a âncora de um ponto de
+  snap (um grip, uma interseção ou um ponto radial), `evaluate` o ponto de
+  agora, e `followDimensions`, chamado pelo `SessionContext::apply` depois
+  de toda edição, move as cotas das entidades editadas (índice
+  `dimensionsOn`), passa as âncoras às cópias (`DrawingEdit::copies`) e às
+  peças da linhagem, e desassocia as que perdem o ponto. A
+  `geometryRevision` do `Drawing` só anda com o que não é cota: a malha e
+  os resultados não ficam desatualizados por uma cota.
+- **Medições** (`measure.hpp`, `measure_commands.cpp`): DIST,
+  MEASUREGEOM (distância, raio, ângulo e área) e AREA (com somar e
+  subtrair), com os valores nas `Message::values`. Os comandos das cotas
+  (`dimension_commands.cpp`) e DIMREASSOCIATE/DIMDISASSOCIATE; TRIM,
+  EXTEND, OFFSET, FILLET, JOIN e EXPLODE deixam as cotas de fora.
+
 ## 3b. Geração de malha (`mesher`)
 
 | Gerador | Algoritmo |
@@ -590,6 +619,11 @@ entidade dividida vão para `endDetails`, para o aviso.
     da malha, e move cada vértice pela deformada (deslocamento e rotação)
     no vertex shader. A cor sai do valor por vértice, pela escala da 012,
     ou é neutra no modelo. Ocultar as seções guarda os buffers na GPU.
+- **Cotas** (feature 018): o `DrawingGpu` desenha as linhas de uma cota
+  com as retas e as setas num pipeline de triângulos, na cor da entidade e
+  da seleção. O `DrawingPicker` escolhe uma cota pelas linhas e pela caixa
+  do texto. `Camera::standardView()` diz a vista padrão em que a câmera
+  está (nenhuma depois de uma órbita), o plano das cotas novas.
 - Backends: Windows → D3D11 (D3D12 opcional); macOS → Metal; Linux → Vulkan,
   com fallback OpenGL. Sobreposição por variável de ambiente `FEM_RHI_BACKEND`.
 
@@ -768,6 +802,19 @@ entidade dividida vão para `endDetails`, para o aviso.
     Desfazer volta o documento e depois o desenho. Os avisos (JOIN que tira
     atribuições, peças com detalhes de ponta) vão para o histórico com os
     IDs.
+- **Cotas e medições (feature 018)**:
+  - **Comandos.** O menu Dimension (Linear, Aligned, Angular, Radius,
+    Diameter, Reassociate, Disassociate e Dimension Style) e Tools ▸
+    Inquiry (Distance, Radius, Angle e Area). O `DraftingController`
+    escreve as medições com as casas do estilo atual e a unidade de
+    comprimento do modelo, passa à sessão a âncora do ponto de snap e o
+    plano da vista padrão.
+  - **Estilos.** O dock `DimStylePanel` (`DimStyleModel`, como o das
+    camadas), aberto pelo DIMSTYLE: New, Delete, Set Current e os valores
+    editáveis; as recusas vão à barra de status e ao console.
+  - **Propriedades.** Para cotas: tipo, medida, estilo e texto editáveis,
+    camada, cor e a associação de cada origem. As atribuições do modelo
+    deixam as cotas da seleção de fora.
 - **`MeshRunner`**: mesma mecânica do `AnalysisJob`, para os geradores de malha.
 - Internacionalização com `tr()` + arquivos `.ts`.
 
@@ -787,6 +834,9 @@ entidade dividida vão para `endDetails`, para o aviso.
   - **Versão 2** (feature 016): as curvas (círculo, arco, elipse, spline e
     a polilinha com arcos), as camadas com a atual, e a camada e a cor de
     cada entidade. A migração da versão 1 põe tudo na camada "0".
+  - **Versão 3** (feature 018): as cotas (sem a geometria derivada, refeita
+    ao abrir) com as âncoras, os estilos de cota e o atual. A migração da
+    versão 2 põe só o "Standard".
   - **Dois formatos da mesma árvore**, reconhecidos pelo conteúdo
     (`projectFormatOf`), não pela extensão:
     - **binário** (`.femapp`, o padrão): assinatura `89 FEMAPP 1A`,

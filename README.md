@@ -140,6 +140,15 @@ AutoCAD:
 | `ARRAYPOLAR` | `AP` | Matriz em torno de um centro, com o ângulo e se as cópias giram |
 | `EXPLODE` | `X` | Separa polilinhas em retas e arcos |
 | `JOIN` | `J` | Une retas colineares, arcos do mesmo círculo e trechos que se tocam |
+| `DIST` | `DI` | Distância entre dois pontos, com os deltas e os ângulos |
+| `MEASUREGEOM` | `MEA` | Distância (`D`), raio (`R`), ângulo (`A`) ou área (`AR`) |
+| `AREA` | `AA` | Área e perímetro por cantos ou de um objeto (`O`); `A` soma e `S` subtrai |
+| `DIMLINEAR` | `DLI` | Cota horizontal ou vertical (`H`, `V`, `R` gira), pelo cursor; Enter escolhe um objeto |
+| `DIMALIGNED` | `DAL` | Cota paralela às duas origens; `T` muda o texto e `A` o ângulo dele |
+| `DIMANGULAR` | `DAN` | Cota de ângulo entre duas linhas, de um arco ou de três pontos |
+| `DIMRADIUS` / `DIMDIAMETER` | `DRA` / `DDI` | Cota de raio ou diâmetro de um arco ou círculo |
+| `DIMREASSOCIATE` / `DIMDISASSOCIATE` | `DRE` / `DDA` | Associa de novo as origens de cotas, ou as solta |
+| `DIMSTYLE` | `D` | Mostra o painel de estilos de cota |
 | `UNDO` / `REDO` | Ctrl+Z / Ctrl+Y | Desfaz e refaz um comando inteiro |
 | `MESH` | `ME` | Gera a malha de barras do desenho (feature 009) |
 
@@ -181,6 +190,22 @@ As camadas bloqueadas aparecem esmaecidas e ficam fora da seleção; as
 invisíveis somem da tela e dos snaps. Com entidades selecionadas, o painel
 de propriedades mostra o tipo, a forma e o comprimento, e muda a camada e a
 cor delas.
+
+Cotas e medições (feature 018), pelo menu Dimension e por Tools ▸ Inquiry.
+Uma cota fica no plano da vista padrão em que foi feita (Top, Front,
+Right...; fora delas, no XY). Feita com snaps, ela fica associada aos
+objetos: um MOVE, um grip, um TRIM, um EXPLODE ou um JOIN a levam junto, e
+uma cópia do objeto com a cota leva a cota associada à cópia; quando o
+ponto deixa de existir, a cota se solta e a linha de comando avisa. O
+painel Dimension Styles (`DIMSTYLE`) cria, apaga e torna atual um estilo e
+muda os valores dele (altura do texto, setas, casas, escala, prefixo e
+sufixo); as cotas do estilo são redesenhadas no mesmo passo do desfazer.
+As medições usam as casas do estilo atual e a unidade de comprimento do
+modelo. O painel de propriedades mostra a medida e muda o estilo e o texto
+das cotas selecionadas ("<>" é a medida). As cotas não entram na malha nem
+nas atribuições, e criá-las ou editá-las não desatualiza a malha nem os
+resultados. Os projetos passam à versão 3 do formato; os da versão 2 abrem
+normalmente.
 
 O `MESH` pede o tamanho dos elementos (Enter: um elemento por trecho, o que
 basta para as vigas exatas) e gera a malha do desenho inteiro fora da thread
