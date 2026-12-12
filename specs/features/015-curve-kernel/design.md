@@ -285,6 +285,16 @@ existe nos testes (NFR-015-03).
      `BoxTree` dá os pares de passos que podem se tocar.
   3. Para cada par, Gauss-Newton em min |A(s) − B(t)|², a partir dos pontos
      mais próximos das duas cordas e limitado aos dois passos.
+     *Revisão de 2026-12-12 (CI da 016 no macOS):* uma curva que
+     roça a outra pode cruzá-la duas vezes no mesmo par de passos, as duas
+     a menos da flecha uma da outra; as cordas não as separam, e o
+     Gauss-Newton para numa delas ou na menor distância entre elas. Por
+     isso, quando a distância final do par fica ≤ `sag` + `tolerance`, o
+     mais curto dos dois passos (os dois contêm os pontos) é cortado em 8
+     partes, e cada parte passa pelo mesmo Gauss-Newton contra o outro
+     passo. Um ponto novo só conta quando as curvas se afastam mais que
+     `tolerance` entre ele e os outros do par (no meio dos parâmetros), o
+     que deixa uma tangência como um ponto só.
   4. Se a distância final for ≤ `tolerance`, é um ponto, que fica no meio
      de A(s) e B(t). O `…AtEnd` vale quando o comprimento até a ponta do
      domínio é ≤ `tolerance`.

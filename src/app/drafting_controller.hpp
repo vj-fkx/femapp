@@ -161,7 +161,8 @@ private:
     void cursorMoved(render::Vec2 pixel);
     void pointRequested(render::Vec2 pixel);
     // REQ-017-14 to 22: an entity clicked while the command asks for one.
-    void entityPicked(geom::EntityId entity, const geom::Ray& ray);
+    // The entity is a geom::EntityId as quint64 (see Viewport::entityPicked).
+    void entityPicked(quint64 entity, const geom::Ray& ray);
     // REQ-017-33: a grip of the selection clicked with no command running.
     void gripClicked(const geom::Vec3& grip);
     void drawingSelectionChanged();

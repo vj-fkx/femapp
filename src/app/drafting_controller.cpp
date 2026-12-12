@@ -606,8 +606,9 @@ void DraftingController::cursorMoved(render::Vec2 pixel)
     updateDynamic();
 }
 
-void DraftingController::entityPicked(geom::EntityId entity, const geom::Ray& ray)
+void DraftingController::entityPicked(quint64 picked, const geom::Ray& ray)
 {
+    const auto entity = static_cast<geom::EntityId>(picked);
     if (m_session.inputKind() == geom::InputKind::Pick) {
         m_session.feedPick(entity, ray);
         sync();

@@ -830,6 +830,28 @@ TEST_CASE("the intersection of the test curves", "[geom][curve][intersection]")
                         tolerance)
                   .crossings.empty());
     }
+    SECTION("a line that grazes the circle crosses it twice")
+    {
+        // 1e-3 inside the circle: the two crossings are 0.09 rad apart, often
+        // within one step of the approximation, where the chords cannot tell
+        // them apart (found by the CI of 016 on macOS).
+        constexpr double kInside = 1e-3;
+        const double half = std::sqrt(1.0 - (1.0 - kInside) * (1.0 - kInside));
+        for (const double angle : {0.3, 1.0, 1.7, 2.2, 3.5, 4.0, 5.1, 6.0}) {
+            INFO("angle " << angle);
+            const Vec3 u(std::cos(angle), std::sin(angle), 0.0);
+            const Vec3 v(-std::sin(angle), std::cos(angle), 0.0);
+            const Vec3 foot = (1.0 - kInside) * u;
+            const auto found = intersect(
+                placedLine(place, Vec3(foot - 2.0 * v), Vec3(foot + 2.0 * v)), circle, tolerance);
+            CHECK(found.overlaps.empty());
+            REQUIRE(found.crossings.size() == 2);
+            CHECK((found.crossings[0].point - place.map(Vec3(foot - half * v))).norm() <=
+                  10.0 * tolerance);
+            CHECK((found.crossings[1].point - place.map(Vec3(foot + half * v))).norm() <=
+                  10.0 * tolerance);
+        }
+    }
     SECTION("two circles in two points")
     {
         const Moved other = moved(std::make_shared<Circle>(Vec3(1.0, 0.0, 0.0), 1.0));

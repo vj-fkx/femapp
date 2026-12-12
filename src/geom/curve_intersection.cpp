@@ -367,18 +367,32 @@ double largestSide(const Box& box)
     return (box.max - box.min).maxCoeff();
 }
 
-// Design §5.3, step 3: Gauss-Newton on min |A(s) - B(t)|^2 over the steps
-// [s0, s1] x [t0, t1], from the closest points of their chords. Gives the
-// pair of the least distance seen.
-CurveCrossing gaussNewton(const Curve& a, const Steps& as, std::size_t i, const Curve& b,
-                          const Steps& bs, std::size_t j, double tolerance, double& distance)
+// A stretch [t0, t1] of a curve and its chord.
+struct Stretch
 {
-    const double s0 = as.t[i];
-    const double s1 = as.t[i + 1];
-    const double t0 = bs.t[j];
-    const double t1 = bs.t[j + 1];
-    const detail::ClosestPoints chords =
-        detail::closestPoints(as.points[i], as.points[i + 1], bs.points[j], bs.points[j + 1]);
+    double t0 = 0.0;
+    double t1 = 0.0;
+    Vec3 p0 = Vec3::Zero();
+    Vec3 p1 = Vec3::Zero();
+};
+
+Stretch stepOf(const Steps& steps, std::size_t i)
+{
+    return {
+        .t0 = steps.t[i], .t1 = steps.t[i + 1], .p0 = steps.points[i], .p1 = steps.points[i + 1]};
+}
+
+// Design §5.3, step 3: Gauss-Newton on min |A(s) - B(t)|^2 over the
+// stretches [s0, s1] x [t0, t1], from the closest points of their chords.
+// Gives the pair of the least distance seen.
+CurveCrossing gaussNewton(const Curve& a, const Stretch& sa, const Curve& b, const Stretch& sb,
+                          double tolerance, double& distance)
+{
+    const double s0 = sa.t0;
+    const double s1 = sa.t1;
+    const double t0 = sb.t0;
+    const double t1 = sb.t1;
+    const detail::ClosestPoints chords = detail::closestPoints(sa.p0, sa.p1, sb.p0, sb.p1);
     double s = s0 + chords.s * (s1 - s0);
     double t = t0 + chords.t * (t1 - t0);
     distance = std::numeric_limits<double>::infinity();
@@ -416,6 +430,71 @@ CurveCrossing gaussNewton(const Curve& a, const Steps& as, std::size_t i, const 
         converged = move <= kConvergedMove * tolerance;
     }
     return best;
+}
+
+// The parts a step is split into when it has a crossing.
+constexpr int kGrazingParts = 8;
+
+// Whether the crossings c and d are two: the curves part by more than the
+// tolerance between them (not one touch, as along a tangent).
+bool apart(const Curve& a, const Curve& b, const CurveCrossing& c, const CurveCrossing& d,
+           double tolerance)
+{
+    const Vec3 pa = a.point(0.5 * (c.first + d.first));
+    const Vec3 pb = b.point(0.5 * (c.second + d.second));
+    return (pa - pb).norm() > tolerance;
+}
+
+// The stretch `whole` of `curve` cut into kGrazingParts, the part k.
+Stretch partOf(const Curve& curve, const Stretch& whole, int k)
+{
+    const double dt = (whole.t1 - whole.t0) / kGrazingParts;
+    const bool first = k == 0;
+    const bool last = k + 1 == kGrazingParts;
+    const double t0 = first ? whole.t0 : whole.t0 + k * dt;
+    const double t1 = last ? whole.t1 : whole.t0 + (k + 1) * dt;
+    return {.t0 = t0,
+            .t1 = t1,
+            .p0 = first ? whole.p0 : curve.point(t0),
+            .p1 = last ? whole.p1 : curve.point(t1)};
+}
+
+// Design §5.3, step 3: the crossings of the steps i of a and j of b. A
+// curve that grazes the other may cross it twice within one pair of steps,
+// the two within the sag of each other, where the chords cannot tell them
+// apart and Gauss-Newton may stop at either crossing or at the least
+// distance between them. So when the pair comes within the sag, the shorter
+// of the two steps (both hold the crossings) is cut into kGrazingParts and
+// each part is searched; a crossing counts when the curves part between it
+// and the others of the pair.
+void stepCrossings(const Curve& a, const Steps& as, std::size_t i, const Curve& b, const Steps& bs,
+                   std::size_t j, double sag, double tolerance, std::vector<CurveCrossing>& out)
+{
+    const Stretch sa = stepOf(as, i);
+    const Stretch sb = stepOf(bs, j);
+    double distance = 0.0;
+    const CurveCrossing first = gaussNewton(a, sa, b, sb, tolerance, distance);
+    if (distance > sag + tolerance) {
+        return;
+    }
+    const std::size_t begin = out.size();
+    if (distance <= tolerance) {
+        out.push_back(first);
+    }
+    const bool cutA = (sa.p1 - sa.p0).squaredNorm() <= (sb.p1 - sb.p0).squaredNorm();
+    for (int k = 0; k < kGrazingParts; ++k) {
+        const CurveCrossing c = cutA ? gaussNewton(a, partOf(a, sa, k), b, sb, tolerance, distance)
+                                     : gaussNewton(a, sa, b, partOf(b, sb, k), tolerance, distance);
+        if (distance > tolerance) {
+            continue;
+        }
+        const bool another =
+            std::all_of(out.begin() + static_cast<std::ptrdiff_t>(begin), out.end(),
+                        [&](const CurveCrossing& kept) { return apart(a, b, kept, c, tolerance); });
+        if (another) {
+            out.push_back(c);
+        }
+    }
 }
 
 // Design §5.3, step 5: the stretches of a that lie on b.
@@ -550,12 +629,7 @@ CurveIntersection generalIntersect(const Curve& a, const Curve& b, double tolera
             marked[i] = true;
         }
         for (const std::int32_t j : near) {
-            double distance = 0.0;
-            const CurveCrossing c =
-                gaussNewton(a, as, i, b, bs, static_cast<std::size_t>(j), tolerance, distance);
-            if (distance <= tolerance) {
-                crossings.push_back(c);
-            }
+            stepCrossings(a, as, i, b, bs, static_cast<std::size_t>(j), sag, tolerance, crossings);
         }
     }
     return finish(a, b, std::move(crossings), finder.overlaps(marked), tolerance);
@@ -584,26 +658,26 @@ CurveIntersection generalSelfIntersections(const Curve& curve, double tolerance)
     const std::size_t n = steps.count();
     const BoxTree tree(boxesOf(steps, sag + tolerance));
     std::vector<CurveCrossing> crossings;
+    std::vector<CurveCrossing> found;
     for (const auto& [pi, pj] : tree.pairs(1)) {
         const auto i = static_cast<std::size_t>(pi);
         const auto j = static_cast<std::size_t>(pj);
-        double distance = 0.0;
-        const CurveCrossing c = gaussNewton(curve, steps, i, curve, steps, j, tolerance, distance);
-        if (distance > tolerance) {
-            continue;
-        }
-        if (neighbours(i, j, n, curve.closed())) {
-            // Only a point away from the vertex the steps share.
-            const Vec3& common = j == i + 1 ? steps.points[j] : steps.points[0];
-            if ((c.point - common).norm() <= tolerance) {
+        found.clear();
+        stepCrossings(curve, steps, i, curve, steps, j, sag, tolerance, found);
+        for (const CurveCrossing& c : found) {
+            if (neighbours(i, j, n, curve.closed())) {
+                // Only a point away from the vertex the steps share.
+                const Vec3& common = j == i + 1 ? steps.points[j] : steps.points[0];
+                if ((c.point - common).norm() <= tolerance) {
+                    continue;
+                }
+            }
+            // The same point of the curve twice is no crossing.
+            if (length(curve, c.first, c.second) <= tolerance) {
                 continue;
             }
+            crossings.push_back(ordered(c));
         }
-        // The same point of the curve twice is no crossing.
-        if (length(curve, c.first, c.second) <= tolerance) {
-            continue;
-        }
-        crossings.push_back(ordered(c));
     }
     return finish(curve, curve, std::move(crossings), {}, tolerance);
 }

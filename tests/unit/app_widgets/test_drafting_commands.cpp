@@ -533,7 +533,8 @@ TEST_CASE("a click on an entity goes to TRIM", "[app][drafting][window][modify]"
     d.controller->enterText(QString());
     CHECK(d.viewport->mouseMode() == fem::render::MouseMode::PickEntity);
     emit d.viewport->entityPicked(
-        h, geom::Ray{.origin = geom::Vec3(8, 0, 10), .direction = -geom::Vec3::UnitZ()});
+        static_cast<quint64>(h),
+        geom::Ray{.origin = geom::Vec3(8, 0, 10), .direction = -geom::Vec3::UnitZ()});
     const auto* line = std::get_if<geom::LineEntity>(&d.controller->drawing().find(h)->shape);
     REQUIRE(line != nullptr);
     checkPoint(line->end, 4.0, 0.0);

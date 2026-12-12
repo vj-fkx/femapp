@@ -851,7 +851,7 @@ void Viewport::mouseReleaseEvent(QMouseEvent* event)
             const Vec2 pixel = toVec2(event->position());
             if (const auto id = DrawingPicker{}.pick(*m_impl->drawing, m_impl->camera, pixel,
                                                      kPickTolerancePx)) {
-                emit entityPicked(*id, render::rayAt(m_impl->camera, pixel));
+                emit entityPicked(static_cast<quint64>(*id), render::rayAt(m_impl->camera, pixel));
             }
         }
         event->accept();

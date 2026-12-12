@@ -368,11 +368,18 @@ TEST_CASE("the intersections of a polyline with arcs", "[geom][polyline_bulge]")
     {
         std::mt19937 random(2016);
         std::uniform_real_distribution<double> unit(-1.0, 1.0);
+        // One draw per statement: the order of the arguments of a call is
+        // unspecified, and the compilers differ in it.
+        const auto randomPair = [&] {
+            const double x = 2.0 * unit(random);
+            const double y = 2.0 * unit(random);
+            return std::pair(x, y);
+        };
         const auto randomPolyline = [&] {
             std::vector<std::pair<double, double>> xy;
             std::vector<double> bulges;
             for (int k = 0; k < 4; ++k) {
-                xy.emplace_back(2.0 * unit(random), 2.0 * unit(random));
+                xy.push_back(randomPair());
                 bulges.push_back(k % 2 == 0 ? 1.5 * unit(random) : 0.0);
             }
             bulges.pop_back();
@@ -383,8 +390,9 @@ TEST_CASE("the intersections of a polyline with arcs", "[geom][polyline_bulge]")
         for (int k = 0; k < 300; ++k) {
             const PolylineCurve a = randomPolyline();
             const PolylineCurve b = randomPolyline();
-            const LineCurve line(place.map(2 * unit(random), 2 * unit(random)),
-                                 place.map(2 * unit(random), 2 * unit(random)));
+            const auto [x0, y0] = randomPair();
+            const auto [x1, y1] = randomPair();
+            const LineCurve line(place.map(x0, y0), place.map(x1, y1));
             compare(a, b, tolerance, differ, crossings);
             compare(a, line, tolerance, differ, crossings);
         }

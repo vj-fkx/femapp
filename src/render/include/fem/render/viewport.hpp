@@ -233,8 +233,10 @@ signals:
     void drawingSelectionChanged();
     // REQ-005-07: right button released without dragging.
     void rightClicked(fem::render::Vec2 pixel);
-    // REQ-017-14 to 22: a left click on an entity in PickEntity mode.
-    void entityPicked(fem::geom::EntityId entity, const fem::geom::Ray& ray);
+    // REQ-017-14 to 22: a left click on an entity in PickEntity mode. The
+    // entity is a geom::EntityId as quint64: the moc cannot stream an enum
+    // whose underlying type is unsigned long (Linux).
+    void entityPicked(quint64 entity, const fem::geom::Ray& ray);
     // REQ-017-33: a left click, in Select mode with no command asking for
     // objects, on a grip of an editable selected entity: its point.
     void gripClicked(const fem::geom::Vec3& grip);

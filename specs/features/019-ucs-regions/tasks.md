@@ -627,6 +627,18 @@ Regras:
 ## Fase 8 — Fechamento
 
 - [ ] **T90** Build e testes verdes nos presets das três plataformas (CI)
+  Primeiro CI (run 73, 2026-12-12, com a 016 à 019 juntas): Windows e
+  formato verdes; Linux (gcc, clang, cobertura) parou no build, porque o
+  sinal `Viewport::entityPicked` da 017 levava um `geom::EntityId`, que o
+  moc não serializa no Linux (enum de `unsigned long`) — passou a levar
+  `quint64`, como os IDs da 010 e da 012. O macOS falhou no teste da 016
+  das interseções de polilinhas com arcos: os dois sorteios num mesmo
+  argumento davam pares diferentes no clang, e um deles achou um defeito do
+  caminho geral da 015 (dois pontos de uma curva que roça a outra no mesmo
+  par de passos; design 015 §5.3, passo 3, revisado). O teste sorteia em
+  ordem fixa, e o `test_curve_algorithms` ganhou o caso da reta que roça o
+  círculo. O `bench_curves` em Release: 81 → 86 µs por par de círculos
+  (+6%), com 13 894 pontos em vez de 13 890.
 - [x] **T91** `clang-format` e `clang-tidy` sem pendências; `core`, `geom`,
   `mesher`, `setup` e `io` sem headers do Qt (`check_no_qt_includes`) e
   `geom` sem OCCT nos headers (`check_no_occt_in_public_headers`). Cobre: 31.

@@ -268,7 +268,8 @@ TEST_CASE("the targets follow EXPLODE, JOIN and TRIM, in one undo step with the 
     w.type({"tr", ""});
     REQUIRE(w.viewport->mouseMode() == fem::render::MouseMode::PickEntity);
     emit w.viewport->entityPicked(
-        left, geom::Ray{.origin = Vec3(0, 1.5, 10), .direction = -Vec3::UnitZ()});
+        static_cast<quint64>(left),
+        geom::Ray{.origin = Vec3(0, 1.5, 10), .direction = -Vec3::UnitZ()});
     w.type({""});
     REQUIRE_FALSE(w.drafting->isCommandActive());
     const EntityId top = w.drafting->drawing().entities().back().id;
