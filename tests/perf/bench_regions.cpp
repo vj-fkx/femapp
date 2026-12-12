@@ -12,6 +12,13 @@
 //     of the edges (NFR-019-04: the part of a frame that the CPU redoes when
 //     the drawing changes).
 
+// GCC 13 at -O2 warns that the members of the inactive alternatives of an
+// entity's shape "may be used uninitialized" when the entities of the edit
+// are moved: a false positive of its variant analysis.
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic ignored "-Wmaybe-uninitialized"
+#endif
+
 #include <fem/geom/drawing.hpp>
 #include <fem/geom/region.hpp>
 

@@ -627,9 +627,19 @@ Regras:
 ## Fase 8 — Fechamento
 
 - [ ] **T90** Build e testes verdes nos presets das três plataformas (CI)
-- [ ] **T91** `clang-format` e `clang-tidy` sem pendências; `core`, `geom`,
+- [x] **T91** `clang-format` e `clang-tidy` sem pendências; `core`, `geom`,
   `mesher`, `setup` e `io` sem headers do Qt (`check_no_qt_includes`) e
   `geom` sem OCCT nos headers (`check_no_occt_in_public_headers`). Cobre: 31.
+  Feito em 2026-12-12: os 82 arquivos `.cpp`/`.hpp` mudados na 019 passam
+  pelo `clang-format`; o `clang-tidy` rodou nos 61 `.cpp` mudados, sem
+  avisos; o g++ 13 com `-Werror -O2` compila todos. O `bench_regions` deu
+  um falso positivo de `-Wmaybe-uninitialized` do variant das entidades
+  (o mesmo dos testes do `core`) e ganhou o mesmo `pragma`; o
+  `occt_region.cpp` só passa no MinGW com `_USE_MATH_DEFINES`, porque os
+  headers do OCCT usam `M_PI`, que a glibc do Linux define e o MinGW em
+  modo estrito não (o CI confere). `check_no_qt_includes` e
+  `check_no_occt_in_public_headers` passam no `ctest` (1177 testes, todos
+  verdes, no preset `dev` do Windows).
 - [ ] **T92** Conferir todos os critérios de aceite de `requirements.md`,
   com a cobertura de `geom` ≥ 80% no CI. Cobre: N05.
 - [ ] **T93** Atualizar `specs/roadmap.md` (status) e documentação afetada
