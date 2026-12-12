@@ -260,6 +260,12 @@ add_executable(bench_dimensions perf/bench_dimensions.cpp)
 target_link_libraries(bench_dimensions PRIVATE fem::geom)
 femapp_set_warnings(bench_dimensions)
 
+# Feature 019 (T35, NFR-019-03, 04): REGION, the booleans and the geometry of
+# many regions; run by hand on a Release build.
+add_executable(bench_regions perf/bench_regions.cpp)
+target_link_libraries(bench_regions PRIVATE fem::geom)
+femapp_set_warnings(bench_regions)
+
 # Feature 015 (T16): the curve algorithms on the test circles, for reference;
 # run by hand on a Release build.
 add_executable(bench_curves perf/bench_curves.cpp)

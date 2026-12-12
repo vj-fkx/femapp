@@ -640,17 +640,17 @@ std::optional<ResolvedPoint> PointResolver::resolve(const Drawing& drawing, cons
     // the axes of the plane, from its origin: in the XY of the WCS, the
     // coordinates of the WCS themselves, exactly.
     const PlaneFrame& axes = plane.axes;
-    const auto direction = [&axes](const Vec3& v) {
+    const auto localDirection = [&axes](const Vec3& v) {
         return Vec3(axes.x.dot(v), axes.y.dot(v), axes.z.dot(v));
     };
-    const auto local = [&](const Vec3& w) { return direction(Vec3(w - plane.origin)); };
+    const auto local = [&](const Vec3& w) { return localDirection(Vec3(w - plane.origin)); };
     const auto world = [&](const Vec3& l) {
         return Vec3(plane.origin + l.x() * axes.x + l.y() * axes.y + l.z() * axes.z);
     };
     const std::optional<Vec3> from = last ? std::optional(local(*last)) : std::nullopt;
     const double z = (settings.ortho || settings.polar) && from ? from->z() : 0.0;
     const Vec3 rayOrigin = local(view.rayOrigin);
-    const Vec3 rayDirection = direction(view.rayDirection);
+    const Vec3 rayDirection = localDirection(view.rayDirection);
     if (std::abs(rayDirection.z()) < kTiny) {
         return std::nullopt;
     }

@@ -426,6 +426,44 @@ mensagens saem como IDs e são traduzidos no `app`. O desenho não usa o OCCT
   (`dimension_commands.cpp`) e DIMREASSOCIATE/DIMDISASSOCIATE; TRIM,
   EXTEND, OFFSET, FILLET, JOIN e EXPLODE deixam as cotas de fora.
 
+**Já implementado (feature 019, ADR 0017):**
+
+- **UCS** (`ucs.hpp`): o `Ucs` (origem e eixos X e Y ortonormais, Z = X ×
+  Y) converte entre o UCS e o WCS (`toLocal`, `toWorld`). O `Drawing`
+  guarda o UCS atual, fora do desfazer, e a tabela de UCS com nome, com
+  IDs estáveis e mudanças pelo `DrawingEdit`, como as camadas. O comando
+  UCS (World, Origin, 3 Point, Object, View, X/Y/Z, ZAxis, Previous e
+  Named) e o PLAN (Current, World, Named) ficam em `ucs_commands.cpp`; o
+  histórico do Previous (até 10) fica na `CommandSession`, e o PLAN sai
+  como pedido para o `app`.
+- **Plano de trabalho**: o `WorkPlane` sai de uma regra só, o XY do UCS
+  atual, ou, no World, o plano da vista padrão (018) pela origem. A
+  sessão o calcula da orientação da vista que o `app` passa; o
+  `PointResolver` o usa no cursor, na grade, no ortogonal e no polar, e as
+  entidades planas e as cotas tomam dele a normal e o X. A entrada de
+  coordenadas passa pelo UCS; o prefixo `*` marca o WCS.
+- **Regiões** (`region.hpp`): a `RegionEntity` (normal e laços de
+  arestas, cada aresta uma forma de curva do desenho com um sentido; o
+  contorno anti-horário, os furos horários) entra no `EntityShape` como a
+  cota. `buildRegions` acha os laços fechados e os furos (as pontas por
+  grade de hash, os cruzamentos pelo `BoxTree`, o aninhamento pela área)
+  e conta as entidades deixadas de fora pelo motivo; as origens saem do
+  desenho, menos as que têm atribuição do modelo (o predicado
+  `keepEntity` que o `app` instala) ou com a opção Keep. `areaProperties`
+  dá área, perímetro, centroide, momentos e eixos principais pelo teorema
+  de Green (o MASSPROP); `regionTriangles` triangula por orelhas, com os
+  furos ligados por pontes. Snaps, MOVE e as transformações, o grip do
+  centroide e o EXPLODE valem para as regiões; OFFSET, TRIM, EXTEND,
+  FILLET, CHAMFER e JOIN as deixam de fora (`isAnnotationOrRegion`).
+- **A ponte com o OCCT** (`detail/occt_region.cpp`, fora dos headers):
+  só as booleanas (`regionBoolean`: UNION, SUBTRACT e INTERSECT) usam o
+  OpenCASCADE. As arestas viram `TopoDS_Edge`, os laços fios e a região
+  uma face; `BRepAlgoAPI_Fuse`/`Cut`/`Common` com a tolerância do desenho
+  e o `UnifySameDomain`; as faces do resultado voltam como regiões, com
+  os arcos preservados. O `bench_regions` mede o REGION de 10 mil trechos
+  em 1 mil laços (cerca de 0,1 s) e as booleanas de duas regiões de 1 mil
+  trechos (cerca de 0,3 s).
+
 ## 3b. Geração de malha (`mesher`)
 
 | Gerador | Algoritmo |
@@ -624,6 +662,20 @@ entidade dividida vão para `endDetails`, para o aviso.
   da seleção. O `DrawingPicker` escolhe uma cota pelas linhas e pela caixa
   do texto. `Camera::standardView()` diz a vista padrão em que a câmera
   está (nenhuma depois de uma órbita), o plano das cotas novas.
+- **UCS e regiões** (feature 019): a `Camera` ganha a torção (rotação em
+  torno da direção de vista), zerada pela órbita e pelas vistas padrão;
+  `setPlanView` olha o −Z de um UCS com o +X para a direita e enquadra uma
+  caixa, e `planePoint` leva o raio do cursor a um plano de trabalho. O
+  `DrawingGpu` triangula cada região uma vez por revisão (`fillOf`, à
+  flecha da tela) e desenha o preenchimento num pipeline próprio
+  (`region_fill`: alfa 0,25, sem escrita de profundidade, com
+  `depthBias`), depois das linhas, para que as linhas no plano da região
+  fiquem visíveis; as bordas vão como curvas. O ícone do UCS (X, Y e Z
+  com as letras em traços, 60 px) fica na origem do UCS quando ela cabe
+  na tela, senão no canto inferior direito, com um "W" no World. O
+  `DrawingPicker` escolhe uma região pelas bordas ou pelo interior (o raio
+  do clique no plano dela), e o cruzamento também pelo centro do
+  retângulo dentro dela.
 - Backends: Windows → D3D11 (D3D12 opcional); macOS → Metal; Linux → Vulkan,
   com fallback OpenGL. Sobreposição por variável de ambiente `FEM_RHI_BACKEND`.
 
@@ -815,6 +867,26 @@ entidade dividida vão para `endDetails`, para o aviso.
   - **Propriedades.** Para cotas: tipo, medida, estilo e texto editáveis,
     camada, cor e a associação de cada origem. As atribuições do modelo
     deixam as cotas da seleção de fora.
+- **UCS e regiões (feature 019)**:
+  - **Cursor e PLAN.** O `DraftingController` passa à sessão a
+    orientação da vista e usa `Camera::planePoint` com o plano de trabalho
+    dela; a barra de status mostra o cursor no UCS atual. O pedido de PLAN
+    vira `setPlanView` com a caixa do desenho, e a torção vai no JSON de
+    vista (`"twist"`, 0 quando falta).
+  - **Painel de UCS.** O dock `UcsPanel` (`UcsModel`, como o das camadas):
+    World, os UCS com nome e "Unnamed" quando o atual não é nenhum deles,
+    o atual em negrito; o nome é editável, Set Current passa pelo comando
+    UCS (para o Previous) e Delete se desfaz; as recusas vão à barra de
+    status e ao console.
+  - **Menus.** Tools ▸ UCS (World, Origin, 3 Point, Object, View,
+    Previous, Named UCS...), View ▸ Plan View (Current UCS, World), Draw ▸
+    Region, Modify ▸ Region Booleans (Union, Subtract, Intersect) e Tools
+    ▸ Inquiry ▸ Region/Mass Properties.
+  - **Modelo e propriedades.** As regiões ficam fora das atribuições e da
+    malha, com aviso; o REGION mantém as origens com atribuição
+    (`ModelController::hasAssignment`). As propriedades de uma região
+    mostram área, perímetro, furos e centroide no UCS, com camada e cor
+    editáveis.
 - **`MeshRunner`**: mesma mecânica do `AnalysisJob`, para os geradores de malha.
 - Internacionalização com `tr()` + arquivos `.ts`.
 
@@ -837,6 +909,10 @@ entidade dividida vão para `endDetails`, para o aviso.
   - **Versão 3** (feature 018): as cotas (sem a geometria derivada, refeita
     ao abrir) com as âncoras, os estilos de cota e o atual. A migração da
     versão 2 põe só o "Standard".
+  - **Versão 4** (feature 019): as regiões (a normal e os laços, cada
+    aresta com o sentido e a forma escrita como a entidade), os UCS (o
+    atual e os com nome) e a opção de manter as origens do REGION. A
+    migração da versão 3 põe o World e a lista vazia.
   - **Dois formatos da mesma árvore**, reconhecidos pelo conteúdo
     (`projectFormatOf`), não pela extensão:
     - **binário** (`.femapp`, o padrão): assinatura `89 FEMAPP 1A`,

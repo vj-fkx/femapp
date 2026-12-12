@@ -149,6 +149,11 @@ AutoCAD:
 | `DIMRADIUS` / `DIMDIAMETER` | `DRA` / `DDI` | Cota de raio ou diâmetro de um arco ou círculo |
 | `DIMREASSOCIATE` / `DIMDISASSOCIATE` | `DRE` / `DDA` | Associa de novo as origens de cotas, ou as solta |
 | `DIMSTYLE` | `D` | Mostra o painel de estilos de cota |
+| `UCS` | — | Sistema de coordenadas do usuário: `W` (World), `O` (origem), `3P` (três pontos), `OB` (objeto), `V` (vista), `X`/`Y`/`Z` (gira em torno do eixo), `ZA` (eixo Z), `P` (anterior) e `NA` (com nome: salvar, restaurar, apagar, `?` lista) |
+| `PLAN` | — | Vista de planta do UCS atual (`C`), do World (`W`) ou de um UCS com nome (`NA`) |
+| `REGION` | `REG` | Regiões dos laços fechados escolhidos, com os furos; `K` escolhe se as origens ficam |
+| `UNION` / `SUBTRACT` / `INTERSECT` | `UNI` / `SU` / `IN` | Booleanas de regiões coplanares |
+| `MASSPROP` | — | Área, perímetro, centroide, momentos e eixos principais de regiões |
 | `UNDO` / `REDO` | Ctrl+Z / Ctrl+Y | Desfaz e refaz um comando inteiro |
 | `MESH` | `ME` | Gera a malha de barras do desenho (feature 009) |
 
@@ -180,7 +185,8 @@ conferido.
 
 O passo da grade, a abertura do snap, os modos e o incremento polar ficam em
 Tools ▸ Drafting Settings. No macOS, F10 e F12 podem pedir a tecla Fn. O
-mouse marca pontos no plano Z = 0. Editar ▸ Alvo da seleção escolhe se a
+mouse marca pontos no plano de trabalho: o XY do UCS atual ou, no World, o
+plano da vista padrão (Top, Front, Right...). Editar ▸ Alvo da seleção escolhe se a
 seleção sem comando pega o desenho ou a malha.
 
 O painel Layers (comando `LAYER` ou Draw ▸ Layers) cria, apaga e torna
@@ -206,6 +212,25 @@ das cotas selecionadas ("<>" é a medida). As cotas não entram na malha nem
 nas atribuições, e criá-las ou editá-las não desatualiza a malha nem os
 resultados. Os projetos passam à versão 3 do formato; os da versão 2 abrem
 normalmente.
+
+UCS e regiões (feature 019), por Tools ▸ UCS, View ▸ Plan View, Draw ▸
+Region, Modify ▸ Region Booleans e Tools ▸ Inquiry ▸ Region/Mass
+Properties. O UCS atual muda as coordenadas digitadas (`*x,y,z` é no
+World), as mostradas na barra de status e o plano onde o mouse desenha; o
+ícone do UCS fica na origem dele, ou no canto inferior direito quando ela
+sai da tela. Mudar o UCS não entra no desfazer; `UCS P` volta aos
+anteriores. O painel UCS (Tools ▸ UCS ▸ Named UCS...) lista o World e os
+UCS com nome, torna um atual, muda o nome e apaga (com Ctrl+Z). O `PLAN`
+olha o plano XY do UCS de frente, com o X para a direita. O `REGION`
+transforma laços fechados e planos de linhas, polilinhas e curvas em
+regiões preenchidas, com os laços de dentro como furos, e diz quantos
+objetos ficaram de fora e por quê; as linhas que já têm atribuições do
+modelo ficam no desenho. As regiões aceitam snaps, MOVE, ROTATE, MIRROR,
+SCALE, os grips e o `EXPLODE` (volta às curvas); o painel de propriedades
+mostra área, perímetro, furos e centroide. Elas não entram na malha nem
+nas atribuições. Os projetos passam à versão 4 do formato; os da versão 3
+abrem normalmente. O `bench_regions` mede o REGION e as booleanas:
+`build/release/bin/bench_regions`.
 
 O `MESH` pede o tamanho dos elementos (Enter: um elemento por trecho, o que
 basta para as vigas exatas) e gera a malha do desenho inteiro fora da thread

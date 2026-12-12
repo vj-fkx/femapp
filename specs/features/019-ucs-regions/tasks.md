@@ -582,25 +582,47 @@ Regras:
 
 ## Fase 7 — Medidas, roteiro e documentação
 
-- [ ] **T35** `bench_regions` em Release, o melhor de três: REGION de 10 mil
+- [x] **T35** `bench_regions` em Release, o melhor de três: REGION de 10 mil
   trechos em 1 mil laços; booleana de duas regiões de 1 mil trechos; a
   geometria de 1 mil regiões com 100 mil trechos; os números registrados
   aqui.
 
   Arquivos: `tests/perf/bench_regions.cpp`, `tests/CMakeLists.txt`.
   Cobre: N03, N04.
+  Feito em 2026-12-12, Release no Windows (MSVC), o melhor de três: REGION
+  de 10 mil retas em 1 mil laços (decágonos): 109 ms (1 000 regiões);
+  UNION de dois polígonos de 1 mil lados sobrepostos: 328 ms, SUBTRACT
+  301 ms, INTERSECT 297 ms (uma parte cada); a geometria de 1 mil regiões
+  de 100 lados (100 mil trechos): os triângulos do preenchimento à flecha
+  da tela, 61,3 ms (98 mil), e as curvas das bordas, 6,1 ms. Uma rodada
+  anterior deu 81 ms no REGION e de 322 a 354 ms nas booleanas. Os dois
+  limites do NFR-019-03 (1 s) ficam com folga; os 30 FPS do NFR-019-04 na
+  órbita ficam para o roteiro manual (T36), já que a geometria é montada
+  uma vez por revisão, não por quadro. O build Release mostrou um C4456
+  em `point_resolver.cpp` (o lambda `direction` da T05 escondido por uma
+  variável da 016); o lambda virou `localDirection`.
 - [ ] **T36** [M] Roteiro manual (AC-10): num pórtico 3D, um UCS por três
   pontos numa face inclinada; desenhar e cotar nela; salvar o UCS com nome
   e voltar a ele; o PLAN; regiões com furos, as booleanas, o MASSPROP, o
   EXPLODE; salvar e reabrir; as linhas no plano visíveis sobre o
   preenchimento; os 30 FPS com 1 mil regiões.
   Cobre: 01 a 34, N04.
-- [ ] **T37** A documentação: `architecture.md` (os UCS e o plano de
+
+  Adiado em 2026-12-12, como os roteiros da 009 à 018: fica para a sessão
+  de testes manuais, registrado no roadmap (pendências). A feature segue em
+  `implementando` até ele.
+- [x] **T37** A documentação: `architecture.md` (os UCS e o plano de
   trabalho, as regiões e a ponte com o OCCT, o preenchimento e o ícone, os
   menus e o dock, a versão 4) e o README (os comandos novos, os UCS e as
   regiões).
 
   Arquivos: `specs/architecture.md`, `README.md`.
+  Feito em 2026-12-12: §3a (UCS, plano de trabalho, regiões e a ponte com
+  o OCCT, com os números do `bench_regions`), §4 (torção, preenchimento,
+  ícone e seleção), §5 (cursor e PLAN, o dock, os menus, o modelo e as
+  propriedades) e §6 (versão 4). No README, os comandos UCS, PLAN,
+  REGION, as booleanas e MASSPROP, o parágrafo dos UCS e das regiões, e o
+  plano do mouse, que deixou de ser sempre o Z = 0.
 
 ## Fase 8 — Fechamento
 
