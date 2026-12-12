@@ -204,7 +204,7 @@ TEST_CASE("DIMLINEAR by points: horizontal or vertical by the cursor", "[geom][d
         CHECK(near(run.measure(), 3.0));
         CHECK(run.made().text == "<> mm");
         REQUIRE(run.made().textAngle.has_value());
-        CHECK(near(*run.made().textAngle, kPi / 6.0));
+        CHECK(near(checked(run.made().textAngle), kPi / 6.0));
         CHECK(fem::geom::textOf(run.made(), run.drawing.dimStyles().front()) == "3.00 mm");
     }
 }

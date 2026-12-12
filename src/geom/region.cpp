@@ -740,10 +740,12 @@ RegionBuild buildRegions(const Drawing& drawing, std::span<const EntityId> ids, 
         build.firstSources.push_back(loops[l].firstSource);
     }
     for (const std::size_t l : live) {
-        if (depth[l] % 2 == 0) {
+        // A hole (odd depth) always has a parent.
+        const std::optional<std::size_t> parent = parentOf[l];
+        if (depth[l] % 2 == 0 || !parent) {
             continue;
         }
-        build.regions[regionOf.at(*parentOf[l])].loops.push_back(loops[l].loop);
+        build.regions[regionOf.at(*parent)].loops.push_back(loops[l].loop);
     }
     for (RegionEntity& region : build.regions) {
         orientLoops(region);

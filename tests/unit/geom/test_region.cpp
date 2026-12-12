@@ -214,7 +214,7 @@ TEST_CASE("a region moved, turned and mirrored keeps its loops oriented", "[geom
 
     const auto mirror = fem::geom::Similarity::mirror(Vec3(0, 0, 0), Vec3(1, 1, 0), 1e-9);
     REQUIRE(mirror.has_value());
-    const Entity mirrored = fem::geom::transformed(entity, *mirror, EntityId{4});
+    const Entity mirrored = fem::geom::transformed(entity, checked(mirror), EntityId{4});
     const auto& r = std::get<RegionEntity>(mirrored.shape);
     CHECK(oriented(r));
     CHECK(near(r.normal, Vec3::UnitZ()));
@@ -297,7 +297,7 @@ AreaProperties propertiesOf(std::vector<RegionEntity> regions, const WorkPlane& 
 {
     const auto p = fem::geom::areaProperties(regions, frame, 1e-9);
     REQUIRE(p.has_value());
-    return *p;
+    return checked(p);
 }
 
 bool same(double a, double b)

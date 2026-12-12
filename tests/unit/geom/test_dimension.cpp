@@ -13,6 +13,7 @@
 #include <cmath>
 #include <numbers>
 #include <optional>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -25,6 +26,17 @@ using fem::geom::StandardPlane;
 using fem::geom::Vec3;
 
 namespace {
+
+// The value of an optional a test has just required: clang-tidy's
+// bugprone-unchecked-optional-access does not see through Catch2's REQUIRE.
+template <typename T>
+const T& checked(const std::optional<T>& value)
+{
+    if (!value.has_value()) {
+        throw std::logic_error("the optional is empty");
+    }
+    return *value;
+}
 
 constexpr double kPi = std::numbers::pi;
 constexpr double kTol = 1e-12;
@@ -443,13 +455,13 @@ TEST_CASE("a dimension rotated, scaled and mirrored stays readable", "[geom][dim
     // Mirrored in the plane x = 10: the normal stays +z, the x axis +x.
     const auto mirror = fem::geom::Similarity::mirror(Vec3(10, 0, 0), Vec3(10, 1, 0), 1e-9);
     REQUIRE(mirror.has_value());
-    const auto mirrored = check(*mirror, 40.0);
+    const auto mirrored = check(checked(mirror), 40.0);
     CHECK(near(mirrored.normal, Vec3::UnitZ()));
     CHECK(near(mirrored.xAxis, Vec3::UnitX()));
     CHECK(near(mirrored.origins[1], Vec3(-20, 0, 0)));
     // A rotated linear one keeps measuring along its turned direction.
     auto vertical = linear(Vec3(0, 0, 0), Vec3(5, 30, 0), Vec3(-10, 15, 0), kPi / 2);
     const auto flipped =
-        asDimension(fem::geom::transformed(asEntity(vertical), *mirror, entity.id).shape);
+        asDimension(fem::geom::transformed(asEntity(vertical), checked(mirror), entity.id).shape);
     CHECK_THAT(fem::geom::measureOf(flipped, s), WithinRel(30.0, 1e-9));
 }

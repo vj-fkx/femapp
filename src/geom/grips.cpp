@@ -61,9 +61,9 @@ double sweepOf(double a, double b)
 // The axes of an ellipse: x along the major one, y = normal x x.
 struct EllipseAxes
 {
-    Vec3 normal;
-    Vec3 x;
-    Vec3 y;
+    Vec3 normal = Vec3::Zero();
+    Vec3 x = Vec3::Zero();
+    Vec3 y = Vec3::Zero();
     double a = 0.0;
     double b = 0.0;
 };

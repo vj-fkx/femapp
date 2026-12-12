@@ -134,21 +134,10 @@ quint32 bytes(const std::vector<T>& data)
 
 } // namespace
 
+// The members in the order that leaves the least padding (clang-tidy's
+// optin.performance.Padding).
 struct DrawingGpu::Impl
 {
-    QRhi* rhi = nullptr;
-    std::unique_ptr<QRhiBuffer> uniforms;
-    std::unique_ptr<QRhiShaderResourceBindings> bindings;
-    std::unique_ptr<QRhiBuffer> corners;
-    std::unique_ptr<QRhiGraphicsPipeline> linePipeline;
-    std::unique_ptr<QRhiGraphicsPipeline> pointPipeline;
-    std::unique_ptr<QRhiGraphicsPipeline> previewLinePipeline;
-    std::unique_ptr<QRhiGraphicsPipeline> previewPointPipeline;
-    std::unique_ptr<QRhiGraphicsPipeline> trianglePipeline; // REQ-018-13
-    std::unique_ptr<QRhiGraphicsPipeline> previewTrianglePipeline;
-    std::unique_ptr<QRhiGraphicsPipeline> fillPipeline; // REQ-019-21
-    bool uploaded = false;
-
     struct Buffers
     {
         std::unique_ptr<QRhiBuffer> lines;
@@ -160,17 +149,6 @@ struct DrawingGpu::Impl
         quint32 pointCount = 0;
         quint32 triangleVertices = 0;
     };
-    Buffers entities; // points, lines and straight polylines
-    Buffers curves;   // REQ-016-30: the other curves, by their level of detail
-    Buffers preview;
-    // REQ-019-21: the fill of the regions (in its triangles).
-    Buffers fills;
-    // REQ-019-09: the UCS icon, made again when the view or the UCS moves.
-    Buffers icon;
-    Mat4 iconView = Mat4::Zero();
-    Mat4 iconProjection = Mat4::Zero();
-    std::array<double, 9> iconUcs{};
-    bool iconWorld = false;
 
     // A curve drawn in `curves`: its entity (index in the drawing), box,
     // sag without a level, color and level.
@@ -182,14 +160,42 @@ struct DrawingGpu::Impl
         Rgba color = 0;
         int level = 0;
     };
-    std::vector<DrawnCurve> drawnCurves;
+
+    // REQ-019-09: the view of the UCS icon.
+    Mat4 iconView = Mat4::Zero();
+    Mat4 iconProjection = Mat4::Zero();
+
+    QRhi* rhi = nullptr;
+    std::unique_ptr<QRhiBuffer> uniforms;
+    std::unique_ptr<QRhiShaderResourceBindings> bindings;
+    std::unique_ptr<QRhiBuffer> corners;
+    std::unique_ptr<QRhiGraphicsPipeline> linePipeline;
+    std::unique_ptr<QRhiGraphicsPipeline> pointPipeline;
+    std::unique_ptr<QRhiGraphicsPipeline> previewLinePipeline;
+    std::unique_ptr<QRhiGraphicsPipeline> previewPointPipeline;
+    std::unique_ptr<QRhiGraphicsPipeline> trianglePipeline; // REQ-018-13
+    std::unique_ptr<QRhiGraphicsPipeline> previewTrianglePipeline;
+    std::unique_ptr<QRhiGraphicsPipeline> fillPipeline; // REQ-019-21
 
     const geom::Drawing* drawing = nullptr;
     std::uint64_t revision = 0;
     std::uint64_t selectionVersion = 0;
     std::uint64_t previewVersion = 0;
-    bool hasEntities = false;
+    std::vector<DrawnCurve> drawnCurves;
     Eigen::Vector3d origin = Eigen::Vector3d::Zero();
+
+    Buffers entities; // points, lines and straight polylines
+    Buffers curves;   // REQ-016-30: the other curves, by their level of detail
+    Buffers preview;
+    // REQ-019-21: the fill of the regions (in its triangles).
+    Buffers fills;
+    // REQ-019-09: the UCS icon, made again when the view or the UCS moves.
+    Buffers icon;
+    std::array<double, 9> iconUcs{};
+
+    bool uploaded = false;
+    bool iconWorld = false;
+    bool hasEntities = false;
 
     [[nodiscard]] QRhiGraphicsPipeline* makePipeline(const QShader& vertex, const QShader& fragment,
                                                      const QRhiVertexInputLayout& layout,

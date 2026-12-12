@@ -229,15 +229,16 @@ TEST_CASE("an anchor gives the point it holds now", "[geom][associate]")
     d.apply({.removed = {*d.find(other)},
              .added = {{.id = other,
                         .shape = LineEntity{.start = Vec3(7, -5, 0), .end = Vec3(7, 5, 0)}}}});
-    CHECK(near(*fem::geom::evaluate(d, grip(other, Kind::End, 1), Vec3::Zero()), Vec3(7, 5, 0)));
+    CHECK(near(checked(fem::geom::evaluate(d, grip(other, Kind::End, 1), Vec3::Zero())),
+               Vec3(7, 5, 0)));
     const Anchor crossing{.kind = Anchor::Kind::Intersection, .entity = line, .other = other};
-    CHECK(near(*fem::geom::evaluate(d, crossing, Vec3(5, 0, 0)), Vec3(7, 0, 0)));
+    CHECK(near(checked(fem::geom::evaluate(d, crossing, Vec3(5, 0, 0))), Vec3(7, 0, 0)));
     // The circle scaled: the radial point at the same angle.
     d.apply({.removed = {*d.find(circle)},
              .added = {{.id = circle,
                         .shape = fem::geom::CircleEntity{.center = Vec3(20, 0, 0), .radius = 5}}}});
     const Anchor radial{.kind = Anchor::Kind::Radial, .entity = circle, .angle = kPi / 2};
-    CHECK(near(*fem::geom::evaluate(d, radial, Vec3::Zero()), Vec3(20, 5, 0)));
+    CHECK(near(checked(fem::geom::evaluate(d, radial, Vec3::Zero())), Vec3(20, 5, 0)));
     // Gone: the third vertex of a polyline that lost it; a line deleted; a
     // crossing that no longer exists.
     d.apply({.removed = {*d.find(polyline)},
@@ -325,7 +326,7 @@ TEST_CASE("a moved text goes with the origins", "[geom][associate]")
     run.start(CommandName::Move, {run.held});
     run.point(Vec3(0, 0, 0));
     run.point(Vec3(0, -1, 0));
-    CHECK(near(*run.dim(run.dimension).textAt, Vec3(5, 8, 0)));
+    CHECK(near(checked(run.dim(run.dimension).textAt), Vec3(5, 8, 0)));
 }
 
 TEST_CASE("an erased line lets go of only its origins", "[geom][associate]")
@@ -458,13 +459,16 @@ TEST_CASE("a dimension follows EXPLODE and JOIN", "[geom][associate]")
     const auto& e1 = run.dim(d1);
     REQUIRE(e1.anchors[0].has_value());
     REQUIRE(e1.anchors[1].has_value());
-    CHECK(near(*fem::geom::evaluate(run.drawing, *e1.anchors[0], Vec3::Zero()), Vec3(10, 0, 0)));
-    CHECK(near(*fem::geom::evaluate(run.drawing, *e1.anchors[1], Vec3::Zero()), Vec3(10, 6, 0)));
+    CHECK(near(checked(fem::geom::evaluate(run.drawing, checked(e1.anchors[0]), Vec3::Zero())),
+               Vec3(10, 0, 0)));
+    CHECK(near(checked(fem::geom::evaluate(run.drawing, checked(e1.anchors[1]), Vec3::Zero())),
+               Vec3(10, 6, 0)));
     CHECK(checked(e1.anchors[1]).grip == Kind::End);
     const auto& e2 = run.dim(d2);
     REQUIRE(e2.anchors[1].has_value());
     CHECK(checked(e2.anchors[1]).grip == Kind::Mid);
-    CHECK(near(*fem::geom::evaluate(run.drawing, *e2.anchors[1], Vec3::Zero()), Vec3(10, 3, 0)));
+    CHECK(near(checked(fem::geom::evaluate(run.drawing, checked(e2.anchors[1]), Vec3::Zero())),
+               Vec3(10, 3, 0)));
 
     // Joined back: on the vertices of the one polyline.
     std::vector<EntityId> lines;

@@ -204,7 +204,7 @@ std::optional<geom::EntityId> DrawingPicker::pick(const geom::Drawing& drawing,
         }
         // REQ-018-15: a click in the box of the text of a dimension.
         if (const auto* dimension = std::get_if<geom::DimensionEntity>(&entity.shape)) {
-            std::array<Vec2, 4> quad;
+            std::array<Vec2, 4> quad{};
             double depth = 0.0;
             bool inFront = true;
             for (std::size_t k = 0; k < quad.size(); ++k) {

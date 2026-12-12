@@ -423,7 +423,8 @@ TEST_CASE("the properties of a dimension", "[app][dimension][properties]")
     auto edit = fem::app::entityChoiceEdit(drawing, ids, *style, 1);
     REQUIRE(edit);
     // NOLINTNEXTLINE(cppcoreguidelines-owning-memory): the stack takes it.
-    undo->push(new fem::app::DrawingUndoCommand(w.drafting->editableDrawing(), std::move(*edit),
+    undo->push(new fem::app::DrawingUndoCommand(w.drafting->editableDrawing(),
+                                                std::move(edit).value_or(fem::geom::DrawingEdit{}),
                                                 QStringLiteral("edit"), false));
     CHECK(undo->count() == steps + 1);
     CHECK(dimension().style == model->styleAt(1));

@@ -219,7 +219,7 @@ private:
     [[nodiscard]] std::size_t span(double t) const;
 
     int m_degree = 3;
-    Vec3 m_origin;                              // the first control point
+    Vec3 m_origin = Vec3::Zero();               // the first control point
     std::vector<Eigen::Vector4d> m_homogeneous; // (w (P - origin), w)
     std::vector<double> m_knots;
     Interval m_domain;

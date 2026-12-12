@@ -609,10 +609,10 @@ private:
         Entity b = second;
         b.shape = made->b;
         DrawingEdit edit{.removed = {*first, second}, .added = {a, b}};
-        if (made->bridge) {
+        if (const std::optional<EntityShape>& bridge = made->bridge) {
             const EntityId id = drawing.nextId();
             edit.added.push_back(
-                {.id = id, .shape = *made->bridge, .layer = first->layer, .color = first->color});
+                {.id = id, .shape = *bridge, .layer = first->layer, .color = first->color});
             edit.derived.push_back(
                 {.kind = Derivation::Kind::Bridge, .entity = id, .from = {first->id, second.id}});
         }

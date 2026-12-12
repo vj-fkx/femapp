@@ -938,7 +938,11 @@ protected:
             break;
         }
         const double tol = context.drawing().tolerance();
-        const auto plain = rectangle(*m_first, next.point, tol);
+        const std::optional<Vec3> first = m_first; // set with Step::Other
+        if (!first) {
+            return Outcome::Continue;
+        }
+        const auto plain = rectangle(*first, next.point, tol);
         if (!plain) {
             context.message(messageFor(plain.error()));
             return Outcome::Continue;
@@ -956,10 +960,11 @@ protected:
 
     [[nodiscard]] std::optional<EntityShape> ghost(const Next& next, double tol) const override
     {
-        if (m_step != Step::Other) {
+        const std::optional<Vec3> first = m_first;
+        if (m_step != Step::Other || !first) {
             return std::nullopt;
         }
-        const auto plain = rectangle(*m_first, next.point, tol);
+        const auto plain = rectangle(*first, next.point, tol);
         if (!plain) {
             return std::nullopt;
         }

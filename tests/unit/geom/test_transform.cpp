@@ -13,6 +13,8 @@
 #include <cstddef>
 #include <memory>
 #include <numbers>
+#include <optional>
+#include <stdexcept>
 #include <string>
 #include <utility>
 #include <variant>
@@ -23,6 +25,17 @@
 // image is the image of the curve, also far from the origin.
 
 namespace {
+
+// The value of an optional a test has just required: clang-tidy's
+// bugprone-unchecked-optional-access does not see through Catch2's REQUIRE.
+template <typename T>
+const T& checked(const std::optional<T>& value)
+{
+    if (!value.has_value()) {
+        throw std::logic_error("the optional is empty");
+    }
+    return *value;
+}
 
 using fem::geom::ArcEntity;
 using fem::geom::CircleEntity;
@@ -208,7 +221,8 @@ TEST_CASE("a mirror swaps the ends of an arc and negates the bulges", "[geom][tr
                                         .normal = Vec3::UnitZ(),
                                         .startAngle = 0.25,
                                         .endAngle = 1.0}};
-    const auto image = std::get<ArcEntity>(fem::geom::transformed(arc, *s, EntityId{1}).shape);
+    const auto image =
+        std::get<ArcEntity>(fem::geom::transformed(arc, checked(s), EntityId{1}).shape);
     CHECK(std::abs(image.startAngle - (2.0 * kPi - 1.0)) <= 1e-12);
     CHECK(std::abs(image.endAngle - (2.0 * kPi - 0.25)) <= 1e-12);
 
@@ -216,7 +230,8 @@ TEST_CASE("a mirror swaps the ends of an arc and negates the bulges", "[geom][tr
         .id = EntityId{2},
         .shape = PolylineEntity{.vertices = {Vec3::Zero(), Vec3::UnitX()}, .bulges = {0.5}}};
     const auto bulges =
-        std::get<PolylineEntity>(fem::geom::transformed(polyline, *s, EntityId{2}).shape).bulges;
+        std::get<PolylineEntity>(fem::geom::transformed(polyline, checked(s), EntityId{2}).shape)
+            .bulges;
     CHECK(bulges == std::vector<double>{-0.5});
 
     const Entity ellipse{.id = EntityId{3},
@@ -225,7 +240,7 @@ TEST_CASE("a mirror swaps the ends of an arc and negates the bulges", "[geom][tr
                                                 .ratio = 0.5,
                                                 .normal = Vec3::UnitZ()}};
     const auto full =
-        std::get<EllipseEntity>(fem::geom::transformed(ellipse, *s, EntityId{3}).shape);
+        std::get<EllipseEntity>(fem::geom::transformed(ellipse, checked(s), EntityId{3}).shape);
     CHECK(full.startParameter == 0.0);
     CHECK(std::abs(full.endParameter - 2.0 * kPi) <= 1e-15);
 }

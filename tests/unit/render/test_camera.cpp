@@ -10,7 +10,9 @@
 #include <cmath>
 #include <limits>
 #include <numbers>
+#include <optional>
 #include <random>
+#include <stdexcept>
 
 using Catch::Matchers::WithinAbs;
 using Catch::Matchers::WithinRel;
@@ -23,6 +25,17 @@ using fem::render::Vec2;
 using fem::render::Vec3;
 
 namespace {
+
+// The value of an optional a test has just required: clang-tidy's
+// bugprone-unchecked-optional-access does not see through Catch2's REQUIRE.
+template <typename T>
+const T& checked(const std::optional<T>& value)
+{
+    if (!value.has_value()) {
+        throw std::logic_error("the optional is empty");
+    }
+    return *value;
+}
 
 constexpr double kTight = 1e-12;
 constexpr double kPixelTolerance = 1e-6;
@@ -686,7 +699,7 @@ TEST_CASE("the point under the cursor on any plane", "[render][camera][ucs]")
     const auto same = camera.planePoint(pixel, Vec3::Zero(), Vec3::UnitZ());
     REQUIRE(onZ.has_value());
     REQUIRE(same.has_value());
-    CHECK(*onZ == *same);
+    CHECK(checked(onZ) == checked(same));
     // A plane seen edge on gives nothing.
     camera.setStandardView(StandardView::Front);
     CHECK_FALSE(camera.planePoint(Vec2(kWidth / 2.0, kHeight / 2.0), Vec3::Zero(), camera.right())

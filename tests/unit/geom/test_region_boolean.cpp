@@ -172,7 +172,7 @@ TEST_CASE("a region through OpenCASCADE and back", "[geom][region][occt]")
     const auto back = fem::geom::detail::throughOcct(region, kTol);
     REQUIRE(back.has_value());
     REQUIRE(checked(back).loops.size() == 3);
-    CHECK(same(areaOf(*back), area));
+    CHECK(same(areaOf(checked(back)), area));
     CHECK(checked(back).normal == Vec3::UnitZ());
     // The same kinds of edges and the same ends, loop by loop (a loop may
     // start at another edge).

@@ -24,6 +24,15 @@ void checkPiece(const Interval& domain, double a, double b)
     }
 }
 
+// The arc of a piece that has one (the callers check `straight` first).
+const ArcCurve& arcIn(const std::optional<ArcCurve>& arc)
+{
+    if (!arc.has_value()) {
+        throw std::logic_error("PolylineCurve: the piece has no arc");
+    }
+    return *arc;
+}
+
 } // namespace
 
 std::vector<double> Curve::breaks() const
@@ -143,7 +152,7 @@ void PolylineCurve::makeArcs()
 
 double PolylineCurve::angleAt(std::size_t k, double t) const
 {
-    const ArcCurve& arc = *m_arcs[k];
+    const ArcCurve& arc = arcIn(m_arcs[k]);
     return t >= 1.0 ? arc.domain().t1 : arc.start() + t * arc.sweep();
 }
 
@@ -157,7 +166,7 @@ const ArcCurve& PolylineCurve::arcAt(std::size_t k) const
     if (straight(k)) {
         throw std::invalid_argument("PolylineCurve::arcAt: the piece is straight");
     }
-    return *m_arcs[k];
+    return arcIn(m_arcs[k]);
 }
 
 PolylineCurve::Local PolylineCurve::locate(double t) const
@@ -204,7 +213,7 @@ CurveDerivatives PolylineCurve::derivatives(double t) const
     if (straight(local.piece)) {
         return {.point = a + local.t * (b - a), .first = (b - a) / span, .second = Vec3::Zero()};
     }
-    const ArcCurve& arc = *m_arcs[local.piece];
+    const ArcCurve& arc = arcIn(m_arcs[local.piece]);
     const CurveDerivatives d = arc.derivatives(angleAt(local.piece, local.t));
     // d(angle)/dt, constant over the piece.
     const double rate = arc.sweep() / span;

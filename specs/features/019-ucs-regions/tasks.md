@@ -639,6 +639,13 @@ Regras:
   ordem fixa, e o `test_curve_algorithms` ganhou o caso da reta que roça o
   círculo. O `bench_curves` em Release: 81 → 86 µs por par de círculos
   (+6%), com 13 894 pontos em vez de 13 890.
+  Segundo CI (run 74): os builds e os testes das três plataformas e a
+  cobertura verdes; só o `clang-tidy` 19 do Linux falhou, com 40 achados
+  da 016 à 019 que o `clang-tidy` local não vê: acessos a `optional` que
+  só o `REQUIRE` ou um invariante garantem (nos testes, o `checked` que
+  outros testes já usam; no código, o valor conferido num local), campos
+  sem valor inicial, o preenchimento da `DrawingGpu::Impl` (os membros
+  reordenados) e um laço do `bench_drafting`.
 - [x] **T91** `clang-format` e `clang-tidy` sem pendências; `core`, `geom`,
   `mesher`, `setup` e `io` sem headers do Qt (`check_no_qt_includes`) e
   `geom` sem OCCT nos headers (`check_no_occt_in_public_headers`). Cobre: 31.

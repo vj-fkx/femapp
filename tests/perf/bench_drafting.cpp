@@ -26,6 +26,7 @@
 #include <cstdlib>
 #include <exception>
 #include <optional>
+#include <ranges>
 #include <span>
 #include <string>
 #include <string_view>
@@ -176,8 +177,8 @@ void array()
     std::vector<fem::geom::DrawingEdit> edits = commands.takeFinishedEdits();
     const std::size_t count = drawing.entities().size();
     auto undo = Clock::now();
-    for (auto it = edits.rbegin(); it != edits.rend(); ++it) {
-        drawing.revert(*it);
+    for (const fem::geom::DrawingEdit& edit : std::views::reverse(edits)) {
+        drawing.revert(edit);
     }
     const double undone = millisSince(undo);
     undo = Clock::now();

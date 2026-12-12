@@ -6,6 +6,7 @@
 #include <cctype>
 #include <cmath>
 #include <optional>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <variant>
@@ -21,6 +22,17 @@ using fem::geom::RelativePoint;
 using fem::geom::Vec3;
 
 namespace {
+
+// The value of an optional a test has just required: clang-tidy's
+// bugprone-unchecked-optional-access does not see through Catch2's REQUIRE.
+template <typename T>
+const T& checked(const std::optional<T>& value)
+{
+    if (!value.has_value()) {
+        throw std::logic_error("the optional is empty");
+    }
+    return *value;
+}
 
 constexpr double kTolerance = 1e-12;
 
@@ -228,7 +240,7 @@ TEST_CASE("a point with # is absolute", "[geom][input]")
     CHECK_FALSE(std::get<PolarPoint>(polar).relative);
     const auto point = fem::geom::resolvePoint(polar, last, Vec3::UnitX());
     REQUIRE(point.has_value());
-    CHECK(near(*point, Vec3(0.0, 2.0, 0.0)));
+    CHECK(near(checked(point), Vec3(0.0, 2.0, 0.0)));
 
     // Only points take it.
     for (const std::string_view bad : {"#", "#5", "#line", "#@1,2", "@#1,2", "##1,2", "#1,"}) {

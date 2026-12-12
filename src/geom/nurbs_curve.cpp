@@ -164,7 +164,7 @@ Vec3 NurbsCurve::point(double t) const
     // De Boor on the homogeneous points (Piegl and Tiller, A5.1 in effect).
     const auto p = static_cast<std::size_t>(m_degree);
     const std::size_t k = span(tc);
-    std::array<Vec4, kMaxDegree + 1> d;
+    std::array<Vec4, kMaxDegree + 1> d{};
     for (std::size_t j = 0; j <= p; ++j) {
         d[j] = m_homogeneous[j + k - p];
     }
@@ -295,7 +295,7 @@ SplineEntity insertKnot(const SplineEntity& spline, double u, int times)
     for (std::size_t i = k - s; i < n; ++i) {
         qw[i + r] = pw[i];
     }
-    std::array<Vec4, kMaxDegree + 1> rw;
+    std::array<Vec4, kMaxDegree + 1> rw{};
     for (std::size_t i = 0; i <= p - s; ++i) {
         rw[i] = pw[k - p + i];
     }

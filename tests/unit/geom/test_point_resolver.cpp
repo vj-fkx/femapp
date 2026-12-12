@@ -12,6 +12,7 @@
 #include <cmath>
 #include <numbers>
 #include <optional>
+#include <stdexcept>
 #include <tuple>
 #include <utility>
 #include <vector>
@@ -33,6 +34,17 @@ using fem::geom::SnapMode;
 using fem::geom::Vec3;
 
 namespace {
+
+// The value of an optional a test has just required: clang-tidy's
+// bugprone-unchecked-optional-access does not see through Catch2's REQUIRE.
+template <typename T>
+const T& checked(const std::optional<T>& value)
+{
+    if (!value.has_value()) {
+        throw std::logic_error("the optional is empty");
+    }
+    return *value;
+}
 
 constexpr double kWidth = 800.0;
 constexpr double kHeight = 600.0;
@@ -912,7 +924,7 @@ TEST_CASE("polar tracking comes after the object snap and ignores the grid", "[g
     const Vec3 along = caught.point - last;
     const auto typed = fem::geom::resolvePoint(fem::geom::Distance{.value = 5.0}, last, along);
     REQUIRE(typed.has_value());
-    CHECK(near(*typed, Vec3(5, 0, 0)));
+    CHECK(near(checked(typed), Vec3(5, 0, 0)));
 }
 
 // Feature 019, T05 (design §5.2; REQ-019-07): the cursor, the grid, ortho
@@ -1066,7 +1078,7 @@ TEST_CASE("the edges of a region snap as curves, under its id", "[geom][snap][re
     CHECK(onRegion(end));
     // REQ-019-24: a dimension made by this snap holds no anchor.
     REQUIRE(end.source.has_value());
-    CHECK_FALSE(fem::geom::anchorAt(drawing, *end.source, end.point).has_value());
+    CHECK_FALSE(fem::geom::anchorAt(drawing, checked(end.source), end.point).has_value());
 
     const auto mid = resolved(drawing, topView(3.05, 0.05));
     CHECK(mid.snap == SnapMode::Midpoint);
