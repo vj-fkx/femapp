@@ -1,9 +1,12 @@
+#include <fem/geom/curve.hpp>
+#include <fem/geom/region.hpp>
 #include <fem/geom/ucs.hpp>
 
 #include <Eigen/Geometry>
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <memory>
 #include <numbers>
 #include <optional>
 #include <span>
@@ -257,6 +260,19 @@ std::optional<Ucs> ucsFromObject(const Ucs& current, const Entity& entity, doubl
             return std::nullopt;
         }
         return ucsOf(dimension->origins.front(), dimension->normal, dimension->xAxis, tol);
+    }
+    if (const auto* region = std::get_if<RegionEntity>(&entity.shape)) {
+        // REQ-019-02: the normal; the origin at the start of the first edge,
+        // X along it.
+        if (region->loops.empty() || region->loops.front().empty()) {
+            return std::nullopt;
+        }
+        const RegionEdge& first = region->loops.front().front();
+        const std::unique_ptr<Curve> curve = curveOf(Entity{.id = {}, .shape = edgeShape(first)});
+        const Interval d = curve->domain();
+        const double t = first.reversed ? d.t1 : d.t0;
+        const Vec3 along = curve->derivatives(t).first;
+        return ucsOf(curve->point(t), region->normal, first.reversed ? Vec3(-along) : along, tol);
     }
     return std::nullopt; // a point
 }

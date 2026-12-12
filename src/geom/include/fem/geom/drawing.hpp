@@ -199,8 +199,33 @@ struct DimensionEntity
     friend bool operator==(const DimensionEntity&, const DimensionEntity&) = default;
 };
 
+// REQ-019-12 (ADR 0017): a piece of the boundary of a region.
+using EdgeShape = std::variant<LineEntity, ArcEntity, CircleEntity, EllipseEntity, SplineEntity>;
+
+struct RegionEdge
+{
+    EdgeShape shape;
+    bool reversed = false; // walked from the end to the start of the curve
+
+    friend bool operator==(const RegionEdge&, const RegionEdge&) = default;
+};
+
+// Closed: each edge ends where the next starts.
+using RegionLoop = std::vector<RegionEdge>;
+
+// REQ-019-12: a planar face bounded by loops, as the DXF REGION.
+struct RegionEntity
+{
+    Vec3 normal = Vec3::UnitZ();
+    // loops[0]: the outer one, counterclockwise about the normal; the rest
+    // holes, clockwise (design 019 §5.4).
+    std::vector<RegionLoop> loops{}; // NOLINT(readability-redundant-member-init)
+
+    friend bool operator==(const RegionEntity&, const RegionEntity&) = default;
+};
+
 using EntityShape = std::variant<PointEntity, LineEntity, PolylineEntity, CircleEntity, ArcEntity,
-                                 EllipseEntity, SplineEntity, DimensionEntity>;
+                                 EllipseEntity, SplineEntity, DimensionEntity, RegionEntity>;
 
 // Every point of a dimension (origins, line, text, graphics) through `map`;
 // the plane is left to the caller.
@@ -333,6 +358,12 @@ struct Entity
 [[nodiscard]] inline bool isDimension(const Entity& entity) noexcept
 {
     return std::holds_alternative<DimensionEntity>(entity.shape);
+}
+
+// REQ-019-12: a region, which the mesh and the model leave out.
+[[nodiscard]] inline bool isRegion(const Entity& entity) noexcept
+{
+    return std::holds_alternative<RegionEntity>(entity.shape);
 }
 
 // A straight piece of an entity.

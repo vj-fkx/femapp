@@ -1525,3 +1525,32 @@ TEST_CASE("the dimensions are not meshed", "[mesher][line][dimension]")
     REQUIRE_FALSE(named.has_value());
     CHECK(named.error().kind == LineMeshError::Kind::NoLines);
 }
+
+// Feature 019, T12 (REQ-019-28): a region is not meshed, also when it is
+// named among the entities to mesh, and its edges split nothing.
+TEST_CASE("the regions are not meshed", "[mesher][line][region]")
+{
+    Frame f;
+    drawFrame(f);
+    fem::geom::RegionEntity region;
+    // Across the columns, where a line would split them.
+    region.loops.push_back(
+        {{.shape = fem::geom::LineEntity{.start = Vec3(-1, 1.5, 0), .end = Vec3(9, 1.5, 0)}},
+         {.shape = fem::geom::LineEntity{.start = Vec3(9, 1.5, 0), .end = Vec3(9, 2.5, 0)}},
+         {.shape = fem::geom::LineEntity{.start = Vec3(9, 2.5, 0), .end = Vec3(-1, 2.5, 0)}},
+         {.shape = fem::geom::LineEntity{.start = Vec3(-1, 2.5, 0), .end = Vec3(-1, 1.5, 0)}}});
+    const EntityId id = f.drawing.nextId();
+    fem::geom::DrawingEdit edit;
+    edit.added.push_back({.id = id, .shape = region});
+    f.drawing.apply(edit);
+    const auto result = meshLines(f.drawing);
+    REQUIRE(result.has_value());
+    CHECK(result->mesh.nodeCount() == 9);
+    CHECK(result->mesh.elementCount() == 10);
+    CHECK(result->report.splits.empty());
+    fem::mesher::LineMeshOptions only;
+    only.entities = {id};
+    const auto named = meshLines(f.drawing, only);
+    REQUIRE_FALSE(named.has_value());
+    CHECK(named.error().kind == LineMeshError::Kind::NoLines);
+}

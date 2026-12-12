@@ -202,7 +202,7 @@ Regras:
 
 ## Fase 3 — As regiões em `geom`
 
-- [ ] **T12** A entidade região no `EntityShape` (design §4.2, ADR 0017):
+- [x] **T12** A entidade região no `EntityShape` (design §4.2, ADR 0017):
   - `EdgeShape`, `RegionEdge`, `RegionLoop`, `RegionEntity`, `isRegion`;
   - o caso da região em cada `std::visit`: `segmentsOf` e `bounds` pelas
     arestas, `translated` e `transformed` aresta a aresta (o espelho
@@ -220,7 +220,18 @@ Regras:
   `ucs.cpp`, `src/mesher/line_mesher.cpp`, `src/geom/CMakeLists.txt`,
   `tests/unit/geom/test_region.cpp`.
   Cobre: 12, 25, 28.
-- [ ] **T13** A área e as propriedades (design §5.5):
+  Feito em 2026-12-11: `RegionEntity`, `RegionEdge` e `EdgeShape` em
+  `drawing.hpp`; `region.hpp` com `edgeShape`/`asEdgeShape`, `edgeStart`/
+  `edgeEnd`, `regionCurves`, `explodedRegion`, `loopPoints`, `reverseLoop` e
+  `orientLoops`. O `curveOf` da região é nulo (como o da cota), por isso o
+  `EdgeSet`, o `offsetOf` (Vanishes), os cortes e as medidas já a deixavam
+  de fora; o `segmentsOf`, a caixa e os vértices vão pelas arestas. No
+  espelho, a aresta cuja curva passou a correr ao contrário troca o
+  `reversed`, e os laços são orientados de novo. O `writeShape` lança
+  `std::logic_error` até a T25, e o painel de propriedades só mostra o tipo
+  até a T32. O teste da malha ficou em `test_line_mesher.cpp` (o
+  `test_geom` não liga o mesher); os outros em `test_region.cpp`.
+- [x] **T13** A área e as propriedades (design §5.5):
   - o integrando da quadratura da `measure.cpp` vira um parâmetro;
   - a área com sinal de um laço; `areaProperties` (área, perímetro, caixa,
     centroide, momentos, produto, raios de giração, principais) e
@@ -232,7 +243,12 @@ Regras:
   Arquivos: `region.hpp`, `region.cpp`, `measure.cpp`,
   `tests/unit/geom/test_region.cpp`.
   Cobre: 19, 20, N02.
-- [ ] **T14** `buildRegions`, parte 1 (design §5.4, passos 1 a 3 e 7): as
+  Feito em 2026-12-11: a quadratura saiu para `detail/quadrature.hpp`
+  (`integrateCurve<N>`, que agora divide cada trecho ao meio até a mudança
+  ficar abaixo de 1e-13, como o design pedia); o AREA da 018 usa a mesma.
+  A caixa no sistema pelo extremo de cada aresta (amostras e seção áurea).
+  `signedLoopArea` é a área com sinal; `orientLoops` passou a usá-la.
+- [x] **T14** `buildRegions`, parte 1 (design §5.4, passos 1 a 3 e 7): as
   candidatas; as curvas fechadas (a polilinha em retas e arcos pelos
   bulges); as cadeias pela grade de hash, com `open` e `branched`; a
   orientação dos laços e a normal da região.
@@ -242,7 +258,12 @@ Regras:
   cadeia aberta e ramificada com as contagens.
   Arquivos: `region.cpp`, `tests/unit/geom/test_region.cpp`.
   Cobre: 13, 14.
-- [ ] **T15** `buildRegions`, parte 2 (design §5.4, passos 4 a 6): a
+  Feito em 2026-12-11: o `buildRegions` ganhou o parâmetro `facing` (o
+  normal do plano de trabalho, +Z por padrão), que o passo 7 precisa e a
+  assinatura do design não trazia. As pontas soldadas são as das linhas e
+  das splines presas; arcos e elipses ficam como estão (já a menos da
+  tolerância). A área da polilinha com bulges bate com o AREA da 018.
+- [x] **T15** `buildRegions`, parte 2 (design §5.4, passos 4 a 6): a
   planaridade por Newell, as autointerseções e os cruzamentos entre laços
   pelo `BoxTree`, e o aninhamento (furos e ilhas).
 
@@ -251,7 +272,9 @@ Regras:
   cruzam, com as contagens; laços em planos diferentes não se aninham.
   Arquivos: `region.cpp`, `tests/unit/geom/test_region.cpp`.
   Cobre: 13, 14.
-- [ ] **T16** [P] `regionTriangles` (design §5.6): os laços pela flecha,
+  Feito em 2026-12-11: o ponto no polígono usa cordas a 1e-6 do tamanho do
+  laço maior; um laço de normal nula (Newell) conta como não plano.
+- [x] **T16** [P] `regionTriangles` (design §5.6): os laços pela flecha,
   as pontes dos furos e o corte de orelhas no plano.
 
   Testes: a soma das áreas dos triângulos bate com a área da região
@@ -260,7 +283,13 @@ Regras:
   triângulos é a da região.
   Arquivos: `region.cpp`, `tests/unit/geom/test_region.cpp`.
   Cobre: 21.
-- [ ] **T17** A ponte com o OCCT (design §5.8, passos 2 e 4):
+  Feito em 2026-12-11: duas correções do corte de orelhas: o vértice na
+  reta dos vizinhos (uma ponte que segue um lado do furo) sai sem
+  triângulo, e a ponte que cai num vértice já dobrado por outra ponte
+  entra pela cópia cujo ângulo interno contém a direção ao furo. Uma volta
+  sem orelha (arredondamento) corta o vértice mais convexo. Nos testes, a
+  perda de área das cordas é limitada por flecha × perímetro.
+- [x] **T17** A ponte com o OCCT (design §5.8, passos 2 e 4):
   - `TKGeomAlgo`, `TKBO`, `TKBool` e `TKShHealing` no `geom`, com a
     verificação de link dinâmico;
   - `detail/occt_region.hpp/.cpp`: aresta, laço e região para
@@ -273,7 +302,12 @@ Regras:
   `src/geom/detail/occt_region.cpp`, `src/geom/CMakeLists.txt`,
   `tests/unit/geom/test_region_boolean.cpp`.
   Cobre: 18, 31.
-- [ ] **T18** `regionBoolean` (design §5.8, passos 1, 3 e 5): a
+  Feito em 2026-12-11: `detail/occt_region.hpp` não tem tipo do OCCT (o
+  teste o inclui); a face fica em `occt_region.cpp`, que expõe
+  `throughOcct` (ida e volta) e `occtBoolean`. OCCT 8.0.1: `occ::handle` e
+  `NCollection_Array1`. A verificação de biblioteca compartilhada do
+  `CMakeLists.txt` cobre os quatro toolkits novos.
+- [x] **T18** `regionBoolean` (design §5.8, passos 1, 3 e 5): a
   coplanaridade, `Fuse`/`Cut`/`Common` com o `SetFuzzyValue`, o
   `UnifySameDomain`, o resultado em partes, o vazio e o `Failed`.
 
@@ -284,6 +318,9 @@ Regras:
   Arquivos: `region.hpp`, `region.cpp`, `detail/occt_region.cpp`,
   `tests/unit/geom/test_region_boolean.cpp`.
   Cobre: 16, 17, 18, N02.
+  Feito em 2026-12-11: as regiões viradas para o outro lado são viradas
+  para a normal da primeira antes do OCCT; o resultado sai com essa
+  normal. A UNION de uma região só a devolve como está.
 
 ## Fase 4 — Os comandos das regiões e o formato
 

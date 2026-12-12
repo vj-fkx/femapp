@@ -822,6 +822,8 @@ QString typeText(const geom::EntityShape& shape)
                 return FieldText::tr("Ellipse");
             } else if constexpr (std::is_same_v<S, geom::DimensionEntity>) {
                 return FieldText::tr("Dimension");
+            } else if constexpr (std::is_same_v<S, geom::RegionEntity>) {
+                return FieldText::tr("Region");
             } else {
                 return FieldText::tr("Spline");
             }
@@ -900,6 +902,9 @@ std::vector<EntityDatum> dataOf(const geom::Drawing& drawing, const geom::Entity
                     add(FieldText::tr("Origin %1 associated").arg(k + 1),
                         yesNo(s.anchors[k].has_value()));
                 }
+            } else if constexpr (std::is_same_v<S, geom::RegionEntity>) {
+                // REQ-019-27: the area, the perimeter, the holes and the
+                // centroid come with T32.
             } else {
                 add(FieldText::tr("Degree"), QString::number(s.degree));
                 add(FieldText::tr("Control points"), QString::number(s.controlPoints.size()));
@@ -908,7 +913,8 @@ std::vector<EntityDatum> dataOf(const geom::Drawing& drawing, const geom::Entity
             }
         },
         entity.shape);
-    if (!std::holds_alternative<geom::PointEntity>(entity.shape) && !geom::isDimension(entity)) {
+    if (!std::holds_alternative<geom::PointEntity>(entity.shape) && !geom::isDimension(entity) &&
+        !geom::isRegion(entity)) {
         data.push_back(lengthOf(entity));
     }
     return data;

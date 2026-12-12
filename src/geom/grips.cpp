@@ -249,6 +249,8 @@ std::vector<Grip> gripsOf(const Entity& entity)
                 out.push_back(Grip{.kind = Kind::DimensionText,
                                    .point = shape.textAt.value_or((box[0] + box[2]) / 2.0)});
                 return out;
+            } else if constexpr (std::is_same_v<Shape, RegionEntity>) {
+                return {}; // REQ-019-26: its centroid grip comes later (phase 4)
             } else {
                 static_assert(std::is_same_v<Shape, SplineEntity>);
                 std::vector<Grip> out;
@@ -273,6 +275,8 @@ Constructed<EntityShape> stretchGrip(const Entity& entity, const Grip& grip, con
                                      double tol)
 {
     return std::visit(
+        // A copy to change (a region has none, and is only refused).
+        // NOLINTNEXTLINE(performance-unnecessary-value-param)
         [&](auto shape) -> Constructed<EntityShape> {
             using Shape = std::decay_t<decltype(shape)>;
             if constexpr (std::is_same_v<Shape, DimensionEntity>) {
@@ -289,6 +293,8 @@ Constructed<EntityShape> stretchGrip(const Entity& entity, const Grip& grip, con
                     noSuchGrip();
                 }
                 return shape;
+            } else if constexpr (std::is_same_v<Shape, RegionEntity>) {
+                noSuchGrip();
             } else if constexpr (std::is_same_v<Shape, PointEntity>) {
                 if (grip.kind != Kind::Point) {
                     noSuchGrip();

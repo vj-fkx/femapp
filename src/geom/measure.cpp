@@ -1,3 +1,5 @@
+#include "detail/quadrature.hpp"
+
 #include <fem/geom/curve.hpp>
 #include <fem/geom/curve_algorithms.hpp>
 #include <fem/geom/measure.hpp>
@@ -65,65 +67,15 @@ double circularSegment(double radius, double sweep)
     return radius * radius * (sweep - std::sin(sweep)) / 2.0;
 }
 
-// The Gauss-Legendre rule of 16 points on [-1, 1], by Newton on P16.
-struct Gauss16
-{
-    std::array<double, 16> x{};
-    std::array<double, 16> w{};
-
-    Gauss16()
-    {
-        constexpr int kPoints = 16;
-        for (int i = 0; i < kPoints; ++i) {
-            double z = std::cos(std::numbers::pi * (i + 0.75) / (kPoints + 0.5));
-            double dp = 0.0;
-            for (int iteration = 0; iteration < 100; ++iteration) {
-                double p0 = 1.0;
-                double p1 = z;
-                for (int k = 2; k <= kPoints; ++k) {
-                    const double p2 = ((2.0 * k - 1.0) * z * p1 - (k - 1.0) * p0) / k;
-                    p0 = p1;
-                    p1 = p2;
-                }
-                dp = kPoints * (z * p1 - p0) / (z * z - 1.0);
-                const double step = p1 / dp;
-                z -= step;
-                if (std::abs(step) < 1e-16) {
-                    break;
-                }
-            }
-            x[static_cast<std::size_t>(i)] = z;
-            w[static_cast<std::size_t>(i)] = 2.0 / ((1.0 - z * z) * dp * dp);
-        }
-    }
-};
-
-const Gauss16& gauss16()
-{
-    static const Gauss16 rule;
-    return rule;
-}
-
 // Green's formula on a curve, closed by the chord: half the integral of
-// ((C - C(t0)) x C') . n over the domain, by 16 Gauss points per piece
-// between breaks.
+// ((C - C(t0)) x C') . n over the domain (detail::integrateCurve).
 double greenArea(const Curve& curve, const Vec3& n)
 {
-    const Gauss16& rule = gauss16();
     const Vec3 origin = curve.point(curve.domain().t0);
-    const std::vector<double> breaks = curve.breaks();
-    double sum = 0.0;
-    for (std::size_t k = 0; k + 1 < breaks.size(); ++k) {
-        const double a = breaks[k];
-        const double b = breaks[k + 1];
-        const double half = (b - a) / 2.0;
-        const double mid = (a + b) / 2.0;
-        for (std::size_t i = 0; i < rule.x.size(); ++i) {
-            const CurveDerivatives d = curve.derivatives(mid + half * rule.x[i]);
-            sum += rule.w[i] * half * (d.point - origin).cross(d.first).dot(n);
-        }
-    }
-    return sum / 2.0;
+    const auto sum = detail::integrateCurve<1>(curve, [&](const CurveDerivatives& d) {
+        return Eigen::Matrix<double, 1, 1>((d.point - origin).cross(d.first).dot(n));
+    });
+    return sum(0) / 2.0;
 }
 
 tl::expected<AreaReport, MeasureError> splineArea(const SplineEntity& spline, const Entity& entity)
@@ -205,6 +157,42 @@ std::optional<std::pair<Vec3, Vec3>> lineOf(const Entity& entity)
 }
 
 } // namespace
+
+namespace detail {
+
+// The Gauss-Legendre rule of 16 points on [-1, 1], by Newton on P16.
+const GaussRule& gauss16()
+{
+    static const GaussRule rule = [] {
+        constexpr int kPoints = 16;
+        GaussRule r;
+        for (int i = 0; i < kPoints; ++i) {
+            double z = std::cos(std::numbers::pi * (i + 0.75) / (kPoints + 0.5));
+            double dp = 0.0;
+            for (int iteration = 0; iteration < 100; ++iteration) {
+                double p0 = 1.0;
+                double p1 = z;
+                for (int k = 2; k <= kPoints; ++k) {
+                    const double p2 = ((2.0 * k - 1.0) * z * p1 - (k - 1.0) * p0) / k;
+                    p0 = p1;
+                    p1 = p2;
+                }
+                dp = kPoints * (z * p1 - p0) / (z * z - 1.0);
+                const double step = p1 / dp;
+                z -= step;
+                if (std::abs(step) < 1e-16) {
+                    break;
+                }
+            }
+            r.x[static_cast<std::size_t>(i)] = z;
+            r.w[static_cast<std::size_t>(i)] = 2.0 / ((1.0 - z * z) * dp * dp);
+        }
+        return r;
+    }();
+    return rule;
+}
+
+} // namespace detail
 
 DistanceReport distanceBetween(const Vec3& a, const Vec3& b)
 {

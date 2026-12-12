@@ -8,7 +8,11 @@ find_package(TBB CONFIG REQUIRED)
 
 # OpenCASCADE is a PRIVATE dependency: its headers must never leak out of this
 # module, and it must be a shared library (LGPL).
-set(FEMAPP_OCCT_LIBS TKernel TKMath TKG3d TKGeomBase TKBRep TKTopAlgo TKPrim)
+# Feature 019 (ADR 0017): the booleans of the regions need TKGeomAlgo, TKBO,
+# TKBool and TKShHealing.
+set(FEMAPP_OCCT_LIBS
+    TKernel TKMath TKG3d TKGeomBase TKBRep TKTopAlgo TKPrim
+    TKGeomAlgo TKBO TKBool TKShHealing)
 
 foreach(lib IN LISTS FEMAPP_OCCT_LIBS)
     get_target_property(_type ${lib} TYPE)
@@ -23,6 +27,7 @@ femapp_add_module(geom
     SOURCES
         arc_curve.cpp
         array_join.cpp
+        detail/occt_region.cpp
         associate.cpp
         box_tree.cpp
         command_input.cpp
@@ -56,6 +61,7 @@ femapp_add_module(geom
         plane_frame.cpp
         pline_command.cpp
         point_resolver.cpp
+        region.cpp
         segment_contact.cpp
         stroke_font.cpp
         transform.cpp

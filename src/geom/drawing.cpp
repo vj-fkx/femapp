@@ -2,6 +2,7 @@
 #include <fem/geom/curve_algorithms.hpp>
 #include <fem/geom/dimension.hpp>
 #include <fem/geom/drawing.hpp>
+#include <fem/geom/region.hpp>
 
 #include <algorithm>
 #include <cassert>
@@ -187,6 +188,25 @@ std::vector<Vec3> extremitiesOf(const Curve& curve)
 // polyline (no curve to build, NFR-015-02), the box of its curve otherwise.
 std::optional<Box> boxOfEntity(const Entity& entity)
 {
+    // REQ-019-12: a region by its edges.
+    if (const auto* region = std::get_if<RegionEntity>(&entity.shape)) {
+        std::optional<Box> box;
+        for (const RegionLoop& loop : region->loops) {
+            for (const RegionEdge& edge : loop) {
+                const auto part = boxOfEntity(Entity{.id = entity.id, .shape = edgeShape(edge)});
+                if (!part) {
+                    continue;
+                }
+                if (!box) {
+                    box = part;
+                } else {
+                    box->min = box->min.cwiseMin(part->min);
+                    box->max = box->max.cwiseMax(part->max);
+                }
+            }
+        }
+        return box;
+    }
     const auto* polyline = std::get_if<PolylineEntity>(&entity.shape);
     const bool straight =
         std::holds_alternative<PointEntity>(entity.shape) ||
@@ -663,6 +683,18 @@ std::vector<Segment> segmentsOf(const Entity& entity, std::optional<double> sag)
         }
         return segments;
     }
+    // REQ-019-21, 22: a region is drawn and picked by its edges.
+    if (const auto* region = std::get_if<RegionEntity>(&entity.shape)) {
+        std::vector<Segment> segments;
+        for (const RegionLoop& loop : region->loops) {
+            for (const RegionEdge& edge : loop) {
+                const auto part =
+                    segmentsOf(Entity{.id = entity.id, .shape = edgeShape(edge)}, sag);
+                segments.insert(segments.end(), part.begin(), part.end());
+            }
+        }
+        return segments;
+    }
     const std::unique_ptr<Curve> curve = curveOfEntity(entity);
     if (curve == nullptr) {
         return {};
@@ -704,6 +736,17 @@ std::vector<Vec3> verticesOf(const Entity& entity)
     if (const auto* polyline = std::get_if<PolylineEntity>(&entity.shape)) {
         return polyline->vertices;
     }
+    // A region: the ends of its edges.
+    if (const auto* region = std::get_if<RegionEntity>(&entity.shape)) {
+        std::vector<Vec3> points;
+        for (const RegionLoop& loop : region->loops) {
+            for (const RegionEdge& edge : loop) {
+                const auto ends = verticesOf(Entity{.id = entity.id, .shape = edgeShape(edge)});
+                points.insert(points.end(), ends.begin(), ends.end());
+            }
+        }
+        return points;
+    }
     // Every other shape has a curve (curveOf).
     const std::unique_ptr<Curve> curve = curveOfEntity(entity);
     return curve != nullptr ? extremitiesOf(*curve) : std::vector<Vec3>{};
@@ -734,6 +777,8 @@ Entity translated(const Entity& entity, const Vec3& by, EntityId id)
                 move(shape.fitPoints);
             } else if constexpr (std::is_same_v<Shape, DimensionEntity>) {
                 mapPoints(shape, [&](const Vec3& p) -> Vec3 { return p + by; });
+            } else if constexpr (std::is_same_v<Shape, RegionEntity>) {
+                mapEdges(shape, [&](const Entity& edge) { return translated(edge, by, id); });
             } else {
                 // Circle, arc and ellipse.
                 shape.center += by;

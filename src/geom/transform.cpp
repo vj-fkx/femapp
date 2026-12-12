@@ -1,11 +1,13 @@
 #include <fem/geom/modify.hpp>
 #include <fem/geom/plane_frame.hpp>
+#include <fem/geom/region.hpp>
 
 #include <Eigen/Geometry>
 #include <cmath>
 #include <numbers>
 #include <optional>
 #include <type_traits>
+#include <utility>
 #include <variant>
 #include <vector>
 
@@ -86,7 +88,31 @@ Entity transformed(const Entity& entity, const Similarity& s, EntityId id)
     std::visit(
         [&](auto& shape) {
             using Shape = std::decay_t<decltype(shape)>;
-            if constexpr (std::is_same_v<Shape, DimensionEntity>) {
+            if constexpr (std::is_same_v<Shape, RegionEntity>) {
+                // REQ-019-12 (design §5.7): edge by edge, as the entities;
+                // an edge whose curve now runs the other way (an arc in a
+                // mirror) is walked the other way, and the loops are
+                // oriented again about the new normal.
+                for (RegionLoop& loop : shape.loops) {
+                    for (RegionEdge& edge : loop) {
+                        const Vec3 start = s.apply(edgeStart(edge));
+                        const Vec3 end = s.apply(edgeEnd(edge));
+                        const Entity mapped =
+                            transformed(Entity{.id = id, .shape = edgeShape(edge)}, s, id);
+                        auto next = asEdgeShape(mapped.shape);
+                        if (!next) {
+                            continue;
+                        }
+                        edge.shape = std::move(*next);
+                        const Vec3 now = edgeStart(edge);
+                        if ((now - end).norm() < (now - start).norm()) {
+                            edge.reversed = !edge.reversed;
+                        }
+                    }
+                }
+                shape.normal = (s.q * shape.normal).normalized();
+                orientLoops(shape);
+            } else if constexpr (std::is_same_v<Shape, DimensionEntity>) {
                 // REQ-018-16 (design 018 §5.4): a mirror keeps the normal
                 // and turns the x axis back, so that the frame stays right
                 // handed (y' = Q y) and the text made again reads.

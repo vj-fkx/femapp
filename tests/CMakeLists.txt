@@ -104,6 +104,8 @@ femapp_add_test(geom SOURCES
     test_offset.cpp
     test_plane_frame.cpp
     test_point_resolver.cpp
+    test_region.cpp
+    test_region_boolean.cpp
     test_polyline_bulge.cpp
     test_array_join.cpp
     test_associate.cpp

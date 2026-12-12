@@ -341,6 +341,10 @@ Json writeShape(const geom::EntityShape& shape)
                             {"text", d.text},
                             {"style", static_cast<std::uint32_t>(d.style)},
                             {"anchors", std::move(anchors)}});
+                   },
+                   [](const geom::RegionEntity& /*region*/) -> Json {
+                       // REQ-019-29: regions need version 4 of the format (T25).
+                       throw std::logic_error("writeShape: a region needs format version 4");
                    }},
         shape);
 }
