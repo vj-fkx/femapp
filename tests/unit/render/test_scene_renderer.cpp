@@ -209,7 +209,20 @@ TEST_CASE("scene renderer draws frames with the Null backend", "[render][rendere
                   .shape = fem::geom::PolylineEntity{.vertices = {{0, 0, 0}, {0, 3, 0}, {4, 3, 2}},
                                                      .closed = true}},
                  {.id = point, .shape = fem::geom::PointEntity{.position = {2, 1, 0}}}}});
-        const std::vector<fem::geom::EntityId> drawingSelection = {polyline};
+        // REQ-019-21: a region, selected, through the fill pipeline.
+        const auto region = drawing.nextId();
+        const auto side = [](const fem::geom::Vec3& a, const fem::geom::Vec3& b) {
+            return fem::geom::RegionEdge{.shape = fem::geom::LineEntity{.start = a, .end = b},
+                                         .reversed = false};
+        };
+        drawing.apply(
+            {.removed = {},
+             .added = {{.id = region,
+                        .shape = fem::geom::RegionEntity{
+                            .normal = fem::geom::Vec3::UnitZ(),
+                            .loops = {{side({5, 0, 0}, {7, 0, 0}), side({7, 0, 0}, {7, 2, 0}),
+                                       side({7, 2, 0}, {5, 0, 0})}}}}}});
+        const std::vector<fem::geom::EntityId> drawingSelection = {polyline, region};
         fem::geom::Preview preview;
         preview.rubberBand = std::make_pair(fem::geom::Vec3(4, 0, 0), fem::geom::Vec3(6, 1, 0));
         preview.ghosts.push_back(

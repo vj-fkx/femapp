@@ -605,3 +605,90 @@ TEST_CASE("the standard view of the camera, and none after an orbit", "[render][
     camera.setPose(other.target(), other.yaw(), other.pitch(), other.distance());
     CHECK(camera.standardView() == StandardView::Left);
 }
+
+// Feature 019, T26 (REQ-019-10; design §4.4): the twist, the plan view of a
+// UCS and the point on any plane.
+TEST_CASE("the plan view of a slanted UCS puts its X right and its Z to the eye",
+          "[render][camera][ucs]")
+{
+    Camera camera = makeCamera(Projection::Orthographic);
+    const Vec3 origin(3, -2, 5);
+    // A UCS turned 30 degrees about the world X, then 40 about its own Z.
+    const Eigen::Matrix3d turn = (Eigen::AngleAxisd(0.5235987755982988, Vec3::UnitX()) *
+                                  Eigen::AngleAxisd(0.6981317007977318, Vec3::UnitZ()))
+                                     .toRotationMatrix();
+    const Vec3 x = turn.col(0);
+    const Vec3 y = turn.col(1);
+    camera.setPlanView(origin, x, y,
+                       Aabb{.min = origin - Vec3(4, 4, 4), .max = origin + Vec3(4, 4, 4)});
+    CHECK((camera.right() - x).norm() < kTight);
+    CHECK((camera.up() - y).norm() < kTight);
+    CHECK((camera.forward() + x.cross(y)).norm() < kTight);
+    CHECK(camera.twist() != 0.0);
+    CHECK_FALSE(camera.standardView().has_value());
+    // The origin of the UCS is on the screen.
+    const Vec3 ndc =
+        (camera.projectionMatrix() * camera.viewMatrix() * origin.homogeneous()).hnormalized();
+    CHECK(std::abs(ndc.x()) < 1.0);
+    CHECK(std::abs(ndc.y()) < 1.0);
+
+    SECTION("an orbit takes the twist away; pan and zoom keep it")
+    {
+        const double twist = camera.twist();
+        camera.pan(Vec2(100, 100), Vec2(140, 90));
+        camera.zoomAt(Vec2(300, 200), 2.0);
+        CHECK(camera.twist() == twist);
+        camera.orbit(10.0, 0.0);
+        CHECK(camera.twist() == 0.0);
+    }
+    SECTION("a pose with its twist comes back")
+    {
+        Camera other = makeCamera(Projection::Orthographic);
+        other.setPose(camera.target(), camera.yaw(), camera.pitch(), camera.distance(),
+                      camera.twist());
+        CHECK((other.right() - camera.right()).norm() < kTight);
+        other.setPose(camera.target(), camera.yaw(), camera.pitch(), camera.distance());
+        CHECK(other.twist() == 0.0);
+    }
+}
+
+TEST_CASE("the plan view of the World is the Top view, untwisted", "[render][camera][ucs]")
+{
+    Camera camera = makeCamera(Projection::Orthographic);
+    camera.setPlanView(Vec3::Zero(), Vec3::UnitX(), Vec3::UnitY(), Aabb{});
+    CHECK(camera.twist() == 0.0);
+    CHECK(camera.standardView() == StandardView::Top);
+    CHECK((camera.right() - Vec3::UnitX()).norm() < kTight);
+    // A UCS turned about the Z: still from above, with a twist.
+    const double c = std::cos(0.3);
+    const double s = std::sin(0.3);
+    camera.setPlanView(Vec3::Zero(), Vec3(c, s, 0), Vec3(-s, c, 0), Aabb{});
+    CHECK((camera.right() - Vec3(c, s, 0)).norm() < kTight);
+    CHECK((camera.forward() + Vec3::UnitZ()).norm() < kTight);
+}
+
+TEST_CASE("the point under the cursor on any plane", "[render][camera][ucs]")
+{
+    const Projection projection = GENERATE(Projection::Perspective, Projection::Orthographic);
+    Camera camera = makeCamera(projection);
+    const Vec3 origin(1, 2, 3);
+    const Vec3 normal = Vec3(1, -2, 4).normalized();
+    const Vec2 pixel(500, 300);
+    const auto onPlane = camera.planePoint(pixel, origin, normal);
+    REQUIRE(onPlane.has_value());
+    const Vec3 p = onPlane.value_or(Vec3::Zero());
+    CHECK(std::abs((p - origin).dot(normal)) < 1e-9);
+    // On the ray of the pixel.
+    const auto ray = camera.rayThrough(pixel);
+    CHECK((p - ray.origin).cross(ray.direction).norm() < 1e-9 * std::max(1.0, p.norm()));
+    // The work plane is the plane Z = 0.
+    const auto onZ = camera.workPlanePoint(pixel);
+    const auto same = camera.planePoint(pixel, Vec3::Zero(), Vec3::UnitZ());
+    REQUIRE(onZ.has_value());
+    REQUIRE(same.has_value());
+    CHECK(*onZ == *same);
+    // A plane seen edge on gives nothing.
+    camera.setStandardView(StandardView::Front);
+    CHECK_FALSE(camera.planePoint(Vec2(kWidth / 2.0, kHeight / 2.0), Vec3::Zero(), camera.right())
+                    .has_value());
+}

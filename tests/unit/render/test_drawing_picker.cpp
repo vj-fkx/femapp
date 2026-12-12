@@ -246,3 +246,82 @@ TEST_CASE("a dimension is picked by its text and its lines", "[render][drawing]"
     CHECK(picker.pickRect(drawing, camera, rect(center, corner + Vec3(30, 30, 0), true)) ==
           std::vector{id});
 }
+
+namespace {
+
+// Feature 019, T28 (REQ-019-22): the rectangle [0, 10] x [0, 6] with a
+// round hole of radius 1.5 at (3, 3), and a point far off to fix the view.
+struct Holed
+{
+    Drawing drawing;
+    EntityId region{};
+};
+
+void build(Holed& h)
+{
+    using fem::geom::RegionEdge;
+    const auto side = [](const Vec3& a, const Vec3& b) {
+        return RegionEdge{.shape = fem::geom::LineEntity{.start = a, .end = b}, .reversed = false};
+    };
+    h.region = h.drawing.nextId();
+    const EntityId far = h.drawing.nextId();
+    h.drawing.apply(
+        {.removed = {},
+         .added = {
+             {.id = h.region,
+              .shape =
+                  fem::geom::RegionEntity{
+                      .normal = Vec3::UnitZ(),
+                      .loops = {{side(Vec3(0, 0, 0), Vec3(10, 0, 0)),
+                                 side(Vec3(10, 0, 0), Vec3(10, 6, 0)),
+                                 side(Vec3(10, 6, 0), Vec3(0, 6, 0)),
+                                 side(Vec3(0, 6, 0), Vec3(0, 0, 0))},
+                                {RegionEdge{.shape =
+                                                fem::geom::CircleEntity{.center = Vec3(3, 3, 0),
+                                                                        .radius = 1.5},
+                                            .reversed = true}}}}},
+             {.id = far, .shape = fem::geom::PointEntity{.position = Vec3(20, 10, 0)}}}});
+}
+
+} // namespace
+
+TEST_CASE("a region is picked by its edges and its interior, not its holes",
+          "[render][picker][region]")
+{
+    Holed h;
+    build(h);
+    const Camera camera = topCamera(h.drawing);
+    const DrawingPicker picker;
+    const auto at = [&](const Vec3& p) {
+        return picker.pick(h.drawing, camera, toPixel(camera, p), kTolerance);
+    };
+    CHECK(at(Vec3(7, 3, 0)) == h.region);       // the interior
+    CHECK(at(Vec3(10, 2, 0)) == h.region);      // an edge
+    CHECK(at(Vec3(4.5, 3, 0)) == h.region);     // the edge of the hole
+    CHECK_FALSE(at(Vec3(3, 3, 0)).has_value()); // in the hole
+    CHECK_FALSE(at(Vec3(14, 3, 0)).has_value());
+
+    SECTION("the window takes it whole only")
+    {
+        const PickRect all{.from = toPixel(camera, Vec3(-1, 7, 0)),
+                           .to = toPixel(camera, Vec3(11, -1, 0))};
+        CHECK(picker.pickRect(h.drawing, camera, all) == std::vector{h.region});
+        const PickRect half{.from = toPixel(camera, Vec3(-1, 7, 0)),
+                            .to = toPixel(camera, Vec3(5, -1, 0))};
+        CHECK(picker.pickRect(h.drawing, camera, half).empty());
+    }
+    SECTION("the crossing takes it by an edge, or from inside its interior")
+    {
+        // From right to left: a crossing.
+        const PickRect edge{.from = toPixel(camera, Vec3(11, 3, 0)),
+                            .to = toPixel(camera, Vec3(9, 2, 0))};
+        CHECK(picker.pickRect(h.drawing, camera, edge) == std::vector{h.region});
+        const PickRect inside{.from = toPixel(camera, Vec3(8, 4, 0)),
+                              .to = toPixel(camera, Vec3(6, 2, 0))};
+        CHECK(picker.pickRect(h.drawing, camera, inside) == std::vector{h.region});
+        // Inside the hole, touching nothing.
+        const PickRect hole{.from = toPixel(camera, Vec3(3.5, 3.5, 0)),
+                            .to = toPixel(camera, Vec3(2.5, 2.5, 0))};
+        CHECK(picker.pickRect(h.drawing, camera, hole).empty());
+    }
+}

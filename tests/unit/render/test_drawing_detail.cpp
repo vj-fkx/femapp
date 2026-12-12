@@ -6,6 +6,7 @@
 
 #include <fem/geom/dimension.hpp>
 #include <fem/geom/drawing.hpp>
+#include <fem/geom/region.hpp>
 #include <fem/render/camera.hpp>
 #include <fem/render/drawing_picker.hpp>
 
@@ -303,4 +304,144 @@ TEST_CASE("a dimension is drawn by its lines and its arrows", "[render][drawing]
         .id = EntityId{2},
         .shape = fem::geom::LineEntity{.start = Vec3(0, 0, 0), .end = Vec3(1, 0, 0)}};
     CHECK(detail::trianglesOf(line).empty());
+}
+
+namespace {
+
+// Feature 019: the rectangle [0, 4] x [0, 2] with a hole of radius 0.5 at
+// (1, 1), turned to face +Z.
+fem::geom::Entity holedRegion()
+{
+    using fem::geom::LineEntity;
+    using fem::geom::RegionEdge;
+    const auto line = [](const Vec3& a, const Vec3& b) {
+        return RegionEdge{.shape = LineEntity{.start = a, .end = b}, .reversed = false};
+    };
+    return {.id = EntityId{7},
+            .shape = fem::geom::RegionEntity{
+                .normal = Vec3::UnitZ(),
+                .loops = {{line(Vec3(0, 0, 0), Vec3(4, 0, 0)), line(Vec3(4, 0, 0), Vec3(4, 2, 0)),
+                           line(Vec3(4, 2, 0), Vec3(0, 2, 0)), line(Vec3(0, 2, 0), Vec3(0, 0, 0))},
+                          {RegionEdge{.shape = fem::geom::CircleEntity{.center = Vec3(1, 1, 0),
+                                                                       .radius = 0.5},
+                                      .reversed = true}}}}};
+}
+
+} // namespace
+
+TEST_CASE("the fill and the edges of a region with a hole", "[render][drawing][region]")
+{
+    // REQ-019-21 (design §5.6).
+    const fem::geom::Entity region = holedRegion();
+    CHECK_FALSE(fem::render::detail::straightEntity(region));
+    const auto boxOf = fem::render::detail::regionBox(region);
+    REQUIRE(boxOf.has_value());
+    const fem::geom::Box box = boxOf.value_or(fem::geom::Box{});
+    CHECK((box.min - Vec3(0, 0, 0)).norm() < 1e-9);
+    CHECK((box.max - Vec3(4, 2, 0)).norm() < 1e-9);
+
+    // The triangles cover the region less its hole, each facing +Z, none
+    // inside the hole.
+    const auto triangles = fem::render::detail::fillOf(region);
+    REQUIRE_FALSE(triangles.empty());
+    double area = 0.0;
+    for (const auto& t : triangles) {
+        const double a = 0.5 * (t[1] - t[0]).cross(t[2] - t[0]).z();
+        CHECK(a >= 0.0);
+        area += a;
+        const Vec3 c = (t[0] + t[1] + t[2]) / 3.0;
+        CHECK((c - Vec3(1, 1, 0)).norm() > 0.5 - 1e-3 * box.max.norm());
+    }
+    const double sag = fem::render::detail::kRelativeSag * (box.max - box.min).norm();
+    CHECK(std::abs(area - (8.0 - std::numbers::pi / 4.0)) < sag * (12.0 + std::numbers::pi));
+    // The edges: the lines and the circle of the hole, as chords.
+    const auto segments = fem::geom::segmentsOf(region, sag);
+    CHECK(segments.size() > 4);
+    // A selected region is marked at its centroid, its grip.
+    const auto markers = fem::render::detail::markersOf(region);
+    REQUIRE(markers.size() == 1);
+    CHECK((markers[0] - fem::geom::regionCentroid(std::get<fem::geom::RegionEntity>(region.shape)))
+              .norm() < 1e-12);
+    // Other entities have no fill.
+    CHECK(fem::render::detail::fillOf(
+              {.id = EntityId{1},
+               .shape = fem::geom::CircleEntity{.center = Vec3::Zero(), .radius = 1.0}})
+              .empty());
+}
+
+namespace {
+
+Camera iconCamera()
+{
+    Camera camera;
+    camera.setViewportSize(800, 600);
+    camera.setProjection(fem::render::Projection::Orthographic);
+    camera.setStandardView(fem::render::StandardView::Top);
+    camera.fit({.min = Vec3(-10, -10, 0), .max = Vec3(10, 10, 0)});
+    return camera;
+}
+
+fem::render::Vec2 screenOf(const Camera& camera, const Vec3& p)
+{
+    const Eigen::Vector4d clip = camera.projectionMatrix() * camera.viewMatrix() * p.homogeneous();
+    return {(clip.x() / clip.w() + 1.0) * 400.0, (1.0 - clip.y() / clip.w()) * 300.0};
+}
+
+} // namespace
+
+TEST_CASE("the UCS icon, at the origin or in the corner", "[render][drawing][ucs]")
+{
+    // REQ-019-09 (design §5.10).
+    using fem::render::detail::kUcsIconPx;
+    const Camera camera = iconCamera();
+
+    SECTION("the World, its origin on the screen: there, with the W")
+    {
+        const auto icon = fem::render::detail::ucsIcon(camera, fem::geom::Ucs{}, true);
+        CHECK(icon.atOrigin);
+        CHECK(icon.anchor == Vec3::Zero());
+        REQUIRE(icon.lines.size() >= 3);
+        // X to the right and Y up on the screen, 60 pixels long.
+        const auto o = screenOf(camera, icon.lines[0].a);
+        const fem::render::Vec2 x = screenOf(camera, icon.lines[0].b) - o;
+        const fem::render::Vec2 y = screenOf(camera, icon.lines[1].b) - o;
+        CHECK(std::abs(x.x() - kUcsIconPx) < 1e-6);
+        CHECK(std::abs(x.y()) < 1e-6);
+        CHECK(std::abs(y.x()) < 1e-6);
+        CHECK(std::abs(y.y() + kUcsIconPx) < 1e-6);
+        // Z toward the eye: a point on the screen.
+        CHECK((screenOf(camera, icon.lines[2].b) - o).norm() < 1e-6);
+        // X, Y, Z and W: 2 + 3 + 3 + 4 strokes.
+        CHECK(icon.letterLines == 12);
+        const auto plain = fem::render::detail::ucsIcon(camera, fem::geom::Ucs{}, false);
+        CHECK(plain.letterLines == 8);
+    }
+    SECTION("an origin off the screen, or near its edge: the lower right corner")
+    {
+        for (const Vec3& origin : {Vec3(50, 0, 0), Vec3(-13, 0, 0)}) {
+            const fem::geom::Ucs ucs{.origin = origin};
+            const auto icon = fem::render::detail::ucsIcon(camera, ucs, false);
+            CHECK_FALSE(icon.atOrigin);
+            const auto at = screenOf(camera, icon.anchor);
+            CHECK(at.x() > 800.0 - 2.0 * kUcsIconPx);
+            CHECK(at.y() > 600.0 - 2.0 * kUcsIconPx);
+            CHECK(at.x() + kUcsIconPx < 800.0);
+            CHECK(at.y() < 600.0);
+        }
+    }
+    SECTION("the axes along those of a turned UCS, as they project")
+    {
+        const double c = std::cos(0.4);
+        const double s = std::sin(0.4);
+        const fem::geom::Ucs ucs{.origin = Vec3(1, 1, 0), .x = Vec3(c, s, 0), .y = Vec3(-s, c, 0)};
+        const auto icon = fem::render::detail::ucsIcon(camera, ucs, false);
+        CHECK(icon.atOrigin);
+        const auto o = screenOf(camera, icon.lines[0].a);
+        const fem::render::Vec2 x = (screenOf(camera, icon.lines[0].b) - o).normalized();
+        // Screen y points down.
+        CHECK(std::abs(x.x() - c) < 1e-9);
+        CHECK(std::abs(x.y() + s) < 1e-9);
+        CHECK(icon.lines[0].color.r > icon.lines[0].color.g);
+        CHECK(icon.lines[2].color.b > icon.lines[2].color.r);
+    }
 }

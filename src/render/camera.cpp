@@ -72,6 +72,7 @@ void Camera::setViewportSize(int widthPx, int heightPx)
 
 void Camera::orbit(double deltaXPx, double deltaYPx)
 {
+    m_twist = 0.0;
     m_yaw = wrapAngle(m_yaw - kOrbitRadPerPixel * deltaXPx);
     m_pitch = std::clamp(m_pitch + kOrbitRadPerPixel * deltaYPx, -kHalfPi, kHalfPi);
 }
@@ -117,6 +118,7 @@ void Camera::zoomAt(const Vec2& cursorPx, double wheelSteps, const std::optional
 
 void Camera::setStandardView(StandardView view)
 {
+    m_twist = 0.0;
     switch (view) {
     case StandardView::Front:
         m_yaw = -kHalfPi;
@@ -152,6 +154,9 @@ void Camera::setStandardView(StandardView view)
 std::optional<StandardView> Camera::standardView() const
 {
     constexpr double kSame = 1e-9;
+    if (std::abs(m_twist) > kSame) {
+        return std::nullopt;
+    }
     for (const StandardView view :
          {StandardView::Front, StandardView::Back, StandardView::Left, StandardView::Right,
           StandardView::Top, StandardView::Bottom, StandardView::Isometric}) {
@@ -195,16 +200,47 @@ void Camera::fit(const Aabb& bounds)
     m_distance = std::clamp(required, kMinDistance, kMaxDistance);
 }
 
-void Camera::setPose(const Vec3& target, double yaw, double pitch, double distance)
+void Camera::setPose(const Vec3& target, double yaw, double pitch, double distance, double twist)
 {
     if (!target.allFinite() || !std::isfinite(yaw) || !std::isfinite(pitch) ||
-        !std::isfinite(distance)) {
+        !std::isfinite(distance) || !std::isfinite(twist)) {
         return;
     }
     m_target = target;
     m_yaw = wrapAngle(yaw);
     m_pitch = std::clamp(pitch, -kHalfPi, kHalfPi);
     m_distance = std::clamp(distance, kMinDistance, kMaxDistance);
+    m_twist = wrapAngle(twist);
+}
+
+void Camera::setPlanView(const Vec3& origin, const Vec3& x, const Vec3& y, const Aabb& bounds)
+{
+    const Vec3 z = x.cross(y);
+    if (!(z.norm() > 0.0) || !z.allFinite() || !origin.allFinite()) {
+        return;
+    }
+    const Vec3 toEye = z.normalized(); // the camera looks along -toEye
+    m_pitch = std::asin(std::clamp(toEye.z(), -1.0, 1.0));
+    const double horizontal = std::hypot(toEye.x(), toEye.y());
+    constexpr double kVertical = 1e-12;
+    // Looking straight up or down the yaw is free: the one that puts x to
+    // the right with no twist.
+    m_yaw = horizontal > kVertical ? std::atan2(toEye.y(), toEye.x()) : std::atan2(-x.x(), x.y());
+    m_twist = 0.0;
+    // The twist that turns the right of the screen onto x.
+    const Vec3 r = right();
+    const Vec3 u = up();
+    const Vec3 along = x.normalized();
+    const double twist = wrapAngle(std::atan2(along.dot(u), along.dot(r)));
+    // A rounding, not a twist: the plan view of the World is the Top view.
+    constexpr double kNoTwist = 1e-12;
+    m_twist = std::abs(twist) <= kNoTwist ? 0.0 : twist;
+    if (isUsable(bounds)) {
+        fit(bounds);
+        return;
+    }
+    const Aabb around = defaultSceneBounds();
+    fit({.min = around.min + origin, .max = around.max + origin});
 }
 
 Vec3 Camera::forward() const
@@ -217,7 +253,11 @@ Vec3 Camera::right() const
 {
     // Written directly from the yaw so that it stays defined when looking
     // straight down or up, where a cross product with Z would vanish.
-    return {-std::sin(m_yaw), std::cos(m_yaw), 0.0};
+    const Vec3 level(-std::sin(m_yaw), std::cos(m_yaw), 0.0);
+    if (m_twist == 0.0) {
+        return level;
+    }
+    return std::cos(m_twist) * level + std::sin(m_twist) * level.cross(forward());
 }
 
 Vec3 Camera::up() const
@@ -311,11 +351,18 @@ Vec3 Camera::focalPlanePoint(const Vec2& pixel) const
 
 std::optional<Vec3> Camera::workPlanePoint(const Vec2& pixel) const
 {
+    return planePoint(pixel, Vec3::Zero(), Vec3::UnitZ());
+}
+
+std::optional<Vec3> Camera::planePoint(const Vec2& pixel, const Vec3& origin,
+                                       const Vec3& normal) const
+{
     const Ray ray = rayThrough(pixel);
-    if (ray.direction.z() == 0.0) {
+    const double across = ray.direction.dot(normal);
+    if (across == 0.0 || !std::isfinite(across)) {
         return std::nullopt;
     }
-    const double t = -ray.origin.z() / ray.direction.z();
+    const double t = (origin - ray.origin).dot(normal) / across;
     if (!(t > 0.0)) {
         return std::nullopt;
     }

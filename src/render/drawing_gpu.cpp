@@ -13,6 +13,7 @@
 #include <cmath>
 #include <cstddef>
 #include <optional>
+#include <utility>
 #include <variant>
 #include <vector>
 
@@ -80,6 +81,21 @@ struct Geometry
     // REQ-018-13: the filled arrows of the dimensions.
     std::vector<LineVertex> triangles;
     std::vector<Rgba> triangleColors;
+    // REQ-019-21: the see-through fill of the regions.
+    std::vector<LineVertex> fills;
+    std::vector<Rgba> fillColors;
+
+    // The fill of a region (none for the other entities).
+    void addFill(const geom::Entity& entity, const Eigen::Vector3d& origin, Rgba color)
+    {
+        for (const auto& triangle : detail::fillOf(entity)) {
+            for (const geom::Vec3& p : triangle) {
+                const Eigen::Vector3f r = (p - origin).cast<float>();
+                fills.push_back({{r.x(), r.y(), r.z()}});
+            }
+            fillColors.insert(fillColors.end(), 3, color);
+        }
+    }
 
     // A curve with the chords of `sag`; the others from their vertices.
     void add(const geom::Entity& entity, const Eigen::Vector3d& origin, Rgba color,
@@ -130,6 +146,7 @@ struct DrawingGpu::Impl
     std::unique_ptr<QRhiGraphicsPipeline> previewPointPipeline;
     std::unique_ptr<QRhiGraphicsPipeline> trianglePipeline; // REQ-018-13
     std::unique_ptr<QRhiGraphicsPipeline> previewTrianglePipeline;
+    std::unique_ptr<QRhiGraphicsPipeline> fillPipeline; // REQ-019-21
     bool uploaded = false;
 
     struct Buffers
@@ -146,6 +163,14 @@ struct DrawingGpu::Impl
     Buffers entities; // points, lines and straight polylines
     Buffers curves;   // REQ-016-30: the other curves, by their level of detail
     Buffers preview;
+    // REQ-019-21: the fill of the regions (in its triangles).
+    Buffers fills;
+    // REQ-019-09: the UCS icon, made again when the view or the UCS moves.
+    Buffers icon;
+    Mat4 iconView = Mat4::Zero();
+    Mat4 iconProjection = Mat4::Zero();
+    std::array<double, 9> iconUcs{};
+    bool iconWorld = false;
 
     // A curve drawn in `curves`: its entity (index in the drawing), box,
     // sag without a level, color and level.
@@ -278,8 +303,10 @@ bool DrawingGpu::create(QRhi* rhi, QRhiRenderPassDescriptor* renderPass, int sam
     const QShader lineFrag = loadShader(QStringLiteral("mesh_line.frag"), error);
     const QShader pointVert = loadShader(QStringLiteral("mesh_point.vert"), error);
     const QShader pointFrag = loadShader(QStringLiteral("mesh_point.frag"), error);
+    const QShader fillVert = loadShader(QStringLiteral("region_fill.vert"), error);
+    const QShader fillFrag = loadShader(QStringLiteral("region_fill.frag"), error);
     if (!lineVert.isValid() || !lineFrag.isValid() || !pointVert.isValid() ||
-        !pointFrag.isValid()) {
+        !pointFrag.isValid() || !fillVert.isValid() || !fillFrag.isValid()) {
         return false;
     }
 
@@ -330,9 +357,19 @@ bool DrawingGpu::create(QRhi* rhi, QRhiRenderPassDescriptor* renderPass, int sam
     d.previewTrianglePipeline.reset(d.makePipeline(lineVert, lineFrag, lines,
                                                    QRhiGraphicsPipeline::Triangles, renderPass,
                                                    sampleCount, false));
+    // REQ-019-21 (design §5.6): the fill blends over what is drawn, is
+    // tested but writes no depth, and is pushed a little back, so that the
+    // lines in its plane stay in front.
+    d.fillPipeline.reset(d.makePipeline(fillVert, fillFrag, lines, QRhiGraphicsPipeline::Triangles,
+                                        renderPass, sampleCount, true));
+    d.fillPipeline->setDepthWrite(false);
+    d.fillPipeline->setTargetBlends({detail::alphaBlend()});
+    d.fillPipeline->setDepthBias(1);
+    d.fillPipeline->setSlopeScaledDepthBias(1.0F);
     if (!d.linePipeline->create() || !d.pointPipeline->create() ||
         !d.previewLinePipeline->create() || !d.previewPointPipeline->create() ||
-        !d.trianglePipeline->create() || !d.previewTrianglePipeline->create()) {
+        !d.trianglePipeline->create() || !d.previewTrianglePipeline->create() ||
+        !d.fillPipeline->create()) {
         *error = QStringLiteral("could not create the drawing pipelines");
         return false;
     }
@@ -387,10 +424,18 @@ bool DrawingGpu::prepare(QRhiResourceUpdateBatch* updates, const DrawingFrame& f
                     rgb(detail::displayColor(drawing->colorOf(entity), !drawing->editable(entity),
                                              kEntityWhite, background)) |
                     (isSelected ? kSelectedFlag : 0U);
+                geometry.addFill(entity, d.origin, color);
+                // REQ-019-21: the edges of a region are curves, by level.
+                std::optional<geom::Box> curveBoxOf = detail::regionBox(entity);
+                if (!curveBoxOf && !detail::straightEntity(entity)) {
+                    if (const auto curve = geom::curveOf(entity)) {
+                        curveBoxOf = curve->box();
+                    }
+                }
                 if (detail::straightEntity(entity)) {
                     geometry.add(entity, d.origin, color);
-                } else if (const auto curve = geom::curveOf(entity)) {
-                    const geom::Box curveBox = curve->box();
+                } else if (curveBoxOf) {
+                    const geom::Box curveBox = *curveBoxOf;
                     const double relativeSag =
                         detail::kRelativeSag * (curveBox.max - curveBox.min).norm();
                     if (relativeSag > 0.0 && std::isfinite(relativeSag)) {
@@ -416,7 +461,11 @@ bool DrawingGpu::prepare(QRhiResourceUpdateBatch* updates, const DrawingFrame& f
                 }
             }
         }
-        if (!d.upload(d.entities, geometry, updates, error)) {
+        Geometry fills;
+        fills.triangles = std::move(geometry.fills);
+        fills.triangleColors = std::move(geometry.fillColors);
+        if (!d.upload(d.entities, geometry, updates, error) ||
+            !d.upload(d.fills, fills, updates, error)) {
             return false;
         }
         d.drawing = drawing;
@@ -468,6 +517,30 @@ bool DrawingGpu::prepare(QRhiResourceUpdateBatch* updates, const DrawingFrame& f
         d.previewVersion = frame.previewVersion;
     }
     d.hasEntities = drawing != nullptr;
+    // REQ-019-09: the UCS icon.
+    if (drawing != nullptr) {
+        const geom::Ucs& ucs = drawing->currentUcs();
+        const std::array<double, 9> key{ucs.origin.x(), ucs.origin.y(), ucs.origin.z(),
+                                        ucs.x.x(),      ucs.x.y(),      ucs.x.z(),
+                                        ucs.y.x(),      ucs.y.y(),      ucs.y.z()};
+        const bool world = ucs.isWorld(0.0);
+        if (changed || key != d.iconUcs || world != d.iconWorld ||
+            camera.viewMatrix() != d.iconView || camera.projectionMatrix() != d.iconProjection) {
+            Geometry geometry;
+            for (const detail::IconLine& line : detail::ucsIcon(camera, ucs, world).lines) {
+                geometry.add({.id = geom::EntityId{},
+                              .shape = geom::LineEntity{.start = line.a, .end = line.b}},
+                             d.origin, rgb(line.color));
+            }
+            if (!d.upload(d.icon, geometry, updates, error)) {
+                return false;
+            }
+            d.iconUcs = key;
+            d.iconWorld = world;
+            d.iconView = camera.viewMatrix();
+            d.iconProjection = camera.projectionMatrix();
+        }
+    }
 
     // Uniforms, every frame: positions are relative to the drawing origin, and
     // the offset to the camera target is computed in double (REQ-005-33).
@@ -509,8 +582,16 @@ void DrawingGpu::draw(QRhiCommandBuffer* commandBuffer, const QRhiViewport& view
                   d.trianglePipeline.get());
     d.drawBuffers(commandBuffer, viewport, d.curves, d.linePipeline.get(), d.pointPipeline.get(),
                   d.trianglePipeline.get());
+    // REQ-019-21: the fill after the lines, before the preview.
+    d.drawBuffers(commandBuffer, viewport, d.fills, d.linePipeline.get(), d.pointPipeline.get(),
+                  d.fillPipeline.get());
     d.drawBuffers(commandBuffer, viewport, d.preview, d.previewLinePipeline.get(),
                   d.previewPointPipeline.get(), d.previewTrianglePipeline.get());
+    // REQ-019-09: the UCS icon over everything.
+    if (d.hasEntities) {
+        d.drawBuffers(commandBuffer, viewport, d.icon, d.previewLinePipeline.get(),
+                      d.previewPointPipeline.get(), d.previewTrianglePipeline.get());
+    }
 }
 
 } // namespace fem::render

@@ -3,8 +3,10 @@
 
 #include <fem/geom/curve.hpp>
 #include <fem/geom/modify.hpp>
+#include <fem/geom/region.hpp>
 #include <fem/render/drawing_picker.hpp>
 
+#include <Eigen/Geometry>
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -59,11 +61,16 @@ std::vector<geom::Segment> piecesOf(const geom::Entity& entity, const Camera& ca
     if (detail::straightEntity(entity)) {
         return geom::segmentsOf(entity);
     }
-    const auto curve = geom::curveOf(entity);
-    if (curve == nullptr) {
-        return {};
+    // REQ-019-22: the edges of a region, by the box of all of them.
+    std::optional<geom::Box> boxOf = detail::regionBox(entity);
+    if (!boxOf) {
+        const auto curve = geom::curveOf(entity);
+        if (curve == nullptr) {
+            return {};
+        }
+        boxOf = curve->box();
     }
-    const geom::Box box = curve->box();
+    const geom::Box box = *boxOf;
     if (around) {
         if (const auto screen = screenBoxOf(projector, box, origin)) {
             const bool apart = screen->max.x() + near < around->min.x() ||
@@ -96,6 +103,48 @@ std::vector<geom::Segment> dimensionPieces(const geom::Entity& entity)
         pieces.push_back({.a = box[k], .b = box[(k + 1) % box.size()]});
     }
     return pieces;
+}
+
+// REQ-019-22 (design §5.6): the point of the interior of a region (out of
+// its holes) under `pixel`, by the ray of the pixel on the plane of the
+// region and its fill; none for the other entities.
+std::optional<geom::Vec3> interiorPoint(const geom::Entity& entity, const Camera& camera,
+                                        const Vec2& pixel)
+{
+    const auto* region = std::get_if<geom::RegionEntity>(&entity.shape);
+    if (region == nullptr || region->loops.empty() || region->loops.front().empty()) {
+        return std::nullopt;
+    }
+    const Vec3 n = region->normal.normalized();
+    const Vec3 on = geom::edgeStart(region->loops.front().front());
+    const Ray ray = camera.rayThrough(pixel);
+    const double across = ray.direction.dot(n);
+    if (across == 0.0 || !std::isfinite(across)) {
+        return std::nullopt; // seen edge on: only its edges are picked
+    }
+    const double t = (on - ray.origin).dot(n) / across;
+    if (!(t > 0.0)) {
+        return std::nullopt;
+    }
+    const Vec3 p = ray.origin + t * ray.direction;
+    if (const auto box = detail::regionBox(entity)) {
+        const double slack = 1e-9 * std::max(1.0, (box->max - box->min).norm());
+        if ((p.array() < box->min.array() - slack).any() ||
+            (p.array() > box->max.array() + slack).any()) {
+            return std::nullopt;
+        }
+    }
+    // In a triangle of the fill: on the inner side of its three edges.
+    for (const auto& tri : detail::fillOf(entity)) {
+        bool inside = true;
+        for (std::size_t k = 0; k < 3 && inside; ++k) {
+            inside = (tri.at((k + 1) % 3) - tri.at(k)).cross(p - tri.at(k)).dot(n) >= 0.0;
+        }
+        if (inside) {
+            return p;
+        }
+    }
+    return std::nullopt;
 }
 
 // Whether `pixel` is in the convex quadrilateral `quad` (in either turn).
@@ -169,6 +218,13 @@ std::optional<geom::EntityId> DrawingPicker::pick(const geom::Drawing& drawing,
                 offer(entity.id, 0.0, depth);
             }
         }
+        // REQ-019-22: a click in the interior of a region, at distance 0.
+        if (const auto inside = interiorPoint(entity, camera, pixel)) {
+            const ScreenPoint s = projector.project(Eigen::Vector3d(*inside - origin));
+            if (s.inFront) {
+                offer(entity.id, 0.0, s.depth);
+            }
+        }
         // 016 §5.7: the chords of a curve within a quarter of the tolerance.
         for (const geom::Segment& segment :
              piecesOf(entity, camera, projector, origin, 0.25 * tolerancePx, click, tolerancePx)) {
@@ -239,6 +295,9 @@ std::vector<geom::EntityId> DrawingPicker::pickRect(const geom::Drawing& drawing
                 const ScreenPoint b = projector.project(Eigen::Vector3d(segment.b - origin));
                 selected = detail::segmentTouchesBox(a.pixel, b.pixel, box);
             }
+            // REQ-019-22: a rectangle inside the interior of a region.
+            selected =
+                selected || interiorPoint(entity, camera, 0.5 * (box.min + box.max)).has_value();
         }
         if (selected) {
             result.push_back(entity.id);

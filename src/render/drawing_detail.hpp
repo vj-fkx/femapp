@@ -7,6 +7,8 @@
 #include <fem/render/camera.hpp>
 
 #include <array>
+#include <cstddef>
+#include <optional>
 #include <vector>
 
 namespace fem::render::detail {
@@ -25,6 +27,14 @@ inline constexpr int kMaxCurveLevel = 20;
 // REQ-018-13: the filled triangles of an entity: the arrows of a dimension;
 // none for the others.
 [[nodiscard]] std::vector<std::array<geom::Vec3, 3>> trianglesOf(const geom::Entity& entity);
+
+// REQ-019-21 (design §5.6): the triangles that fill a region, its holes
+// left open, with chords within kRelativeSag of the diagonal of its box;
+// none for the other entities.
+[[nodiscard]] std::vector<std::array<geom::Vec3, 3>> fillOf(const geom::Entity& entity);
+
+// The box of a region, from the boxes of its edges; none for the others.
+[[nodiscard]] std::optional<geom::Box> regionBox(const geom::Entity& entity);
 
 // REQ-016-28, REQ-017-33: the points a selected entity is marked at, its
 // grips (geom::gripsOf): what is marked is what can be dragged.
@@ -45,6 +55,31 @@ inline constexpr int kMaxCurveLevel = 20;
 // Whether some of `box` may be on the screen: not all its corners beyond
 // the same side of the view volume.
 [[nodiscard]] bool boxMayBeOnScreen(const Camera& camera, const geom::Box& box);
+
+// REQ-019-09 (design §5.10): the UCS icon, three axes of kUcsIconPx pixels
+// along those of the UCS (X red, Y green, Z blue) with their letters, and a
+// "W" in the World; at the origin of the UCS when it projects more than
+// kUcsIconPx pixels inside the edges of the view, else at the lower right
+// corner (the lower left one is the axis gizmo's). Lines in the WCS, drawn
+// over everything.
+inline constexpr double kUcsIconPx = 60.0;
+
+struct IconLine
+{
+    geom::Vec3 a = geom::Vec3::Zero();
+    geom::Vec3 b = geom::Vec3::Zero();
+    geom::Color color;
+};
+
+struct UcsIcon
+{
+    geom::Vec3 anchor = geom::Vec3::Zero(); // where the axes start
+    bool atOrigin = false;                  // at the origin of the UCS
+    std::vector<IconLine> lines;
+    std::size_t letterLines = 0; // the last lines, the strokes of the letters
+};
+
+[[nodiscard]] UcsIcon ucsIcon(const Camera& camera, const geom::Ucs& ucs, bool world);
 
 // The screen color of an entity of color `color` (geom::colorOf): the
 // white of the layer "0" is `white`; on a locked layer, half way to

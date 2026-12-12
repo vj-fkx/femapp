@@ -435,7 +435,7 @@ Regras:
 
 ## Fase 5 — `render`
 
-- [ ] **T26** A câmera (design §4.4, §5.3): a torção (a órbita e as vistas
+- [x] **T26** A câmera (design §4.4, §5.3): a torção (a órbita e as vistas
   padrão zeram; pan e zoom mantêm), `setPose` com ela, `setPlanView` e
   `planePoint`; `standardView()` nulo com torção.
 
@@ -445,7 +445,12 @@ Regras:
   Arquivos: `include/fem/render/camera.hpp`, `src/render/camera.cpp`,
   `tests/unit/render/test_camera.cpp`.
   Cobre: 10.
-- [ ] **T27** O preenchimento (design §5.6): os triângulos e as bordas das
+  Feito em 2026-12-12: a direita é a horizontal girada pela torção em
+  torno da direção de visada; `setPlanView` tira o pitch e o yaw do Z do
+  UCS (olhando reto para baixo, o yaw vem do X) e a torção do ângulo do X
+  com a direita sem torção, zerada abaixo de 1e-12 (no World dava -6e-17).
+  O `workPlanePoint` passou a chamar o `planePoint` com o plano Z = 0.
+- [x] **T27** O preenchimento (design §5.6): os triângulos e as bordas das
   regiões no `drawing_detail` (uma vez por revisão); os shaders
   `region_fill.vert/.frag` e o pipeline no `DrawingGpu` (alfa 0,25, sem
   escrita de profundidade, `depthBias`, depois das linhas); o realce.
@@ -457,7 +462,16 @@ Regras:
   `src/render/shaders/region_fill.frag`, `src/render/CMakeLists.txt`,
   `tests/unit/render/test_drawing_detail.cpp`.
   Cobre: 21.
-- [ ] **T28** [P] A seleção das regiões no `DrawingPicker`: o clique nas
+  Feito em 2026-12-12: `detail::fillOf` (os `regionTriangles` com flecha
+  `kRelativeSag` da diagonal da caixa) e `detail::regionBox`; as bordas
+  vão pelo mesmo caminho das curvas por nível de detalhe, com a caixa da
+  região (o `curveOf` dela é nulo). O preenchimento é enviado uma vez por
+  revisão, num buffer à parte, e desenhado depois das linhas e antes da
+  prévia; a cor e o realce usam a mesma marca de seleção das linhas (o
+  shader troca pela cor de realce). O `drawing_gpu.hpp` não mudou. O
+  teste no backend nulo está em `test_scene_renderer.cpp` (uma região
+  selecionada no desenho já existente).
+- [x] **T28** [P] A seleção das regiões no `DrawingPicker`: o clique nas
   bordas e no interior fora dos furos; a janela; o cruzamento.
 
   Testes: o clique no interior, no furo, na borda; a janela com a região
@@ -465,7 +479,11 @@ Regras:
   interior sem tocar bordas.
   Arquivos: `drawing_picker.cpp`, `tests/unit/render/test_drawing_picker.cpp`.
   Cobre: 22.
-- [ ] **T29** [P] O ícone do UCS no `DrawingGpu` (design §5.10): três eixos
+  Feito em 2026-12-12: o interior é achado pelo raio do pixel no plano da
+  região e pelos triângulos do preenchimento (distância 0); de perfil, só
+  as bordas. No cruzamento, um retângulo sem bordas dentro seleciona a
+  região quando o seu centro cai no interior.
+- [x] **T29** [P] O ícone do UCS no `DrawingGpu` (design §5.10): três eixos
   com rótulos, 60 px, na origem quando ela está a mais de 60 px das bordas,
   senão no canto inferior direito; o "W" no World.
 
@@ -474,6 +492,11 @@ Regras:
   Arquivos: `drawing_gpu.hpp`, `drawing_gpu.cpp`, `drawing_detail.cpp`,
   `tests/unit/render/test_drawing_detail.cpp`.
   Cobre: 09.
+  Feito em 2026-12-12: `detail::ucsIcon` monta as linhas (eixos e letras
+  em traços, no plano da tela) e o `DrawingGpu` as desenha com o pipeline
+  da prévia, por cima de tudo, refeitas quando a câmera ou o UCS mudam. O
+  canto fica a 74 px das bordas direita e inferior. O `drawing_gpu.hpp`
+  não mudou.
 
 ## Fase 6 — `app`
 
