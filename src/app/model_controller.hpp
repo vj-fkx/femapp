@@ -73,9 +73,12 @@ public:
     // REQ-010-12: the targets of an assignment from the selection of the
     // viewport: the drawing entities, or else the elements and nodes picked
     // in the mesh (indices of the current mesh), by their external ids.
-    // REQ-018-18: the dimensions among the entities are left out.
+    // REQ-018-18, REQ-019-28: the dimensions and the regions among the
+    // entities are left out.
     [[nodiscard]] setup::Targets targetsFrom(std::span<const geom::EntityId> entities,
                                              const render::SelectionItems& picked) const;
+    // REQ-019-15: whether an item of the model has the entity as a target.
+    [[nodiscard]] bool hasAssignment(geom::EntityId entity) const;
     // The groups of dimension `dimension` of the current mesh.
     [[nodiscard]] std::vector<setup::GroupTarget> meshGroups(int dimension) const;
     // An item added as one step of undo: its id, or none when refused.

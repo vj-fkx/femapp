@@ -79,6 +79,10 @@ set(FEMAPP_APP_SOURCES
     symbol_builder.hpp
     thin_walled_table.cpp
     thin_walled_table.hpp
+    ucs_model.cpp
+    ucs_model.hpp
+    ucs_panel.cpp
+    ucs_panel.hpp
     view_state.cpp
     view_state.hpp
 )

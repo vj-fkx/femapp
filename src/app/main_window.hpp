@@ -60,6 +60,8 @@ class CommandLineWidget;
 class DraftingController;
 class DimStyleModel;
 class DimStylePanel;
+class UcsModel;
+class UcsPanel;
 class LayerModel;
 class LayerPanel;
 class ModelController;
@@ -357,6 +359,11 @@ private:
     QSettings* m_settings = nullptr;
     std::unique_ptr<RecentFiles> m_recent;
     QMenu* m_recentMenu = nullptr;
+    QMenu* m_viewMenu = nullptr; // REQ-019-32: Plan View goes in it
+    // REQ-019-33: the named UCS, docked on the right.
+    UcsModel* m_ucsModel = nullptr;
+    UcsPanel* m_ucsPanel = nullptr;
+    QDockWidget* m_ucsDock = nullptr;
     Recovery* m_recovery = nullptr;
     bool m_autosaving = false;
     bool m_exporting = false;

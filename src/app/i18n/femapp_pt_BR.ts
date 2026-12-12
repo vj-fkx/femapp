@@ -507,6 +507,75 @@
         <source>&amp;Mesh</source>
         <translation>&amp;Malha</translation>
     </message>
+    <message>
+        <source>&amp;UCS</source>
+        <translation>&amp;SCU</translation>
+    </message>
+    <message>
+        <source>UCS</source>
+        <translation>SCU</translation>
+    </message>
+    <message>
+        <source>&amp;World</source>
+        <translation>&amp;Universal</translation>
+    </message>
+    <message>
+        <source>&amp;Origin</source>
+        <translation>&amp;Origem</translation>
+    </message>
+    <message>
+        <source>&amp;3 Point</source>
+        <translation>&amp;3 pontos</translation>
+    </message>
+    <message>
+        <source>O&amp;bject</source>
+        <translation>O&amp;bjeto</translation>
+    </message>
+    <message>
+        <source>&amp;View</source>
+        <comment>UCS option</comment>
+        <translation>&amp;Vista</translation>
+    </message>
+    <message>
+        <source>&amp;Previous</source>
+        <translation>&amp;Anterior</translation>
+    </message>
+    <message>
+        <source>&amp;Named UCS...</source>
+        <translation>SCU &amp;nomeados...</translation>
+    </message>
+    <message>
+        <source>&amp;Plan View</source>
+        <translation>Vista em &amp;planta</translation>
+    </message>
+    <message>
+        <source>&amp;Current UCS</source>
+        <translation>SCU &amp;atual</translation>
+    </message>
+    <message>
+        <source>Re&amp;gion</source>
+        <translation>Re&amp;gião</translation>
+    </message>
+    <message>
+        <source>Region &amp;Booleans</source>
+        <translation>Operações &amp;booleanas de regiões</translation>
+    </message>
+    <message>
+        <source>&amp;Union</source>
+        <translation>&amp;União</translation>
+    </message>
+    <message>
+        <source>&amp;Subtract</source>
+        <translation>&amp;Subtrair</translation>
+    </message>
+    <message>
+        <source>&amp;Intersect</source>
+        <translation>&amp;Interseção</translation>
+    </message>
+    <message>
+        <source>Region/&amp;Mass Properties</source>
+        <translation>Propriedades de região/&amp;massa</translation>
+    </message>
 </context>
 <context>
     <name>fem::render::Viewport</name>

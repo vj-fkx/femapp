@@ -101,6 +101,12 @@ QString meshOutOfDate()
     return LineMeshText::tr("The mesh shown is out of date: run MESH again.");
 }
 
+QString regionsIgnored(int count)
+{
+    return LineMeshText::tr("%n region(s) ignored: regions are not meshed nor assigned yet.",
+                            nullptr, count);
+}
+
 QStringList meshReportLines(const mesher::LineMeshReport& report, int maxSplits)
 {
     QStringList lines;

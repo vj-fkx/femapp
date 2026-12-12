@@ -28,6 +28,7 @@ struct ViewState
     double yaw = render::Camera().yaw();
     double pitch = render::Camera().pitch();
     double distance = render::Camera().distance();
+    double twist = 0.0; // REQ-019-10: of a plan view; none in an older file
     render::Projection projection = render::Camera().projection();
     // The display of the mesh (REQ-004-11, 14, 16, 34) and the grid and
     // axes (REQ-002-26).

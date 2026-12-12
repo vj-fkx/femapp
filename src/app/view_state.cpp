@@ -206,6 +206,7 @@ Json toJson(const ViewState& state)
           {"yaw", state.yaw},
           {"pitch", state.pitch},
           {"distance", state.distance},
+          {"twist", state.twist},
           {"projection", nameOf<render::Projection>(kProjections, state.projection)}}},
         {"display",
          {{"mode", nameOf<render::DisplayMode>(kDisplayModes, state.display)},
@@ -240,6 +241,7 @@ ViewState viewStateFrom(const Json& json)
     read(member(camera, "yaw"), state.yaw);
     read(member(camera, "pitch"), state.pitch);
     read(member(camera, "distance"), state.distance);
+    read(member(camera, "twist"), state.twist);
     read(member(camera, "projection"), kProjections, state.projection);
 
     const Json& display = member(json, "display");
@@ -275,6 +277,7 @@ void readViewport(const render::Viewport& viewport, ViewState& state)
     state.yaw = camera.yaw();
     state.pitch = camera.pitch();
     state.distance = camera.distance();
+    state.twist = camera.twist();
     state.projection = camera.projection();
     const render::DisplayOptions& options = viewport.displayOptions();
     state.display = options.mode;
@@ -289,7 +292,7 @@ void applyToViewport(const ViewState& state, render::Viewport& viewport)
 {
     render::Camera pose = viewport.camera();
     pose.setProjection(state.projection);
-    pose.setPose(state.target, state.yaw, state.pitch, state.distance);
+    pose.setPose(state.target, state.yaw, state.pitch, state.distance, state.twist);
     viewport.setCamera(pose);
     viewport.setDisplayMode(state.display);
     viewport.setColorMode(state.color);

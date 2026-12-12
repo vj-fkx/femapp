@@ -157,18 +157,18 @@ TEST_CASE("every prompt, message and option has a text", "[app][drafting][text]"
     ensureApplication();
     // The last enumerators; -Wswitch (in CI) catches a case left out of the
     // texts, this the empty ones.
-    const auto lastPrompt = static_cast<int>(geom::PromptId::ReassociateOrigin);
+    const auto lastPrompt = static_cast<int>(geom::PromptId::SelectRegionsToSubtract);
     for (int id = 0; id <= lastPrompt; ++id) {
         INFO("prompt " << id);
         CHECK_FALSE(DraftingController::promptIdText(static_cast<geom::PromptId>(id)).isEmpty());
     }
-    const auto lastMessage = static_cast<int>(geom::MessageId::DimensionsDisassociated);
+    const auto lastMessage = static_cast<int>(geom::MessageId::RegionsSkipped);
     for (int id = 0; id <= lastMessage; ++id) {
         INFO("message " << id);
         const geom::Message message{.id = static_cast<geom::MessageId>(id), .count = 2};
         CHECK_FALSE(DraftingController::messageText(message).isEmpty());
     }
-    const auto lastOption = static_cast<int>(geom::OptionId::Rotated);
+    const auto lastOption = static_cast<int>(geom::OptionId::KeepSources);
     QSet<QString> options;
     for (int id = 0; id <= lastOption; ++id) {
         INFO("option " << id);
@@ -188,7 +188,8 @@ TEST_CASE("the Draw menu has the new commands", "[app][drafting][window]")
                                QStringLiteral("P&olyline"), QStringLiteral("&Circle"),
                                QStringLiteral("&Arc"), QStringLiteral("&Ellipse"),
                                QStringLiteral("&Rectangle"), QStringLiteral("Pol&ygon"),
-                               QStringLiteral("&Spline"), QStringLiteral("Layers...")});
+                               QStringLiteral("&Spline"), QStringLiteral("Re&gion"),
+                               QStringLiteral("Layers...")});
 
     // A menu command starts its command.
     const auto* controller = window->findChild<DraftingController*>();
@@ -494,7 +495,8 @@ TEST_CASE("the Modify menu has the edit commands", "[app][drafting][window][modi
                                QStringLiteral("&Offset"), QStringLiteral("&Trim"),
                                QStringLiteral("E&xtend"), QStringLiteral("&Fillet"),
                                QStringLiteral("C&hamfer"), QStringLiteral("&Array"),
-                               QStringLiteral("Ex&plode"), QStringLiteral("&Join")});
+                               QStringLiteral("Ex&plode"), QStringLiteral("&Join"),
+                               QStringLiteral("Region &Booleans")});
     CHECK(textsOf(*menuOf(*d.window, QStringLiteral("&Array"))) ==
           QStringList{QStringLiteral("&Rectangular"), QStringLiteral("&Polar")});
     const std::vector<std::pair<QString, geom::CommandName>> actions{

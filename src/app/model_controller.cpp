@@ -126,10 +126,11 @@ setup::Targets ModelController::targetsFrom(std::span<const geom::EntityId> enti
 {
     setup::Targets targets;
     if (!entities.empty()) {
-        // REQ-018-18: the dimensions of the selection are left out.
+        // REQ-018-18, REQ-019-28: the dimensions and the regions of the
+        // selection are left out.
         for (const geom::EntityId id : entities) {
             const geom::Entity* entity = m_drawing.find(id);
-            if (entity == nullptr || !geom::isDimension(*entity)) {
+            if (entity == nullptr || (!geom::isDimension(*entity) && !geom::isRegion(*entity))) {
                 targets.entities.push_back(id);
             }
         }
@@ -151,6 +152,15 @@ setup::Targets ModelController::targetsFrom(std::span<const geom::EntityId> enti
     }
     targets.meshGeneration = m_mesh.generation;
     return targets;
+}
+
+bool ModelController::hasAssignment(geom::EntityId entity) const
+{
+    return std::ranges::any_of(m_document.items(), [entity](const setup::Item& item) {
+        const setup::Targets* targets = setup::targetsOf(item);
+        return targets != nullptr &&
+               std::ranges::find(targets->entities, entity) != targets->entities.end();
+    });
 }
 
 std::vector<setup::GroupTarget> ModelController::meshGroups(int dimension) const

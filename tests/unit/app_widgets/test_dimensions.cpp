@@ -218,7 +218,8 @@ TEST_CASE("the Dimension and Inquiry menus start their commands", "[app][dimensi
                       QStringLiteral("Di&sassociate"), QStringLiteral("Dimension &Style...")});
     const QMenu* inquiry = menuOf(*w.window, QStringLiteral("In&quiry"));
     CHECK(textsOf(*inquiry) == QStringList{QStringLiteral("&Distance"), QStringLiteral("&Radius"),
-                                           QStringLiteral("An&gle"), QStringLiteral("A&rea")});
+                                           QStringLiteral("An&gle"), QStringLiteral("A&rea"),
+                                           QStringLiteral("Region/&Mass Properties")});
 
     const auto prompt = [&] {
         const auto* line = w.window->findChild<fem::app::CommandLineWidget*>();

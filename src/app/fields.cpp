@@ -4,6 +4,8 @@
 #include <fem/geom/curve_algorithms.hpp>
 #include <fem/geom/dim_style.hpp>
 #include <fem/geom/dimension.hpp>
+#include <fem/geom/measure.hpp>
+#include <fem/geom/region.hpp>
 #include <fem/setup/actions.hpp>
 
 #include <QCoreApplication>
@@ -904,7 +906,16 @@ std::vector<EntityDatum> dataOf(const geom::Drawing& drawing, const geom::Entity
                 }
             } else if constexpr (std::is_same_v<S, geom::RegionEntity>) {
                 // REQ-019-27: the area, the perimeter, the holes and the
-                // centroid come with T32.
+                // centroid in the current UCS.
+                const auto measured = geom::areaOf(entity);
+                add(FieldText::tr("Area"), measured ? formatNumber(measured->area) : QString(),
+                    q::kArea);
+                add(FieldText::tr("Perimeter"),
+                    measured ? formatNumber(measured->perimeter) : QString(), q::kLength);
+                add(FieldText::tr("Holes"),
+                    QString::number(s.loops.empty() ? 0 : s.loops.size() - 1));
+                add(FieldText::tr("Centroid"),
+                    pointText(drawing.currentUcs().toLocal(geom::regionCentroid(s))), q::kLength);
             } else {
                 add(FieldText::tr("Degree"), QString::number(s.degree));
                 add(FieldText::tr("Control points"), QString::number(s.controlPoints.size()));
@@ -1026,8 +1037,10 @@ std::vector<EntityField> entityFieldsOf(const geom::Drawing& drawing,
     fields.push_back(colorField(entities));
 
     const bool oneKind = common(types).has_value();
+    // REQ-019-27: a region has no length; mixed with others, no data.
     const bool allCurves = std::ranges::none_of(entities, [](const geom::Entity* e) {
-        return std::holds_alternative<geom::PointEntity>(e->shape) || geom::isDimension(*e);
+        return std::holds_alternative<geom::PointEntity>(e->shape) ||
+               geom::isAnnotationOrRegion(*e);
     });
     // The data of the first entity, each kept only where all agree; of
     // several kinds only the length (the last datum of every curve).

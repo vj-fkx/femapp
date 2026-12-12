@@ -500,7 +500,7 @@ Regras:
 
 ## Fase 6 — `app`
 
-- [ ] **T30** O `DraftingController` (design §5.10):
+- [x] **T30** O `DraftingController` (design §5.10):
   - o `ViewOrientation` à sessão a cada mudança da câmera; o cursor por
     `Camera::planePoint` no `workPlane()`;
   - a barra de status com o cursor no UCS;
@@ -516,7 +516,16 @@ Regras:
   Arquivos: `drafting_controller.hpp`, `drafting_controller.cpp`,
   `view_state.cpp`, `tests/unit/app_widgets/test_regions.cpp`.
   Cobre: 06, 07, 09, 10, 15, 32.
-- [ ] **T31** O modelo e a malha: `ModelController::targetsFrom` e o MESH
+  Feito em 2026-12-12: o `Viewport` não tem sinal de câmera; o
+  `ViewOrientation` vai à sessão antes de cada entrada (início, texto,
+  ponto) e a cada movimento do cursor, que o `PointResolver` resolve no
+  `workPlane()` da sessão (o mesmo cálculo do `planePoint`). O PLAN chama
+  `setPlanView` com a caixa do desenho (sem desenho, a caixa padrão na
+  origem). O `keepEntity` vem de `ModelController::hasAssignment`. Os
+  textos dos IDs já estavam desde a T25; o teste de "todo ID tem texto"
+  passou aos últimos enumeradores novos. Na troca do UCS atual o
+  controlador avisa o dock (`currentUcsChanged`) e redesenha o ícone.
+- [x] **T31** O modelo e a malha: `ModelController::targetsFrom` e o MESH
   ignoram as regiões com `RegionsIgnored`; uma região nova deixa a malha
   desatualizada.
 
@@ -524,7 +533,12 @@ Regras:
   aviso de malha desatualizada depois de um REGION.
   Arquivos: `model_controller.cpp`, `tests/unit/app_widgets/test_regions.cpp`.
   Cobre: 28.
-- [ ] **T32** [P] As propriedades das regiões: camada e cor editáveis;
+  Feito em 2026-12-12: o `line_mesher` já deixava as regiões de fora
+  (fase 3); o MESH avisa com `regionsIgnored` (em `line_mesh_text`) e a
+  atribuição pelo `selectedTargets` do `MainWindow` avisa na barra de
+  status. A malha desatualizada vem da `geometryRevision`, que avança com
+  as regiões.
+- [x] **T32** [P] As propriedades das regiões: camada e cor editáveis;
   área, perímetro, número de furos e centroide (no UCS) só leitura.
 
   Testes do `app`: os campos de uma região; a troca da camada como um
@@ -532,7 +546,10 @@ Regras:
   Arquivos: `fields.hpp`, `fields.cpp`, `property_panel.cpp`,
   `tests/unit/app_widgets/test_regions.cpp`.
   Cobre: 27.
-- [ ] **T33** O dock de UCS com nome: `UcsModel` e `UcsPanel` (nome
+  Feito em 2026-12-12: só o `fields.cpp` mudou (o painel já mostra os
+  campos de dados como texto); área e perímetro pelo `areaOf`. Numa
+  seleção com regiões e outras entidades, só Tipo, Camada e Cor.
+- [x] **T33** O dock de UCS com nome: `UcsModel` e `UcsPanel` (nome
   editável, origem e eixos só leitura, Set Current e Delete, o atual em
   negrito, "World" e "Unnamed"); as recusas na barra de status; o
   renomear e o apagar no desfazer.
@@ -543,7 +560,12 @@ Regras:
   `ucs_panel.cpp`, `main_window.cpp`, `src/app/CMakeLists.txt`,
   `tests/unit/app_widgets/test_regions.cpp`.
   Cobre: 33, 34.
-- [ ] **T34** Os menus: Tools ▸ UCS (World, Origin, 3 Point, Object, View,
+  Feito em 2026-12-12: a linha "World" é sempre a primeira; "Unnamed"
+  aparece quando o atual não é o World nem um com nome. O Set Current vai
+  à sessão como `UCS W` ou `UCS NA R nome` (`makeUcsCurrent`), para o
+  Previous continuar valendo e ficar fora do desfazer. O dock abre por
+  Tools ▸ UCS ▸ Named UCS... .
+- [x] **T34** Os menus: Tools ▸ UCS (World, Origin, 3 Point, Object, View,
   Previous, Named UCS...), View ▸ Plan View (Current UCS, World), Draw ▸
   Region, Modify ▸ Region Booleans (Union, Subtract, Intersect), Tools ▸
   Inquiry ▸ Region/Mass Properties; os textos dos menus no
@@ -553,6 +575,10 @@ Regras:
   Arquivos: `main_window.cpp`, `main_window.hpp`, `i18n/femapp_pt_BR.ts`,
   `tests/unit/app_widgets/test_regions.cpp`.
   Cobre: 32.
+  Feito em 2026-12-12: o "&View" da opção do UCS leva o comentário de
+  desambiguação "UCS option" (o menu View já tinha tradução). Os testes
+  dos menus Draw, Modify e Inquiry da 016 a 018 passaram a incluir os
+  itens novos.
 
 ## Fase 7 — Medidas, roteiro e documentação
 

@@ -517,6 +517,11 @@ void DraftingController::enterMeshSize(const QString& text)
     }
     if (m_meshJob->start(*m_drawing, options)) {
         m_commandLine->appendHistory(meshStarted());
+        // REQ-019-28: the regions of the drawing are not meshed.
+        const auto regions = std::ranges::count_if(m_drawing->entities(), geom::isRegion);
+        if (regions > 0) {
+            m_commandLine->appendHistory(regionsIgnored(static_cast<int>(regions)));
+        }
     } else {
         m_commandLine->appendHistory(meshAlreadyRunning());
     }
@@ -555,7 +560,10 @@ void DraftingController::cursorMoved(render::Vec2 pixel)
     geom::DraftingSettings settings = m_settings;
     settings.objectSnap = m_settings.objectSnap && m_session.wantsPoint();
     m_lastPixel = pixel;
-    m_cursor = m_resolver.resolve(*m_drawing, view, settings, m_session.referencePoint());
+    // REQ-019-07: the cursor on the work plane of the view and the UCS.
+    syncWorkPlane();
+    m_cursor = m_resolver.resolve(*m_drawing, view, settings, m_session.referencePoint(),
+                                  m_session.workPlane());
     // REQ-016-20: the values locked in the boxes hold the cursor.
     if (m_cursor && m_dynamicOn && m_session.wantsPoint()) {
         const geom::Vec3 held = m_dynamic.constrain(m_cursor->point, m_session.referencePoint(),
@@ -568,10 +576,11 @@ void DraftingController::cursorMoved(render::Vec2 pixel)
     }
 
     if (m_cursor) {
-        emit cursorPointChanged(QStringLiteral("%1, %2, %3")
-                                    .arg(coordinate(m_cursor->point.x()),
-                                         coordinate(m_cursor->point.y()),
-                                         coordinate(m_cursor->point.z())));
+        // REQ-019-09: in the current UCS.
+        const geom::Vec3 local = m_drawing->currentUcs().toLocal(m_cursor->point);
+        emit cursorPointChanged(
+            QStringLiteral("%1, %2, %3")
+                .arg(coordinate(local.x()), coordinate(local.y()), coordinate(local.z())));
     } else {
         emit cursorPointChanged(QString());
     }
@@ -637,6 +646,42 @@ void DraftingController::pointRequested(render::Vec2 pixel)
     }
 }
 
+void DraftingController::showPlan(const std::optional<geom::Ucs>& ucs)
+{
+    if (!ucs || !m_viewport) {
+        return;
+    }
+    // REQ-019-10: the plan view of the UCS, framing the drawing.
+    render::Camera camera = m_viewport->camera();
+    const auto box = m_drawing->bounds();
+    camera.setPlanView(ucs->origin, ucs->x, ucs->y,
+                       box ? render::Aabb{.min = box->min, .max = box->max} : render::Aabb{});
+    m_viewport->setCamera(camera);
+    syncWorkPlane();
+}
+
+void DraftingController::setKeepEntity(std::function<bool(geom::EntityId)> keep)
+{
+    m_session.setKeepEntity(std::move(keep));
+}
+
+void DraftingController::makeUcsCurrent(std::optional<geom::UcsId> ucs)
+{
+    const geom::NamedUcs* named = ucs ? m_drawing->findUcs(*ucs) : nullptr;
+    if (ucs && named == nullptr) {
+        return;
+    }
+    m_session.start(geom::CommandName::Ucs);
+    if (named == nullptr) {
+        m_session.feedText("W");
+    } else {
+        m_session.feedText("NA");
+        m_session.feedText("R");
+        m_session.feedText(named->name);
+    }
+    sync();
+}
+
 void DraftingController::syncWorkPlane()
 {
     if (m_viewport) {
@@ -697,6 +742,8 @@ void DraftingController::sync()
             emit layerPanelRequested();
         } else if (*request == geom::CommandName::DimStyle) {
             emit dimStylePanelRequested();
+        } else if (*request == geom::CommandName::Plan) {
+            showPlan(m_session.takePlanRequest());
         }
     }
     if (m_viewport) {
@@ -727,6 +774,13 @@ void DraftingController::sync()
         updatePreview();
     }
     warnIfMeshOutdated();
+    if (m_drawing->currentUcs() != m_shownUcs) {
+        m_shownUcs = m_drawing->currentUcs();
+        if (m_viewport) {
+            m_viewport->drawingChanged(); // the UCS icon
+        }
+        emit currentUcsChanged();
+    }
     m_commandLine->setPrompt(promptText());
     // Every step of the session starts the boxes over.
     m_dynamic.reset(m_session.inputKind());

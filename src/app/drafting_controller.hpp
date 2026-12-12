@@ -74,6 +74,12 @@ public:
     using FollowTargets =
         std::function<setup::FollowReport(std::span<const geom::Derivation>, QUndoCommand* parent)>;
     void setFollowTargets(FollowTargets follow) { m_follow = std::move(follow); }
+    // REQ-019-15: whether an entity has an assignment of the model, which
+    // REGION then keeps.
+    void setKeepEntity(std::function<bool(geom::EntityId)> keep);
+    // REQ-019-33: the UCS dock's Set Current, as UCS World or UCS Named
+    // Restore typed (a running command is finished first).
+    void makeUcsCurrent(std::optional<geom::UcsId> ucs);
 
     // REQ-014-03 (design §5.4), 016-35, 018-29: the drawing of an opened
     // project, with its ids, layers, current layer and dimension styles, in place of this one. A
@@ -135,6 +141,8 @@ signals:
     void dimStylePanelRequested();
     // The drawing was replaced (a project opened): the layers start over.
     void drawingRestored();
+    // REQ-019-33: the current UCS changed (by a command, out of the undo).
+    void currentUcsChanged();
     // REQ-005-24: the point a click would give, for the status bar.
     void cursorPointChanged(const QString& coordinates);
     void settingsChanged();
@@ -170,6 +178,8 @@ private:
     [[nodiscard]] QString promptText() const;
     // REQ-018-12: the plane of the dimensions, from the view of the camera.
     void syncWorkPlane();
+    // REQ-019-10: PLAN, the camera looking at `ucs`.
+    void showPlan(const std::optional<geom::Ucs>& ucs);
     // Feature 009: the MESH command.
     void startMeshPrompt();
     void cancelMeshPrompt();
@@ -189,6 +199,7 @@ private:
     geom::DynamicInput m_dynamic;
     bool m_dynamicOn = false;
     std::uint64_t m_shownRevision = 0;
+    geom::Ucs m_shownUcs;                // REQ-019-33: the current UCS last told
     std::optional<geom::Vec3> m_hotGrip; // REQ-017-33: the grip being edited
     // Feature 009: the size prompt of MESH, its job, and the revision of the
     // drawing in the mesh shown (REQ-009-15).

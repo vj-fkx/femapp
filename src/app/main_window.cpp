@@ -11,6 +11,7 @@
 #include "drafting_settings_dialog.hpp"
 #include "layer_model.hpp"
 #include "layer_panel.hpp"
+#include "line_mesh_text.hpp"
 #include "mesh_import.hpp"
 #include "model_controller.hpp"
 #include "model_dialogs.hpp"
@@ -24,6 +25,8 @@
 #include "result_view.hpp"
 #include "results_panel.hpp"
 #include "section_geometry.hpp"
+#include "ucs_model.hpp"
+#include "ucs_panel.hpp"
 
 #include <fem/core/version.hpp>
 #include <fem/io/vtu_export.hpp>
@@ -300,6 +303,7 @@ void MainWindow::createViewMenu()
     using render::StandardView;
 
     QMenu* viewMenu = menuBar()->addMenu(tr("&View"));
+    m_viewMenu = viewMenu;
 
     struct ViewEntry
     {
@@ -1310,7 +1314,16 @@ setup::Targets MainWindow::selectedTargets() const
         return {};
     }
     if (m_viewport->selectionTarget() == render::SelectionTarget::Drawing) {
-        return m_model->targetsFrom(m_viewport->drawingSelection(), {});
+        const std::vector<geom::EntityId> selection = m_viewport->drawingSelection();
+        // REQ-019-28: the regions are left out, with a warning.
+        const auto regions = std::ranges::count_if(selection, [this](geom::EntityId id) {
+            const geom::Entity* entity = m_drafting->drawing().find(id);
+            return entity != nullptr && geom::isRegion(*entity);
+        });
+        if (regions > 0) {
+            statusBar()->showMessage(regionsIgnored(static_cast<int>(regions)), 5000);
+        }
+        return m_model->targetsFrom(selection, {});
     }
     // Picked in the mesh shown, only if it is the model's.
     const auto& scene = m_viewport->scene();
@@ -1608,6 +1621,9 @@ void MainWindow::createDraftingUi()
         [this](std::span<const geom::Derivation> derived, QUndoCommand* parent) {
             return m_model->followEntities(derived, parent);
         });
+    // REQ-019-15: REGION keeps the entities with an assignment.
+    m_drafting->setKeepEntity(
+        [this](geom::EntityId entity) { return m_model->hasAssignment(entity); });
     // REQ-018-05: the measurements in the length unit of the model.
     const auto lengthUnit = [this] {
         m_drafting->setLengthUnit(QString::fromStdString(
@@ -1667,6 +1683,26 @@ void MainWindow::createDraftingUi()
         m_commandLine->appendHistory(message);
     });
 
+    // REQ-019-33: the named UCS, docked on the right, shown by Tools >
+    // UCS > Named UCS; Set Current goes to the command session.
+    // NOLINTBEGIN(cppcoreguidelines-owning-memory): owned by their Qt parents.
+    m_ucsModel = new UcsModel(
+        m_drafting->editableDrawing(), m_drafting->undoStack(),
+        [this](std::optional<geom::UcsId> ucs) { m_drafting->makeUcsCurrent(ucs); }, this);
+    m_ucsPanel = new UcsPanel(m_ucsModel, this);
+    m_ucsDock = new QDockWidget(tr("UCS"), this);
+    // NOLINTEND(cppcoreguidelines-owning-memory)
+    m_ucsDock->setObjectName(QStringLiteral("ucs"));
+    m_ucsDock->setWidget(m_ucsPanel);
+    addDockWidget(Qt::RightDockWidgetArea, m_ucsDock);
+    m_ucsDock->hide();
+    connect(m_drafting, &DraftingController::drawingRestored, m_ucsModel, &UcsModel::refresh);
+    connect(m_drafting, &DraftingController::currentUcsChanged, m_ucsModel, &UcsModel::refresh);
+    connect(m_ucsModel, &UcsModel::refused, this, [this](const QString& message) {
+        statusBar()->showMessage(message, 5000);
+        m_commandLine->appendHistory(message);
+    });
+
     // Keys typed on the viewport go to the command line (as in AutoCAD).
     m_viewport->installEventFilter(this);
 }
@@ -1693,9 +1729,30 @@ void MainWindow::createDraftingMenus()
     command(drawMenu, tr("&Rectangle"), CommandName::Rectang);
     command(drawMenu, tr("Pol&ygon"), CommandName::Polygon);
     command(drawMenu, tr("&Spline"), CommandName::Spline);
+    // REQ-019-32
+    command(drawMenu, tr("Re&gion"), CommandName::Region);
     drawMenu->addSeparator();
     // REQ-016-24
     command(drawMenu, tr("Layers..."), CommandName::Layer);
+
+    // A command started with an option typed (as the measurements below).
+    const auto withOption = [this](QMenu* menu, const QString& text, CommandName name,
+                                   const QStringList& options) {
+        QAction* action = menu->addAction(text, m_drafting, [this, name, options] {
+            m_drafting->run(name);
+            for (const QString& option : options) {
+                if (m_drafting->isCommandActive()) {
+                    m_drafting->enterText(option);
+                }
+            }
+        });
+        m_viewActions.append(action);
+        return action;
+    };
+    // REQ-019-10, 32: the plan view.
+    QMenu* planMenu = m_viewMenu->addMenu(tr("&Plan View"));
+    withOption(planMenu, tr("&Current UCS"), CommandName::Plan, {QStringLiteral("C")});
+    withOption(planMenu, tr("&World"), CommandName::Plan, {QStringLiteral("W")});
 
     // REQ-005-28 to 30
     QMenu* modifyMenu = menuBar()->addMenu(tr("&Modify"));
@@ -1722,6 +1779,11 @@ void MainWindow::createDraftingMenus()
     command(arrayMenu, tr("&Polar"), CommandName::ArrayPolar);
     command(modifyMenu, tr("Ex&plode"), CommandName::Explode);
     command(modifyMenu, tr("&Join"), CommandName::Join);
+    // REQ-019-16 to 18, 32
+    QMenu* booleanMenu = modifyMenu->addMenu(tr("Region &Booleans"));
+    command(booleanMenu, tr("&Union"), CommandName::Union);
+    command(booleanMenu, tr("&Subtract"), CommandName::Subtract);
+    command(booleanMenu, tr("&Intersect"), CommandName::Intersect);
 
     // REQ-018-32: the dimensions.
     QMenu* dimensionMenu = menuBar()->addMenu(tr("Dime&nsion"));
@@ -1812,6 +1874,25 @@ void MainWindow::createDraftingMenus()
     measure(tr("&Radius"), QStringLiteral("R"));
     measure(tr("An&gle"), QStringLiteral("A"));
     command(inquiryMenu, tr("A&rea"), CommandName::Area);
+    // REQ-019-20, 32
+    command(inquiryMenu, tr("Region/&Mass Properties"), CommandName::MassProp);
+
+    // REQ-019-02 to 05, 32: the UCS, each option of the command.
+    QMenu* ucsMenu = toolsMenu->addMenu(tr("&UCS"));
+    withOption(ucsMenu, tr("&World"), CommandName::Ucs, {QStringLiteral("W")});
+    withOption(ucsMenu, tr("&Origin"), CommandName::Ucs, {QStringLiteral("O")});
+    withOption(ucsMenu, tr("&3 Point"), CommandName::Ucs, {QStringLiteral("3P")});
+    withOption(ucsMenu, tr("O&bject"), CommandName::Ucs, {QStringLiteral("OB")});
+    withOption(ucsMenu, tr("&View", "UCS option"), CommandName::Ucs, {QStringLiteral("V")});
+    withOption(ucsMenu, tr("&Previous"), CommandName::Ucs, {QStringLiteral("P")});
+    ucsMenu->addSeparator();
+    QAction* namedUcs = ucsMenu->addAction(tr("&Named UCS..."), this, [this] {
+        m_ucsModel->refresh();
+        m_ucsDock->show();
+        m_ucsDock->raise();
+        m_ucsPanel->view()->setFocus();
+    });
+    m_viewActions.append(namedUcs);
 
     toolsMenu->addSeparator();
     QAction* settingsAction =
