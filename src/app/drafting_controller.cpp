@@ -1137,6 +1137,12 @@ QString DraftingController::promptIdText(geom::PromptId id)
     case geom::PromptId::PlanName:
         text = tr("Enter the name of the UCS");
         break;
+    case geom::PromptId::RegionKeepSources:
+        text = tr("Keep the objects the regions are made of?");
+        break;
+    case geom::PromptId::SelectRegionsToSubtract:
+        text = tr("Select the regions to subtract");
+        break;
     }
     return text;
 }
@@ -1258,7 +1264,7 @@ QString DraftingController::messageText(const geom::Message& message, const Meas
     case geom::MessageId::TooManyCopies:
         return tr("The array would make more than 1 000 000 objects.");
     case geom::MessageId::Exploded:
-        return tr("%n polyline(s) exploded.", nullptr, message.count);
+        return tr("%n object(s) exploded.", nullptr, message.count);
     case geom::MessageId::NotExploded:
         return tr("%n object(s) cannot be exploded.", nullptr, message.count);
     case geom::MessageId::Joined:
@@ -1322,6 +1328,44 @@ QString DraftingController::messageText(const geom::Message& message, const Meas
         }
         return tr("Named UCS: %1").arg(names.join(QStringLiteral(", ")));
     }
+    case geom::MessageId::RegionsCreated:
+        return tr("%1 loop(s) extracted, %2 region(s) created.")
+            .arg(static_cast<int>(value(0)))
+            .arg(static_cast<int>(value(1)));
+    case geom::MessageId::RegionsLeftOut:
+        return tr("Objects left out: %1 not in a plane, %2 crossing themselves, %3 crossing "
+                  "others, %4 not closed, %5 branched.")
+            .arg(static_cast<int>(value(0)))
+            .arg(static_cast<int>(value(1)))
+            .arg(static_cast<int>(value(2)))
+            .arg(static_cast<int>(value(3)))
+            .arg(static_cast<int>(value(4)));
+    case geom::MessageId::NoRegionsCreated:
+        return tr("No closed loop found: no region created.");
+    case geom::MessageId::RegionSourcesKept:
+        return tr("%n object(s) kept: they have model assignments.", nullptr, message.count);
+    case geom::MessageId::NotRegionsSkipped:
+        return tr("%n object(s) that are not regions left out.", nullptr, message.count);
+    case geom::MessageId::RegionsNotCoplanar:
+        return tr("The regions are not in one plane.");
+    case geom::MessageId::RegionBooleanEmpty:
+        return tr("The result is empty: the regions were removed.");
+    case geom::MessageId::RegionBooleanFailed:
+        return tr("The operation on the regions failed.");
+    case geom::MessageId::MassProperties:
+        return tr("Area = %1, Perimeter = %2, Bounding box X: %3 to %4, Y: %5 to %6, Centroid = "
+                  "(%7, %8), Moments of inertia X = %9, Y = %10, Product of inertia XY = %11, "
+                  "Radii of gyration X = %12, Y = %13, Principal moments I = %14 along (%15, "
+                  "%16), J = %17 along (%18, %19)")
+            .arg(area(0), length(1), length(2), length(4), length(3), length(5), length(6),
+                 length(7))
+            .arg(fixed(value(8), format.decimals), fixed(value(9), format.decimals),
+                 fixed(value(10), format.decimals), length(11), length(12),
+                 fixed(value(13), format.decimals), fixed(value(15), 4), fixed(value(16), 4),
+                 fixed(value(14), format.decimals))
+            .arg(fixed(value(17), 4), fixed(value(18), 4));
+    case geom::MessageId::RegionsSkipped:
+        return tr("%n region(s) left out.", nullptr, message.count);
     }
     return {};
 }
@@ -1443,6 +1487,8 @@ QString DraftingController::optionText(geom::OptionId option)
         return tr("? (list)");
     case geom::OptionId::Current:
         return tr("Current (C)");
+    case geom::OptionId::KeepSources:
+        return tr("Keep objects (K)");
     }
     return {};
 }

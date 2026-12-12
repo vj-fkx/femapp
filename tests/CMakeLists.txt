@@ -106,6 +106,7 @@ femapp_add_test(geom SOURCES
     test_point_resolver.cpp
     test_region.cpp
     test_region_boolean.cpp
+    test_region_commands.cpp
     test_polyline_bulge.cpp
     test_array_join.cpp
     test_associate.cpp
@@ -147,6 +148,7 @@ femapp_add_test(io SOURCES
     test_project_model.cpp
     test_project_results.cpp
     test_project_v3.cpp
+    test_project_v4.cpp
     test_surface_of_samples.cpp
     test_text_format.cpp
     test_vtu_export.cpp)

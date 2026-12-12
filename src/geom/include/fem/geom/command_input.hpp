@@ -56,6 +56,12 @@ enum class CommandName : std::uint8_t {
     // REQ-019-02 to 05, 10: the UCS and the view in plan
     Ucs,
     Plan,
+    // REQ-019-13 to 20: the regions
+    Region,
+    Union,
+    Subtract,
+    Intersect,
+    MassProp,
 };
 
 struct AbsolutePoint // [#|*]x,y[,z]

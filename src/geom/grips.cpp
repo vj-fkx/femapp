@@ -1,6 +1,7 @@
 #include <fem/geom/construction.hpp>
 #include <fem/geom/modify.hpp>
 #include <fem/geom/plane_frame.hpp>
+#include <fem/geom/region.hpp>
 
 #include <tl/expected.hpp>
 
@@ -250,7 +251,7 @@ std::vector<Grip> gripsOf(const Entity& entity)
                                    .point = shape.textAt.value_or((box[0] + box[2]) / 2.0)});
                 return out;
             } else if constexpr (std::is_same_v<Shape, RegionEntity>) {
-                return {}; // REQ-019-26: its centroid grip comes later (phase 4)
+                return {Grip{.kind = Kind::Centroid, .point = regionCentroid(shape)}};
             } else {
                 static_assert(std::is_same_v<Shape, SplineEntity>);
                 std::vector<Grip> out;
@@ -275,7 +276,7 @@ Constructed<EntityShape> stretchGrip(const Entity& entity, const Grip& grip, con
                                      double tol)
 {
     return std::visit(
-        // A copy to change (a region has none, and is only refused).
+        // A copy to change (a region is only moved whole).
         // NOLINTNEXTLINE(performance-unnecessary-value-param)
         [&](auto shape) -> Constructed<EntityShape> {
             using Shape = std::decay_t<decltype(shape)>;
@@ -294,7 +295,12 @@ Constructed<EntityShape> stretchGrip(const Entity& entity, const Grip& grip, con
                 }
                 return shape;
             } else if constexpr (std::is_same_v<Shape, RegionEntity>) {
-                noSuchGrip();
+                // REQ-019-24: the centroid only moves the region.
+                if (grip.kind != Kind::Centroid) {
+                    noSuchGrip();
+                }
+                return std::get<RegionEntity>(
+                    translated(Entity{.id = {}, .shape = shape}, to - grip.point, {}).shape);
             } else if constexpr (std::is_same_v<Shape, PointEntity>) {
                 if (grip.kind != Kind::Point) {
                     noSuchGrip();

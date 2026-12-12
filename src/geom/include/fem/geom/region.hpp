@@ -27,7 +27,9 @@ struct RegionBuild
 {
     std::vector<RegionEntity> regions{}; // NOLINT(readability-redundant-member-init)
     std::vector<EntityId> used{};        // NOLINT(readability-redundant-member-init)
-    std::size_t loops = 0;               // the loops that went into the regions
+    // Per region, the first entity of its outer loop (its layer and color).
+    std::vector<EntityId> firstSources{}; // NOLINT(readability-redundant-member-init)
+    std::size_t loops = 0;                // the loops that went into the regions
     // REQ-019-14: the entities left out, by reason.
     std::size_t notPlanar = 0;
     std::size_t selfCrossing = 0;
@@ -43,9 +45,10 @@ struct RegionBuild
 [[nodiscard]] RegionBuild buildRegions(const Drawing& drawing, std::span<const EntityId> ids,
                                        const Vec3& facing = Vec3::UnitZ());
 
-// REQ-019-16 to 18 (design §5.8): UNION, SUBTRACT and INTERSECT, by
-// OpenCASCADE inside (ADR 0017). `second` is for Subtract only. The result
-// faces the normal of the first region; it may be empty, or in parts.
+// REQ-019-16 to 18 (design §5.8): UNION and INTERSECT of `first` (or of
+// `first` with `second`), SUBTRACT of `second` from `first`, by OpenCASCADE
+// inside (ADR 0017). The result faces the normal of the first region; it
+// may be empty, or in parts.
 enum class RegionBoolean : std::uint8_t { Union, Subtract, Intersect };
 enum class BooleanProblem : std::uint8_t { NotCoplanar, Failed };
 [[nodiscard]] tl::expected<std::vector<RegionEntity>, BooleanProblem>
@@ -132,6 +135,9 @@ struct AreaProperties
 // `frame` (within `tol`).
 [[nodiscard]] std::optional<AreaProperties> areaProperties(std::span<const RegionEntity> regions,
                                                            const WorkPlane& frame, double tol);
+
+// REQ-019-24: the centroid of the region, in the WCS (its grip).
+[[nodiscard]] Vec3 regionCentroid(const RegionEntity& region);
 
 // The frame of MASSPROP: the UCS when `first` lies in its XY (within
 // `tol`), else the axes of planeFrame of its normal at the origin of the

@@ -50,6 +50,25 @@ bool skipDimensions(std::vector<EntityId>& selection, Context& context)
     return skipped > 0;
 }
 
+bool skipAnnotationsAndRegions(std::vector<EntityId>& selection, Context& context)
+{
+    const Drawing& drawing = context.drawing();
+    const bool dimensions = skipDimensions(selection, context);
+    const auto regions = std::erase_if(selection, [&](EntityId id) {
+        const Entity* entity = drawing.find(id);
+        return entity != nullptr && isRegion(*entity);
+    });
+    if (regions > 0) {
+        context.message(MessageId::RegionsSkipped, static_cast<int>(regions));
+    }
+    return dimensions || regions > 0;
+}
+
+MessageId skippedMessage(const Entity& entity) noexcept
+{
+    return isRegion(entity) ? MessageId::RegionsSkipped : MessageId::DimensionsSkipped;
+}
+
 Entity newEntity(Context& context, EntityShape shape)
 {
     Drawing& drawing = context.drawing();
@@ -186,6 +205,11 @@ public:
     EditDefaults& defaults() override { return m_session.m_defaults; }
 
     std::vector<Ucs>& ucsHistory() override { return m_session.m_ucsHistory; }
+
+    [[nodiscard]] bool keepEntity(EntityId id) const override
+    {
+        return m_session.m_keepEntity && m_session.m_keepEntity(id);
+    }
 
     void requestPlan(const Ucs& ucs) override
     {
@@ -469,6 +493,11 @@ std::vector<DrawingEdit> CommandSession::takeFinishedEdits()
 std::optional<CommandName> CommandSession::takeApplicationRequest()
 {
     return std::exchange(m_applicationRequest, std::nullopt);
+}
+
+void CommandSession::setKeepEntity(std::function<bool(EntityId)> keep)
+{
+    m_keepEntity = std::move(keep);
 }
 
 std::optional<Ucs> CommandSession::takePlanRequest()

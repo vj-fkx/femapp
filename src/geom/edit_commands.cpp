@@ -354,6 +354,12 @@ std::unique_ptr<DraftCommand> makeCommand(CommandName name)
     case CommandName::Ucs:
     case CommandName::Plan:
         return makeUcsCommand(name);
+    case CommandName::Region:
+    case CommandName::Union:
+    case CommandName::Subtract:
+    case CommandName::Intersect:
+    case CommandName::MassProp:
+        return makeRegionCommand(name);
     case CommandName::Undo:
     case CommandName::Redo:
     case CommandName::Layer:

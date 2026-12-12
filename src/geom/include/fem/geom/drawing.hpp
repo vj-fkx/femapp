@@ -127,7 +127,9 @@ struct Grip
         // its dimension line, and its text.
         Origin,
         DimensionLine,
-        DimensionText
+        DimensionText,
+        // REQ-019-24: of a region, its centroid, which only moves it.
+        Centroid
     };
     Kind kind = Kind::End;
     std::size_t index = 0; // which end, vertex, quadrant, axis end or spline point
@@ -364,6 +366,12 @@ struct Entity
 [[nodiscard]] inline bool isRegion(const Entity& entity) noexcept
 {
     return std::holds_alternative<RegionEntity>(entity.shape);
+}
+
+// REQ-019-26: what OFFSET, TRIM, EXTEND, FILLET, CHAMFER and JOIN leave out.
+[[nodiscard]] inline bool isAnnotationOrRegion(const Entity& entity) noexcept
+{
+    return isDimension(entity) || isRegion(entity);
 }
 
 // A straight piece of an entity.

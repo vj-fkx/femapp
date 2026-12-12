@@ -473,17 +473,18 @@ TEST_CASE("a bad project file says what and where", "[io][project]")
     SECTION("a newer text format")
     {
         Json root = treeOf(writeProject(Project{}, "0.2.0", ProjectFormat::Text));
-        root["formatVersion"] = 4;
+        root["formatVersion"] = fem::io::kProjectFormatVersion + 1;
         const ProjectError error = readError(detail::writeText(root));
         CHECK(error.kind == ProjectError::Kind::NewerFormat);
-        CHECK(error.version == 4);
+        CHECK(error.version == fem::io::kProjectFormatVersion + 1);
     }
     SECTION("a newer binary format")
     {
-        const ProjectError error =
-            readError(withBinaryVersion(writeProject(Project{}, "0.2.0"), 4));
+        const ProjectError error = readError(
+            withBinaryVersion(writeProject(Project{}, "0.2.0"),
+                              static_cast<std::uint8_t>(fem::io::kProjectFormatVersion + 1)));
         CHECK(error.kind == ProjectError::Kind::NewerFormat);
-        CHECK(error.version == 4);
+        CHECK(error.version == fem::io::kProjectFormatVersion + 1);
     }
 }
 

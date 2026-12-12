@@ -3,6 +3,7 @@
 #include <fem/geom/curve.hpp>
 #include <fem/geom/curve_algorithms.hpp>
 #include <fem/geom/measure.hpp>
+#include <fem/geom/region.hpp>
 
 #include <Eigen/Geometry>
 #include <algorithm>
@@ -272,6 +273,17 @@ tl::expected<AreaReport, MeasureError> areaOf(const Entity& entity)
                 return polylineArea(shape, entity);
             } else if constexpr (std::is_same_v<Shape, SplineEntity>) {
                 return splineArea(shape, entity);
+            } else if constexpr (std::is_same_v<Shape, RegionEntity>) {
+                // REQ-019-19: the holes turn the other way, and so take
+                // their area off; the perimeter is that of all the loops.
+                AreaReport report;
+                for (const RegionLoop& loop : shape.loops) {
+                    report.area += signedLoopArea(loop, shape.normal);
+                }
+                for (const auto& curve : regionCurves(shape)) {
+                    report.perimeter += length(*curve);
+                }
+                return report;
             } else {
                 return tl::unexpected(MeasureError::NotACurve);
             }

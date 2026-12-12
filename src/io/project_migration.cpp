@@ -48,20 +48,38 @@ void fromVersion2(Json& tree)
     drawing["currentDimStyle"] = 0;
 }
 
+// Feature 019 (design §5.9, REQ-019-30): the World is the current UCS,
+// there are no named UCS, and REGION erases what it uses.
+void fromVersion3(Json& tree)
+{
+    if (!tree.is_object() || !tree.contains("drawing") || !tree["drawing"].is_object()) {
+        return;
+    }
+    Json& drawing = tree["drawing"];
+    const Json world{{"origin", Json::array({0.0, 0.0, 0.0})},
+                     {"x", Json::array({1.0, 0.0, 0.0})},
+                     {"y", Json::array({0.0, 1.0, 0.0})}};
+    drawing["ucs"] = Json{{"current", world}, {"named", Json::array()}, {"lastId", 0}};
+    drawing["keepRegionSources"] = false;
+}
+
 } // namespace
 
 void migrate(Json& tree, int from)
 {
     assert(from >= 1 && from <= kProjectFormatVersion);
     // One step per version, in order, each changing the tree in place. A
-    // new version must add its step here, and the frame_v1 and frame_v2
-    // files of the tests must keep opening.
-    static_assert(kProjectFormatVersion == 3, "add the step to the new version below");
+    // new version must add its step here, and the frame_v1, frame_v2 and
+    // frame_v3 files of the tests must keep opening.
+    static_assert(kProjectFormatVersion == 4, "add the step to the new version below");
     if (from < 2) {
         fromVersion1(tree);
     }
     if (from < 3) {
         fromVersion2(tree);
+    }
+    if (from < 4) {
+        fromVersion3(tree);
     }
 }
 

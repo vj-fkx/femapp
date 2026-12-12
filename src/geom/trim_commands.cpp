@@ -147,9 +147,9 @@ public:
             context.message(MessageId::LockedSkipped, 1);
             return Outcome::Continue;
         }
-        if (isDimension(*picked)) {
-            // REQ-018-16: a dimension is left out.
-            context.message(MessageId::DimensionsSkipped, 1);
+        if (isAnnotationOrRegion(*picked)) {
+            // REQ-018-16, REQ-019-26: a dimension or a region is left out.
+            context.message(skippedMessage(*picked), 1);
             return Outcome::Continue;
         }
         const std::unique_ptr<Curve> curve = curveOf(*picked);
@@ -232,8 +232,9 @@ private:
                 }
             }
         } else {
-            // REQ-018-16: never a dimension as an edge.
-            skipDimensions(m_selection, context);
+            // REQ-018-16, REQ-019-26: never a dimension nor a region as an
+            // edge.
+            skipAnnotationsAndRegions(m_selection, context);
             edges = entitiesOf(drawing, m_selection);
         }
         m_edges = std::make_unique<EdgeSet>(edges);

@@ -62,6 +62,7 @@ femapp_add_module(geom
         pline_command.cpp
         point_resolver.cpp
         region.cpp
+        region_commands.cpp
         segment_contact.cpp
         stroke_font.cpp
         transform.cpp

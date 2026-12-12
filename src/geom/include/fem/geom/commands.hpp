@@ -7,6 +7,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <span>
@@ -170,6 +171,11 @@ enum class PromptId : std::uint8_t {
     // PLAN (REQ-019-10): Current (Enter), World or Named, then the name
     PlanOption,
     PlanName,
+    // REGION (REQ-019-13, 15): the objects are SelectObjects, with the
+    // option KeepSources, which asks Yes or No. SUBTRACT (REQ-019-16): the
+    // regions to keep are SelectObjects, then the ones to take away.
+    RegionKeepSources,
+    SelectRegionsToSubtract,
 };
 
 // Options of a prompt, typed by their letter (REQ-005-16, 17).
@@ -239,6 +245,8 @@ enum class OptionId : std::uint8_t {
     Delete,
     List,
     Current,
+    // REQ-019-15: REGION keeps the entities it made loops of (K).
+    KeepSources,
 };
 
 // Messages for the history (REQ-005-08 and the results of the commands).
@@ -350,6 +358,24 @@ enum class MessageId : std::uint8_t {
     UcsNameTaken,
     UcsUnknown,
     UcsList,
+    // REQ-019-13 to 17, 20, 26. RegionsCreated {loops, regions};
+    // RegionsLeftOut {not plane, crossing themselves, crossing others,
+    // open, branched}, entities by reason; `count` sources kept for their
+    // assignments; `count` entities that are not regions left out of a
+    // boolean or of MASSPROP; `count` regions left out of an edit;
+    // MassProperties {area, perimeter, box min x, y, max x, y, centroid x,
+    // y, Ixx, Iyy, Ixy, radius x, y, I1, I2, axis 1 x, y, axis 2 x, y}, in
+    // the frame of MASSPROP.
+    RegionsCreated,
+    RegionsLeftOut,
+    NoRegionsCreated,
+    RegionSourcesKept,
+    NotRegionsSkipped,
+    RegionsNotCoplanar,
+    RegionBooleanEmpty,
+    RegionBooleanFailed,
+    MassProperties,
+    RegionsSkipped,
 };
 
 struct Prompt
@@ -441,6 +467,9 @@ public:
     // REQ-018-19: `anchor` is what the point snapped to (from the snap of
     // the cursor); a typed point has none.
     void feedPoint(const Vec3& point, const std::optional<Anchor>& anchor = std::nullopt);
+    // REQ-019-15: whether an entity has an assignment of the model (010),
+    // which REGION then keeps; the app installs it (none: no entity has).
+    void setKeepEntity(std::function<bool(EntityId)> keep);
     // REQ-019-07 (design 019 §5.2): what the app knows of the view, from
     // which the work plane comes.
     void setViewOrientation(const ViewOrientation& view) noexcept;
@@ -502,7 +531,8 @@ private:
     std::vector<DrawingEdit> m_finished;
     std::optional<CommandName> m_applicationRequest;
     std::optional<Ucs> m_planRequest;
-    std::vector<Ucs> m_ucsHistory; // REQ-019-04: the UCS before, the last at the back
+    std::vector<Ucs> m_ucsHistory;              // REQ-019-04: the UCS before, the last at the back
+    std::function<bool(EntityId)> m_keepEntity; // REQ-019-15
 };
 
 } // namespace fem::geom

@@ -8,6 +8,7 @@
 #include <fem/core/section.hpp>
 #include <fem/geom/dim_style.hpp>
 #include <fem/geom/drawing.hpp>
+#include <fem/geom/region.hpp>
 #include <fem/setup/analysis_settings.hpp>
 #include <fem/setup/document.hpp>
 #include <fem/setup/units.hpp>
@@ -21,7 +22,6 @@
 #include <initializer_list>
 #include <optional>
 #include <set>
-#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <type_traits>
@@ -342,9 +342,21 @@ Json writeShape(const geom::EntityShape& shape)
                             {"style", static_cast<std::uint32_t>(d.style)},
                             {"anchors", std::move(anchors)}});
                    },
-                   [](const geom::RegionEntity& /*region*/) -> Json {
-                       // REQ-019-29: regions need version 4 of the format (T25).
-                       throw std::logic_error("writeShape: a region needs format version 4");
+                   [](const geom::RegionEntity& region) {
+                       // Design 019 §5.9: each edge its shape, as the entity
+                       // of that kind, and whether it is walked reversed.
+                       Json loops = Json::array();
+                       for (const geom::RegionLoop& loop : region.loops) {
+                           Json edges = Json::array();
+                           for (const geom::RegionEdge& edge : loop) {
+                               Json object = writeShape(geom::edgeShape(edge));
+                               object["reversed"] = edge.reversed;
+                               edges.push_back(std::move(object));
+                           }
+                           loops.push_back(std::move(edges));
+                       }
+                       return writeVariant("region", {{"normal", writeVector<3>(region.normal)},
+                                                      {"loops", std::move(loops)}});
                    }},
         shape);
 }
@@ -539,6 +551,8 @@ Decoded<geom::EntityShape> readSpline(const JsonReader& body)
                               .closed = closed};
 }
 
+Decoded<geom::EntityShape> readRegion(const JsonReader& body);
+
 Decoded<geom::EntityShape> readShape(const std::string& kind, const JsonReader& body,
                                      const JsonReader& entity)
 {
@@ -601,7 +615,65 @@ Decoded<geom::EntityShape> readShape(const std::string& kind, const JsonReader& 
     if (kind == "dimension") {
         return readDimension(body);
     }
+    if (kind == "region") {
+        return readRegion(body);
+    }
     return tl::unexpected(unknownKind(entity, kind));
+}
+
+// Design 019 §5.9: an edge of a region, {"reversed": bool, "<kind>": {...}}
+// with the kind a line, an arc, a circle, an ellipse or a spline.
+Decoded<geom::RegionEdge> readEdge(const JsonReader& value)
+{
+    FEM_IO_ASSIGN(reversed, booleanAt(value, "reversed"));
+    if (value.value().size() != 2) {
+        return tl::unexpected(
+            value.error(Kind::WrongType, "expected \"reversed\" and a single kind of curve"));
+    }
+    for (auto entry = value.value().begin(); entry != value.value().end(); ++entry) {
+        if (entry.key() == "reversed") {
+            continue;
+        }
+        const std::string& kind = entry.key();
+        static constexpr std::array kCurves{"line", "arc", "circle", "ellipse", "spline"};
+        if (std::ranges::find(kCurves, kind) == kCurves.end()) {
+            return tl::unexpected(unknownKind(value, kind));
+        }
+        FEM_IO_ASSIGN(body, value.at(kind));
+        FEM_IO_ASSIGN(shape, readShape(kind, body, value));
+        auto edge = geom::asEdgeShape(shape);
+        if (!edge) {
+            return tl::unexpected(unknownKind(value, kind));
+        }
+        return geom::RegionEdge{.shape = std::move(*edge), .reversed = reversed};
+    }
+    return tl::unexpected(value.error(Kind::WrongType, "expected a kind of curve"));
+}
+
+Decoded<geom::EntityShape> readRegion(const JsonReader& body)
+{
+    FEM_IO_ASSIGN(normal, normalAt(body));
+    FEM_IO_ASSIGN(loopsValue, body.at("loops"));
+    FEM_IO_ASSIGN(loops, loopsValue.elements());
+    if (loops.empty()) {
+        return tl::unexpected(loopsValue.error(Kind::Inconsistent, "a region needs an outer loop"));
+    }
+    geom::RegionEntity region{.normal = normal.normalized(), .loops = {}};
+    region.loops.reserve(loops.size());
+    for (const JsonReader& loopValue : loops) {
+        FEM_IO_ASSIGN(edges, loopValue.elements());
+        if (edges.empty()) {
+            return tl::unexpected(loopValue.error(Kind::Inconsistent, "a loop needs an edge"));
+        }
+        geom::RegionLoop loop;
+        loop.reserve(edges.size());
+        for (const JsonReader& edgeValue : edges) {
+            FEM_IO_ASSIGN(edge, readEdge(edgeValue));
+            loop.push_back(std::move(edge));
+        }
+        region.loops.push_back(std::move(loop));
+    }
+    return region;
 }
 
 // --- Core types of the document ------------------------------------------------------
@@ -1494,6 +1566,77 @@ Decoded<void> checkDimension(const geom::DimensionEntity& d, const JsonReader& e
     return {};
 }
 
+// Design 019 §5.9: a UCS, its origin and its axes.
+Json writeUcs(const geom::Ucs& ucs)
+{
+    return {{"origin", writeVector<3>(ucs.origin)},
+            {"x", writeVector<3>(ucs.x)},
+            {"y", writeVector<3>(ucs.y)}};
+}
+
+// The axes must be unit and at right angles (within 1e-9), and finite.
+Decoded<geom::Ucs> readUcs(const JsonReader& value)
+{
+    FEM_IO_ASSIGN(origin, vectorAt<3>(value, "origin"));
+    FEM_IO_ASSIGN(x, vectorAt<3>(value, "x"));
+    FEM_IO_ASSIGN(y, vectorAt<3>(value, "y"));
+    constexpr double kAxisTolerance = 1e-9;
+    const bool unit = std::abs(x.norm() - 1.0) <= kAxisTolerance &&
+                      std::abs(y.norm() - 1.0) <= kAxisTolerance; // false for NaN
+    if (!origin.allFinite() || !unit || std::abs(x.dot(y)) > kAxisTolerance) {
+        return tl::unexpected(value.error(Kind::Inconsistent,
+                                          "a UCS needs a finite origin and unit axes at right "
+                                          "angles"));
+    }
+    return geom::Ucs{.origin = origin, .x = x, .y = y};
+}
+
+Json writeUcsTable(const geom::Drawing& drawing)
+{
+    Json named = Json::array();
+    for (const geom::NamedUcs& u : drawing.namedUcs()) {
+        Json object = writeUcs(u.ucs);
+        object["id"] = static_cast<std::uint32_t>(u.id);
+        object["name"] = u.name;
+        named.push_back(std::move(object));
+    }
+    return {{"current", writeUcs(drawing.currentUcs())},
+            {"named", std::move(named)},
+            {"lastId", drawing.lastUcsId()}};
+}
+
+// REQ-019-05, 29: the named UCS with distinct ids and names (capitals
+// aside), none empty nor "World", and the last id at least the largest.
+Decoded<geom::UcsTable> readUcsTable(const JsonReader& value)
+{
+    FEM_IO_ASSIGN(currentValue, value.at("current"));
+    FEM_IO_ASSIGN(current, readUcs(currentValue));
+    FEM_IO_ASSIGN(lastId, integerAt<std::uint32_t>(value, "lastId"));
+    FEM_IO_ASSIGN(namedValue, value.at("named"));
+    FEM_IO_ASSIGN(elements, namedValue.elements());
+    geom::UcsTable table{.current = current, .named = {}, .lastId = lastId};
+    table.named.reserve(elements.size());
+    for (const JsonReader& element : elements) {
+        FEM_IO_ASSIGN(id, integerAt<std::uint32_t>(element, "id"));
+        if (id == 0 || id > lastId ||
+            std::ranges::find(table.named, geom::UcsId{id}, &geom::NamedUcs::id) !=
+                table.named.end()) {
+            return tl::unexpected(element.errorAt("id", Kind::Inconsistent,
+                                                  "an id must be distinct, from 1 to the last id"));
+        }
+        FEM_IO_ASSIGN(name, stringAt(element, "name"));
+        if (name.empty() || sameName(name, "World") ||
+            std::ranges::any_of(
+                table.named, [&name](const geom::NamedUcs& u) { return sameName(u.name, name); })) {
+            return tl::unexpected(element.errorAt(
+                "name", Kind::Inconsistent, "a UCS name must be filled, distinct and not World"));
+        }
+        FEM_IO_ASSIGN(ucs, readUcs(element));
+        table.named.push_back({.id = geom::UcsId{id}, .name = std::move(name), .ucs = ucs});
+    }
+    return table;
+}
+
 } // namespace
 
 Json writeDimStyle(const geom::DimStyle& style)
@@ -1560,11 +1703,16 @@ Json writeDrawing(const geom::Drawing& drawing)
             {"layers", std::move(layers)},
             {"currentLayer", static_cast<std::uint32_t>(drawing.currentLayer())},
             {"dimStyles", std::move(styles)},
-            {"currentDimStyle", static_cast<std::uint32_t>(drawing.currentDimStyle())}};
+            {"currentDimStyle", static_cast<std::uint32_t>(drawing.currentDimStyle())},
+            {"ucs", writeUcsTable(drawing)},
+            {"keepRegionSources", drawing.keepRegionSources()}};
 }
 
 Decoded<geom::Drawing> readDrawing(const JsonReader& value)
 {
+    FEM_IO_ASSIGN(ucsValue, value.at("ucs"));
+    FEM_IO_ASSIGN(ucs, readUcsTable(ucsValue));
+    FEM_IO_ASSIGN(keepRegionSources, booleanAt(value, "keepRegionSources"));
     FEM_IO_ASSIGN(lastId, integerAt<std::uint64_t>(value, "lastId"));
     FEM_IO_ASSIGN(layers, readLayers(value));
     const auto known = [&layers](geom::LayerId id) {
@@ -1624,7 +1772,8 @@ Decoded<geom::Drawing> readDrawing(const JsonReader& value)
     }
     geom::Drawing drawing;
     drawing.restore(std::move(entities), std::move(layers), geom::LayerId{current},
-                    std::move(styles), geom::DimStyleId{currentStyle}, lastId);
+                    std::move(styles), geom::DimStyleId{currentStyle}, lastId, std::move(ucs),
+                    keepRegionSources);
     return drawing;
 }
 

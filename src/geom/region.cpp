@@ -194,6 +194,7 @@ struct Candidate
     // initializers leave them out without -Wmissing-field-initializers.
     RegionLoop loop{};
     std::vector<EntityId> sources{};
+    EntityId firstSource{};      // the entity of its first edge
     Vec3 normal = Vec3::UnitZ(); // step 4
     PlaneFrame axes{};
     Vec3 on = Vec3::Zero(); // a point of its plane
@@ -279,7 +280,8 @@ void classify(const Entity& entity, double tol, std::vector<Candidate>& closed,
     };
     const auto loop = [&](std::vector<RegionEdge> edges) {
         if (!edges.empty()) {
-            closed.push_back({.loop = std::move(edges), .sources = {entity.id}});
+            closed.push_back(
+                {.loop = std::move(edges), .sources = {entity.id}, .firstSource = entity.id});
         }
     };
     std::visit(
@@ -461,6 +463,7 @@ void chain(std::vector<Piece>& pieces, double tol, std::vector<Candidate>& loops
         // that it starts where the last one ended.
         Candidate c;
         std::size_t at = members.front();
+        c.firstSource = pieces[at].id;
         bool forward = true;
         const std::size_t first = find(2 * at);
         while (true) {
@@ -734,6 +737,7 @@ RegionBuild buildRegions(const Drawing& drawing, std::span<const EntityId> ids, 
         }
         regionOf[l] = build.regions.size();
         build.regions.push_back(RegionEntity{.normal = n, .loops = {loops[l].loop}});
+        build.firstSources.push_back(loops[l].firstSource);
     }
     for (const std::size_t l : live) {
         if (depth[l] % 2 == 0) {
@@ -1029,6 +1033,18 @@ regionBoolean(RegionBoolean op, std::span<const RegionEntity> first,
     if (!a || !b) {
         return tl::unexpected(BooleanProblem::NotCoplanar);
     }
+    // INTERSECT of a set: the common part of each with what is left.
+    if (op == RegionBoolean::Intersect && b->empty()) {
+        std::vector<RegionEntity> left{a->front()};
+        for (std::size_t i = 1; i < a->size() && !left.empty(); ++i) {
+            auto next = detail::occtBoolean(op, left, std::span(a->data() + i, 1), tol);
+            if (!next) {
+                return next;
+            }
+            left = std::move(*next);
+        }
+        return left;
+    }
     return detail::occtBoolean(op, *a, *b, tol);
 }
 
@@ -1121,6 +1137,22 @@ std::optional<AreaProperties> areaProperties(std::span<const RegionEntity> regio
     p.axis1 = solver.eigenvectors().col(1);
     p.axis2 = solver.eigenvectors().col(0);
     return p;
+}
+
+Vec3 regionCentroid(const RegionEntity& region)
+{
+    const Vec3 n = region.normal.normalized();
+    const Vec3 on = region.loops.empty() || region.loops.front().empty()
+                        ? Vec3::Zero()
+                        : edgeStart(region.loops.front().front());
+    const WorkPlane frame{.origin = on, .axes = planeFrame(n)};
+    // The region lies in its plane: the tolerance only absorbs rounding.
+    const double size = std::max(1.0, on.norm());
+    const auto p = areaProperties(std::span(&region, 1), frame, 1e-9 * size);
+    if (!p) {
+        return on;
+    }
+    return on + p->centroid.x() * frame.axes.x + p->centroid.y() * frame.axes.y;
 }
 
 WorkPlane massPropFrame(const RegionEntity& first, const Ucs& ucs, double tol)

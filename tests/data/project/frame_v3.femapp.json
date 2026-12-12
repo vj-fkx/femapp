@@ -1,0 +1,305 @@
+{
+  "document": {
+    "analysis": {
+      "maxIterations": 50,
+      "modes": 1,
+      "tolerance": 1e-08,
+      "type": "Linear"
+    },
+    "items": [],
+    "lastId": 0
+  },
+  "drawing": {
+    "currentDimStyle": 1,
+    "currentLayer": 0,
+    "dimStyles": [
+      {
+        "angleDecimals": 0,
+        "arrowSize": 2.5,
+        "decimals": 2,
+        "extensionBeyond": 1.25,
+        "extensionOffset": 0.625,
+        "id": 0,
+        "name": "Standard",
+        "prefix": "",
+        "scale": 1.0,
+        "suffix": "",
+        "textAbove": true,
+        "textGap": 0.625,
+        "textHeight": 2.5
+      },
+      {
+        "angleDecimals": 0,
+        "arrowSize": 2.5,
+        "decimals": 1,
+        "extensionBeyond": 1.25,
+        "extensionOffset": 0.625,
+        "id": 1,
+        "name": "Metric",
+        "prefix": "",
+        "scale": 1.0,
+        "suffix": " mm",
+        "textAbove": false,
+        "textGap": 0.625,
+        "textHeight": 2.5
+      }
+    ],
+    "entities": [
+      {
+        "id": 1,
+        "layer": 0,
+        "line": {
+          "end": [
+            10.0,
+            0.0,
+            0.0
+          ],
+          "start": [
+            0.0,
+            0.0,
+            0.0
+          ]
+        }
+      },
+      {
+        "id": 2,
+        "layer": 0,
+        "line": {
+          "end": [
+            5.0,
+            5.0,
+            0.0
+          ],
+          "start": [
+            0.0,
+            0.0,
+            0.0
+          ]
+        }
+      },
+      {
+        "circle": {
+          "center": [
+            20.0,
+            0.0,
+            0.0
+          ],
+          "normal": [
+            0.0,
+            0.0,
+            1.0
+          ],
+          "radius": 2.0
+        },
+        "id": 3,
+        "layer": 0
+      },
+      {
+        "dimension": {
+          "anchors": [
+            {
+              "angle": 0.0,
+              "entity": 1,
+              "grip": "End",
+              "index": 0,
+              "kind": "Grip",
+              "other": 0
+            },
+            {
+              "angle": 0.0,
+              "entity": 1,
+              "grip": "End",
+              "index": 1,
+              "kind": "Grip",
+              "other": 0
+            }
+          ],
+          "kind": "Aligned",
+          "line": [
+            5.0,
+            -3.0,
+            0.0
+          ],
+          "normal": [
+            0.0,
+            0.0,
+            1.0
+          ],
+          "origins": [
+            [
+              0.0,
+              0.0,
+              0.0
+            ],
+            [
+              10.0,
+              0.0,
+              0.0
+            ]
+          ],
+          "rotation": 0.0,
+          "style": 1,
+          "text": "<> long",
+          "textAngle": null,
+          "textAt": [
+            5.0,
+            -5.0,
+            0.0
+          ],
+          "xAxis": [
+            1.0,
+            0.0,
+            0.0
+          ]
+        },
+        "id": 4,
+        "layer": 0
+      },
+      {
+        "dimension": {
+          "anchors": [
+            {
+              "angle": 0.0,
+              "entity": 1,
+              "grip": "End",
+              "index": 0,
+              "kind": "Intersection",
+              "other": 2
+            },
+            null,
+            {
+              "angle": 0.0,
+              "entity": 2,
+              "grip": "End",
+              "index": 1,
+              "kind": "Grip",
+              "other": 0
+            }
+          ],
+          "kind": "Angular",
+          "line": [
+            4.0,
+            1.0,
+            0.0
+          ],
+          "normal": [
+            0.0,
+            0.0,
+            1.0
+          ],
+          "origins": [
+            [
+              0.0,
+              0.0,
+              0.0
+            ],
+            [
+              10.0,
+              0.0,
+              0.0
+            ],
+            [
+              5.0,
+              5.0,
+              0.0
+            ]
+          ],
+          "rotation": 0.0,
+          "style": 0,
+          "text": "",
+          "textAngle": 0.5,
+          "textAt": null,
+          "xAxis": [
+            1.0,
+            0.0,
+            0.0
+          ]
+        },
+        "id": 5,
+        "layer": 0
+      },
+      {
+        "dimension": {
+          "anchors": [
+            {
+              "angle": 0.0,
+              "entity": 3,
+              "grip": "Center",
+              "index": 0,
+              "kind": "Grip",
+              "other": 0
+            },
+            {
+              "angle": 1.5707963267948966,
+              "entity": 3,
+              "grip": "End",
+              "index": 0,
+              "kind": "Radial",
+              "other": 0
+            }
+          ],
+          "kind": "Radius",
+          "line": [
+            20.0,
+            4.0,
+            0.0
+          ],
+          "normal": [
+            0.0,
+            0.0,
+            1.0
+          ],
+          "origins": [
+            [
+              20.0,
+              0.0,
+              0.0
+            ],
+            [
+              20.0,
+              2.0,
+              0.0
+            ]
+          ],
+          "rotation": 0.0,
+          "style": 0,
+          "text": "",
+          "textAngle": null,
+          "textAt": null,
+          "xAxis": [
+            1.0,
+            0.0,
+            0.0
+          ]
+        },
+        "id": 6,
+        "layer": 0
+      }
+    ],
+    "lastId": 6,
+    "layers": [
+      {
+        "color": [
+          255,
+          255,
+          255
+        ],
+        "id": 0,
+        "locked": false,
+        "name": "0",
+        "visible": true
+      }
+    ]
+  },
+  "format": "femapp-project",
+  "formatVersion": 3,
+  "mesh": {
+    "current": false,
+    "generation": 0
+  },
+  "meshes": [],
+  "results": [],
+  "units": "KilonewtonMetre",
+  "view": {},
+  "writtenBy": "femapp 0.3.0"
+}

@@ -188,9 +188,9 @@ public:
             context.message(MessageId::LockedSkipped, 1);
             return Outcome::Continue;
         }
-        if (isDimension(*picked)) {
-            // REQ-018-16: a dimension is left out.
-            context.message(MessageId::DimensionsSkipped, 1);
+        if (isAnnotationOrRegion(*picked)) {
+            // REQ-018-16, REQ-019-26: a dimension or a region is left out.
+            context.message(skippedMessage(*picked), 1);
             return Outcome::Continue;
         }
         m_object = entity;
@@ -507,9 +507,9 @@ public:
             context.message(MessageId::LockedSkipped, 1);
             return Outcome::Continue;
         }
-        if (isDimension(*picked)) {
-            // REQ-018-16: a dimension is left out.
-            context.message(MessageId::DimensionsSkipped, 1);
+        if (isAnnotationOrRegion(*picked)) {
+            // REQ-018-16, REQ-019-26: a dimension or a region is left out.
+            context.message(skippedMessage(*picked), 1);
             return Outcome::Continue;
         }
         const std::unique_ptr<Curve> curve = curveOf(*picked);

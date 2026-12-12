@@ -1,6 +1,7 @@
 #include <fem/geom/curve.hpp>
 #include <fem/geom/curve_algorithms.hpp>
 #include <fem/geom/point_resolver.hpp>
+#include <fem/geom/region.hpp>
 
 #include <Eigen/Geometry>
 #include <algorithm>
@@ -10,6 +11,7 @@
 #include <memory>
 #include <numbers>
 #include <utility>
+#include <variant>
 
 namespace fem::geom {
 
@@ -200,6 +202,22 @@ void PointResolver::refresh(const Drawing& drawing) const
         // REQ-016-25: no snaps on a hidden layer (a locked one keeps them);
         // REQ-018-18: none on a dimension.
         if (!drawing.visible(entity) || isDimension(entity)) {
+            continue;
+        }
+        // REQ-019-23: the edges of a region snap as curves, each one its
+        // own, under the id of the region.
+        if (const auto* region = std::get_if<RegionEntity>(&entity.shape)) {
+            for (const RegionLoop& loop : region->loops) {
+                for (const RegionEdge& edge : loop) {
+                    const Entity piece{.id = entity.id, .shape = edgeShape(edge)};
+                    const std::vector<Segment> segments = segmentsOf(piece);
+                    if (!segments.empty()) {
+                        addCurve(curveOf(piece), segments,
+                                 static_cast<std::uint32_t>(m_points.size()), centersOf(piece),
+                                 entity.id);
+                    }
+                }
+            }
             continue;
         }
         const auto base = static_cast<std::uint32_t>(m_points.size());

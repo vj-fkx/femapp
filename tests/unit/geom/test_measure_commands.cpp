@@ -256,3 +256,33 @@ TEST_CASE("AREA by points, by object, adding and subtracting", "[geom][measure_c
         CHECK(run.edits == 0);
     }
 }
+
+TEST_CASE("AREA and MEASUREGEOM take a region with a hole", "[geom][measure_commands][region]")
+{
+    // REQ-019-19: the area without the hole, the perimeter of both loops.
+    Run run;
+    const auto edge = [](const Vec3& a, const Vec3& b) {
+        return fem::geom::RegionEdge{.shape = LineEntity{.start = a, .end = b}, .reversed = false};
+    };
+    const fem::geom::RegionLoop outer{
+        edge(Vec3(0, 0, 0), Vec3(10, 0, 0)), edge(Vec3(10, 0, 0), Vec3(10, 10, 0)),
+        edge(Vec3(10, 10, 0), Vec3(0, 10, 0)), edge(Vec3(0, 10, 0), Vec3(0, 0, 0))};
+    const fem::geom::RegionLoop hole{
+        {.shape = fem::geom::CircleEntity{.center = Vec3(5, 5, 0), .radius = 2}, .reversed = true}};
+    const EntityId region =
+        run.add(fem::geom::RegionEntity{.normal = Vec3::UnitZ(), .loops = {outer, hole}});
+    const std::vector<double> want{100.0 - 4.0 * kPi, 40.0 + 4.0 * kPi};
+
+    run.start(CommandName::Area);
+    run.text("O");
+    run.pick(region, Vec3(1, 1, 0));
+    CHECK(same(run.last(MessageId::AreaMeasured), want));
+    CHECK_FALSE(run.said(MessageId::ClosedByChord));
+
+    run.start(CommandName::MeasureGeom);
+    run.text("AR");
+    run.text("O");
+    run.pick(region, Vec3(1, 1, 0));
+    CHECK(same(run.last(MessageId::AreaMeasured), want));
+    CHECK(run.edits == 0);
+}

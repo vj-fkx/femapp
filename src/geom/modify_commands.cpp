@@ -6,6 +6,7 @@
 
 #include <fem/geom/curve.hpp>
 #include <fem/geom/modify.hpp>
+#include <fem/geom/region.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -905,8 +906,13 @@ public:
 private:
     Outcome run(Context& context)
     {
-        // REQ-018-16: the dimensions are not exploded nor joined.
-        skipDimensions(m_selection, context);
+        // REQ-018-16: the dimensions are not exploded nor joined;
+        // REQ-019-25, 26: the regions are exploded, not joined.
+        if (m_name == CommandName::Join) {
+            skipAnnotationsAndRegions(m_selection, context);
+        } else {
+            skipDimensions(m_selection, context);
+        }
         if (!keepEditable(m_selection, context)) {
             return Outcome::Finished;
         }
@@ -926,14 +932,30 @@ private:
         int left = 0;
         for (const Entity& entity : entitiesOf(drawing, m_selection)) {
             const auto* polyline = std::get_if<PolylineEntity>(&entity.shape);
-            const std::vector<EntityShape> pieces =
-                polyline != nullptr ? exploded(*polyline) : std::vector<EntityShape>{};
+            const auto* region = std::get_if<RegionEntity>(&entity.shape);
+            std::vector<EntityShape> pieces;
+            if (polyline != nullptr) {
+                pieces = exploded(*polyline);
+            } else if (region != nullptr) {
+                pieces = explodedRegion(*region);
+            }
             if (pieces.empty()) {
                 ++left;
                 continue;
             }
             ++done;
             edit.removed.push_back(entity);
+            if (region != nullptr) {
+                // REQ-019-25: the curves of its loops, new and with no
+                // lineage (a region has no assignment to pass on).
+                for (EntityShape& piece : pieces) {
+                    edit.added.push_back({.id = drawing.nextId(),
+                                          .shape = std::move(piece),
+                                          .layer = entity.layer,
+                                          .color = entity.color});
+                }
+                continue;
+            }
             for (std::size_t i = 0; i < pieces.size(); ++i) {
                 const EntityId id = i == 0 ? entity.id : drawing.nextId();
                 edit.added.push_back(

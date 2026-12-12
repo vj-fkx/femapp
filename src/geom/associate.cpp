@@ -326,8 +326,9 @@ std::vector<Grip> anchorPointsOf(const Entity& entity)
 
 std::optional<Anchor> anchorAt(const Drawing& drawing, const SnapSource& snap, const Vec3& point)
 {
+    // REQ-019-24: nor on the edges of a region, which only snap.
     const Entity* entity = drawing.find(snap.entity);
-    if (entity == nullptr || isDimension(*entity)) {
+    if (entity == nullptr || isDimension(*entity) || isRegion(*entity)) {
         return std::nullopt;
     }
     switch (snap.mode) {
@@ -336,7 +337,7 @@ std::optional<Anchor> anchorAt(const Drawing& drawing, const SnapSource& snap, c
             return std::nullopt;
         }
         const Entity* other = drawing.find(*snap.other);
-        if (other == nullptr || isDimension(*other)) {
+        if (other == nullptr || isDimension(*other) || isRegion(*other)) {
             return std::nullopt;
         }
         return Anchor{

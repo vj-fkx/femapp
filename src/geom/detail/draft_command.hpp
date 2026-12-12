@@ -50,6 +50,8 @@ public:
     [[nodiscard]] virtual std::vector<Ucs>& ucsHistory() = 0;
     // REQ-019-10: PLAN asks the application to look at `ucs`.
     virtual void requestPlan(const Ucs& ucs) = 0;
+    // REQ-019-15: whether the entity has an assignment of the model.
+    [[nodiscard]] virtual bool keepEntity(EntityId id) const = 0;
 };
 
 // Whether the command goes on after an input.
@@ -139,6 +141,9 @@ makeGripCommand(const Drawing& drawing, std::span<const EntityId> selection, con
 [[nodiscard]] std::unique_ptr<DraftCommand> makeDimensionCommand(CommandName name);
 // UCS and PLAN (ucs_commands.cpp; REQ-019-02 to 05, 10).
 [[nodiscard]] std::unique_ptr<DraftCommand> makeUcsCommand(CommandName name);
+// REGION, UNION, SUBTRACT, INTERSECT and MASSPROP (region_commands.cpp;
+// REQ-019-13 to 17, 20).
+[[nodiscard]] std::unique_ptr<DraftCommand> makeRegionCommand(CommandName name);
 // The point of `entity` under the click `ray` (its own position for a
 // point entity).
 [[nodiscard]] Vec3 pickedPoint(const Entity& entity, const Ray& ray, double tol);
@@ -149,6 +154,10 @@ makeGripCommand(const Drawing& drawing, std::span<const EntityId> selection, con
 // REQ-018-16: takes the dimensions out of `selection`, with
 // DimensionsSkipped and their number; true when any was taken out.
 bool skipDimensions(std::vector<EntityId>& selection, Context& context);
+// REQ-019-26: the same, and the regions too (RegionsSkipped).
+bool skipAnnotationsAndRegions(std::vector<EntityId>& selection, Context& context);
+// The message for leaving out an entity that isAnnotationOrRegion.
+[[nodiscard]] MessageId skippedMessage(const Entity& entity) noexcept;
 
 // REQ-016-25, REQ-017-01: takes out of `selection` the entities that are
 // gone or on locked or hidden layers, with LockedSkipped for those; false

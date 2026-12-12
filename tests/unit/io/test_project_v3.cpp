@@ -130,7 +130,7 @@ TEST_CASE("dimensions and styles come back equal, in both formats", "[io][projec
     const Project project = dimensioned();
     const std::string file = fem::io::writeProject(project, "0.3.0", format);
     if (format == ProjectFormat::Text) {
-        CHECK(treeOf(file).at("formatVersion") == 3);
+        CHECK(treeOf(file).at("formatVersion") == fem::io::kProjectFormatVersion);
     }
     const auto read = fem::io::readProject(file);
     REQUIRE(read.has_value());
@@ -171,12 +171,13 @@ TEST_CASE("a newer version is refused", "[io][project]")
 {
     const ProjectFormat format = GENERATE(ProjectFormat::Binary, ProjectFormat::Text);
     Json tree = treeOf(fem::io::writeProject(dimensioned(), "0.3.0", ProjectFormat::Text));
-    tree["formatVersion"] = 4;
+    constexpr int kNewer = fem::io::kProjectFormatVersion + 1;
+    tree["formatVersion"] = kNewer;
     if (format == ProjectFormat::Binary) {
         // The version of the binary header, after the signature, and the
         // CRC of the header made again.
         std::string file = fem::io::writeProject(dimensioned(), "0.3.0", format);
-        file[8] = static_cast<char>(4);
+        file[8] = static_cast<char>(kNewer);
         const auto headerSize = static_cast<std::size_t>(static_cast<std::uint8_t>(file[12]));
         const std::uint32_t crc =
             detail::crc32({reinterpret_cast<const std::uint8_t*>(file.data()), headerSize - 4});
@@ -185,11 +186,11 @@ TEST_CASE("a newer version is refused", "[io][project]")
         }
         const ProjectError error = readError(file);
         CHECK(error.kind == ProjectError::Kind::NewerFormat);
-        CHECK(error.version == 4);
+        CHECK(error.version == kNewer);
     } else {
         const ProjectError error = readError(fileOf(tree, format));
         CHECK(error.kind == ProjectError::Kind::NewerFormat);
-        CHECK(error.version == 4);
+        CHECK(error.version == kNewer);
     }
 }
 

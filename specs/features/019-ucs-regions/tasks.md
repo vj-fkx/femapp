@@ -324,7 +324,7 @@ Regras:
 
 ## Fase 4 — Os comandos das regiões e o formato
 
-- [ ] **T19** O REGION (REG) (design §5.4, passo 8): a opção de manter as
+- [x] **T19** O REGION (REG) (design §5.4, passo 8): a opção de manter as
   origens (guardada no desenho), o predicado `keepEntity` da sessão, a
   troca das origens pelas regiões num passo do desfazer, e as mensagens
   com as contagens (`NoRegionsCreated`, `RegionSourcesKept`).
@@ -335,7 +335,13 @@ Regras:
   `command_input.cpp`, `src/geom/CMakeLists.txt`,
   `tests/unit/geom/test_region_commands.cpp`.
   Cobre: 13, 14, 15, 34.
-- [ ] **T20** UNION (UNI), SUBTRACT (SU) e INTERSECT (IN): a escolha das
+  Feito em 2026-12-12: o predicado é `CommandSession::setKeepEntity`
+  (sem ele, nenhuma entidade tem atribuição); o `app` o instala com as
+  atribuições (fase 6). A região nova leva a camada e a cor da primeira
+  entidade do contorno externo (`RegionBuild::firstSources`). As contagens
+  por motivo vão em `RegionsLeftOut`, antes de `NoRegionsCreated` ou de
+  `RegionsCreated` {laços, regiões}.
+- [x] **T20** UNION (UNI), SUBTRACT (SU) e INTERSECT (IN): a escolha das
   regiões (o SUBTRACT em dois conjuntos), as que não são regiões
   ignoradas, a camada e a cor da primeira, o resultado num passo do
   desfazer; as mensagens `RegionsNotCoplanar`, `RegionBooleanEmpty` e
@@ -346,7 +352,10 @@ Regras:
   Arquivos: `region_commands.cpp`, `commands.hpp`, `command_input.cpp`,
   `tests/unit/geom/test_region_commands.cpp`.
   Cobre: 16, 17, 34.
-- [ ] **T21** [P] O MASSPROP e as regiões na AREA Object e no
+  Feito em 2026-12-12: o INTERSECT de mais de duas regiões é feito duas a
+  duas (`regionBoolean` com o segundo conjunto vazio); as que não são
+  regiões saem com `NotRegionsSkipped`.
+- [x] **T21** [P] O MASSPROP e as regiões na AREA Object e no
   MEASUREGEOM Area: os valores na linha de comando, no sistema do
   `massPropFrame`; a recusa não coplanar.
 
@@ -356,7 +365,12 @@ Regras:
   `tests/unit/geom/test_region_commands.cpp`,
   `tests/unit/geom/test_measure_commands.cpp`.
   Cobre: 19, 20.
-- [ ] **T22** A edição das regiões: MOVE, COPY, ROTATE, MIRROR, SCALE,
+  Feito em 2026-12-12: `areaOf` (018) ganhou o caso da região (a soma das
+  áreas com sinal dos laços e o perímetro de todos), e com ele a AREA
+  Object e o MEASUREGEOM Area. O MASSPROP manda 19 valores em
+  `MassProperties` (área, perímetro, caixa, centroide, Ixx, Iyy, Ixy na
+  origem do sistema, raios de giração, momentos e direções principais).
+- [x] **T22** A edição das regiões: MOVE, COPY, ROTATE, MIRROR, SCALE,
   ARRAY e ERASE; o grip `Grip::Kind::Centroid`, que só move; o EXPLODE
   com a camada e a cor, num passo do desfazer.
 
@@ -365,7 +379,12 @@ Regras:
   Arquivos: `grips.cpp`, `grip_command.cpp`, `modify_commands.cpp`,
   `array_join.cpp`, `drawing.hpp`, `tests/unit/geom/test_region_commands.cpp`.
   Cobre: 24, 25, 34.
-- [ ] **T23** [P] Os snaps nas bordas: uma `CachedCurve` por aresta no
+  Feito em 2026-12-12: o MOVE, COPY, ROTATE, SCALE, MIRROR, ARRAY e ERASE
+  já valiam pelo `transformed`/`translated` da T12; ficaram os testes. O
+  grip `Centroid` vem de `regionCentroid` (novo em `region.hpp`). O
+  EXPLODE dá peças novas, sem linhagem; a mensagem `Exploded` passou a
+  dizer "objeto(s)".
+- [x] **T23** [P] Os snaps nas bordas: uma `CachedCurve` por aresta no
   `PointResolver::refresh`, com a `EntityId` da região; `anchorAt` não dá
   âncora nas regiões.
 
@@ -375,7 +394,9 @@ Regras:
   Arquivos: `point_resolver.cpp`, `associate.cpp`,
   `tests/unit/geom/test_point_resolver.cpp`.
   Cobre: 23, 24.
-- [ ] **T24** [P] Os cortes deixam as regiões de fora: o `isDimension` da
+  Feito em 2026-12-12: sem mudar a `CachedCurve`: o `refresh` chama o
+  `addCurve` uma vez por aresta, com a `EntityId` da região.
+- [x] **T24** [P] Os cortes deixam as regiões de fora: o `isDimension` da
   018 vira `isAnnotationOrRegion` em OFFSET, TRIM, EXTEND, FILLET,
   CHAMFER, JOIN e BREAK, com `EntitiesIgnored`.
 
@@ -385,7 +406,12 @@ Regras:
   `modify_commands.cpp`, `array_join.cpp`, `fillet_chamfer.cpp`,
   `trim_extend.cpp`, `offset.cpp`, `tests/unit/geom/test_region_commands.cpp`.
   Cobre: 26.
-- [ ] **T25** O formato na versão 4 (design §5.9): a região, os UCS (o
+  Feito em 2026-12-12: o BREAK não existe no programa (nada a filtrar). As
+  cotas continuam com a mensagem `DimensionsSkipped` da 018 (os testes da
+  018 a conferem) e as regiões têm `RegionsSkipped`; o design chama as
+  duas de `EntitiesIgnored`. `skipAnnotationsAndRegions` no lugar do
+  `skipDimensions` no TRIM/EXTEND e no JOIN (o EXPLODE aceita regiões).
+- [x] **T25** O formato na versão 4 (design §5.9): a região, os UCS (o
   atual, os com nome e o `lastId`) e o `keepRegionSources`, no binário e
   no texto; a migração 3 → 4; a versão 5 recusada; o `writeShape` das
   regiões.
@@ -399,6 +425,13 @@ Regras:
   `src/io/project_migration.cpp`, `tests/unit/io/test_project_v4.cpp`,
   `tests/data/project/frame_v3.femapp`, `frame_v3.femapp.json`.
   Cobre: 29, 30.
+  Feito em 2026-12-12: os `frame_v3` são o projeto `dimensioned()` de
+  `test_project_v3.cpp`, gravados pelo código da versão 3 antes da
+  mudança (README dos dados). O `kBinaryFormatVersion` também foi a 4. A
+  região e os UCS são escritos e lidos no `project_model`; o binário é a
+  mesma árvore. Os testes da 014 e 018 de "versão mais
+  nova" passaram a usar `kProjectFormatVersion + 1`. A torção da câmera
+  (`"twist"`, design §5.9) fica com o `app` (fase 6).
 
 ## Fase 5 — `render`
 

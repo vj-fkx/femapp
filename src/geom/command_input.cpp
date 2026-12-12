@@ -21,9 +21,9 @@ struct CommandEntry
 };
 
 // REQ-005-05, REQ-016-07 to 12, 24, REQ-017-06 to 08, 10, 14, 15, 19, 20, 24 to 27 and
-// REQ-018-01 to 03, 07 to 10, 24, 26 and REQ-019-02, 10, in
+// REQ-018-01 to 03, 07 to 10, 24, 26 and REQ-019-02, 10, 13, 16, 20, in
 // completion order: those of 005 first, so that Tab still completes "RE" to REDO and "E" to ERASE.
-constexpr std::array<CommandEntry, 40> kCommands = {{
+constexpr std::array<CommandEntry, 45> kCommands = {{
     {.name = CommandName::Point, .text = "POINT", .aliases = {"PO", ""}},
     {.name = CommandName::Line, .text = "LINE", .aliases = {"L", ""}},
     {.name = CommandName::Pline, .text = "PLINE", .aliases = {"PL", ""}},
@@ -64,6 +64,11 @@ constexpr std::array<CommandEntry, 40> kCommands = {{
     {.name = CommandName::DimStyle, .text = "DIMSTYLE", .aliases = {"D", "DST"}},
     {.name = CommandName::Ucs, .text = "UCS", .aliases = {"", ""}},
     {.name = CommandName::Plan, .text = "PLAN", .aliases = {"", ""}},
+    {.name = CommandName::Region, .text = "REGION", .aliases = {"REG", ""}},
+    {.name = CommandName::Union, .text = "UNION", .aliases = {"UNI", ""}},
+    {.name = CommandName::Subtract, .text = "SUBTRACT", .aliases = {"SU", ""}},
+    {.name = CommandName::Intersect, .text = "INTERSECT", .aliases = {"IN", ""}},
+    {.name = CommandName::MassProp, .text = "MASSPROP", .aliases = {"", ""}},
 }};
 
 std::string_view trim(std::string_view text)

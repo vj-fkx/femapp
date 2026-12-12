@@ -1,3 +1,4 @@
+#include <fem/geom/associate.hpp>
 #include <fem/geom/command_input.hpp>
 #include <fem/geom/construction.hpp>
 #include <fem/geom/curve.hpp>
@@ -1029,4 +1030,71 @@ TEST_CASE("in the World, the Front view puts the cursor on the XZ", "[geom][snap
     // The default plane (the XY) finds no point there, as in 005.
     CHECK_FALSE(
         resolver.resolve(drawing, ucsView(screen, 2.0, 3.0), DraftingSettings{}, std::nullopt));
+}
+
+TEST_CASE("the edges of a region snap as curves, under its id", "[geom][snap][region]")
+{
+    // REQ-019-23, 24: a slab with a round top and a round hole, and a line
+    // crossing its bottom edge.
+    using fem::geom::RegionEdge;
+    using fem::geom::RegionEntity;
+    const auto line = [](const Vec3& a, const Vec3& b) {
+        return RegionEdge{.shape = LineEntity{.start = a, .end = b}, .reversed = false};
+    };
+    const RegionEntity region{
+        .normal = Vec3::UnitZ(),
+        .loops = {{line(Vec3(0, 0, 0), Vec3(6, 0, 0)), line(Vec3(6, 0, 0), Vec3(6, 4, 0)),
+                   RegionEdge{.shape = ArcEntity{.center = Vec3(3, 4, 0),
+                                                 .radius = 3.0,
+                                                 .startAngle = 0.0,
+                                                 .endAngle = kPi},
+                              .reversed = false},
+                   line(Vec3(0, 4, 0), Vec3(0, 0, 0))},
+                  {RegionEdge{.shape = CircleEntity{.center = Vec3(3, 2, 0), .radius = 1.0},
+                              .reversed = true}}}};
+    Drawing drawing;
+    addShapes(drawing, {region});
+    addLines(drawing, {{Vec3(1.5, -1, 0), Vec3(1.5, 1, 0)}});
+    const fem::geom::EntityId id = drawing.entities().front().id;
+    const auto onRegion = [&](const ResolvedPoint& p) {
+        return p.source.has_value() && p.source->entity == id;
+    };
+
+    const auto end = resolved(drawing, topView(6.05, 0.05));
+    CHECK(end.snap == SnapMode::Endpoint);
+    CHECK(near(end.point, Vec3(6, 0, 0)));
+    CHECK(onRegion(end));
+    // REQ-019-24: a dimension made by this snap holds no anchor.
+    REQUIRE(end.source.has_value());
+    CHECK_FALSE(fem::geom::anchorAt(drawing, *end.source, end.point).has_value());
+
+    const auto mid = resolved(drawing, topView(3.05, 0.05));
+    CHECK(mid.snap == SnapMode::Midpoint);
+    CHECK(near(mid.point, Vec3(3, 0, 0)));
+    CHECK(onRegion(mid));
+
+    const auto top = resolved(drawing, topView(3 + 3 * std::cos(1.0), 4 + 3 * std::sin(1.0)));
+    CHECK(top.snap == SnapMode::Center);
+    CHECK(near(top.point, Vec3(3, 4, 0)));
+    const auto hole = resolved(drawing, topView(3 + std::cos(1.0), 2 + std::sin(1.0)));
+    CHECK(hole.snap == SnapMode::Center);
+    CHECK(near(hole.point, Vec3(3, 2, 0)));
+
+    const auto cross = resolved(drawing, topView(1.55, 0.05));
+    CHECK(cross.snap == SnapMode::Intersection);
+    CHECK(near(cross.point, Vec3(1.5, 0, 0), 1e-9));
+
+    const auto foot = from(drawing, Vec3(5, -3, 0), 5.05, 0.05, SnapMode::Perpendicular);
+    CHECK(foot.snap == SnapMode::Perpendicular);
+    CHECK(near(foot.point, Vec3(5, 0, 0), drawing.tolerance()));
+
+    const double s60 = std::numbers::sqrt3 / 2.0;
+    const auto tangent = from(drawing, Vec3(5, 2, 0), 3.55, 2 + s60, SnapMode::Tangent);
+    CHECK(tangent.snap == SnapMode::Tangent);
+    CHECK(near(tangent.point, Vec3(3.5, 2 + s60, 0), drawing.tolerance()));
+
+    const auto nearest = resolved(drawing, topView(6.05, 1.3), only(SnapMode::Nearest));
+    CHECK(nearest.snap == SnapMode::Nearest);
+    CHECK(near(nearest.point, Vec3(6, 1.3, 0), 1e-9));
+    CHECK(onRegion(nearest));
 }
