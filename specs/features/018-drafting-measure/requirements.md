@@ -116,35 +116,35 @@ nome.
 
 ## 5. Critérios de aceite
 
-- [ ] **AC-1** (REQ-018-01 a 05, NFR-018-01) Testes de `geom`: DIST,
+- [x] **AC-1** (REQ-018-01 a 05, NFR-018-01) Testes de `geom`: DIST,
   MEASUREGEOM e AREA pela sessão, com os valores contra as fórmulas
   fechadas; a área com Add e Subtract; a entidade aberta com o aviso; a
   recusa fora do plano; nenhum passo no desfazer.
-- [ ] **AC-2** (REQ-018-06 a 12) Testes de `geom`: os cinco tipos de cota
+- [x] **AC-2** (REQ-018-06 a 12) Testes de `geom`: os cinco tipos de cota
   pela sessão, por pontos e por objeto, com as opções; as medidas contra as
   fórmulas; o plano pela vista; o texto substituído com `<>`.
-- [ ] **AC-3** (REQ-018-13 a 15) Testes de `geom` e `render`: a geometria de
+- [x] **AC-3** (REQ-018-13 a 15) Testes de `geom` e `render`: a geometria de
   cada cota (linhas, setas, texto) no plano, legível nas seis vistas e
   espelhada; as setas para fora quando não cabem; a seleção pelo clique,
   pela janela e pelo cruzamento; os grips.
-- [ ] **AC-4** (REQ-018-16 a 24) Testes de `geom`: uma cota associada às
+- [x] **AC-4** (REQ-018-16 a 24) Testes de `geom`: uma cota associada às
   pontas de uma linha segue o MOVE, o grip, o ROTATE, o SCALE e o TRIM, no
   mesmo passo do desfazer; segue a linhagem do EXPLODE e do JOIN; perde só a
   origem cuja entidade foi apagada, com o aviso; as cópias se associam às
   cópias; os comandos de corte deixam as cotas de fora.
-- [ ] **AC-5** (REQ-018-25 a 28) Testes de `geom` e do `app`: criar,
+- [x] **AC-5** (REQ-018-25 a 28) Testes de `geom` e do `app`: criar,
   renomear, apagar e tornar atual um estilo, com as recusas; uma mudança de
   estilo redesenha as cotas e se desfaz.
-- [ ] **AC-6** (REQ-018-29, 30) Testes de `io`: o projeto com cotas e
+- [x] **AC-6** (REQ-018-29, 30) Testes de `io`: o projeto com cotas e
   estilos salvo e aberto nos dois formatos, idêntico; um arquivo da versão 2
   aberto e convertido; um da versão 4 recusado.
-- [ ] **AC-7** (REQ-018-17, 18, 32, 33) Testes do `app`: os menus e os
+- [x] **AC-7** (REQ-018-17, 18, 32, 33) Testes do `app`: os menus e os
   textos; o painel de propriedades das cotas; MESH, os snaps e uma
   atribuição ignoram as cotas; uma cota nova não desatualiza a malha.
 - [ ] **AC-8** (REQ-018-01 a 33, NFR-018-03) Roteiro manual: cotar um
   pórtico 3D nas vistas Front e Top, editar a geometria e ver as cotas
   seguirem, trocar o estilo, salvar e reabrir; os 30 FPS com 10 mil cotas.
-- [ ] **AC-9** (REQ-018-31, NFR-018-02 a 04) Benchmarks dentro dos limites,
+- [x] **AC-9** (REQ-018-31, NFR-018-02 a 04) Benchmarks dentro dos limites,
   com os números em `tasks.md`; `geom` sem Qt nem OpenCASCADE nos headers;
   cobertura e CI verdes.
 

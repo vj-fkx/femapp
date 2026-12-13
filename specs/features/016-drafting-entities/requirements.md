@@ -135,37 +135,37 @@ três pontos. Nos demais, o plano é paralelo ao XY, na cota do primeiro ponto.
 
 ## 5. Critérios de aceite
 
-- [ ] **AC-1** (REQ-016-01 a 05, NFR-016-03) Testes de `geom`: cada entidade
+- [x] **AC-1** (REQ-016-01 a 05, NFR-016-03) Testes de `geom`: cada entidade
   nova como curva (ponto, derivadas, fechada ou não, comprimento exato do
   círculo, do arco e da polilinha com arcos, a elipse contra a integral de
   referência, a spline contra os pontos de passagem e de controle), com a
   translação e a escala.
-- [ ] **AC-2** (REQ-016-06 a 14) Testes das máquinas de estado sem interface:
+- [x] **AC-2** (REQ-016-06 a 14) Testes das máquinas de estado sem interface:
   cada forma de cada comando (CIRCLE, ARC, ELLIPSE, SPLINE, RECTANG, POLYGON,
   PLINE com Arc e Second pt) dá a entidade esperada; as entradas degeneradas
   são recusadas com mensagem; Undo, Close, Enter e Esc; um passo de desfazer
   por comando, com os IDs restaurados.
-- [ ] **AC-3** (REQ-016-15 a 19) Testes de snap: extremidade, meio e
+- [x] **AC-3** (REQ-016-15 a 19) Testes de snap: extremidade, meio e
   interseção nas curvas novas; centro, perpendicular, tangente e mais próximo
   contra os pontos exatos; a abertura em pixels; as prioridades entre snap,
   rastreamento polar, ortogonal e grade; a exclusão entre polar e ortogonal.
-- [ ] **AC-4** (REQ-016-20, 21) Testes da interpretação da entrada dinâmica:
+- [x] **AC-4** (REQ-016-20, 21) Testes da interpretação da entrada dinâmica:
   relativo por padrão, `#` absoluto, distância e ângulo travados com Tab, e
   a mesma entidade que a linha de comando daria.
-- [ ] **AC-5** (REQ-016-22 a 27) Testes de `geom`: criar, renomear e apagar
+- [x] **AC-5** (REQ-016-22 a 27) Testes de `geom`: criar, renomear e apagar
   camadas (com as recusas), a camada atual, a cor da camada e a própria, a
   visibilidade e o bloqueio na seleção e nos snaps, e o desfazer de cada
   mudança.
-- [ ] **AC-6** (REQ-016-31 a 34) Testes da malha: um arco, um círculo, uma
+- [x] **AC-6** (REQ-016-31 a 34) Testes da malha: um arco, um círculo, uma
   elipse e uma spline com `Line2` e `Line3` (nós e nós do meio sobre a curva,
   contagem e graduação pelo comprimento), um anel de vigas cruzado por retas
   (nós nos cruzamentos e em T), uma curva fechada curta (três elementos e o
   aviso), os grupos por entidade, o determinismo com 1 e várias threads e as
   malhas dos testes da 009 iguais às de hoje.
-- [ ] **AC-7** (REQ-016-34) Um arco de 180° malhado com `Line3`, com a seção,
+- [x] **AC-7** (REQ-016-34) Um arco de 180° malhado com `Line3`, com a seção,
   o apoio e a carga atribuídos pela 010, resolvido pela 011: o resultado bate
   com o do arco da 008b no mesmo problema, nas tolerâncias daquele teste.
-- [ ] **AC-8** (REQ-016-35, 36) Testes de `io`: um projeto com todas as
+- [x] **AC-8** (REQ-016-35, 36) Testes de `io`: um projeto com todas as
   entidades novas, camadas e cores salvo e reaberto nos dois formatos dá o
   mesmo projeto e os mesmos bytes; os exemplos da versão 1 abrem migrados.
 - [ ] **AC-9** (REQ-016-07 a 30) Roteiro manual: desenhar um pórtico com um

@@ -1396,13 +1396,30 @@ Regras:
 
 ## Fase 9 — Fechamento
 
-- [ ] **T90** Build e testes verdes nos presets das três plataformas (CI)
-- [ ] **T91** `clang-format` e `clang-tidy` sem pendências; `core`, `geom`,
+- [x] **T90** Build e testes verdes nos presets das três plataformas (CI)
+  CI verde em `dd9f2da` (run 75, 2026-12-12), com a 016 à 019 juntas:
+  Windows, macOS, Linux gcc e clang (com o clang-tidy 19), cobertura e
+  formatação. Antes, as runs 73 e 74 pediram as correções registradas na
+  T90 da 019 (o sinal `entityPicked` em `quint64`, o caminho geral das
+  interseções e os achados do clang-tidy 19).
+- [x] **T91** `clang-format` e `clang-tidy` sem pendências; `core`, `geom`,
   `mesher`, `setup` e `io` sem headers do Qt (`check_no_qt_includes`) e
   `geom` sem OCCT nos headers (`check_no_occt_in_public_headers`). Cobre: 37.
-- [ ] **T92** Conferir todos os critérios de aceite de `requirements.md`,
+  Conferido em 2026-12-12 no CI (run 75): o job de formatação e o
+  clang-tidy 19 do linux-clang verdes em todo o código, e
+  `check_no_qt_includes` e `check_no_occt_in_public_headers` no `ctest`
+  das três plataformas.
+- [x] **T92** Conferir todos os critérios de aceite de `requirements.md`,
   com a cobertura de `geom` e `mesher` ≥ 80% no CI. Cobre: N05.
+  Conferido em 2026-12-12: os AC-1 a AC-8 pelos testes da matriz de
+  rastreabilidade (todos os arquivos existem e passam no CI); a cobertura de linhas do CI (run 75): `geom` 92,8%,
+  `mesher` 96,8%. O AC-9 e a parte dos FPS do AC-10 ficam com o roteiro
+  manual (T39), adiado; o resto do AC-10 está nos números da T38 e T38a,
+  e o `bench_drafting --mixed` refeito em Release depois da revisão do
+  caminho geral das interseções (019) deu 3,82 ms por movimento e 4,59 ms
+  com todos os modos (limite 5 ms).
 - [ ] **T93** Atualizar `specs/roadmap.md` (status) e documentação afetada
+  Aguarda a T39; o roadmap já a lista entre os roteiros manuais adiados.
 
 ## Matriz de rastreabilidade
 

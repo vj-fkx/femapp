@@ -149,30 +149,30 @@ os snaps, o rastreamento polar, o ortogonal e a entrada dinâmica.
 
 ## 5. Critérios de aceite
 
-- [ ] **AC-1** (REQ-017-05 a 09, NFR-017-01) Testes de `geom`: ROTATE,
+- [x] **AC-1** (REQ-017-05 a 09, NFR-017-01) Testes de `geom`: ROTATE,
   MIRROR e SCALE de cada tipo de entidade, com e sem Copy e Reference, contra
   as transformações exatas; o espelho de arcos e de elipses mantém os pontos
   e o tipo.
-- [ ] **AC-2** (REQ-017-10 a 13, NFR-017-01, 02) Testes do offset: linhas em
+- [x] **AC-2** (REQ-017-10 a 13, NFR-017-01, 02) Testes do offset: linhas em
   3D, arcos, círculos e polilinhas com arcos contra a geometria exata (os
   cantos e os trechos que somem); elipses e splines dentro da tolerância; as
   recusas.
-- [ ] **AC-3** (REQ-017-14 a 18) Testes do TRIM e do EXTEND: cortes entre
+- [x] **AC-3** (REQ-017-14 a 18) Testes do TRIM e do EXTEND: cortes entre
   todos os tipos, as fechadas abertas por dois cortes, a divisão em duas, o
   Fence, o Undo dentro do comando, as curvas que só se cruzam na vista não
   cortam, os avisos.
-- [ ] **AC-4** (REQ-017-19 a 23) Testes do FILLET e do CHAMFER: linha com
+- [x] **AC-4** (REQ-017-19 a 23) Testes do FILLET e do CHAMFER: linha com
   linha, linha com arco, arco com arco, dentro de uma polilinha e na
   polilinha inteira, raio 0, as recusas, e o RECTANG com cantos.
-- [ ] **AC-5** (REQ-017-24 a 28) Testes da matriz retangular com níveis e
+- [x] **AC-5** (REQ-017-24 a 28) Testes da matriz retangular com níveis e
   da polar com e sem Rotate; do EXPLODE das polilinhas com arcos; do JOIN
   em linha, arco, círculo e polilinha, e as entidades deixadas de fora.
-- [ ] **AC-6** (REQ-017-29 a 32) Testes do `app`: um pórtico com seção,
+- [x] **AC-6** (REQ-017-29 a 32) Testes do `app`: um pórtico com seção,
   apoio e carga numa barra; aparar o meio dela, explodir e unir põem as
   atribuições nas peças como pedido; um desfazer volta o desenho e o
   documento; a análise (011) das peças dá o mesmo resultado da barra
   inteira, nas tolerâncias do teste.
-- [ ] **AC-7** (REQ-017-33 a 37) Testes da lógica dos grips em `geom`:
+- [x] **AC-7** (REQ-017-33 a 37) Testes da lógica dos grips em `geom`:
   esticar cada tipo de grip, os grips coincidentes juntos, os modos mover,
   girar, escalar e espelhar com Copy e Base point, Esc, e o passo do
   desfazer.
@@ -180,7 +180,7 @@ os snaps, o rastreamento polar, o ortogonal e a entrada dinâmica.
   todos os comandos novos pelo mouse, pela linha de comando e pela entrada
   dinâmica; arrastar grips; camadas bloqueadas intocadas; malhar e analisar
   depois das edições.
-- [ ] **AC-9** (REQ-017-38 a 40, NFR-017-03 a 05) Benchmarks dentro dos
+- [x] **AC-9** (REQ-017-38 a 40, NFR-017-03 a 05) Benchmarks dentro dos
   limites, com os números em `tasks.md`; `geom` sem Qt nem OpenCASCADE nos
   headers; o formato do projeto na versão 2; cobertura e CI verdes.
 

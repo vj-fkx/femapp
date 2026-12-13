@@ -419,7 +419,12 @@ Regras:
   (comandos e o parágrafo das cotas).
 ## Fase 9 — Fechamento
 
-- [ ] **T90** Build e testes verdes nos presets das três plataformas (CI)
+- [x] **T90** Build e testes verdes nos presets das três plataformas (CI)
+  CI verde em `dd9f2da` (run 75, 2026-12-12), com a 016 à 019 juntas:
+  Windows, macOS, Linux gcc e clang (com o clang-tidy 19), cobertura e
+  formatação. Antes, as runs 73 e 74 pediram as correções registradas na
+  T90 da 019 (o sinal `entityPicked` em `quint64`, o caminho geral das
+  interseções e os achados do clang-tidy 19).
 - [x] **T91** `clang-format` e `clang-tidy` sem pendências; `core`, `geom`,
   `mesher`, `setup` e `io` sem headers do Qt (`check_no_qt_includes`) e
   `geom` sem OCCT nos headers (`check_no_occt_in_public_headers`). Cobre: 31.
@@ -428,9 +433,14 @@ Regras:
   ficou sem avisos depois das correções; o g++ 13 com `-Werror -O2` compila
   todos; `check_no_qt_includes` e `check_no_occt_in_public_headers` passam
   no `ctest` (1093 testes, todos verdes, no preset `dev` do Windows).
-- [ ] **T92** Conferir todos os critérios de aceite de `requirements.md`,
+- [x] **T92** Conferir todos os critérios de aceite de `requirements.md`,
   com a cobertura de `geom` ≥ 80% no CI. Cobre: N04.
+  Conferido em 2026-12-12: os critérios automáticos pelos testes da matriz
+  de rastreabilidade (todos os arquivos existem e passam no CI) e pelos
+  benchmarks registrados na fase de medidas; a cobertura de linhas do CI (run 75): `geom` 92,8%. O AC-8 fica com o
+  roteiro manual (T30), adiado.
 - [ ] **T93** Atualizar `specs/roadmap.md` (status) e documentação afetada
+  Aguarda a T30; o roadmap já a lista entre os roteiros manuais adiados.
 
 ## Matriz de rastreabilidade
 
