@@ -234,7 +234,7 @@ namespace fem::geom {
 // kind and its numbers; references are indices into the tables.
 struct GeometryRecord
 {
-    std::uint8_t kind = 0;          // CurveKind, Curve2dKind or SurfaceKind
+    std::uint8_t kind = 0;          // CurveRecordKind or SurfaceRecordKind
     std::vector<double> values;     // frames, radii, poles, weights, knots, bounds
     std::vector<std::int32_t> ints; // degrees, multiplicities, flags, basis index
     friend bool operator==(const GeometryRecord&, const GeometryRecord&) = default;
@@ -242,7 +242,6 @@ struct GeometryRecord
 struct SolidRecord
 {
     std::vector<GeometryRecord> curves, curves2d, surfaces;
-    std::vector<double> locations;     // 12 per location (3 x 4, row major)
     std::vector<double> vertices;      // x, y, z, tolerance
     std::vector<double> edgeValues;    // tolerance, first, last per edge
     std::vector<std::int32_t> edges;   // per edge: flags, curve, location, vertex ids, pcurves
@@ -451,7 +450,8 @@ private: ...
 
 ### 5.8 Formato (versão 5) (REQ-019b-25, 26)
 
-- **Os tipos** (`CurveKind`, `Curve2dKind`, `SurfaceKind`) são os
+- **Os tipos** (`CurveRecordKind`, `Curve2dRecordKind`, `SurfaceRecordKind`;
+  `CurveKind` já é o tipo das curvas do desenho em `curve.hpp`) são os
   concretos do `Geom` e do `Geom2d`: Line, Circle, Ellipse, Parabola,
   Hyperbola, Bezier, BSpline, Trimmed (base e limites) e Offset (base,
   distância e, no 3D, a direção); Plane, Cylinder, Cone, Sphere, Torus,
@@ -459,9 +459,15 @@ private: ...
   Bezier, BSpline, RectangularTrimmed e Offset. Os referenciais são a
   origem e os eixos Z e X; as B-splines guardam graus, nós com as
   multiplicidades, polos, pesos (se racional) e a marca de periódica.
+- **Sem localizações** (revisto na T08): cada forma é lida com a
+  localização dos pais aplicada, e a geometria vai ao registro já movida
+  por ela (`Transformed`); a forma lida de volta não tem localização. Ler
+  uma localização pelo `gp_Trsf::SetValues` não devolve os mesmos bits, e
+  o arquivo deixaria de ser idêntico ao gravar de novo.
 - **A ordem** é a do `TopExp::MapShapes` por tipo (vértices, arestas,
-  faces, cascas) e a da primeira aparição das geometrias e das
-  localizações ao percorrer as arestas e as faces nessa ordem. Ler e
+  faces) e a da primeira aparição das geometrias ao percorrer as arestas e
+  as faces nessa ordem; os laços ficam dentro das faces, e as cascas na
+  ordem do sólido. O leiaute de cada tabela está no `solid_record.cpp`. Ler e
   gravar de novo refaz a mesma forma pelo `BRep_Builder` na mesma ordem,
   e os mesmos números saem: o arquivo é idêntico (REQ-019b-25).
 - **Ao ler**, `solidFromRecord` confere os índices, monta vértices,

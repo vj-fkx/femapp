@@ -156,7 +156,7 @@ makeGripCommand(const Drawing& drawing, std::span<const EntityId> selection, con
 bool skipDimensions(std::vector<EntityId>& selection, Context& context);
 // REQ-019-26: the same, and the regions too (RegionsSkipped).
 bool skipAnnotationsAndRegions(std::vector<EntityId>& selection, Context& context);
-// The message for leaving out an entity that isAnnotationOrRegion.
+// The message for leaving out an entity that isLeftOutByCuts.
 [[nodiscard]] MessageId skippedMessage(const Entity& entity) noexcept;
 
 // REQ-016-25, REQ-017-01: takes out of `selection` the entities that are

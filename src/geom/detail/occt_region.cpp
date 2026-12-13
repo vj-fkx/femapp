@@ -3,6 +3,8 @@
 
 #include "detail/occt_region.hpp"
 
+#include "detail/occt_bridge.hpp"
+
 #include <fem/geom/plane_frame.hpp>
 
 #include <BRepAlgoAPI_BooleanOperation.hxx>
@@ -334,6 +336,20 @@ NCollection_List<TopoDS_Shape> facesOf(std::span<const RegionEntity> regions, bo
 }
 
 } // namespace
+
+std::optional<EdgeShape> edgeShapeOf(const TopoDS_Edge& edge)
+{
+    const auto back = edgeBack(edge, TopAbs_FORWARD);
+    if (!back) {
+        return std::nullopt;
+    }
+    return back->shape;
+}
+
+std::optional<TopoDS_Face> regionFace(const RegionEntity& region)
+{
+    return faceOf(region);
+}
 
 std::optional<RegionEntity> throughOcct(const RegionEntity& region, double /*tol*/)
 {

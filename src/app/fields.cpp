@@ -826,6 +826,8 @@ QString typeText(const geom::EntityShape& shape)
                 return FieldText::tr("Dimension");
             } else if constexpr (std::is_same_v<S, geom::RegionEntity>) {
                 return FieldText::tr("Region");
+            } else if constexpr (std::is_same_v<S, geom::SolidEntity>) {
+                return FieldText::tr("Solid");
             } else {
                 return FieldText::tr("Spline");
             }
@@ -916,6 +918,9 @@ std::vector<EntityDatum> dataOf(const geom::Drawing& drawing, const geom::Entity
                     QString::number(s.loops.empty() ? 0 : s.loops.size() - 1));
                 add(FieldText::tr("Centroid"),
                     pointText(drawing.currentUcs().toLocal(geom::regionCentroid(s))), q::kLength);
+            } else if constexpr (std::is_same_v<S, geom::SolidEntity>) {
+                // REQ-019b-23: the volume, the area, the faces and the
+                // centroid come with feature 019b, T30.
             } else {
                 add(FieldText::tr("Degree"), QString::number(s.degree));
                 add(FieldText::tr("Control points"), QString::number(s.controlPoints.size()));
@@ -924,8 +929,8 @@ std::vector<EntityDatum> dataOf(const geom::Drawing& drawing, const geom::Entity
             }
         },
         entity.shape);
-    if (!std::holds_alternative<geom::PointEntity>(entity.shape) && !geom::isDimension(entity) &&
-        !geom::isRegion(entity)) {
+    if (!std::holds_alternative<geom::PointEntity>(entity.shape) &&
+        !geom::isLeftOutByCuts(entity)) {
         data.push_back(lengthOf(entity));
     }
     return data;
@@ -1039,8 +1044,7 @@ std::vector<EntityField> entityFieldsOf(const geom::Drawing& drawing,
     const bool oneKind = common(types).has_value();
     // REQ-019-27: a region has no length; mixed with others, no data.
     const bool allCurves = std::ranges::none_of(entities, [](const geom::Entity* e) {
-        return std::holds_alternative<geom::PointEntity>(e->shape) ||
-               geom::isAnnotationOrRegion(*e);
+        return std::holds_alternative<geom::PointEntity>(e->shape) || geom::isLeftOutByCuts(*e);
     });
     // The data of the first entity, each kept only where all agree; of
     // several kinds only the length (the last datum of every curve).

@@ -3,6 +3,7 @@
 #include <fem/geom/dimension.hpp>
 #include <fem/geom/drawing.hpp>
 #include <fem/geom/region.hpp>
+#include <fem/geom/solid.hpp>
 
 #include <algorithm>
 #include <cassert>
@@ -188,6 +189,10 @@ std::vector<Vec3> extremitiesOf(const Curve& curve)
 // polyline (no curve to build, NFR-015-02), the box of its curve otherwise.
 std::optional<Box> boxOfEntity(const Entity& entity)
 {
+    // REQ-019b-01: a solid by its own box.
+    if (const auto* solid = std::get_if<SolidEntity>(&entity.shape)) {
+        return solidBox(*solid);
+    }
     // REQ-019-12: a region by its edges.
     if (const auto* region = std::get_if<RegionEntity>(&entity.shape)) {
         std::optional<Box> box;
@@ -511,6 +516,15 @@ void Drawing::restore(std::vector<Entity> entities, std::vector<Layer> layers, L
                       std::vector<DimStyle> styles, DimStyleId currentStyle, std::uint64_t lastId,
                       UcsTable ucs, bool keepRegionSources)
 {
+    restore(std::move(entities), std::move(layers), current, std::move(styles), currentStyle,
+            lastId, std::move(ucs), keepRegionSources, SolidSettings{});
+}
+
+void Drawing::restore(std::vector<Entity> entities, std::vector<Layer> layers, LayerId current,
+                      std::vector<DimStyle> styles, DimStyleId currentStyle, std::uint64_t lastId,
+                      UcsTable ucs, bool keepRegionSources, const SolidSettings& solids)
+{
+    m_solidSettings = solids;
     std::ranges::sort(ucs.named, {}, [](const NamedUcs& u) { return key(u.id); });
     m_namedUcs = std::move(ucs.named);
     m_lastUcsId = std::max(ucs.lastId, m_namedUcs.empty() ? 0U : key(m_namedUcs.back().id));
@@ -779,6 +793,8 @@ Entity translated(const Entity& entity, const Vec3& by, EntityId id)
                 mapPoints(shape, [&](const Vec3& p) -> Vec3 { return p + by; });
             } else if constexpr (std::is_same_v<Shape, RegionEntity>) {
                 mapEdges(shape, [&](const Entity& edge) { return translated(edge, by, id); });
+            } else if constexpr (std::is_same_v<Shape, SolidEntity>) {
+                shape = transformed(shape, Eigen::Affine3d(Eigen::Translation3d(by)));
             } else {
                 // Circle, arc and ellipse.
                 shape.center += by;

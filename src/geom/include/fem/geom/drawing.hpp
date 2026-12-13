@@ -6,6 +6,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <numbers>
 #include <optional>
 #include <span>
@@ -226,8 +227,21 @@ struct RegionEntity
     friend bool operator==(const RegionEntity&, const RegionEntity&) = default;
 };
 
-using EntityShape = std::variant<PointEntity, LineEntity, PolylineEntity, CircleEntity, ArcEntity,
-                                 EllipseEntity, SplineEntity, DimensionEntity, RegionEntity>;
+class SolidShape; // detail/solid_shape.hpp (OpenCASCADE inside, ADR 0018)
+
+// REQ-019b-01 (ADR 0018): a closed, valid volume. Immutable: copies share
+// the shape; the operations of solid.hpp make new ones.
+struct SolidEntity
+{
+    std::shared_ptr<const SolidShape> shape;
+
+    // Feature 019b: the same description (solidRecord), or the same shape.
+    friend bool operator==(const SolidEntity&, const SolidEntity&) noexcept;
+};
+
+using EntityShape =
+    std::variant<PointEntity, LineEntity, PolylineEntity, CircleEntity, ArcEntity, EllipseEntity,
+                 SplineEntity, DimensionEntity, RegionEntity, SolidEntity>;
 
 // Every point of a dimension (origins, line, text, graphics) through `map`;
 // the plane is left to the caller.
@@ -368,10 +382,17 @@ struct Entity
     return std::holds_alternative<RegionEntity>(entity.shape);
 }
 
-// REQ-019-26: what OFFSET, TRIM, EXTEND, FILLET, CHAMFER and JOIN leave out.
-[[nodiscard]] inline bool isAnnotationOrRegion(const Entity& entity) noexcept
+// REQ-019b-01: a solid, which the mesh and the model leave out.
+[[nodiscard]] inline bool isSolid(const Entity& entity) noexcept
 {
-    return isDimension(entity) || isRegion(entity);
+    return std::holds_alternative<SolidEntity>(entity.shape);
+}
+
+// REQ-019-26, REQ-019b-22: what OFFSET, TRIM, EXTEND, FILLET, CHAMFER, JOIN
+// and BREAK leave out.
+[[nodiscard]] inline bool isLeftOutByCuts(const Entity& entity) noexcept
+{
+    return isDimension(entity) || isRegion(entity) || isSolid(entity);
 }
 
 // A straight piece of an entity.
@@ -453,6 +474,21 @@ struct DrawingEdit
 
 // The drawing document (REQ-005-01, 02). Entities keep their id for ever;
 // ids are never reused, also after undoing.
+// REQ-019b-18: how the viewport shows the solids.
+enum class VisualStyle : std::uint8_t { ShadedWithEdges, Wireframe };
+
+// REQ-019b-14, 15, 18, 25: kept in the drawing and the project, outside the
+// undo, like keepRegionSources.
+struct SolidSettings
+{
+    VisualStyle style = VisualStyle::ShadedWithEdges;
+    double filletRadius = 1.0;
+    double chamferFirst = 1.0;
+    double chamferSecond = 1.0;
+
+    friend bool operator==(const SolidSettings&, const SolidSettings&) = default;
+};
+
 // NOLINTNEXTLINE(bugprone-exception-escape): moving the index can only fail to allocate.
 class Drawing
 {
@@ -514,6 +550,10 @@ public:
     // REQ-019-15: REGION keeps the curves it used (DELOBJ); saved, not undone.
     [[nodiscard]] bool keepRegionSources() const noexcept { return m_keepRegionSources; }
     void setKeepRegionSources(bool keep) noexcept { m_keepRegionSources = keep; }
+    // REQ-019b-14, 15, 18: the visual style and the measures of FILLETEDGE
+    // and CHAMFEREDGE; saved, not undone.
+    [[nodiscard]] const SolidSettings& solidSettings() const noexcept { return m_solidSettings; }
+    void setSolidSettings(const SolidSettings& settings) noexcept { m_solidSettings = settings; }
     // REQ-018-20, NFR-018-02 (design 018 §5.3): the dimensions with an
     // anchor on `entity`, in no particular order.
     [[nodiscard]] std::span<const EntityId> dimensionsOn(EntityId entity) const;
@@ -558,6 +598,11 @@ public:
     void restore(std::vector<Entity> entities, std::vector<Layer> layers, LayerId current,
                  std::vector<DimStyle> styles, DimStyleId currentStyle, std::uint64_t lastId,
                  UcsTable ucs, bool keepRegionSources);
+    // REQ-019b-25: and the settings of the solids. The other restores give
+    // the default ones.
+    void restore(std::vector<Entity> entities, std::vector<Layer> layers, LayerId current,
+                 std::vector<DimStyle> styles, DimStyleId currentStyle, std::uint64_t lastId,
+                 UcsTable ucs, bool keepRegionSources, const SolidSettings& solids);
 
 private:
     void insert(const Entity& entity);
@@ -585,6 +630,7 @@ private:
     std::vector<NamedUcs> m_namedUcs; // sorted by id
     std::uint32_t m_lastUcsId = 0;
     bool m_keepRegionSources = false;
+    SolidSettings m_solidSettings;
     std::unordered_map<std::uint64_t, std::vector<EntityId>> m_dimensionsOn;
     std::uint64_t m_lastId = 0;
     std::uint64_t m_revision = 0;

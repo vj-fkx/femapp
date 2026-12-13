@@ -188,7 +188,7 @@ public:
             context.message(MessageId::LockedSkipped, 1);
             return Outcome::Continue;
         }
-        if (isAnnotationOrRegion(*picked)) {
+        if (isLeftOutByCuts(*picked)) {
             // REQ-018-16, REQ-019-26: a dimension or a region is left out.
             context.message(skippedMessage(*picked), 1);
             return Outcome::Continue;
@@ -507,7 +507,7 @@ public:
             context.message(MessageId::LockedSkipped, 1);
             return Outcome::Continue;
         }
-        if (isAnnotationOrRegion(*picked)) {
+        if (isLeftOutByCuts(*picked)) {
             // REQ-018-16, REQ-019-26: a dimension or a region is left out.
             context.message(skippedMessage(*picked), 1);
             return Outcome::Continue;

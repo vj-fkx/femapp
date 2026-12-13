@@ -1,6 +1,6 @@
 # Tarefas — 019b solids-modeling
 
-Status: aprovado
+Status: em andamento
 Design: [design.md](design.md) · Requisitos: [requirements.md](requirements.md) · ADR: [0018](../../decisions/0018-solidos-como-forma-do-occt.md)
 
 Regras:
@@ -25,7 +25,7 @@ Regras:
 
 ## Fase 1 — O sólido em `geom`
 
-- [ ] **T01** A entidade e a forma (design §4.1, §5.1, ADR 0018):
+- [x] **T01** A entidade e a forma (design §4.1, §5.1, ADR 0018):
   - `SolidEntity` no `EntityShape`, `isSolid`; `isLeftOutByCuts` no lugar
     de `isAnnotationOrRegion` (mesmo comportamento para cotas e regiões);
   - `SolidShape` em `detail/solid_shape.hpp` com o `TopoDS_Solid`, a
@@ -45,8 +45,14 @@ Regras:
   `detail/occt_solid.cpp`, os usos de `isAnnotationOrRegion`,
   `CMakeLists.txt`, `tests/unit/geom/test_solid.cpp`.
   Cobre: 01, 02, 03, 27.
+  Feito em 2026-12-13: o `SolidShape` fica em `detail/solid_shape.hpp`
+  (imutável, caches sob mutex); `drawing.cpp`, `grips.cpp`, `transform.cpp`,
+  `offset.cpp` e o `fields.cpp` do `app` ganharam o ramo do sólido (sem
+  grips até a T22; o `writeShape` do `io` recusa o sólido até a T25). O
+  `restore` de nove argumentos recebe o `SolidSettings`. Testes em
+  `test_solid.cpp`.
 
-- [ ] **T02** As propriedades (design §4.2, §5.6): `volumeProperties`
+- [x] **T02** As propriedades (design §4.2, §5.6): `volumeProperties`
   (volume, massa, área, caixa, centroide, inércias na origem do UCS e no
   centroide, raios de giração, principais e direções) em torno do centro
   da caixa; `solidSummary` e `solidBox` em cache.
@@ -57,8 +63,14 @@ Regras:
   Arquivos: `solid.hpp`, `solid.cpp`, `detail/occt_solid.cpp`,
   `test_solid.cpp`.
   Cobre: 17, 23, N01.
+  Feito em 2026-12-13: as integrais são feitas numa cópia da geometria
+  movida para perto da origem (`BRepBuilderAPI_Transform`): nem o ponto do
+  sistema do `GProp_GProps` nem uma localização da forma bastam a 1e6 da
+  origem (erro de 1e-3 no tensor). O tensor do OCCT, no centroide e nos
+  eixos do WCS, é girado para o UCS; principais em ordem decrescente,
+  direções destras.
 
-- [ ] **T03** As outras primitivas (design §5.2): `makeWedge`,
+- [x] **T03** As outras primitivas (design §5.2): `makeWedge`,
   `makeCylinder`, `makeCone` (com o tronco), `makeSphere` e `makeTorus`,
   com o `gp_Ax2` do plano de trabalho ou do eixo, os sinais e as recusas
   (`ZeroSize`, `TubeTooLarge`).
@@ -70,8 +82,11 @@ Regras:
   Arquivos: `solid.hpp`, `solid.cpp`, `detail/occt_solid.cpp`,
   `test_solid.cpp`.
   Cobre: 01, 03, 04, 05, 06, N01.
+  Feito em 2026-12-13: a cunha é feita no referencial canônico e posta
+  pelo `transformed` com os eixos de sinal trocado; o produto de inércia
+  xz leva o sinal do x.
 
-- [ ] **T04** As arestas (design §5.1): `solidEdges` em cache, sem as
+- [x] **T04** As arestas (design §5.1): `solidEdges` em cache, sem as
   costuras e as degeneradas, pela ponte de curvas da 019 (ampliada: o
   arco de círculo, o arco de elipse e o resto como spline pelo
   `GeomConvert`); `nearestEdge` pelo raio e a abertura.
@@ -82,8 +97,11 @@ Regras:
   Arquivos: `solid.hpp`, `solid.cpp`, `detail/occt_region.hpp/.cpp`,
   `detail/occt_solid.cpp`, `test_solid.cpp`.
   Cobre: 18, 19, 20.
+  Feito em 2026-12-13: a ponte da 019 já tinha o arco, o arco de elipse e
+  a spline pelo `GeomConvert`; `detail/occt_bridge.hpp` a expõe ao
+  `occt_solid.cpp` (`edgeShapeOf`, `regionFace`).
 
-- [ ] **T05** [P] A triangulação (design §5.1): `solidMesh` em cache, pelo
+- [x] **T05** [P] A triangulação (design §5.1): `solidMesh` em cache, pelo
   `BRepMesh_IncrementalMesh` numa cópia (deflexão relativa 1e-3, angular
   0,2 rad), com as normais da superfície viradas pela orientação da face e
   o `faceStart`.
@@ -95,8 +113,11 @@ Regras:
   Arquivos: `solid.hpp`, `solid.cpp`, `detail/occt_solid.cpp`,
   `test_solid.cpp`.
   Cobre: 18, 19.
+  Feito em 2026-12-13: `detail/solid_check.hpp` (`hasTriangulation`, sem
+  tipos do OCCT) deixa o teste ver que a forma compartilhada não ganha
+  triangulação.
 
-- [ ] **T06** [P] `transformed` (design §5.5): `BRepBuilderAPI_Transform`
+- [x] **T06** [P] `transformed` (design §5.5): `BRepBuilderAPI_Transform`
   com a cópia da geometria; o espelho e a escala uniforme.
 
   Testes: mover, girar, espelhar e escalar um bloco e um cilindro: a
@@ -105,8 +126,11 @@ Regras:
   Arquivos: `solid.hpp`, `solid.cpp`, `detail/occt_solid.cpp`,
   `test_solid.cpp`.
   Cobre: 21, N01.
+  Feito em 2026-12-13: o teste usa uma cunha e um cilindro (a cunha no lugar
+  do bloco: tem a face inclinada); as arestas conferidas pelas pontas das
+  retas e os centros dos círculos.
 
-- [ ] **T07** O registro, parte 1 (design §4.3, §5.8): as tabelas de
+- [x] **T07** O registro, parte 1 (design §4.3, §5.8): as tabelas de
   geometria (`GeometryRecord`) para cada tipo de `Geom` e `Geom2d` da
   lista, de ida e de volta, com os referenciais, as B-splines (graus, nós
   e multiplicidades, polos, pesos, periódica), as aparadas e as de offset;
@@ -118,8 +142,15 @@ Regras:
   Arquivos: `include/fem/geom/solid_record.hpp`, `solid_record.cpp`,
   `detail/occt_solid.cpp`, `tests/unit/geom/test_solid_record.cpp`.
   Cobre: 25.
+  Feito em 2026-12-13: os tipos se chamam `CurveRecordKind` (o mesmo para o
+  2D, `Curve2dRecordKind`) e `SurfaceRecordKind`, porque `CurveKind` já é
+  das curvas do desenho (design §5.8 revisto). Ler uma direção a normaliza
+  de novo, e o último bit pode mudar: o teste por tipo confere o mesmo
+  leiaute e os números a 1e-15 relativo; a igualdade exata do arquivo vem
+  da T08 (o sólido lido guarda o registro). As amostras ficam no
+  `solid_record.cpp`, pela `detail/solid_record_check.hpp`.
 
-- [ ] **T08** O registro, parte 2 (design §5.8): a topologia (localizações,
+- [x] **T08** O registro, parte 2 (design §5.8): a topologia (localizações,
   vértices, arestas com as pcurves e as marcas, laços, faces, cascas) na
   ordem dos mapas indexados; `solidFromRecord` pelo `BRep_Builder`, com a
   conferência dos índices e da validade; o `==` da `SolidEntity` pelo
@@ -132,6 +163,14 @@ Regras:
   `detail/solid_shape.hpp`, `detail/occt_solid.cpp`, `drawing.hpp`,
   `test_solid_record.cpp`.
   Cobre: 25.
+  Feito em 2026-12-13: sem a tabela de localizações (design §4.3 e §5.8
+  revistos): a localização é aplicada à geometria ao gravar, porque o
+  `gp_Trsf::SetValues` não devolve os mesmos bits. O sólido lido guarda o
+  registro de que veio, então gravá-lo de novo dá o mesmo arquivo. As
+  pcurves de uma costura são lidas pela face direta (uma face invertida as
+  troca: achado com a esfera espelhada, que ficou no teste). Os mapas do
+  `TopExp` usam os tipos do `NCollection` (os do `TopTools` estão
+  obsoletos no OCCT 8).
 
 ## Fase 2 — As operações
 

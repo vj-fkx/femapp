@@ -1,6 +1,7 @@
 #include <fem/geom/modify.hpp>
 #include <fem/geom/plane_frame.hpp>
 #include <fem/geom/region.hpp>
+#include <fem/geom/solid.hpp>
 
 #include <Eigen/Geometry>
 #include <cmath>
@@ -165,6 +166,12 @@ Entity transformed(const Entity& entity, const Similarity& s, EntityId id)
                 // image runs from the image of the end to that of the start.
                 shape.startAngle = angleIn(to, reflects ? end : start);
                 shape.endAngle = angleIn(to, reflects ? start : end);
+            } else if constexpr (std::is_same_v<Shape, SolidEntity>) {
+                // REQ-019b-21: the shape through OpenCASCADE (ADR 0018).
+                Eigen::Affine3d affine = Eigen::Affine3d::Identity();
+                affine.linear() = s.scale * s.q;
+                affine.translation() = s.apply(Vec3::Zero());
+                shape = geom::transformed(shape, affine);
             } else if constexpr (std::is_same_v<Shape, EllipseEntity>) {
                 shape.center = s.apply(shape.center);
                 shape.majorAxis = s.scale * (s.q * shape.majorAxis);

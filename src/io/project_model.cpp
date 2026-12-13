@@ -357,6 +357,11 @@ Json writeShape(const geom::EntityShape& shape)
                        }
                        return writeVariant("region", {{"normal", writeVector<3>(region.normal)},
                                                       {"loops", std::move(loops)}});
+                   },
+                   [](const geom::SolidEntity&) -> Json {
+                       // REQ-019b-25: the format of version 5 comes with
+                       // feature 019b, T25.
+                       throw std::logic_error("writeShape: solids are not saved yet");
                    }},
         shape);
 }

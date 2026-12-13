@@ -252,6 +252,9 @@ std::vector<Grip> gripsOf(const Entity& entity)
                 return out;
             } else if constexpr (std::is_same_v<Shape, RegionEntity>) {
                 return {Grip{.kind = Kind::Centroid, .point = regionCentroid(shape)}};
+            } else if constexpr (std::is_same_v<Shape, SolidEntity>) {
+                // REQ-019b-21: the grip of the centroid comes with T22.
+                return {};
             } else {
                 static_assert(std::is_same_v<Shape, SplineEntity>);
                 std::vector<Grip> out;
@@ -301,6 +304,9 @@ Constructed<EntityShape> stretchGrip(const Entity& entity, const Grip& grip, con
                 }
                 return std::get<RegionEntity>(
                     translated(Entity{.id = {}, .shape = shape}, to - grip.point, {}).shape);
+            } else if constexpr (std::is_same_v<Shape, SolidEntity>) {
+                // REQ-019b-21: no grip yet (T22).
+                noSuchGrip();
             } else if constexpr (std::is_same_v<Shape, PointEntity>) {
                 if (grip.kind != Kind::Point) {
                     noSuchGrip();
