@@ -626,7 +626,7 @@ Regras:
 
 ## Fase 8 — Fechamento
 
-- [ ] **T90** Build e testes verdes nos presets das três plataformas (CI)
+- [x] **T90** Build e testes verdes nos presets das três plataformas (CI)
   Primeiro CI (run 73, 2026-12-12, com a 016 à 019 juntas): Windows e
   formato verdes; Linux (gcc, clang, cobertura) parou no build, porque o
   sinal `Viewport::entityPicked` da 017 levava um `geom::EntityId`, que o
@@ -646,6 +646,8 @@ Regras:
   outros testes já usam; no código, o valor conferido num local), campos
   sem valor inicial, o preenchimento da `DrawingGpu::Impl` (os membros
   reordenados) e um laço do `bench_drafting`.
+  CI verde em `dd9f2da` (run 75, 2026-12-12): Windows, macOS, Linux gcc e
+  clang (com o clang-tidy 19), cobertura e formatação.
 - [x] **T91** `clang-format` e `clang-tidy` sem pendências; `core`, `geom`,
   `mesher`, `setup` e `io` sem headers do Qt (`check_no_qt_includes`) e
   `geom` sem OCCT nos headers (`check_no_occt_in_public_headers`). Cobre: 31.
@@ -659,9 +661,42 @@ Regras:
   modo estrito não (o CI confere). `check_no_qt_includes` e
   `check_no_occt_in_public_headers` passam no `ctest` (1177 testes, todos
   verdes, no preset `dev` do Windows).
-- [ ] **T92** Conferir todos os critérios de aceite de `requirements.md`,
+- [x] **T92** Conferir todos os critérios de aceite de `requirements.md`,
   com a cobertura de `geom` ≥ 80% no CI. Cobre: N05.
+  Conferido em 2026-12-12:
+  - AC-1: `test_ucs.cpp` e `test_ucs_commands.cpp` (cada opção, as recusas,
+    o Previous, os nomes, o UCS fora do desfazer) e `test_command_input.cpp`
+    (as coordenadas e o `*` num UCS girado).
+  - AC-2: `test_point_resolver.cpp`, `test_draw_commands.cpp` e
+    `test_dimension_commands.cpp` (o cursor, a grade, o ortogonal e o polar
+    no plano; as entidades e a cota num UCS inclinado; o World da 018).
+  - AC-3: `test_drawing_detail.cpp` (o ícone), `test_camera.cpp` (a torção e
+    o `setPlanView`) e `test_regions.cpp` do `app` (a barra de status e o
+    PLAN).
+  - AC-4: `test_region.cpp` e `test_region_commands.cpp` (círculo,
+    polilinha, cadeias, furos e ilhas, as recusas com as contagens, as
+    origens apagadas, pela opção e pela atribuição).
+  - AC-5: `test_region_boolean.cpp` e `test_region_commands.cpp` (áreas
+    exatas, arcos preservados, lado comum, resultado em partes, fora do
+    plano, vazio, um passo do desfazer).
+  - AC-6: `test_region.cpp`, `test_measure_commands.cpp` e `test_regions.cpp`
+    do `app` (AREA e MASSPROP, o conjunto coplanar e a recusa, o painel).
+  - AC-7: `test_drawing_detail.cpp`, `test_drawing_picker.cpp` e
+    `test_region_commands.cpp` (preenchimento, seleção fora e dentro dos
+    furos, snaps, transformações, grip, EXPLODE, os comandos que as deixam
+    de fora).
+  - AC-8: `test_regions.cpp`, `test_drafting_commands.cpp` e
+    `test_dimensions.cpp` do `app` (menus, o painel de UCS, MESH e
+    atribuições, a malha desatualizada, o desfazer).
+  - AC-9: `test_project_v4.cpp` (os dois formatos, a versão 3, a versão 5).
+  - AC-11: os números da T35; `check_no_qt_includes` e
+    `check_no_occt_in_public_headers` no CI; a cobertura de linhas de `geom`
+    no CI em 92,8% (12 269 de 13 216).
+  - AC-10 fica com o roteiro manual (T36), adiado.
 - [ ] **T93** Atualizar `specs/roadmap.md` (status) e documentação afetada
+  Aguarda a T36. Feito por ora (2026-12-12): a 019 fica em `implementando`,
+  e o roadmap lista a 019 T36 (com o AC-10 e o NFR-019-04) entre os
+  roteiros manuais adiados; a documentação é a da T37.
 
 ## Matriz de rastreabilidade
 

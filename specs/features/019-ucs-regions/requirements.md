@@ -120,40 +120,40 @@ origem por padrão, com uma opção para mantê-las.
 
 ## 5. Critérios de aceite
 
-- [ ] **AC-1** (REQ-019-01 a 06, 11, NFR-019-01) Testes de `geom`: cada
+- [x] **AC-1** (REQ-019-01 a 06, 11, NFR-019-01) Testes de `geom`: cada
   opção do UCS pela sessão, com as recusas; o Previous; os UCS com nome
   com as regras de nome; as coordenadas absolutas, relativas, polares e
   com `*` num UCS girado, contra a transformação exata; nenhum passo no
   desfazer.
-- [ ] **AC-2** (REQ-019-07, 08) Testes de `geom`: o cursor, a grade, o
+- [x] **AC-2** (REQ-019-07, 08) Testes de `geom`: o cursor, a grade, o
   ortogonal e o polar no plano do UCS; um círculo, um retângulo e uma cota
   linear criados num UCS inclinado ficam no plano dele, com o X dele; no
   World, a regra da 018 segue valendo.
-- [ ] **AC-3** (REQ-019-09, 10) Testes de `render` e do `app`: o ícone do
+- [x] **AC-3** (REQ-019-09, 10) Testes de `render` e do `app`: o ícone do
   UCS e a posição dele; as coordenadas da barra de status no UCS; o PLAN
   põe a câmera no plano do UCS.
-- [ ] **AC-4** (REQ-019-12 a 15) Testes de `geom`: o REGION de um
+- [x] **AC-4** (REQ-019-12 a 15) Testes de `geom`: o REGION de um
   círculo, de uma polilinha fechada, de uma cadeia de linhas e arcos, de um
   retângulo com dois furos e de uma ilha dentro de um furo; as recusas (não
   plano, autointerseção, cadeia aberta ou ramificada) com as contagens; as
   origens apagadas, mantidas pela opção e mantidas pela atribuição.
-- [ ] **AC-5** (REQ-019-16 a 18, NFR-019-02) Testes de `geom`: UNION,
+- [x] **AC-5** (REQ-019-16 a 18, NFR-019-02) Testes de `geom`: UNION,
   SUBTRACT e INTERSECT de retângulos, círculos e regiões com furos, com as
   áreas exatas e os arcos preservados; as bordas que se tocam; o resultado
   em partes; a recusa fora do plano; o resultado vazio; um passo do
   desfazer.
-- [ ] **AC-6** (REQ-019-19, 20, 27) Testes de `geom` e do `app`: a AREA e
+- [x] **AC-6** (REQ-019-19, 20, 27) Testes de `geom` e do `app`: a AREA e
   o MASSPROP contra as fórmulas fechadas; o conjunto coplanar e a recusa;
   o painel de propriedades.
-- [ ] **AC-7** (REQ-019-21 a 26) Testes de `geom` e `render`: a geometria
+- [x] **AC-7** (REQ-019-21 a 26) Testes de `geom` e `render`: a geometria
   preenchida e as bordas; a seleção pelo clique, pela janela e pelo
   cruzamento, fora e dentro dos furos; os snaps nas bordas; os comandos de
   transformação, o grip, o EXPLODE e os comandos que deixam as regiões de
   fora.
-- [ ] **AC-8** (REQ-019-28, 32 a 34) Testes do `app`: os menus e os
+- [x] **AC-8** (REQ-019-28, 32 a 34) Testes do `app`: os menus e os
   textos; o painel de UCS com nome; MESH e uma atribuição com regiões; a
   malha desatualizada por uma região nova; os passos do desfazer.
-- [ ] **AC-9** (REQ-019-29, 30) Testes de `io`: o projeto com regiões e
+- [x] **AC-9** (REQ-019-29, 30) Testes de `io`: o projeto com regiões e
   UCS salvo e aberto nos dois formatos, idêntico; um arquivo da versão 3
   aberto e convertido; um da versão 5 recusado.
 - [ ] **AC-10** (REQ-019-01 a 34, NFR-019-04) Roteiro manual: num pórtico
@@ -161,7 +161,7 @@ origem por padrão, com uma opção para mantê-las.
   nela, salvar o UCS com nome e voltar a ele; fazer regiões com furos,
   combiná-las, medir com o MASSPROP, explodir, salvar e reabrir; os 30 FPS
   com 1 mil regiões.
-- [ ] **AC-11** (REQ-019-31, NFR-019-03 a 05) Benchmarks dentro dos
+- [x] **AC-11** (REQ-019-31, NFR-019-03 a 05) Benchmarks dentro dos
   limites, com os números em `tasks.md`; `geom` sem Qt nem OpenCASCADE nos
   headers; cobertura e CI verdes.
 
