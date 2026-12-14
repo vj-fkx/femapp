@@ -3,6 +3,7 @@
 
 #include "detail/occt_region.hpp"
 #include "detail/quadrature.hpp"
+#include "detail/region_build.hpp"
 
 #include <fem/geom/box_tree.hpp>
 #include <fem/geom/curve_algorithms.hpp>
@@ -672,14 +673,23 @@ std::vector<Vec3> finePoints(const RegionLoop& loop)
 
 RegionBuild buildRegions(const Drawing& drawing, std::span<const EntityId> ids, const Vec3& facing)
 {
-    const double tol = drawing.tolerance();
+    std::vector<const Entity*> entities;
+    for (const EntityId id : ids) {
+        if (const Entity* entity = drawing.find(id)) {
+            entities.push_back(entity);
+        }
+    }
+    return detail::buildRegions(entities, facing, drawing.tolerance());
+}
+
+RegionBuild detail::buildRegions(std::span<const Entity* const> entities, const Vec3& facing,
+                                 double tol)
+{
     RegionBuild build;
     std::vector<Candidate> loops;
     std::vector<Piece> pieces;
-    for (const EntityId id : ids) {
-        if (const Entity* entity = drawing.find(id)) {
-            classify(*entity, tol, loops, pieces);
-        }
+    for (const Entity* entity : entities) {
+        classify(*entity, tol, loops, pieces);
     }
     chain(pieces, tol, loops, build);
     for (Candidate& c : loops) {

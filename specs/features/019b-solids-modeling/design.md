@@ -184,7 +184,7 @@ slice(const SolidEntity& solid, const Vec3& planePoint, const Vec3& normal, Slic
                                                     std::span<const int> edges, double first,
                                                     double second);
 // REQ-019b-14 (Chain): the edges joined to `edge` with a common tangent.
-[[nodiscard]] std::vector<int> tangentChain(const SolidEntity& solid, int edge, double tol);
+[[nodiscard]] std::vector<int> tangentChain(const SolidEntity& solid, int edge); // T13: no tol
 
 // REQ-019b-21: MOVE, ROTATE, MIRROR, SCALE (uniform only), ARRAY.
 [[nodiscard]] SolidEntity transformed(const SolidEntity& solid, const Eigen::Affine3d& map);
@@ -366,9 +366,12 @@ private: ...
 - `chamferEdges`: o `BRepFilletAPI_MakeChamfer::Add(first, second, edge,
   face)`, com a face de menor índice no mapa de faces vizinhas da aresta
   como a da primeira distância; as recusas como na concordância.
-- `tangentChain`: a partir da aresta, anda pelos vértices de grau 2 (entre
-  as arestas visíveis) enquanto as tangentes no vértice comum formarem
-  ângulo ≤ 1e-6 rad.
+- `tangentChain`: a partir da aresta, em cada vértice da ponta passa para
+  a única outra aresta visível com a tangente no vértice paralela à da
+  atual (ângulo ≤ 1e-6 rad), até voltar ao começo ou não haver uma só.
+  Revisto na T13: o grau 2 do texto anterior parava em quase todo vértice
+  de um sólido (onde a reta encontra o arco tangente, na face de cima de
+  um perfil arredondado extrudado, chega também a aresta do lado).
 
 ### 5.4 Os comandos (REQ-019b-03 a 17, 28)
 
@@ -418,11 +421,20 @@ private: ...
 ### 5.6 Propriedades de massa (REQ-019b-17, 23, NFR-019b-01)
 
 - `BRepGProp::VolumeProperties(shape, props, 1e-10, onlyClosed = true)` e
-  `SurfaceProperties`, com o `GProp_GProps` criado no centro da caixa do
-  conjunto. As inércias saem em torno desse ponto, pequenas; a passagem
-  para o centroide e para a origem do UCS é feita depois, em `double`,
-  pelo teorema dos eixos paralelos. Assim um sólido de tamanho 1 a 1e6 da
-  origem não perde os dígitos (NFR-019b-01).
+  `SurfaceProperties`, numa cópia do sólido trazida para perto da origem
+  (revisto na T02: nem o sistema do `GProp_GProps` nem uma localização
+  guardam os dígitos). Revisto na T09: quando o sólido tem alguma face
+  fora dos planos, cilindros, cones, esferas e toros (extrusões,
+  revoluções, B-splines), o volume vai pelo
+  `BRepGProp::VolumePropertiesGK` (Gauss-Kronrod, com o limite do erro em
+  cada momento): o Gauss adaptativo só controla o volume e parou com o
+  centroide de um cilindro oblíquo 5e-6 fora. O de Gauss-Kronrod custa
+  dez vezes mais numa esfera, por isso fica só para esses sólidos; face a
+  face ele não termina num plano pelo ponto de referência. As inércias
+  saem em torno desse ponto, pequenas; a passagem para o centroide e para
+  a origem do UCS é feita depois, em `double`, pelo teorema dos eixos
+  paralelos. Assim um sólido de tamanho 1 a 1e6 da origem não perde os
+  dígitos (NFR-019b-01).
 - Os principais: autovalores e autovetores da matriz central
   (`Eigen::SelfAdjointEigenSolver`), em ordem decrescente, nos eixos do UCS.
 - Massa = volume (densidade 1, como o AutoCAD).

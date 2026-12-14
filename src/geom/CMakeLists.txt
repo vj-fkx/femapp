@@ -67,6 +67,7 @@ femapp_add_module(geom
         region.cpp
         region_commands.cpp
         segment_contact.cpp
+        solid.cpp
         solid_record.cpp
         stroke_font.cpp
         transform.cpp

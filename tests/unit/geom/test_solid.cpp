@@ -1,6 +1,7 @@
 #include "detail/solid_check.hpp"
 
 #include <fem/geom/drawing.hpp>
+#include <fem/geom/region.hpp>
 #include <fem/geom/solid.hpp>
 #include <fem/geom/ucs.hpp>
 
@@ -617,4 +618,226 @@ TEST_CASE("a moved, turned, mirrored or scaled solid stays valid", "[solid]")
             CHECK_FALSE(image == solid);
         }
     }
+}
+
+namespace {
+
+using fem::geom::ProfileRefusal;
+using fem::geom::RegionEntity;
+
+// The value of a profile a test has just required.
+RegionEntity profile(const fem::geom::EntityShape& shape)
+{
+    auto result = fem::geom::profileOf(shape, 1e-9);
+    if (!result.has_value()) {
+        throw std::logic_error("the shape is not a profile");
+    }
+    return *std::move(result);
+}
+
+// A point of `plane` at (a, b) in its axes.
+Vec3 at(const WorkPlane& plane, double a, double b)
+{
+    return plane.origin + a * plane.axes.x + b * plane.axes.y;
+}
+
+} // namespace
+
+TEST_CASE("a closed curve is extruded along the normal or obliquely", "[solid]")
+{
+    // REQ-019b-07, 08 (T09): the volume is the area times the height along
+    // the normal, whatever the direction.
+    constexpr double kPi = std::numbers::pi;
+    const WorkPlane plane = turnedPlane(Vec3(3.0, -2.0, 5.0));
+    const Vec3 n = plane.axes.z;
+    // A circle of radius 2; a 4 x 2 rectangle with a half circle of radius 1
+    // out of its right side (bulge 1: counterclockwise about the normal);
+    // a 10 x 6 rectangle with two holes of radius 1.
+    const fem::geom::CircleEntity circle{.center = at(plane, 1.0, 1.0), .radius = 2.0, .normal = n};
+    const fem::geom::PolylineEntity rounded{.vertices = {at(plane, 0.0, 0.0), at(plane, 4.0, 0.0),
+                                                         at(plane, 4.0, 2.0), at(plane, 0.0, 2.0)},
+                                            .closed = true,
+                                            .bulges = {0.0, 1.0, 0.0, 0.0},
+                                            .normal = n};
+    RegionEntity holed;
+    holed.normal = n;
+    holed.loops.emplace_back();
+    const std::array<Vec3, 4> corners{at(plane, 0.0, 0.0), at(plane, 10.0, 0.0),
+                                      at(plane, 10.0, 6.0), at(plane, 0.0, 6.0)};
+    for (std::size_t k = 0; k < corners.size(); ++k) {
+        holed.loops[0].push_back(
+            {.shape = fem::geom::LineEntity{.start = corners[k],
+                                            .end = corners[(k + 1) % corners.size()]}});
+    }
+    for (const double a : {3.0, 7.0}) {
+        holed.loops.push_back({{.shape = fem::geom::CircleEntity{
+                                    .center = at(plane, a, 3.0), .radius = 1.0, .normal = n}}});
+    }
+    fem::geom::orientLoops(holed);
+
+    struct Case
+    {
+        RegionEntity region;
+        double area = 0.0;
+    };
+    for (const Case& c : {Case{.region = profile(circle), .area = 4.0 * kPi},
+                          Case{.region = profile(rounded), .area = 8.0 + kPi / 2.0},
+                          Case{.region = profile(holed), .area = 60.0 - 2.0 * kPi}}) {
+        for (const Vec3& along : {Vec3(3.0 * n), Vec3(-3.0 * n + 2.0 * plane.axes.x),
+                                  Vec3(3.0 * n - 1.0 * plane.axes.x + 4.0 * plane.axes.y)}) {
+            const SolidEntity solid = checked(fem::geom::extrude(c.region, along, 1e-9));
+            const auto& summary = fem::geom::solidSummary(solid);
+            CHECK(nearRelative(summary.volume, c.area * 3.0, 1e-9));
+            // The centroid is that of the profile moved by half the vector.
+            const Vec3 base = fem::geom::regionCentroid(c.region);
+            CHECK(near(summary.centroid, base + along / 2.0, 1e-9 * along.norm()));
+        }
+    }
+}
+
+TEST_CASE("an extrusion with no length or in the plane is refused", "[solid]")
+{
+    // REQ-019b-09 (T09).
+    const WorkPlane plane = turnedPlane(Vec3(1.0, 1.0, 1.0));
+    const RegionEntity region = profile(
+        fem::geom::CircleEntity{.center = plane.origin, .radius = 1.0, .normal = plane.axes.z});
+    CHECK(fem::geom::extrude(region, Vec3::Zero(), 1e-9).error() == SolidProblem::ZeroSize);
+    CHECK(fem::geom::extrude(region, 1e-12 * plane.axes.z, 1e-9).error() == SolidProblem::ZeroSize);
+    CHECK(fem::geom::extrude(region, 2.0 * plane.axes.x - plane.axes.y, 1e-9).error() ==
+          SolidProblem::DirectionInPlane);
+    CHECK(fem::geom::extrude(region, plane.axes.x + 1e-12 * plane.axes.z, 1e-9).error() ==
+          SolidProblem::DirectionInPlane);
+}
+
+TEST_CASE("only a closed planar curve that does not cross itself is a profile", "[solid]")
+{
+    // REQ-019b-09 (T09): the reasons of REGION (REQ-019-14).
+    using fem::geom::LineEntity;
+    using fem::geom::PolylineEntity;
+    const auto refusal = [](const fem::geom::EntityShape& shape) {
+        return fem::geom::profileOf(shape, 1e-9).error();
+    };
+    CHECK(refusal(LineEntity{.start = Vec3::Zero(), .end = Vec3::UnitX()}) == ProfileRefusal::Open);
+    CHECK(refusal(PolylineEntity{.vertices = {Vec3::Zero(), Vec3::UnitX(), Vec3(1.0, 1.0, 0.0)},
+                                 .closed = false}) == ProfileRefusal::Open);
+    CHECK(refusal(PolylineEntity{
+              .vertices = {Vec3::Zero(), Vec3::UnitX(), Vec3(1.0, 1.0, 0.0), Vec3(0.0, 1.0, 1.0)},
+              .closed = true}) == ProfileRefusal::NotPlanar);
+    // A figure eight.
+    CHECK(refusal(PolylineEntity{.vertices = {Vec3::Zero(), Vec3(3.0, 1.0, 0.0),
+                                              Vec3(3.0, 0.0, 0.0), Vec3(0.0, 2.0, 0.0)},
+                                 .closed = true}) == ProfileRefusal::SelfCrossing);
+    CHECK(refusal(fem::geom::PointEntity{}) == ProfileRefusal::NotProfile);
+
+    // A closed polyline, an ellipse and a region are profiles.
+    CHECK(fem::geom::profileOf(
+              PolylineEntity{.vertices = {Vec3::Zero(), Vec3::UnitX(), Vec3(0.0, 1.0, 0.0)},
+                             .closed = true},
+              1e-9)
+              .has_value());
+    const RegionEntity region = profile(fem::geom::EllipseEntity{
+        .center = Vec3::Zero(), .majorAxis = Vec3(2.0, 0.0, 0.0), .ratio = 0.5});
+    CHECK(region.loops.size() == 1);
+    const auto again = fem::geom::profileOf(region, 1e-9);
+    REQUIRE(again.has_value());
+    CHECK(again.value().loops.size() == 1);
+    CHECK(again.value().normal == region.normal);
+}
+
+namespace {
+
+// A w x h rectangle of `plane` with its lower left corner at (a, b).
+RegionEntity rectangle(const WorkPlane& plane, double a, double b, double w, double h)
+{
+    return profile(
+        fem::geom::PolylineEntity{.vertices = {at(plane, a, b), at(plane, a + w, b),
+                                               at(plane, a + w, b + h), at(plane, a, b + h)},
+                                  .closed = true,
+                                  .normal = plane.axes.z});
+}
+
+} // namespace
+
+TEST_CASE("a profile is revolved about an axis in its plane", "[solid]")
+{
+    // REQ-019b-08 (T10): the axis is the y of the plane; the volumes are
+    // those of Pappus, V = A theta r (r: the distance of the centroid of
+    // the profile from the axis).
+    constexpr double kPi = std::numbers::pi;
+    const WorkPlane plane = turnedPlane(Vec3(-2.0, 4.0, 1.0));
+    const Vec3 axis = plane.axes.y;
+    struct Case
+    {
+        RegionEntity region;
+        double area = 0.0;
+        double reach = 0.0; // of the centroid from the axis
+        int faces = 0;      // in a full turn
+    };
+    const double w = 1.5;
+    const double h = 2.0;
+    for (const Case& c :
+         {Case{.region = rectangle(plane, 0.0, 0.0, w, h),
+               .area = w * h,
+               .reach = w / 2.0,
+               .faces = 3}, // a cylinder: a side on the axis
+          Case{.region = rectangle(plane, 3.0, 0.0, w, h),
+               .area = w * h,
+               .reach = 3.0 + w / 2.0,
+               .faces = 4}, // a tube
+          Case{.region = profile(fem::geom::CircleEntity{
+                   .center = at(plane, 4.0, 1.0), .radius = 1.0, .normal = plane.axes.z}),
+               .area = kPi,
+               .reach = 4.0,
+               .faces = 1}}) { // a torus
+        const SolidEntity full =
+            checked(fem::geom::revolve(c.region, plane.origin, axis, 2.0 * kPi, 1e-9));
+        const auto& whole = fem::geom::solidSummary(full);
+        CHECK(nearRelative(whole.volume, c.area * 2.0 * kPi * c.reach, 1e-6));
+        CHECK(whole.faces == c.faces);
+        // The centroid is on the axis.
+        const Vec3 off = whole.centroid - plane.origin;
+        CHECK((off - off.dot(axis) * axis).norm() <= 1e-6);
+
+        for (const double angle : {kPi / 2.0, -kPi / 2.0}) {
+            const SolidEntity part =
+                checked(fem::geom::revolve(c.region, plane.origin, axis, angle, 1e-9));
+            const auto& quarter = fem::geom::solidSummary(part);
+            CHECK(nearRelative(quarter.volume, c.area * kPi / 2.0 * c.reach, 1e-6));
+            // Right hand about the axis: +90 deg takes the x of the plane
+            // to -z (y cross x), -90 deg to +z.
+            const double side = (quarter.centroid - plane.origin).dot(plane.axes.z);
+            CHECK((angle > 0.0 ? -side : side) > 0.5);
+        }
+    }
+}
+
+TEST_CASE("a revolution with the axis out of the plane or across the profile is refused", "[solid]")
+{
+    // REQ-019b-09 (T10).
+    constexpr double kPi = std::numbers::pi;
+    const WorkPlane plane = turnedPlane(Vec3(1.0, 2.0, 3.0));
+    const RegionEntity region = rectangle(plane, 1.0, 0.0, 2.0, 1.0);
+    const auto problem = [&](const Vec3& point, const Vec3& direction, double angle) {
+        return fem::geom::revolve(region, point, direction, angle, 1e-9).error();
+    };
+    CHECK(problem(plane.origin, plane.axes.z, kPi) == SolidProblem::AxisOutOfPlane);
+    CHECK(problem(plane.origin + 0.5 * plane.axes.z, plane.axes.y, kPi) ==
+          SolidProblem::AxisOutOfPlane);
+    CHECK(problem(plane.origin, plane.axes.y + 1e-3 * plane.axes.z, kPi) ==
+          SolidProblem::AxisOutOfPlane);
+    CHECK(problem(at(plane, 2.0, 0.0), plane.axes.y, kPi) == SolidProblem::AxisCrossesProfile);
+    CHECK(problem(at(plane, 0.0, 0.5), plane.axes.x, kPi) == SolidProblem::AxisCrossesProfile);
+    CHECK(problem(plane.origin, plane.axes.y, 0.0) == SolidProblem::ZeroSize);
+    CHECK(problem(plane.origin, Vec3::Zero(), kPi) == SolidProblem::ZeroSize);
+    // An arc that bulges over the axis, its ends on the other side.
+    const RegionEntity bulging =
+        profile(fem::geom::PolylineEntity{.vertices = {at(plane, 0.3, 0.0), at(plane, 2.0, 0.0),
+                                                       at(plane, 2.0, 1.0), at(plane, 0.3, 1.0)},
+                                          .closed = true,
+                                          .bulges = {0.0, 0.0, 0.0, 1.0},
+                                          .normal = plane.axes.z});
+    CHECK(fem::geom::revolve(bulging, plane.origin, plane.axes.y, kPi, 1e-9).error() ==
+          SolidProblem::AxisCrossesProfile);
+    // The axis on an edge is accepted (the cylinder above).
+    CHECK(fem::geom::revolve(region, at(plane, 1.0, 0.0), plane.axes.y, kPi, 1e-9).has_value());
 }

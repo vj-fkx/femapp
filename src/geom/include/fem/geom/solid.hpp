@@ -6,6 +6,7 @@
 
 #include <fem/geom/command_input.hpp>
 #include <fem/geom/drawing.hpp>
+#include <fem/geom/region.hpp>
 #include <fem/geom/ucs.hpp>
 
 #include <tl/expected.hpp>
@@ -60,6 +61,61 @@ using SolidResult = tl::expected<T, SolidProblem>;
 // tube radius is not smaller than the radius of the torus.
 [[nodiscard]] SolidResult<SolidEntity> makeTorus(const WorkPlane& frame, const Vec3& centre,
                                                  double radius, double tubeRadius, double tol);
+
+// REQ-019b-07 to 09 (design §5.2): a profile is a region (019); a closed
+// planar curve (a circle, a closed polyline, ellipse or spline) becomes one
+// without holes, as REGION makes it; else the reason, as REGION counts it.
+// A region is its own profile.
+enum class ProfileRefusal : std::uint8_t { Open, NotPlanar, SelfCrossing, NotProfile };
+[[nodiscard]] tl::expected<RegionEntity, ProfileRefusal> profileOf(const EntityShape& shape,
+                                                                   double tol);
+// REQ-019b-07: the profile swept along `vector` (WCS), which may be oblique.
+// ZeroSize when |vector| is not larger than `tol`; DirectionInPlane when
+// |vector . normal| is not larger than tol |vector|.
+[[nodiscard]] SolidResult<SolidEntity> extrude(const RegionEntity& profile, const Vec3& vector,
+                                               double tol);
+
+// REQ-019b-08, 09 (design §5.2): the profile turned by `angle` (radians,
+// right hand about `axisDirection`; a whole turn or more: closed) about
+// the axis through `axisPoint`. ZeroSize for no angle or no direction;
+// AxisOutOfPlane when the axis is not in the plane of the profile;
+// AxisCrossesProfile when the profile is on both sides of it (on it is
+// accepted).
+[[nodiscard]] SolidResult<SolidEntity> revolve(const RegionEntity& profile, const Vec3& axisPoint,
+                                               const Vec3& axisDirection, double angle, double tol);
+
+// REQ-019b-11 (design §5.3): as regionBoolean (019): UNION of `first` and
+// `second`; SUBTRACT of `second` from `first`; INTERSECT of all of them, in
+// a chain. The faces on one surface are joined. One solid per connected
+// part; empty: nothing is left. `tol` is the fuzzy value of the kernel.
+[[nodiscard]] SolidResult<std::vector<SolidEntity>>
+solidBoolean(RegionBoolean op, std::span<const SolidEntity> first,
+             std::span<const SolidEntity> second, double tol);
+
+// REQ-019b-13 (design §5.3): the pieces of the solid cut by the plane
+// through `planePoint` square to `normal`, on the sides kept (Positive: the
+// side `normal` points to). std::nullopt when the plane misses the solid or
+// only touches it (it stays as it is).
+enum class SliceKeep : std::uint8_t { Positive, Negative, Both };
+[[nodiscard]] SolidResult<std::optional<std::vector<SolidEntity>>>
+slice(const SolidEntity& solid, const Vec3& planePoint, const Vec3& normal, SliceKeep keep,
+      double tol);
+
+// REQ-019b-14, 16 (design §5.3): the edges (indices into solidEdges)
+// rounded with `radius`; the kernel follows the edges tangent to them.
+// ZeroSize for a radius not above 0; TooLarge when it does not fit the faces
+// beside an edge (not below the distance to an edge of the face that does
+// not touch it); Invalid or Failed otherwise.
+[[nodiscard]] SolidResult<SolidEntity> filletEdges(const SolidEntity& solid,
+                                                   std::span<const int> edges, double radius);
+// REQ-019b-15, 16 (design §5.3): the edges cut off, `first` along the face
+// beside each edge that comes first in the faces of the solid, `second`
+// along the other. Refusals as filletEdges.
+[[nodiscard]] SolidResult<SolidEntity>
+chamferEdges(const SolidEntity& solid, std::span<const int> edges, double first, double second);
+// REQ-019b-14 (Chain): the edges joined to `edge` end to end with a common
+// tangent (the edge itself included), in increasing order.
+[[nodiscard]] std::vector<int> tangentChain(const SolidEntity& solid, int edge);
 
 // REQ-019b-21: MOVE, ROTATE, MIRROR, SCALE (uniform only) and ARRAY; the
 // geometry is copied, so that no location is left on the shape.

@@ -174,7 +174,7 @@ Regras:
 
 ## Fase 2 — As operações
 
-- [ ] **T09** `profileOf` e `extrude` (design §5.2): a curva fechada vira
+- [x] **T09** `profileOf` e `extrude` (design §5.2): a curva fechada vira
   região pelo `buildRegions`; a face da região pela ponte da 019; o
   `BRepPrimAPI_MakePrism`; `DirectionInPlane` e `ZeroSize`.
 
@@ -185,8 +185,16 @@ Regras:
   Arquivos: `solid.hpp`, `solid.cpp`, `detail/occt_solid.cpp`,
   `tests/unit/geom/test_solid.cpp`.
   Cobre: 02, 07, 09.
+  Feito em 2026-12-14. O `buildRegions` ganhou um núcleo em
+  `detail/region_build.hpp` (entidades fora do desenho e a tolerância
+  dada), que o `profileOf` usa com a curva só. Achado: o centroide de um
+  cilindro extrudado na oblíqua saía 5e-6 fora (o Gauss adaptativo só
+  controla o erro do volume); um sólido com alguma face fora dos planos,
+  cilindros, cones, esferas e toros agora integra por Gauss-Kronrod
+  (design §5.6 revisto). Com isso, de volume e centroide a 1e-9 em todos
+  os casos.
 
-- [ ] **T10** [P] `revolve` (design §5.2): o eixo no plano
+- [x] **T10** [P] `revolve` (design §5.2): o eixo no plano
   (`AxisOutOfPlane`), o perfil de um lado só (`AxisCrossesProfile`, o eixo
   na borda aceito), a revolução fechada em 360° e a parcial com o sinal.
 
@@ -196,8 +204,14 @@ Regras:
   Arquivos: `solid.hpp`, `solid.cpp`, `detail/occt_solid.cpp`,
   `test_solid.cpp`.
   Cobre: 02, 08, 09.
+  Feito em 2026-12-14. O lado do perfil sai do mínimo e do máximo da
+  distância com sinal à reta do eixo em cada curva do contorno: amostras
+  em cada trecho entre os `breaks` e, onde a derivada troca de sinal, o
+  extremo por bisseção (no lugar do ponto mais próximo da 015, que mede a
+  distância a um ponto e não a uma reta). O ângulo nulo e a direção nula
+  dão `ZeroSize`.
 
-- [ ] **T11** `solidBoolean` (design §5.3): `Fuse`, `Cut` e `Common` com
+- [x] **T11** `solidBoolean` (design §5.3): `Fuse`, `Cut` e `Common` com
   listas, `SetFuzzyValue`, `UnifySameDomain`, um sólido por parte, o
   INTERSECT em cadeia, o vazio.
 
@@ -208,8 +222,11 @@ Regras:
   Arquivos: `solid.hpp`, `solid.cpp`, `detail/occt_solid.cpp`,
   `tests/unit/geom/test_solid_boolean.cpp`.
   Cobre: 02, 11, N02.
+  Feito em 2026-12-14. O UNION junta `first` e `second`; o INTERSECT
+  também, em cadeia, e para no primeiro passo vazio; o SUBTRACT sem
+  `second` e a operação com um sólido só devolvem a entrada.
 
-- [ ] **T12** [P] `slice` (design §5.3): o plano que não corta
+- [x] **T12** [P] `slice` (design §5.3): o plano que não corta
   (`nullopt`), o `BRepAlgoAPI_Splitter` com a face que cobre a caixa, os
   lados pelos centroides, os três modos de `SliceKeep`.
 
@@ -219,8 +236,12 @@ Regras:
   Arquivos: `solid.hpp`, `solid.cpp`, `detail/occt_solid.cpp`,
   `tests/unit/geom/test_solid_edit.cpp`.
   Cobre: 02, 13.
+  Feito em 2026-12-14. Um anel cortado por um plano dá sempre uma parte
+  de cada lado; as duas partes do mesmo lado vêm de um U (um bloco menos o
+  meio, pela `solidBoolean`) cortado pelos braços. Um plano tangente a
+  uma face, por uma aresta ou num vértice não corta (`nullopt`).
 
-- [ ] **T13** `filletEdges` e `tangentChain` (design §5.3): o
+- [x] **T13** `filletEdges` e `tangentChain` (design §5.3): o
   `BRepFilletAPI_MakeFillet`; `TooLarge` e `Failed`; a cadeia pelas
   tangentes nos vértices de grau 2.
 
@@ -230,8 +251,17 @@ Regras:
   Arquivos: `solid.hpp`, `solid.cpp`, `detail/occt_solid.cpp`,
   `test_solid_edit.cpp`.
   Cobre: 02, 14, 16.
+  Feito em 2026-12-14. A cadeia passa, em cada ponta, para a única outra
+  aresta visível tangente (design §5.3 revisto: o grau 2 parava em quase
+  todo vértice); testada no topo de um rasgo extrudado (duas retas e dois
+  meios círculos). A `tangentChain` ficou sem a tolerância (o ângulo é
+  fixo). O raio que não cabe: `TooLarge` quando não fica abaixo da
+  distância da aresta a uma aresta da face vizinha que não a toca; raio
+  ≤ 0 dá `ZeroSize`, índice fora da lista `Invalid`. As quatro de cima
+  conferem por limites (a parte comum nos cantos não tem fórmula simples)
+  e as 12 pela fórmula da caixa arredondada.
 
-- [ ] **T14** [P] `chamferEdges` (design §5.3): o
+- [x] **T14** [P] `chamferEdges` (design §5.3): o
   `BRepFilletAPI_MakeChamfer` com as duas distâncias e a face de menor
   índice como a da primeira; as recusas.
 
@@ -241,6 +271,10 @@ Regras:
   Arquivos: `solid.hpp`, `solid.cpp`, `detail/occt_solid.cpp`,
   `test_solid_edit.cpp`.
   Cobre: 02, 15, 16.
+  Feito em 2026-12-14. A primeira distância vai na face de menor índice
+  do mapa de faces (num bloco, a frente y = 0 antes do topo), conferida
+  pelas arestas novas; distância ≤ 0 dá `ZeroSize`; o `TooLarge` usa a
+  maior das duas, como na concordância.
 
 ## Fase 3 — Os comandos e o formato
 

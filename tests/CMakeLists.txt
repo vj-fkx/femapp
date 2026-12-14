@@ -108,6 +108,8 @@ femapp_add_test(geom SOURCES
     test_region_boolean.cpp
     test_region_commands.cpp
     test_solid.cpp
+    test_solid_boolean.cpp
+    test_solid_edit.cpp
     test_solid_record.cpp
     test_polyline_bulge.cpp
     test_array_join.cpp

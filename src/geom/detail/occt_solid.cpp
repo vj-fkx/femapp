@@ -7,26 +7,43 @@
 #include <fem/geom/curve.hpp>
 #include <fem/geom/modify.hpp>
 #include <fem/geom/plane_frame.hpp>
+#include <fem/geom/region.hpp>
 
+#include <BRepAdaptor_Curve.hxx>
+#include <BRepAdaptor_Surface.hxx>
+#include <BRepAlgoAPI_BooleanOperation.hxx>
+#include <BRepAlgoAPI_Common.hxx>
+#include <BRepAlgoAPI_Cut.hxx>
+#include <BRepAlgoAPI_Fuse.hxx>
+#include <BRepAlgoAPI_Splitter.hxx>
 #include <BRepBndLib.hxx>
 #include <BRepBuilderAPI_Copy.hxx>
+#include <BRepBuilderAPI_MakeFace.hxx>
 #include <BRepBuilderAPI_Transform.hxx>
 #include <BRepCheck_Analyzer.hxx>
 #include <BRepClass3d_SolidClassifier.hxx>
+#include <BRepExtrema_DistShapeShape.hxx>
+#include <BRepFilletAPI_MakeChamfer.hxx>
+#include <BRepFilletAPI_MakeFillet.hxx>
 #include <BRepGProp.hxx>
 #include <BRepLib_ToolTriangulatedShape.hxx>
 #include <BRepMesh_IncrementalMesh.hxx>
 #include <BRepPrimAPI_MakeBox.hxx>
 #include <BRepPrimAPI_MakeCone.hxx>
 #include <BRepPrimAPI_MakeCylinder.hxx>
+#include <BRepPrimAPI_MakePrism.hxx>
+#include <BRepPrimAPI_MakeRevol.hxx>
 #include <BRepPrimAPI_MakeSphere.hxx>
 #include <BRepPrimAPI_MakeTorus.hxx>
 #include <BRepPrimAPI_MakeWedge.hxx>
 #include <BRep_Tool.hxx>
 #include <Bnd_Box.hxx>
 #include <GProp_GProps.hxx>
+#include <GeomAbs_SurfaceType.hxx>
+#include <NCollection_List.hxx>
 #include <Poly_Triangulation.hxx>
 #include <Precision.hxx>
+#include <ShapeUpgrade_UnifySameDomain.hxx>
 #include <Standard_Failure.hxx>
 #include <TopAbs_ShapeEnum.hxx>
 #include <TopAbs_State.hxx>
@@ -34,9 +51,14 @@
 #include <TopExp_Explorer.hxx>
 #include <TopLoc_Location.hxx>
 #include <TopoDS.hxx>
+#include <TopoDS_Face.hxx>
+#include <TopoDS_Shape.hxx>
+#include <TopoDS_Vertex.hxx>
+#include <gp_Ax1.hxx>
 #include <gp_Ax2.hxx>
 #include <gp_Dir.hxx>
 #include <gp_Mat.hxx>
+#include <gp_Pln.hxx>
 #include <gp_Pnt.hxx>
 #include <gp_Trsf.hxx>
 #include <gp_Vec.hxx>
@@ -45,8 +67,13 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstddef>
+#include <numbers>
+#include <optional>
+#include <span>
 #include <stdexcept>
 #include <utility>
+#include <vector>
 
 namespace fem::geom {
 
@@ -74,13 +101,38 @@ constexpr double kIntegration = 1e-10;
 // The volume and the surface of a shape moved by -`about` (design §5.6:
 // the moments stay small, and keep their digits far from the origin;
 // neither the system location of GProp_GProps nor a location of the shape
-// does, the geometry integrated is still far). The centre of mass is relative to `about`; the
-// tensor about it is the same either way.
+// does, the geometry integrated is still far). The centre of mass is
+// relative to `about`; the tensor about it is the same either way.
 struct Integrals
 {
     GProp_GProps volume;
     GProp_GProps surface;
 };
+
+// The faces on planes, cylinders, cones, spheres and tori integrate to the
+// last digits with the plain adaptive Gauss, whose error bound is on the
+// volume alone. On the others (extrusions, revolutions, B-splines) it may
+// stop with the moments far off (an oblique cylinder: 1e-3 on the first
+// moments of its side), so a solid with any of them goes to the
+// Gauss-Kronrod one, bound on every moment, at a higher cost (a sphere
+// takes ten times as long). Integrating the faces apart does not work: the
+// Gauss-Kronrod one does not end on a plane through the reference point.
+bool elementary(const TopoDS_Shape& shape)
+{
+    for (TopExp_Explorer it(shape, TopAbs_FACE); it.More(); it.Next()) {
+        switch (BRepAdaptor_Surface(TopoDS::Face(it.Current()), false).GetType()) {
+        case GeomAbs_Plane:
+        case GeomAbs_Cylinder:
+        case GeomAbs_Cone:
+        case GeomAbs_Sphere:
+        case GeomAbs_Torus:
+            break;
+        default:
+            return false;
+        }
+    }
+    return true;
+}
 
 Integrals integralsOf(const TopoDS_Shape& shape, const Vec3& about)
 {
@@ -89,7 +141,11 @@ Integrals integralsOf(const TopoDS_Shape& shape, const Vec3& about)
     // A copy of the geometry (a location alone leaves it far).
     const TopoDS_Shape moved = BRepBuilderAPI_Transform(shape, toward, true).Shape();
     Integrals out;
-    BRepGProp::VolumeProperties(moved, out.volume, kIntegration, true);
+    if (elementary(moved)) {
+        BRepGProp::VolumeProperties(moved, out.volume, kIntegration, true);
+    } else {
+        BRepGProp::VolumePropertiesGK(moved, out.volume, kIntegration, true, true, true, true);
+    }
     BRepGProp::SurfaceProperties(moved, out.surface, kIntegration);
     return out;
 }
@@ -134,6 +190,108 @@ SolidResult<SolidEntity> made(Make&& make)
     } catch (const Standard_Failure&) {
         return tl::unexpected(SolidProblem::Failed);
     }
+}
+
+// The angle under which two directions are the same, or an angle none.
+constexpr double kAngleTolerance = 1e-9;
+
+// The least and the largest of (C(t) - a) . m over the curve: at the
+// samples, and at the zeros of C'(t) . m between them (by bisection), so
+// that an arc bulging past the axis is seen.
+std::pair<double, double> extent(const Curve& curve, const Vec3& a, const Vec3& m)
+{
+    constexpr int kSamples = 32;
+    constexpr int kBisections = 60;
+    const auto along = [&](double t) { return (curve.point(t) - a).dot(m); };
+    const auto slope = [&](double t) { return curve.derivatives(t).first.dot(m); };
+    const std::vector<double> breaks = curve.breaks();
+    double low = along(breaks.front());
+    double high = low;
+    for (std::size_t k = 0; k + 1 < breaks.size(); ++k) {
+        double before = breaks[k];
+        for (int i = 1; i <= kSamples; ++i) {
+            const double t = breaks[k] + (breaks[k + 1] - breaks[k]) * i / kSamples;
+            const double value = along(t);
+            if ((slope(before) > 0.0) != (slope(t) > 0.0)) {
+                double lo = before;
+                double hi = t;
+                const bool rising = slope(lo) > 0.0;
+                for (int b = 0; b < kBisections; ++b) {
+                    const double mid = (lo + hi) / 2.0;
+                    ((slope(mid) > 0.0) == rising ? lo : hi) = mid;
+                }
+                const double turn = along((lo + hi) / 2.0);
+                low = std::min(low, turn);
+                high = std::max(high, turn);
+            }
+            low = std::min(low, value);
+            high = std::max(high, value);
+            before = t;
+        }
+    }
+    return {low, high};
+}
+
+// The angle under which two tangents are the same (design §5.3).
+constexpr double kTangentAngle = 1e-6;
+
+// Whether a measure of FILLETEDGE or CHAMFEREDGE does not fit (design §5.3):
+// it is not below the distance from one of the edges to an edge of a face
+// beside it that does not touch it.
+bool tooLarge(const TopoDS_Solid& solid, const std::vector<TopoDS_Edge>& edges, double size)
+{
+    detail::ShapeAncestors faces;
+    TopExp::MapShapesAndAncestors(solid, TopAbs_EDGE, TopAbs_FACE, faces);
+    for (const TopoDS_Edge& edge : edges) {
+        const auto* beside = faces.Seek(edge);
+        if (beside == nullptr) {
+            continue;
+        }
+        for (const TopoDS_Shape& face : *beside) {
+            for (TopExp_Explorer it(face, TopAbs_EDGE); it.More(); it.Next()) {
+                const TopoDS_Edge& other = TopoDS::Edge(it.Current());
+                TopoDS_Vertex common;
+                if (other.IsSame(edge) || BRep_Tool::Degenerated(other) ||
+                    TopExp::CommonVertex(edge, other, common)) {
+                    continue;
+                }
+                const BRepExtrema_DistShapeShape distance(edge, other);
+                if (distance.IsDone() && size >= distance.Value()) {
+                    return true;
+                }
+            }
+        }
+    }
+    return false;
+}
+
+// The edges of OpenCASCADE of the indices into solidEdges; nullopt when
+// one is out of range or there is none.
+std::optional<std::vector<TopoDS_Edge>> edgesAt(const SolidEntity& solid, std::span<const int> at)
+{
+    const std::span<const TopoDS_Edge> all = solid.shape->occtEdges();
+    std::vector<TopoDS_Edge> out;
+    for (const int i : at) {
+        if (i < 0 || static_cast<std::size_t>(i) >= all.size()) {
+            return std::nullopt;
+        }
+        out.push_back(all[static_cast<std::size_t>(i)]);
+    }
+    if (out.empty()) {
+        return std::nullopt;
+    }
+    return out;
+}
+
+// The unit tangent of an edge at one of its vertices.
+Vec3 tangentAt(const TopoDS_Edge& edge, const TopoDS_Vertex& vertex)
+{
+    const BRepAdaptor_Curve curve(edge);
+    gp_Pnt point;
+    gp_Vec tangent;
+    curve.D1(BRep_Tool::Parameter(vertex, edge), point, tangent);
+    const Vec3 out(tangent.X(), tangent.Y(), tangent.Z());
+    return out.norm() > 0.0 ? Vec3(out.normalized()) : out;
 }
 
 Vec3 centerOf(const Box& box)
@@ -359,6 +517,429 @@ SolidResult<SolidEntity> makeBox(const WorkPlane& frame, const Vec3& corner, con
         return detail::solidOf(maker.Solid());
     } catch (const Standard_Failure&) {
         return tl::unexpected(SolidProblem::Failed);
+    }
+}
+
+SolidResult<SolidEntity> extrude(const RegionEntity& profile, const Vec3& vector, double tol)
+{
+    const double length = vector.norm();
+    if (!(length > tol)) {
+        return tl::unexpected(SolidProblem::ZeroSize);
+    }
+    if (!(std::abs(vector.dot(profile.normal.normalized())) > tol * length)) {
+        return tl::unexpected(SolidProblem::DirectionInPlane);
+    }
+    try {
+        const auto face = detail::regionFace(profile);
+        if (!face) {
+            return tl::unexpected(SolidProblem::Invalid);
+        }
+        BRepPrimAPI_MakePrism maker(*face, gp_Vec(vector.x(), vector.y(), vector.z()));
+        return detail::solidOf(maker.Shape());
+    } catch (const Standard_Failure&) {
+        return tl::unexpected(SolidProblem::Failed);
+    }
+}
+
+SolidResult<SolidEntity> revolve(const RegionEntity& profile, const Vec3& axisPoint,
+                                 const Vec3& axisDirection, double angle, double tol)
+{
+    constexpr double kTurn = 2.0 * std::numbers::pi;
+    if (!(axisDirection.norm() > tol) || !(std::abs(angle) > kAngleTolerance)) {
+        return tl::unexpected(SolidProblem::ZeroSize);
+    }
+    const Vec3 n = profile.normal.normalized();
+    const Vec3 d = axisDirection.normalized();
+    const auto curves = regionCurves(profile);
+    if (curves.empty()) {
+        return tl::unexpected(SolidProblem::Invalid);
+    }
+    const Vec3 onProfile = curves.front()->point(curves.front()->domain().t0);
+    if (!(std::abs(d.dot(n)) <= kAngleTolerance) ||
+        !(std::abs((axisPoint - onProfile).dot(n)) <= tol)) {
+        return tl::unexpected(SolidProblem::AxisOutOfPlane);
+    }
+    // The signed distance to the axis, in the plane.
+    const Vec3 across = n.cross(d);
+    double low = 0.0;
+    double high = 0.0;
+    for (const auto& curve : curves) {
+        const auto [lo, hi] = extent(*curve, axisPoint, across);
+        low = std::min(low, lo);
+        high = std::max(high, hi);
+    }
+    if (low < -tol && high > tol) {
+        return tl::unexpected(SolidProblem::AxisCrossesProfile);
+    }
+    try {
+        const auto face = detail::regionFace(profile);
+        if (!face) {
+            return tl::unexpected(SolidProblem::Invalid);
+        }
+        const gp_Ax1 axis(pointOf(axisPoint), directionOf(d));
+        if (std::abs(angle) >= kTurn - kAngleTolerance) {
+            BRepPrimAPI_MakeRevol maker(*face, axis);
+            return detail::solidOf(maker.Shape());
+        }
+        BRepPrimAPI_MakeRevol maker(*face, axis, angle);
+        return detail::solidOf(maker.Shape());
+    } catch (const Standard_Failure&) {
+        return tl::unexpected(SolidProblem::Failed);
+    }
+}
+
+namespace {
+
+// The shapes of the solids, for the arguments of a boolean.
+NCollection_List<TopoDS_Shape> shapesOf(std::span<const SolidEntity> solids)
+{
+    NCollection_List<TopoDS_Shape> out;
+    for (const SolidEntity& solid : solids) {
+        if (solid.shape) {
+            out.Append(solid.shape->solid());
+        }
+    }
+    return out;
+}
+
+// One boolean of OpenCASCADE; nullopt when it fails.
+std::optional<TopoDS_Shape> booleanOf(RegionBoolean op,
+                                      const NCollection_List<TopoDS_Shape>& arguments,
+                                      const NCollection_List<TopoDS_Shape>& tools, double tol)
+{
+    const auto run = [&](BRepAlgoAPI_BooleanOperation& algorithm) -> std::optional<TopoDS_Shape> {
+        algorithm.SetArguments(arguments);
+        algorithm.SetTools(tools);
+        algorithm.SetFuzzyValue(tol);
+        algorithm.Build();
+        if (!algorithm.IsDone() || algorithm.HasErrors()) {
+            return std::nullopt;
+        }
+        return algorithm.Shape();
+    };
+    if (op == RegionBoolean::Union) {
+        BRepAlgoAPI_Fuse fuse;
+        return run(fuse);
+    }
+    if (op == RegionBoolean::Subtract) {
+        BRepAlgoAPI_Cut cut;
+        return run(cut);
+    }
+    BRepAlgoAPI_Common common;
+    return run(common);
+}
+
+// The solids of a result, one per connected part, with the faces on one
+// surface joined.
+SolidResult<std::vector<SolidEntity>> solidsOf(const TopoDS_Shape& shape)
+{
+    std::vector<SolidEntity> out;
+    if (shape.IsNull()) {
+        return out;
+    }
+    ShapeUpgrade_UnifySameDomain unify(shape, true, true, false);
+    unify.Build();
+    for (TopExp_Explorer it(unify.Shape(), TopAbs_SOLID); it.More(); it.Next()) {
+        auto solid = detail::solidOf(it.Current());
+        if (!solid) {
+            return tl::unexpected(solid.error());
+        }
+        out.push_back(*std::move(solid));
+    }
+    return out;
+}
+
+} // namespace
+
+SolidResult<std::vector<SolidEntity>> solidBoolean(RegionBoolean op,
+                                                   std::span<const SolidEntity> first,
+                                                   std::span<const SolidEntity> second, double tol)
+{
+    std::vector<SolidEntity> all(first.begin(), first.end());
+    if (op != RegionBoolean::Subtract) {
+        all.insert(all.end(), second.begin(), second.end());
+    }
+    if (all.empty()) {
+        return std::vector<SolidEntity>{};
+    }
+    if (all.size() == 1 && (op != RegionBoolean::Subtract || second.empty())) {
+        return all;
+    }
+    try {
+        if (op == RegionBoolean::Subtract) {
+            if (second.empty()) {
+                return all;
+            }
+            const auto shape = booleanOf(op, shapesOf(first), shapesOf(second), tol);
+            if (!shape) {
+                return tl::unexpected(SolidProblem::Failed);
+            }
+            return solidsOf(*shape);
+        }
+        if (op == RegionBoolean::Union) {
+            const auto shape = booleanOf(op, shapesOf(std::span(all).first(1)),
+                                         shapesOf(std::span(all).subspan(1)), tol);
+            if (!shape) {
+                return tl::unexpected(SolidProblem::Failed);
+            }
+            return solidsOf(*shape);
+        }
+        // INTERSECT in a chain: the common part of the first two, then of
+        // that with the next.
+        NCollection_List<TopoDS_Shape> current = shapesOf(std::span(all).first(1));
+        TopoDS_Shape shape;
+        for (std::size_t k = 1; k < all.size(); ++k) {
+            const auto step = booleanOf(op, current, shapesOf(std::span(all).subspan(k, 1)), tol);
+            if (!step) {
+                return tl::unexpected(SolidProblem::Failed);
+            }
+            shape = *step;
+            if (!TopExp_Explorer(shape, TopAbs_SOLID).More()) {
+                return std::vector<SolidEntity>{};
+            }
+            current.Clear();
+            current.Append(shape);
+        }
+        return solidsOf(shape);
+    } catch (const Standard_Failure&) {
+        return tl::unexpected(SolidProblem::Failed);
+    }
+}
+
+SolidResult<std::optional<std::vector<SolidEntity>>> slice(const SolidEntity& solid,
+                                                           const Vec3& planePoint,
+                                                           const Vec3& normal, SliceKeep keep,
+                                                           double tol)
+{
+    if (!solid.shape || !(normal.norm() > 0.0)) {
+        return std::nullopt;
+    }
+    const Vec3 n = normal.normalized();
+    const auto side = [&](const Vec3& p) { return (p - planePoint).dot(n); };
+    // Design §5.3: the solid all on one side (the points of its triangles
+    // and the ends of its edges) is not cut.
+    double low = 0.0;
+    double high = 0.0;
+    bool first = true;
+    const auto take = [&](const Vec3& p) {
+        const double d = side(p);
+        low = first ? d : std::min(low, d);
+        high = first ? d : std::max(high, d);
+        first = false;
+    };
+    for (const Vec3& p : solidMesh(solid).positions) {
+        take(p);
+    }
+    for (const EdgeShape& edge : solidEdges(solid)) {
+        const auto curve = curveOf(Entity{.id = {}, .shape = edgeShape(RegionEdge{.shape = edge})});
+        if (curve) {
+            take(curve->point(curve->domain().t0));
+            take(curve->point(curve->domain().t1));
+        }
+    }
+    if (!(low < -tol) || !(high > tol)) {
+        return std::nullopt;
+    }
+    try {
+        // A square of the plane that covers the box of the solid, with room.
+        const Box& box = solidBox(solid);
+        const Vec3 centre = centerOf(box);
+        const Vec3 middle = centre - side(centre) * n;
+        const double half = (box.max - box.min).norm() + 1.0;
+        const gp_Pln plane(pointOf(middle), directionOf(n));
+        const TopoDS_Face cutter = BRepBuilderAPI_MakeFace(plane, -half, half, -half, half).Face();
+
+        NCollection_List<TopoDS_Shape> arguments;
+        arguments.Append(solid.shape->solid());
+        NCollection_List<TopoDS_Shape> tools;
+        tools.Append(cutter);
+        BRepAlgoAPI_Splitter splitter;
+        splitter.SetArguments(arguments);
+        splitter.SetTools(tools);
+        splitter.SetFuzzyValue(tol);
+        splitter.Build();
+        if (!splitter.IsDone() || splitter.HasErrors()) {
+            return tl::unexpected(SolidProblem::Failed);
+        }
+        std::vector<SolidEntity> pieces;
+        for (TopExp_Explorer it(splitter.Shape(), TopAbs_SOLID); it.More(); it.Next()) {
+            auto piece = detail::solidOf(it.Current());
+            if (!piece) {
+                return tl::unexpected(piece.error());
+            }
+            pieces.push_back(*std::move(piece));
+        }
+        if (pieces.size() < 2) {
+            return std::nullopt;
+        }
+        std::vector<SolidEntity> kept;
+        for (SolidEntity& piece : pieces) {
+            const bool positive = side(solidSummary(piece).centroid) > 0.0;
+            if (keep == SliceKeep::Both || positive == (keep == SliceKeep::Positive)) {
+                kept.push_back(std::move(piece));
+            }
+        }
+        return kept;
+    } catch (const Standard_Failure&) {
+        return tl::unexpected(SolidProblem::Failed);
+    }
+}
+
+SolidResult<SolidEntity> filletEdges(const SolidEntity& solid, std::span<const int> edges,
+                                     double radius)
+{
+    if (!(radius > 0.0)) {
+        return tl::unexpected(SolidProblem::ZeroSize);
+    }
+    if (!solid.shape) {
+        return tl::unexpected(SolidProblem::Invalid);
+    }
+    const auto chosen = edgesAt(solid, edges);
+    if (!chosen) {
+        return tl::unexpected(SolidProblem::Invalid);
+    }
+    const TopoDS_Solid& shape = solid.shape->solid();
+    const auto refused = [&](SolidProblem otherwise) {
+        try {
+            return tooLarge(shape, *chosen, radius) ? SolidProblem::TooLarge : otherwise;
+        } catch (const Standard_Failure&) {
+            return otherwise;
+        }
+    };
+    try {
+        BRepFilletAPI_MakeFillet maker(shape);
+        for (const TopoDS_Edge& edge : *chosen) {
+            maker.Add(radius, edge);
+        }
+        maker.Build();
+        if (!maker.IsDone()) {
+            return tl::unexpected(refused(SolidProblem::Failed));
+        }
+        auto out = detail::solidOf(maker.Shape());
+        if (!out) {
+            return tl::unexpected(refused(out.error()));
+        }
+        return out;
+    } catch (const Standard_Failure&) {
+        return tl::unexpected(refused(SolidProblem::Failed));
+    }
+}
+
+SolidResult<SolidEntity> chamferEdges(const SolidEntity& solid, std::span<const int> edges,
+                                      double first, double second)
+{
+    if (!(first > 0.0) || !(second > 0.0)) {
+        return tl::unexpected(SolidProblem::ZeroSize);
+    }
+    if (!solid.shape) {
+        return tl::unexpected(SolidProblem::Invalid);
+    }
+    const auto chosen = edgesAt(solid, edges);
+    if (!chosen) {
+        return tl::unexpected(SolidProblem::Invalid);
+    }
+    const TopoDS_Solid& shape = solid.shape->solid();
+    const auto refused = [&](SolidProblem otherwise) {
+        try {
+            return tooLarge(shape, *chosen, std::max(first, second)) ? SolidProblem::TooLarge
+                                                                     : otherwise;
+        } catch (const Standard_Failure&) {
+            return otherwise;
+        }
+    };
+    try {
+        detail::ShapeMap faces;
+        TopExp::MapShapes(shape, TopAbs_FACE, faces);
+        detail::ShapeAncestors beside;
+        TopExp::MapShapesAndAncestors(shape, TopAbs_EDGE, TopAbs_FACE, beside);
+        BRepFilletAPI_MakeChamfer maker(shape);
+        for (const TopoDS_Edge& edge : *chosen) {
+            // The face of lower index beside the edge takes `first`.
+            const auto* around = beside.Seek(edge);
+            int lowest = 0;
+            if (around != nullptr) {
+                for (const TopoDS_Shape& face : *around) {
+                    const int k = faces.FindIndex(face);
+                    lowest = lowest == 0 ? k : std::min(lowest, k);
+                }
+            }
+            if (lowest == 0) {
+                return tl::unexpected(SolidProblem::Invalid);
+            }
+            maker.Add(first, second, edge, TopoDS::Face(faces(lowest)));
+        }
+        maker.Build();
+        if (!maker.IsDone()) {
+            return tl::unexpected(refused(SolidProblem::Failed));
+        }
+        auto out = detail::solidOf(maker.Shape());
+        if (!out) {
+            return tl::unexpected(refused(out.error()));
+        }
+        return out;
+    } catch (const Standard_Failure&) {
+        return tl::unexpected(refused(SolidProblem::Failed));
+    }
+}
+
+std::vector<int> tangentChain(const SolidEntity& solid, int edge)
+{
+    if (!solid.shape) {
+        return {};
+    }
+    const std::span<const TopoDS_Edge> all = solid.shape->occtEdges();
+    if (edge < 0 || static_cast<std::size_t>(edge) >= all.size()) {
+        return {};
+    }
+    try {
+        // The visible edges at each vertex.
+        detail::ShapeMap visible;
+        for (const TopoDS_Edge& e : all) {
+            visible.Add(e);
+        }
+        detail::ShapeAncestors around;
+        TopExp::MapShapesAndAncestors(solid.shape->solid(), TopAbs_VERTEX, TopAbs_EDGE, around);
+        std::vector<bool> taken(all.size(), false);
+        std::vector<int> pending{edge};
+        taken[static_cast<std::size_t>(edge)] = true;
+        while (!pending.empty()) {
+            const TopoDS_Edge& current = all[static_cast<std::size_t>(pending.back())];
+            pending.pop_back();
+            for (TopExp_Explorer v(current, TopAbs_VERTEX); v.More(); v.Next()) {
+                const TopoDS_Vertex& vertex = TopoDS::Vertex(v.Current());
+                const auto* edges = around.Seek(vertex);
+                if (edges == nullptr) {
+                    continue;
+                }
+                const Vec3 here = tangentAt(current, vertex);
+                int next = -1;
+                int count = 0;
+                for (const TopoDS_Shape& other : *edges) {
+                    const int k = visible.FindIndex(other) - 1;
+                    if (k < 0 || other.IsSame(current)) {
+                        continue;
+                    }
+                    const Vec3 there = tangentAt(TopoDS::Edge(other), vertex);
+                    if (here.cross(there).norm() <= kTangentAngle && k != next) {
+                        next = k; // an edge may be there twice (both its ends)
+                        ++count;
+                    }
+                }
+                if (count == 1 && !taken[static_cast<std::size_t>(next)]) {
+                    taken[static_cast<std::size_t>(next)] = true;
+                    pending.push_back(next);
+                }
+            }
+        }
+        std::vector<int> out;
+        for (std::size_t k = 0; k < taken.size(); ++k) {
+            if (taken[k]) {
+                out.push_back(static_cast<int>(k));
+            }
+        }
+        return out;
+    } catch (const Standard_Failure&) {
+        return {edge};
     }
 }
 
