@@ -1196,7 +1196,58 @@ QString DraftingController::promptIdText(geom::PromptId id)
         text = tr("Keep the objects the regions are made of?");
         break;
     case geom::PromptId::SelectRegionsToSubtract:
-        text = tr("Select the regions to subtract");
+        text = tr("Select the regions or solids to subtract");
+        break;
+    case geom::PromptId::SideLength:
+        text = tr("Specify the length");
+        break;
+    case geom::PromptId::SideWidth:
+        text = tr("Specify the width");
+        break;
+    case geom::PromptId::SolidHeight:
+        text = tr("Specify the height");
+        break;
+    case geom::PromptId::AxisEndpoint:
+        text = tr("Specify the axis endpoint");
+        break;
+    case geom::PromptId::TopRadius:
+        text = tr("Specify the top radius");
+        break;
+    case geom::PromptId::TubeRadius:
+        text = tr("Specify the tube radius");
+        break;
+    case geom::PromptId::TubeDiameter:
+        text = tr("Specify the tube diameter");
+        break;
+    case geom::PromptId::AxisStart:
+        text = tr("Specify the axis start point");
+        break;
+    case geom::PromptId::AxisObject:
+        text = tr("Select a line for the axis");
+        break;
+    case geom::PromptId::RevolveAngle:
+        text = tr("Specify the angle of revolution <360>");
+        break;
+    case geom::PromptId::SliceStart:
+        text = tr("Specify the start point of the slicing plane");
+        break;
+    case geom::PromptId::ThirdPoint:
+        text = tr("Specify the third point");
+        break;
+    case geom::PromptId::SlicePlanePoint:
+        text = tr("Specify a point on the plane <0,0,0>");
+        break;
+    case geom::PromptId::SliceObject:
+        text = tr("Select a planar object");
+        break;
+    case geom::PromptId::SliceSide:
+        text = tr("Specify a point on the side to keep");
+        break;
+    case geom::PromptId::SelectEdge:
+        text = tr("Select an edge (Enter to apply)");
+        break;
+    case geom::PromptId::SelectEdgeChain:
+        text = tr("Select an edge chain (Enter to apply)");
         break;
     }
     return text;
@@ -1421,6 +1472,64 @@ QString DraftingController::messageText(const geom::Message& message, const Meas
             .arg(fixed(value(17), 4), fixed(value(18), 4));
     case geom::MessageId::RegionsSkipped:
         return tr("%n region(s) left out.", nullptr, message.count);
+    case geom::MessageId::SolidsCreated:
+        return tr("%n solid(s) created.", nullptr, message.count);
+    case geom::MessageId::TubeTooLarge:
+        return tr("The tube radius must be smaller than the torus radius.");
+    case geom::MessageId::ProfilesLeftOut:
+        return tr("Objects left out: %1 open, %2 not planar, %3 crossing themselves, %4 not "
+                  "closed curves or regions, %5 with the direction in their plane, %6 with the "
+                  "axis out of their plane, %7 crossed by the axis, %8 failed.")
+            .arg(static_cast<int>(value(0)))
+            .arg(static_cast<int>(value(1)))
+            .arg(static_cast<int>(value(2)))
+            .arg(static_cast<int>(value(3)))
+            .arg(static_cast<int>(value(4)))
+            .arg(static_cast<int>(value(5)))
+            .arg(static_cast<int>(value(6)))
+            .arg(static_cast<int>(value(7)));
+    case geom::MessageId::MixedBoolean:
+        return tr("Regions and solids cannot be combined: nothing was changed.");
+    case geom::MessageId::NotSolidsSkipped:
+        return tr("%n object(s) that are not solids left out.", nullptr, message.count);
+    case geom::MessageId::SolidBooleanEmpty:
+        return tr("The result is empty: the solids were removed.");
+    case geom::MessageId::SolidBooleanFailed:
+        return tr("The operation on the solids failed.");
+    case geom::MessageId::SolidsSliced:
+        return tr("%n solid(s) sliced.", nullptr, message.count);
+    case geom::MessageId::SolidsNotSliced:
+        return tr("%n solid(s) not crossed by the plane.", nullptr, message.count);
+    case geom::MessageId::EdgesFilleted:
+        return tr("%n edge(s) filleted.", nullptr, message.count);
+    case geom::MessageId::EdgesChamfered:
+        return tr("%n edge(s) chamfered.", nullptr, message.count);
+    case geom::MessageId::SolidsSkipped:
+        return tr("%n solid(s) left out.", nullptr, message.count);
+    case geom::MessageId::SolidMassProperties: {
+        // REQ-019b-17: the lines of MASSPROP, in the current UCS.
+        const auto number = [&](std::size_t i) { return fixed(value(i), format.decimals); };
+        const auto triple = [&](std::size_t i) {
+            return QStringLiteral("%1, %2, %3").arg(number(i), number(i + 1), number(i + 2));
+        };
+        const auto direction = [&](std::size_t i) {
+            return QStringLiteral("[%1 %2 %3]")
+                .arg(fixed(value(i), 4), fixed(value(i + 1), 4), fixed(value(i + 2), 4));
+        };
+        return tr("Mass = %1, Volume = %2, Surface area = %3, Bounding box X: %4 to %5, Y: %6 "
+                  "to %7, Z: %8 to %9")
+                   .arg(number(0), number(1), number(2), length(3), length(6), length(4), length(7),
+                        length(5), length(8)) +
+               QLatin1Char('\n') +
+               tr("Centroid = (%1), Moments of inertia X, Y, Z = %2, Products of inertia XY, "
+                  "YZ, ZX = %3, Radii of gyration X, Y, Z = %4")
+                   .arg(triple(9), triple(12), triple(15), triple(18)) +
+               QLatin1Char('\n') +
+               tr("Principal moments and X-Y-Z directions about centroid: I = %1 along %2, J = "
+                  "%3 along %4, K = %5 along %6")
+                   .arg(number(21), direction(24), number(22), direction(27), number(23),
+                        direction(30));
+    }
     }
     return {};
 }
@@ -1544,6 +1653,24 @@ QString DraftingController::optionText(geom::OptionId option)
         return tr("Current (C)");
     case geom::OptionId::KeepSources:
         return tr("Keep objects (K)");
+    case geom::OptionId::Cube:
+        return tr("Cube (C)");
+    case geom::OptionId::SideLength:
+        return tr("Length (L)");
+    case geom::OptionId::AxisEndpoint:
+        return tr("Axis endpoint (A)");
+    case geom::OptionId::TopRadius:
+        return tr("Top radius (T)");
+    case geom::OptionId::PlaneXY:
+        return tr("XY");
+    case geom::OptionId::PlaneYZ:
+        return tr("YZ");
+    case geom::OptionId::PlaneZX:
+        return tr("ZX");
+    case geom::OptionId::BothSides:
+        return tr("keep Both sides (B)");
+    case geom::OptionId::Chain:
+        return tr("Chain (C)");
     }
     return {};
 }

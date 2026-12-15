@@ -367,13 +367,19 @@ tl::expected<void, ProjectError> saveProject(const Project& project,
                                              const std::filesystem::path& path,
                                              std::string_view appVersion, ProjectFormat format)
 {
-    const std::string bytes = writeProject(project, appVersion, format);
-    std::filesystem::path temporary = path;
-    temporary += ".tmp";
     const auto cannotWrite = [](std::string detail) {
         return tl::unexpected(ProjectError{
             .kind = ProjectError::Kind::CannotWrite, .where = {}, .detail = std::move(detail)});
     };
+    std::string bytes;
+    try {
+        bytes = writeProject(project, appVersion, format);
+    } catch (const UnsavableSolid& error) {
+        // REQ-019b-25: nothing is written, the old file stays.
+        return cannotWrite(error.what());
+    }
+    std::filesystem::path temporary = path;
+    temporary += ".tmp";
     // Only a .tmp this call made is removed.
     const auto removeTemporary = [&temporary] {
         std::error_code ignored;

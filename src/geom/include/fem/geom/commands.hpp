@@ -176,6 +176,42 @@ enum class PromptId : std::uint8_t {
     // regions to keep are SelectObjects, then the ones to take away.
     RegionKeepSources,
     SelectRegionsToSubtract,
+    // BOX and WEDGE (REQ-019b-03, 05): the corners are FirstCorner (option
+    // Center, which asks CenterPoint) and OtherCorner (options Cube and
+    // Length); Cube and Length ask SideLength, Length then SideWidth; then
+    // SolidHeight (option 2Point: FirstPoint and SecondPoint).
+    SideLength,
+    SideWidth,
+    SolidHeight,
+    // CYLINDER, CONE, SPHERE and TORUS (REQ-019b-04, 05): CenterPoint, then
+    // Radius (option Diameter: Diameter); the height of CYLINDER and CONE
+    // is SolidHeight, with Axis endpoint (AxisEndpoint) and, for CONE, Top
+    // radius (TopRadius); the tube of TORUS is TubeRadius (option Diameter:
+    // TubeDiameter).
+    AxisEndpoint,
+    TopRadius,
+    TubeRadius,
+    TubeDiameter,
+    // EXTRUDE (REQ-019b-07): the profiles are SelectObjects, the height
+    // SolidHeight (option Direction: FirstPoint and SecondPoint). REVOLVE
+    // (REQ-019b-08): the axis start (options Object, which asks AxisObject,
+    // and X, Y, Z), AxisEndpoint and the angle (Enter: 360).
+    AxisStart,
+    AxisObject,
+    RevolveAngle,
+    // SLICE (REQ-019b-13): the solids are SelectObjects; the start point
+    // (options Object, which asks SliceObject, XY, YZ and ZX, which ask
+    // SlicePlanePoint, and 3points), SecondPoint and ThirdPoint; the side.
+    SliceStart,
+    ThirdPoint,
+    SlicePlanePoint,
+    SliceObject,
+    SliceSide,
+    // FILLETEDGE and CHAMFEREDGE (REQ-019b-14, 15): an edge, or a chain of
+    // them (option Chain; Edge goes back); Enter applies. Radius asks
+    // FilletRadius, Distance ChamferFirst and ChamferSecond.
+    SelectEdge,
+    SelectEdgeChain,
 };
 
 // Options of a prompt, typed by their letter (REQ-005-16, 17).
@@ -247,6 +283,23 @@ enum class OptionId : std::uint8_t {
     Current,
     // REQ-019-15: REGION keeps the entities it made loops of (K).
     KeepSources,
+    // REQ-019b-03: BOX and WEDGE Cube (C) and Length (L); their Center is C
+    // and the 2Point of the height 2P (TwoPoint).
+    Cube,
+    SideLength,
+    // REQ-019b-04: CYLINDER and CONE Axis endpoint (A) and, for CONE, Top
+    // radius (T); their Diameter is D.
+    AxisEndpoint,
+    TopRadius,
+    // REQ-019b-13: SLICE XY, YZ, ZX and keep Both sides (B); its Object is
+    // O and its 3points 3 (ThreePoint).
+    PlaneXY,
+    PlaneYZ,
+    PlaneZX,
+    BothSides,
+    // REQ-019b-14, 15: FILLETEDGE and CHAMFEREDGE Chain (C); back to one
+    // Edge (E); their Radius is R and Distance D.
+    Chain,
 };
 
 // Messages for the history (REQ-005-08 and the results of the commands).
@@ -376,6 +429,39 @@ enum class MessageId : std::uint8_t {
     RegionBooleanFailed,
     MassProperties,
     RegionsSkipped,
+    // REQ-019b-03 to 06: `count` solids made; a measure of zero is
+    // ZeroLength; the tube of a torus not smaller than its radius.
+    SolidsCreated,
+    TubeTooLarge,
+    // REQ-019b-09: ProfilesLeftOut {open, not planar, crossing themselves,
+    // not a closed curve or region, direction in the plane, axis out of the
+    // plane, axis across the profile, failed in the kernel}, entities by
+    // reason.
+    ProfilesLeftOut,
+    // REQ-019b-11, 12: a boolean of regions and solids together refused;
+    // `count` entities that are not solids left out of a boolean of
+    // solids; the result empty (the solids removed); the kernel failed.
+    MixedBoolean,
+    NotSolidsSkipped,
+    SolidBooleanEmpty,
+    SolidBooleanFailed,
+    // REQ-019b-13: `count` solids cut, and `count` the plane does not cut.
+    SolidsSliced,
+    SolidsNotSliced,
+    // REQ-019b-14 to 16: `count` edges rounded or cut off; a radius or a
+    // distance too large is TooLarge.
+    EdgesFilleted,
+    EdgesChamfered,
+    // REQ-019b-17: SolidMassProperties {mass, volume, surface area, box
+    // min x, y, z, max x, y, z, centroid x, y, z, moments of inertia X, Y,
+    // Z, products of inertia XY, YZ, ZX, radii of gyration X, Y, Z,
+    // principal moments I, J, K, then their directions (x, y, z of I, of J,
+    // of K)}, in the current UCS; a selection of regions and solids
+    // together is MixedBoolean.
+    SolidMassProperties,
+    // REQ-019b-22: `count` solids left out of an edit (OFFSET, TRIM,
+    // EXTEND, FILLET, CHAMFER, JOIN, EXPLODE).
+    SolidsSkipped,
 };
 
 struct Prompt
@@ -497,6 +583,9 @@ public:
     void cancel();
 
     [[nodiscard]] Preview preview(const std::optional<Vec3>& cursor) const;
+    // REQ-019b-14, 15: the edges picked so far by FILLETEDGE or CHAMFEREDGE,
+    // drawn by the app as highlighted curves (the preview of the command).
+    [[nodiscard]] std::span<const EdgeShape> pickedEdges() const;
     // The values the edit commands remember between runs.
     [[nodiscard]] const EditDefaults& editDefaults() const noexcept;
 

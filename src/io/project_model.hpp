@@ -106,6 +106,8 @@ struct EnumNames<core::BarEnd>
 // Feature 018 (design §5.9): a dimension style, as in the drawing (and in
 // the migration of version 2).
 [[nodiscard]] Json writeDimStyle(const geom::DimStyle& style);
+// REQ-019b-25: the settings of the solids, as the drawing keeps them.
+[[nodiscard]] Json writeSolidSettings(const geom::SolidSettings& settings);
 // A drawing restored from `value`; the ids must be non-zero and distinct.
 [[nodiscard]] Decoded<geom::Drawing> readDrawing(const JsonReader& value);
 

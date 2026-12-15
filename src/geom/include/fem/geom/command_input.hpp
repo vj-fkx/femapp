@@ -62,6 +62,19 @@ enum class CommandName : std::uint8_t {
     Subtract,
     Intersect,
     MassProp,
+    // REQ-019b-03 to 05: the primitive solids
+    Box,
+    Wedge,
+    Cylinder,
+    Cone,
+    Sphere,
+    Torus,
+    // REQ-019b-07, 08: the solids of profiles
+    Extrude,
+    Revolve,
+    Slice,       // REQ-019b-13
+    FilletEdge,  // REQ-019b-14
+    ChamferEdge, // REQ-019b-15
 };
 
 struct AbsolutePoint // [#|*]x,y[,z]

@@ -360,6 +360,18 @@ std::unique_ptr<DraftCommand> makeCommand(CommandName name)
     case CommandName::Intersect:
     case CommandName::MassProp:
         return makeRegionCommand(name);
+    case CommandName::Box:
+    case CommandName::Wedge:
+    case CommandName::Cylinder:
+    case CommandName::Cone:
+    case CommandName::Sphere:
+    case CommandName::Torus:
+    case CommandName::Extrude:
+    case CommandName::Revolve:
+    case CommandName::Slice:
+    case CommandName::FilletEdge:
+    case CommandName::ChamferEdge:
+        return makeSolidCommand(name);
     case CommandName::Undo:
     case CommandName::Redo:
     case CommandName::Layer:

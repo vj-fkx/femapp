@@ -1059,8 +1059,13 @@ std::span<const EdgeShape> solidEdges(const SolidEntity& solid)
 std::optional<int> nearestEdge(const SolidEntity& solid, const Ray& ray, double radius)
 {
     const Vec3 direction = ray.direction.normalized();
+    // Edges as near the line as the best (one behind the other, seen along
+    // the ray) go to the one nearer the eye.
+    const Box& box = solidBox(solid);
+    const double slack = 1e-9 * std::max(1.0, (box.max - box.min).norm());
     std::optional<int> best;
     double bestDistance = radius;
+    double bestDepth = 0.0;
     const std::span<const EdgeShape> edges = solidEdges(solid);
     for (std::size_t i = 0; i < edges.size(); ++i) {
         const std::unique_ptr<Curve> curve = curveOf(
@@ -1071,10 +1076,16 @@ std::optional<int> nearestEdge(const SolidEntity& solid, const Ray& ray, double 
         }
         const Vec3 p = curve->point(pickParameter(*curve, ray, 1e-12 * std::max(1.0, radius)));
         const Vec3 off = p - ray.origin;
-        const double distance = (off - off.dot(direction) * direction).norm();
-        if (distance <= bestDistance) {
-            bestDistance = distance;
+        const double depth = off.dot(direction);
+        const double distance = (off - depth * direction).norm();
+        if (distance > radius) {
+            continue;
+        }
+        if (!best || distance < bestDistance - slack ||
+            (distance <= bestDistance + slack && depth < bestDepth)) {
             best = static_cast<int>(i);
+            bestDistance = distance;
+            bestDepth = depth;
         }
     }
     return best;

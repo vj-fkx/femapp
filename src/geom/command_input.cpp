@@ -21,9 +21,10 @@ struct CommandEntry
 };
 
 // REQ-005-05, REQ-016-07 to 12, 24, REQ-017-06 to 08, 10, 14, 15, 19, 20, 24 to 27 and
-// REQ-018-01 to 03, 07 to 10, 24, 26 and REQ-019-02, 10, 13, 16, 20, in
-// completion order: those of 005 first, so that Tab still completes "RE" to REDO and "E" to ERASE.
-constexpr std::array<CommandEntry, 45> kCommands = {{
+// REQ-018-01 to 03, 07 to 10, 24, 26 and REQ-019-02, 10, 13, 16, 20 and REQ-019b-03 to 08, 13 to
+// 15, in completion order: those of 005 first, so that Tab still completes "RE" to REDO and "E" to
+// ERASE.
+constexpr std::array<CommandEntry, 56> kCommands = {{
     {.name = CommandName::Point, .text = "POINT", .aliases = {"PO", ""}},
     {.name = CommandName::Line, .text = "LINE", .aliases = {"L", ""}},
     {.name = CommandName::Pline, .text = "PLINE", .aliases = {"PL", ""}},
@@ -69,6 +70,17 @@ constexpr std::array<CommandEntry, 45> kCommands = {{
     {.name = CommandName::Subtract, .text = "SUBTRACT", .aliases = {"SU", ""}},
     {.name = CommandName::Intersect, .text = "INTERSECT", .aliases = {"IN", ""}},
     {.name = CommandName::MassProp, .text = "MASSPROP", .aliases = {"", ""}},
+    {.name = CommandName::Box, .text = "BOX", .aliases = {"", ""}},
+    {.name = CommandName::Wedge, .text = "WEDGE", .aliases = {"WE", ""}},
+    {.name = CommandName::Cylinder, .text = "CYLINDER", .aliases = {"CYL", ""}},
+    {.name = CommandName::Cone, .text = "CONE", .aliases = {"", ""}},
+    {.name = CommandName::Sphere, .text = "SPHERE", .aliases = {"", ""}},
+    {.name = CommandName::Torus, .text = "TORUS", .aliases = {"TOR", ""}},
+    {.name = CommandName::Extrude, .text = "EXTRUDE", .aliases = {"EXT", ""}},
+    {.name = CommandName::Revolve, .text = "REVOLVE", .aliases = {"REV", ""}},
+    {.name = CommandName::Slice, .text = "SLICE", .aliases = {"SL", ""}},
+    {.name = CommandName::FilletEdge, .text = "FILLETEDGE", .aliases = {"", ""}},
+    {.name = CommandName::ChamferEdge, .text = "CHAMFEREDGE", .aliases = {"", ""}},
 }};
 
 std::string_view trim(std::string_view text)

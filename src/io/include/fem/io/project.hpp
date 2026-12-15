@@ -19,6 +19,7 @@
 #include <filesystem>
 #include <memory>
 #include <optional>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -27,8 +28,9 @@ namespace fem::io {
 
 // One for both formats (REQ-014-09). 2: the curves, layers and colors of
 // feature 016 (REQ-016-35); 3: the dimensions and their styles (REQ-018-29);
-// 4: the regions, the UCS and the option of REGION (REQ-019-29).
-inline constexpr int kProjectFormatVersion = 4;
+// 4: the regions, the UCS and the option of REGION (REQ-019-29); 5: the
+// solids and their settings (REQ-019b-25).
+inline constexpr int kProjectFormatVersion = 5;
 
 // REQ-014-04, 19: the default binary file and the readable text one.
 enum class ProjectFormat : std::uint8_t { Binary, Text };
@@ -98,11 +100,19 @@ struct LoadedProject
 // (after an optional UTF-8 BOM and white space) a '{'.
 [[nodiscard]] std::optional<ProjectFormat> projectFormatOf(std::string_view bytes);
 
-// REQ-014-02, 04, 19: the whole project. Writing is total: a Project in
-// memory is always valid. The keys are sorted and the items, entities and
-// results go in the order of their ids, so the same project always gives
-// the same file (AC-1), and a file converted to the other format and back
-// gives the same file again (AC-12).
+// REQ-019b-25: thrown by writeProject when a solid holds a geometry the
+// format has no kind for (solidRecord: UnknownKind); saveProject gives
+// CannotWrite instead.
+class UnsavableSolid : public std::runtime_error
+{
+public:
+    using std::runtime_error::runtime_error;
+};
+
+// REQ-014-02, 04, 19: the whole project. Writing is total but for
+// UnsavableSolid: a Project in memory is otherwise always valid. The keys are sorted and the items,
+// entities and results go in the order of their ids, so the same project always gives the same file
+// (AC-1), and a file converted to the other format and back gives the same file again (AC-12).
 [[nodiscard]] std::string writeProject(const Project& project, std::string_view appVersion,
                                        ProjectFormat format = ProjectFormat::Binary);
 

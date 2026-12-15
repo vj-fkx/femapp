@@ -50,6 +50,19 @@ bool skipDimensions(std::vector<EntityId>& selection, Context& context)
     return skipped > 0;
 }
 
+bool skipSolids(std::vector<EntityId>& selection, Context& context)
+{
+    const Drawing& drawing = context.drawing();
+    const auto solids = std::erase_if(selection, [&](EntityId id) {
+        const Entity* entity = drawing.find(id);
+        return entity != nullptr && isSolid(*entity);
+    });
+    if (solids > 0) {
+        context.message(MessageId::SolidsSkipped, static_cast<int>(solids));
+    }
+    return solids > 0;
+}
+
 bool skipAnnotationsAndRegions(std::vector<EntityId>& selection, Context& context)
 {
     const Drawing& drawing = context.drawing();
@@ -61,11 +74,15 @@ bool skipAnnotationsAndRegions(std::vector<EntityId>& selection, Context& contex
     if (regions > 0) {
         context.message(MessageId::RegionsSkipped, static_cast<int>(regions));
     }
-    return dimensions || regions > 0;
+    const bool solids = skipSolids(selection, context);
+    return dimensions || regions > 0 || solids;
 }
 
 MessageId skippedMessage(const Entity& entity) noexcept
 {
+    if (isSolid(entity)) {
+        return MessageId::SolidsSkipped;
+    }
     return isRegion(entity) ? MessageId::RegionsSkipped : MessageId::DimensionsSkipped;
 }
 
@@ -473,6 +490,11 @@ void CommandSession::finish()
 Preview CommandSession::preview(const std::optional<Vec3>& cursor) const
 {
     return m_running ? m_running->preview(cursor, m_drawing) : Preview{};
+}
+
+std::span<const EdgeShape> CommandSession::pickedEdges() const
+{
+    return m_running ? m_running->pickedEdges() : std::span<const EdgeShape>{};
 }
 
 const EditDefaults& CommandSession::editDefaults() const noexcept

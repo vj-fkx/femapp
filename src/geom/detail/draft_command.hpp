@@ -107,6 +107,8 @@ public:
 
     [[nodiscard]] virtual Preview preview(const std::optional<Vec3>& cursor,
                                           const Drawing& drawing) const;
+    // REQ-019b-14, 15: the edges picked so far (FILLETEDGE, CHAMFEREDGE).
+    [[nodiscard]] virtual std::span<const EdgeShape> pickedEdges() const { return {}; }
 };
 
 // The command `name`, never UNDO or REDO (the application does those).
@@ -144,6 +146,8 @@ makeGripCommand(const Drawing& drawing, std::span<const EntityId> selection, con
 // REGION, UNION, SUBTRACT, INTERSECT and MASSPROP (region_commands.cpp;
 // REQ-019-13 to 17, 20).
 [[nodiscard]] std::unique_ptr<DraftCommand> makeRegionCommand(CommandName name);
+// The solid commands of feature 019b (solid_commands.cpp; design §5.4).
+[[nodiscard]] std::unique_ptr<DraftCommand> makeSolidCommand(CommandName name);
 // The point of `entity` under the click `ray` (its own position for a
 // point entity).
 [[nodiscard]] Vec3 pickedPoint(const Entity& entity, const Ray& ray, double tol);
@@ -154,7 +158,10 @@ makeGripCommand(const Drawing& drawing, std::span<const EntityId> selection, con
 // REQ-018-16: takes the dimensions out of `selection`, with
 // DimensionsSkipped and their number; true when any was taken out.
 bool skipDimensions(std::vector<EntityId>& selection, Context& context);
-// REQ-019-26: the same, and the regions too (RegionsSkipped).
+// REQ-019b-22: takes the solids out of `selection`, with SolidsSkipped.
+bool skipSolids(std::vector<EntityId>& selection, Context& context);
+// REQ-019-26: the same as skipDimensions, and the regions too
+// (RegionsSkipped); REQ-019b-22: and the solids (skipSolids).
 bool skipAnnotationsAndRegions(std::vector<EntityId>& selection, Context& context);
 // The message for leaving out an entity that isLeftOutByCuts.
 [[nodiscard]] MessageId skippedMessage(const Entity& entity) noexcept;

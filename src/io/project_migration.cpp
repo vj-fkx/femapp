@@ -63,15 +63,25 @@ void fromVersion3(Json& tree)
     drawing["keepRegionSources"] = false;
 }
 
+// Feature 019b (design §5.8, REQ-019b-26): no solids, and their settings
+// as a new drawing has them.
+void fromVersion4(Json& tree)
+{
+    if (!tree.is_object() || !tree.contains("drawing") || !tree["drawing"].is_object()) {
+        return;
+    }
+    tree["drawing"]["solids"] = writeSolidSettings(geom::SolidSettings{});
+}
+
 } // namespace
 
 void migrate(Json& tree, int from)
 {
     assert(from >= 1 && from <= kProjectFormatVersion);
     // One step per version, in order, each changing the tree in place. A
-    // new version must add its step here, and the frame_v1, frame_v2 and
-    // frame_v3 files of the tests must keep opening.
-    static_assert(kProjectFormatVersion == 4, "add the step to the new version below");
+    // new version must add its step here, and the frame_v1 to frame_v4
+    // files of the tests must keep opening.
+    static_assert(kProjectFormatVersion == 5, "add the step to the new version below");
     if (from < 2) {
         fromVersion1(tree);
     }
@@ -80,6 +90,9 @@ void migrate(Json& tree, int from)
     }
     if (from < 4) {
         fromVersion3(tree);
+    }
+    if (from < 5) {
+        fromVersion4(tree);
     }
 }
 

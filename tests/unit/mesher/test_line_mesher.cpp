@@ -3,6 +3,7 @@
 #include <fem/core/static_analysis.hpp>
 #include <fem/geom/curve.hpp>
 #include <fem/geom/curve_algorithms.hpp>
+#include <fem/geom/solid.hpp>
 #include <fem/mesher/line_mesher.hpp>
 
 #include <catch2/catch_test_macros.hpp>
@@ -1542,6 +1543,32 @@ TEST_CASE("the regions are not meshed", "[mesher][line][region]")
     const EntityId id = f.drawing.nextId();
     fem::geom::DrawingEdit edit;
     edit.added.push_back({.id = id, .shape = region});
+    f.drawing.apply(edit);
+    const auto result = meshLines(f.drawing);
+    REQUIRE(result.has_value());
+    CHECK(result->mesh.nodeCount() == 9);
+    CHECK(result->mesh.elementCount() == 10);
+    CHECK(result->report.splits.empty());
+    fem::mesher::LineMeshOptions only;
+    only.entities = {id};
+    const auto named = meshLines(f.drawing, only);
+    REQUIRE_FALSE(named.has_value());
+    CHECK(named.error().kind == LineMeshError::Kind::NoLines);
+}
+
+// Feature 019b, T24 (REQ-019b-24): a solid is not meshed, also when it is
+// named among the entities to mesh, and its edges split nothing.
+TEST_CASE("the solids are not meshed", "[mesher][line][solid]")
+{
+    Frame f;
+    drawFrame(f);
+    // Across the columns, where its edges would split them.
+    const auto bar =
+        fem::geom::makeBox(fem::geom::WorkPlane{}, Vec3(-1, 1.5, -0.5), Vec3(10, 1, 1), 1e-9);
+    REQUIRE(bar.has_value());
+    const EntityId id = f.drawing.nextId();
+    fem::geom::DrawingEdit edit;
+    edit.added.push_back({.id = id, .shape = bar.value()});
     f.drawing.apply(edit);
     const auto result = meshLines(f.drawing);
     REQUIRE(result.has_value());

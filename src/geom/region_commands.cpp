@@ -1,9 +1,12 @@
 // Feature 019, T19 to T21 (design §5.4, §5.5, §5.8; REQ-019-13 to 17, 20,
-// 34): REGION, UNION, SUBTRACT, INTERSECT and MASSPROP.
+// 34): REGION, UNION, SUBTRACT, INTERSECT and MASSPROP. Feature 019b, T18
+// and T21 (design §5.3, §5.4; REQ-019b-11, 12, 17): the booleans and
+// MASSPROP of solids.
 
 #include "detail/draft_command.hpp"
 
 #include <fem/geom/region.hpp>
+#include <fem/geom/solid.hpp>
 
 #include <cstddef>
 #include <cstdint>
@@ -181,8 +184,42 @@ private:
     bool m_asking = false; // KeepSources: Yes or No
 };
 
+// What a selection holds for a boolean (or MASSPROP): its regions, its
+// solids and how many others.
+struct Kinds
+{
+    std::vector<Entity> regions;
+    std::vector<Entity> solids;
+    int others = 0;
+};
+
+Kinds kindsOf(const Drawing& drawing, std::span<const EntityId> ids)
+{
+    Kinds kinds;
+    for (const Entity& entity : entitiesOf(drawing, ids)) {
+        if (isRegion(entity)) {
+            kinds.regions.push_back(entity);
+        } else if (isSolid(entity)) {
+            kinds.solids.push_back(entity);
+        } else {
+            ++kinds.others;
+        }
+    }
+    return kinds;
+}
+
+std::vector<SolidEntity> solidsOf(const std::vector<Entity>& entities)
+{
+    std::vector<SolidEntity> solids;
+    solids.reserve(entities.size());
+    for (const Entity& entity : entities) {
+        solids.push_back(std::get<SolidEntity>(entity.shape));
+    }
+    return solids;
+}
+
 // REQ-019-16, 17: UNION and INTERSECT of a set; SUBTRACT of a second set
-// from the first.
+// from the first. REQ-019b-11, 12: of regions or of solids, never both.
 class BooleanCommand final : public SelectThenRun
 {
 public:
@@ -207,52 +244,117 @@ public:
             m_second = true;
             return Outcome::Continue;
         }
-        const std::vector<Entity> first = regionsOf(m_selection, context);
-        const std::vector<Entity> second = regionsOf(m_away, context);
+        const Drawing& drawing = context.drawing();
+        const Kinds first = kindsOf(drawing, m_selection);
+        const Kinds second = kindsOf(drawing, m_away);
+        const bool regions = !first.regions.empty() || !second.regions.empty();
+        const bool solids = !first.solids.empty() || !second.solids.empty();
+        if (regions && solids) {
+            context.message(MessageId::MixedBoolean);
+            return Outcome::Finished;
+        }
+        const int others = first.others + second.others;
+        if (others > 0) {
+            context.message(solids ? MessageId::NotSolidsSkipped : MessageId::NotRegionsSkipped,
+                            others);
+        }
+        return solids ? ofSolids(first.solids, second.solids, context)
+                      : ofRegions(first.regions, second.regions, context);
+    }
+
+private:
+    [[nodiscard]] RegionBoolean op() const noexcept
+    {
+        return m_name == CommandName::Union      ? RegionBoolean::Union
+               : m_name == CommandName::Subtract ? RegionBoolean::Subtract
+                                                 : RegionBoolean::Intersect;
+    }
+
+    // The result in place of the entities, on the layer and in the color
+    // of the first.
+    template <typename Shapes>
+    static void replace(const std::vector<Entity>& first, const std::vector<Entity>& second,
+                        const Shapes& result, Context& context)
+    {
+        Drawing& drawing = context.drawing();
+        DrawingEdit edit;
+        edit.removed = first;
+        edit.removed.insert(edit.removed.end(), second.begin(), second.end());
+        for (const auto& shape : result) {
+            edit.added.push_back({.id = drawing.nextId(),
+                                  .shape = shape,
+                                  .layer = first.front().layer,
+                                  .color = first.front().color});
+        }
+        context.apply(edit);
+    }
+
+    Outcome ofRegions(const std::vector<Entity>& first, const std::vector<Entity>& second,
+                      Context& context) const
+    {
         if (first.empty()) {
             context.message(MessageId::NothingSelected);
             return Outcome::Finished;
         }
-        const RegionBoolean op = m_name == CommandName::Union      ? RegionBoolean::Union
-                                 : m_name == CommandName::Subtract ? RegionBoolean::Subtract
-                                                                   : RegionBoolean::Intersect;
-        Drawing& drawing = context.drawing();
         const auto result =
-            regionBoolean(op, shapesOf(first), shapesOf(second), drawing.tolerance());
+            regionBoolean(op(), shapesOf(first), shapesOf(second), context.drawing().tolerance());
         if (!result) {
             context.message(result.error() == BooleanProblem::NotCoplanar
                                 ? MessageId::RegionsNotCoplanar
                                 : MessageId::RegionBooleanFailed);
             return Outcome::Finished;
         }
-        DrawingEdit edit;
-        edit.removed = first;
-        edit.removed.insert(edit.removed.end(), second.begin(), second.end());
-        for (const RegionEntity& region : *result) {
-            edit.added.push_back({.id = drawing.nextId(),
-                                  .shape = region,
-                                  .layer = first.front().layer,
-                                  .color = first.front().color});
-        }
-        context.apply(edit);
+        replace(first, second, *result, context);
         if (result->empty()) {
             context.message(MessageId::RegionBooleanEmpty);
         }
         return Outcome::Finished;
     }
 
-private:
+    Outcome ofSolids(const std::vector<Entity>& first, const std::vector<Entity>& second,
+                     Context& context) const
+    {
+        if (first.empty()) {
+            context.message(MessageId::NothingSelected);
+            return Outcome::Finished;
+        }
+        const auto result =
+            solidBoolean(op(), solidsOf(first), solidsOf(second), context.drawing().tolerance());
+        if (!result) {
+            context.message(MessageId::SolidBooleanFailed);
+            return Outcome::Finished;
+        }
+        replace(first, second, *result, context);
+        if (result->empty()) {
+            context.message(MessageId::SolidBooleanEmpty);
+        }
+        return Outcome::Finished;
+    }
+
     CommandName m_name;
-    bool m_second = false;        // SUBTRACT: the regions to take away
+    bool m_second = false;        // SUBTRACT: the entities to take away
     std::vector<EntityId> m_away; // SUBTRACT
 };
 
 // REQ-019-20: the properties of the regions, in the frame of MASSPROP.
+// REQ-019b-17: of the solids, in the current UCS; never both.
 class MassPropCommand final : public SelectThenRun
 {
 public:
     Outcome enter(Context& context) override
     {
+        const Kinds kinds = kindsOf(context.drawing(), m_selection);
+        if (!kinds.regions.empty() && !kinds.solids.empty()) {
+            context.message(MessageId::MixedBoolean);
+            return Outcome::Finished;
+        }
+        if (!kinds.solids.empty()) {
+            if (kinds.others > 0) {
+                context.message(MessageId::NotSolidsSkipped, kinds.others);
+            }
+            ofSolids(solidsOf(kinds.solids), context);
+            return Outcome::Finished;
+        }
         const std::vector<Entity> entities = regionsOf(m_selection, context);
         if (entities.empty()) {
             context.message(MessageId::NothingSelected);
@@ -273,6 +375,24 @@ public:
                         p->radiusX, p->radiusY, p->i1, p->i2, p->axis1.x(), p->axis1.y(),
                         p->axis2.x(), p->axis2.y()});
         return Outcome::Finished;
+    }
+
+private:
+    static void ofSolids(const std::vector<SolidEntity>& solids, Context& context)
+    {
+        const VolumeProperties p = volumeProperties(solids, context.drawing().currentUcs());
+        std::vector<double> values{
+            p.mass,           p.volume,         p.area,           p.box.min.x(),   p.box.min.y(),
+            p.box.min.z(),    p.box.max.x(),    p.box.max.y(),    p.box.max.z(),   p.centroid.x(),
+            p.centroid.y(),   p.centroid.z(),   p.inertia(0, 0),  p.inertia(1, 1), p.inertia(2, 2),
+            -p.inertia(0, 1), -p.inertia(1, 2), -p.inertia(2, 0), p.radii.x(),     p.radii.y(),
+            p.radii.z(),      p.principal.x(),  p.principal.y(),  p.principal.z()};
+        for (int k = 0; k < 3; ++k) {
+            for (int i = 0; i < 3; ++i) {
+                values.push_back(p.directions(i, k));
+            }
+        }
+        context.report(MessageId::SolidMassProperties, std::move(values));
     }
 };
 

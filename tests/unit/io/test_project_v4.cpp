@@ -149,7 +149,7 @@ TEST_CASE("regions and UCS come back equal, in both formats", "[io][project][reg
     const ProjectFormat format = GENERATE(ProjectFormat::Binary, ProjectFormat::Text);
     const Project project = withRegions();
     const std::string file = fem::io::writeProject(project, "0.4.0", format);
-    CHECK(versionOf(file) == 4);
+    CHECK(versionOf(file) == fem::io::kProjectFormatVersion);
     const auto read = fem::io::readProject(file);
     REQUIRE(read.has_value());
     const geom::Drawing& back = read->drawing;
@@ -209,19 +209,10 @@ TEST_CASE("the version 3 examples open with the World and the option off", "[io]
         dimensions += geom::isDimension(entity) ? 1 : 0;
     }
     CHECK(dimensions == 3);
-    // Written back, a file of version 4.
+    // Written back, a file of the current version.
     const std::string again = fem::io::writeProject(*read, "0.4.0");
-    CHECK(versionOf(again) == 4);
+    CHECK(versionOf(again) == fem::io::kProjectFormatVersion);
     CHECK(fem::io::readProject(again).has_value());
-}
-
-TEST_CASE("version 5 is refused", "[io][project]")
-{
-    Json tree = treeOf(fem::io::writeProject(withRegions(), "0.4.0", ProjectFormat::Text));
-    tree["formatVersion"] = 5;
-    const ProjectError error = readError(detail::writeText(tree));
-    CHECK(error.kind == ProjectError::Kind::NewerFormat);
-    CHECK(error.version == 5);
 }
 
 TEST_CASE("a damaged region or UCS is refused with its pointer", "[io][project][region]")

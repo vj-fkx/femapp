@@ -4,6 +4,7 @@
 #include <fem/geom/curve.hpp>
 #include <fem/geom/curve_algorithms.hpp>
 #include <fem/geom/point_resolver.hpp>
+#include <fem/geom/solid.hpp>
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -1109,4 +1110,57 @@ TEST_CASE("the edges of a region snap as curves, under its id", "[geom][snap][re
     CHECK(nearest.snap == SnapMode::Nearest);
     CHECK(near(nearest.point, Vec3(6, 1.3, 0), 1e-9));
     CHECK(onRegion(nearest));
+}
+
+TEST_CASE("the edges of a solid snap as curves, under its id", "[geom][snap][solid]")
+{
+    // REQ-019b-20, 21: a block from (0, 0, 0) to (6, 4, 2), a cylinder of
+    // radius 1 about (-5, 3), and a line crossing the bottom of the block.
+    // Seen from above, the top and the bottom edges are one over the other:
+    // only x and y are checked where either may be found.
+    const auto box =
+        fem::geom::makeBox(fem::geom::WorkPlane{}, Vec3::Zero(), Vec3(6, 4, 2), kTolerance);
+    const auto cylinder =
+        fem::geom::makeCylinder(Vec3(-5, 3, 0), Vec3(-5, 3, 2), 1.0, Vec3::UnitX(), kTolerance);
+    REQUIRE(box.has_value());
+    REQUIRE(cylinder.has_value());
+    Drawing drawing;
+    addShapes(drawing, {box.value(), cylinder.value()});
+    addLines(drawing, {{Vec3(1.5, -1, 0), Vec3(1.5, 1, 0)}});
+    const fem::geom::EntityId block = drawing.entities().front().id;
+    const auto inPlan = [](const Vec3& a, const Vec3& b) {
+        return std::hypot(a.x() - b.x(), a.y() - b.y()) < 1e-9;
+    };
+
+    const auto end = resolved(drawing, topView(6.05, 0.05));
+    CHECK(end.snap == SnapMode::Endpoint);
+    CHECK(inPlan(end.point, Vec3(6, 0, 0)));
+    REQUIRE(end.source.has_value());
+    CHECK(checked(end.source).entity == block);
+    CHECK_FALSE(fem::geom::anchorAt(drawing, checked(end.source), end.point).has_value());
+
+    const auto mid = resolved(drawing, topView(3.05, 0.05));
+    CHECK(mid.snap == SnapMode::Midpoint);
+    CHECK(inPlan(mid.point, Vec3(3, 0, 0)));
+
+    const auto centre = resolved(drawing, topView(-5 + std::cos(1.0), 3 + std::sin(1.0)));
+    CHECK(centre.snap == SnapMode::Center);
+    CHECK(inPlan(centre.point, Vec3(-5, 3, 0)));
+
+    const auto cross = resolved(drawing, topView(1.55, 0.05));
+    CHECK(cross.snap == SnapMode::Intersection);
+    CHECK(near(cross.point, Vec3(1.5, 0, 0), 1e-9));
+
+    const auto foot = from(drawing, Vec3(5, -3, 0), 5.05, 0.05, SnapMode::Perpendicular);
+    CHECK(foot.snap == SnapMode::Perpendicular);
+    CHECK(inPlan(foot.point, Vec3(5, 0, 0)));
+
+    const double s60 = std::numbers::sqrt3 / 2.0;
+    const auto tangent = from(drawing, Vec3(-3, 3, 0), -4.45, 3 + s60, SnapMode::Tangent);
+    CHECK(tangent.snap == SnapMode::Tangent);
+    CHECK(inPlan(tangent.point, Vec3(-4.5, 3 + s60, 0)));
+
+    const auto nearest = resolved(drawing, topView(6.05, 1.3), only(SnapMode::Nearest));
+    CHECK(nearest.snap == SnapMode::Nearest);
+    CHECK(inPlan(nearest.point, Vec3(6, 1.3, 0)));
 }

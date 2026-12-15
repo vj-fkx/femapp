@@ -1,0 +1,268 @@
+{
+  "document": {
+    "analysis": {
+      "maxIterations": 50,
+      "modes": 1,
+      "tolerance": 1e-08,
+      "type": "Linear"
+    },
+    "items": [],
+    "lastId": 0
+  },
+  "drawing": {
+    "currentDimStyle": 0,
+    "currentLayer": 0,
+    "dimStyles": [
+      {
+        "angleDecimals": 0,
+        "arrowSize": 2.5,
+        "decimals": 2,
+        "extensionBeyond": 1.25,
+        "extensionOffset": 0.625,
+        "id": 0,
+        "name": "Standard",
+        "prefix": "",
+        "scale": 1.0,
+        "suffix": "",
+        "textAbove": true,
+        "textGap": 0.625,
+        "textHeight": 2.5
+      }
+    ],
+    "entities": [
+      {
+        "color": [
+          10,
+          200,
+          30
+        ],
+        "id": 1,
+        "layer": 0,
+        "region": {
+          "loops": [
+            [
+              {
+                "line": {
+                  "end": [
+                    2.0,
+                    0.0,
+                    0.0
+                  ],
+                  "start": [
+                    -2.0,
+                    0.0,
+                    0.0
+                  ]
+                },
+                "reversed": false
+              },
+              {
+                "arc": {
+                  "center": [
+                    0.0,
+                    0.0,
+                    0.0
+                  ],
+                  "endAngle": 3.141592653589793,
+                  "normal": [
+                    0.0,
+                    0.0,
+                    1.0
+                  ],
+                  "radius": 2.0,
+                  "startAngle": 0.0
+                },
+                "reversed": false
+              }
+            ],
+            [
+              {
+                "circle": {
+                  "center": [
+                    0.0,
+                    1.0,
+                    0.0
+                  ],
+                  "normal": [
+                    0.0,
+                    0.0,
+                    1.0
+                  ],
+                  "radius": 0.5
+                },
+                "reversed": true
+              }
+            ]
+          ],
+          "normal": [
+            0.0,
+            0.0,
+            1.0
+          ]
+        }
+      },
+      {
+        "id": 2,
+        "layer": 0,
+        "region": {
+          "loops": [
+            [
+              {
+                "ellipse": {
+                  "center": [
+                    13.0,
+                    0.0,
+                    0.0
+                  ],
+                  "endParameter": 3.141592653589793,
+                  "majorAxis": [
+                    3.0,
+                    0.0,
+                    0.0
+                  ],
+                  "normal": [
+                    0.0,
+                    0.0,
+                    1.0
+                  ],
+                  "ratio": 0.5,
+                  "startParameter": 0.0
+                },
+                "reversed": false
+              },
+              {
+                "reversed": true,
+                "spline": {
+                  "closed": false,
+                  "controlPoints": [
+                    [
+                      10.0,
+                      0.0,
+                      0.0
+                    ],
+                    [
+                      13.0,
+                      -2.0,
+                      0.0
+                    ],
+                    [
+                      16.0,
+                      0.0,
+                      0.0
+                    ]
+                  ],
+                  "degree": 2,
+                  "fitPoints": [],
+                  "knots": [
+                    0.0,
+                    0.0,
+                    0.0,
+                    1.0,
+                    1.0,
+                    1.0
+                  ],
+                  "weights": [
+                    1.0,
+                    0.5,
+                    1.0
+                  ]
+                }
+              }
+            ]
+          ],
+          "normal": [
+            0.0,
+            0.0,
+            1.0
+          ]
+        }
+      }
+    ],
+    "keepRegionSources": true,
+    "lastId": 2,
+    "layers": [
+      {
+        "color": [
+          255,
+          255,
+          255
+        ],
+        "id": 0,
+        "locked": false,
+        "name": "0",
+        "visible": true
+      }
+    ],
+    "ucs": {
+      "current": {
+        "origin": [
+          1.0,
+          2.0,
+          3.0
+        ],
+        "x": [
+          0.0,
+          1.0,
+          0.0
+        ],
+        "y": [
+          -1.0,
+          -0.0,
+          -0.0
+        ]
+      },
+      "lastId": 3,
+      "named": [
+        {
+          "id": 1,
+          "name": "Turned",
+          "origin": [
+            1.0,
+            2.0,
+            3.0
+          ],
+          "x": [
+            0.0,
+            1.0,
+            0.0
+          ],
+          "y": [
+            -1.0,
+            -0.0,
+            -0.0
+          ]
+        },
+        {
+          "id": 3,
+          "name": "Side",
+          "origin": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "x": [
+            1.0,
+            0.0,
+            0.0
+          ],
+          "y": [
+            0.0,
+            0.0,
+            1.0
+          ]
+        }
+      ]
+    }
+  },
+  "format": "femapp-project",
+  "formatVersion": 4,
+  "mesh": {
+    "current": false,
+    "generation": 0
+  },
+  "meshes": [],
+  "results": [],
+  "units": "KilonewtonMetre",
+  "view": {},
+  "writtenBy": "femapp 0.4.0"
+}

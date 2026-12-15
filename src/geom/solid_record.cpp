@@ -322,7 +322,9 @@ NCollection_Array1<int> counts(Cursor& in, int n)
 }
 
 // Each geometry gets an index the first time it is met (by its handle), its
-// basis before it.
+// basis before it. The table holds the handles it has met: a geometry moved
+// by a location is a copy no shape keeps, and its address, once freed,
+// could come back as another geometry's.
 template <typename Handle>
 class Table
 {
@@ -342,12 +344,14 @@ public:
         const auto index = static_cast<int>(m_records.size());
         m_records.push_back(std::move(record));
         m_index.emplace(geometry.get(), index);
+        m_kept.push_back(geometry);
         return index;
     }
 
 private:
     std::vector<GeometryRecord>& m_records;
     std::unordered_map<const Standard_Transient*, int> m_index;
+    std::vector<Handle> m_kept;
 };
 
 template <typename T>
@@ -361,8 +365,7 @@ const T& entryOf(const std::vector<T>& table, std::int32_t i)
 
 // --- Writing the geometry -----------------------------------------------------
 
-// Writes the geometries of a solid into the tables of a record. The shape
-// keeps the handles alive, so their addresses are not reused meanwhile.
+// Writes the geometries of a solid into the tables of a record.
 class GeometryWriter
 {
 public:

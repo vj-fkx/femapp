@@ -9,6 +9,8 @@
 #include <fem/geom/dim_style.hpp>
 #include <fem/geom/drawing.hpp>
 #include <fem/geom/region.hpp>
+#include <fem/geom/solid_record.hpp>
+#include <fem/io/project.hpp>
 #include <fem/setup/analysis_settings.hpp>
 #include <fem/setup/document.hpp>
 #include <fem/setup/units.hpp>
@@ -40,6 +42,14 @@ struct EnumNames<geom::DimensionKind>
                                        std::pair{geom::DimensionKind::Angular, "Angular"},
                                        std::pair{geom::DimensionKind::Radius, "Radius"},
                                        std::pair{geom::DimensionKind::Diameter, "Diameter"}};
+};
+
+template <>
+struct EnumNames<geom::VisualStyle>
+{
+    static constexpr std::array kNames{
+        std::pair{geom::VisualStyle::ShadedWithEdges, "ShadedWithEdges"},
+        std::pair{geom::VisualStyle::Wireframe, "Wireframe"}};
 };
 
 template <>
@@ -261,6 +271,32 @@ CodecError unknownKind(const JsonReader& value, const std::string& kind)
 
 // --- The drawing -----------------------------------------------------------------
 
+// Design §5.8 (REQ-019b-25): the tables of a solid's record, the numbers
+// of each as a block (binary) or an array (text).
+Json writeGeometries(const std::vector<geom::GeometryRecord>& table)
+{
+    Json out = Json::array();
+    for (const geom::GeometryRecord& geometry : table) {
+        out.push_back({{"kind", geometry.kind},
+                       {"values", writeBlob<double>(geometry.values)},
+                       {"ints", writeBlob<std::int32_t>(geometry.ints)}});
+    }
+    return out;
+}
+
+Json writeSolidRecord(const geom::SolidRecord& record)
+{
+    return {{"curves", writeGeometries(record.curves)},
+            {"curves2d", writeGeometries(record.curves2d)},
+            {"surfaces", writeGeometries(record.surfaces)},
+            {"vertices", writeBlob<double>(record.vertices)},
+            {"edgeValues", writeBlob<double>(record.edgeValues)},
+            {"edges", writeBlob<std::int32_t>(record.edges)},
+            {"faceTolerances", writeBlob<double>(record.faceTolerances)},
+            {"faces", writeBlob<std::int32_t>(record.faces)},
+            {"shells", writeBlob<std::int32_t>(record.shells)}};
+}
+
 Json writeShape(const geom::EntityShape& shape)
 {
     return std::visit(
@@ -358,10 +394,13 @@ Json writeShape(const geom::EntityShape& shape)
                        return writeVariant("region", {{"normal", writeVector<3>(region.normal)},
                                                       {"loops", std::move(loops)}});
                    },
-                   [](const geom::SolidEntity&) -> Json {
-                       // REQ-019b-25: the format of version 5 comes with
-                       // feature 019b, T25.
-                       throw std::logic_error("writeShape: solids are not saved yet");
+                   [](const geom::SolidEntity& solid) -> Json {
+                       const auto record = geom::solidRecord(solid);
+                       if (!record) {
+                           throw UnsavableSolid(
+                               "a solid holds a geometry the project format cannot keep");
+                       }
+                       return writeVariant("solid", writeSolidRecord(*record));
                    }},
         shape);
 }
@@ -557,6 +596,7 @@ Decoded<geom::EntityShape> readSpline(const JsonReader& body)
 }
 
 Decoded<geom::EntityShape> readRegion(const JsonReader& body);
+Decoded<geom::EntityShape> readSolid(const JsonReader& body);
 
 Decoded<geom::EntityShape> readShape(const std::string& kind, const JsonReader& body,
                                      const JsonReader& entity)
@@ -623,6 +663,9 @@ Decoded<geom::EntityShape> readShape(const std::string& kind, const JsonReader& 
     if (kind == "region") {
         return readRegion(body);
     }
+    if (kind == "solid") {
+        return readSolid(body);
+    }
     return tl::unexpected(unknownKind(entity, kind));
 }
 
@@ -679,6 +722,63 @@ Decoded<geom::EntityShape> readRegion(const JsonReader& body)
         region.loops.push_back(std::move(loop));
     }
     return region;
+}
+
+template <BlobElement T>
+Decoded<std::vector<T>> blobAt(const JsonReader& body, std::string_view key)
+{
+    FEM_IO_ASSIGN(value, body.at(key));
+    return value.blob<T>();
+}
+
+Decoded<std::vector<geom::GeometryRecord>> readGeometries(const JsonReader& body,
+                                                          std::string_view key)
+{
+    FEM_IO_ASSIGN(value, body.at(key));
+    FEM_IO_ASSIGN(elements, value.elements());
+    std::vector<geom::GeometryRecord> table;
+    table.reserve(elements.size());
+    for (const JsonReader& element : elements) {
+        FEM_IO_ASSIGN(kind, integerAt<std::uint8_t>(element, "kind"));
+        FEM_IO_ASSIGN(values, blobAt<double>(element, "values"));
+        FEM_IO_ASSIGN(ints, blobAt<std::int32_t>(element, "ints"));
+        table.push_back({.kind = kind, .values = std::move(values), .ints = std::move(ints)});
+    }
+    return table;
+}
+
+// Design §5.8 (REQ-019b-25): the record, then the solid it describes; a
+// record that does not make a valid solid is refused at its node.
+Decoded<geom::EntityShape> readSolid(const JsonReader& body)
+{
+    geom::SolidRecord record;
+    FEM_IO_ASSIGN(curves, readGeometries(body, "curves"));
+    FEM_IO_ASSIGN(curves2d, readGeometries(body, "curves2d"));
+    FEM_IO_ASSIGN(surfaces, readGeometries(body, "surfaces"));
+    FEM_IO_ASSIGN(vertices, blobAt<double>(body, "vertices"));
+    FEM_IO_ASSIGN(edgeValues, blobAt<double>(body, "edgeValues"));
+    FEM_IO_ASSIGN(edges, blobAt<std::int32_t>(body, "edges"));
+    FEM_IO_ASSIGN(faceTolerances, blobAt<double>(body, "faceTolerances"));
+    FEM_IO_ASSIGN(faces, blobAt<std::int32_t>(body, "faces"));
+    FEM_IO_ASSIGN(shells, blobAt<std::int32_t>(body, "shells"));
+    record.curves = std::move(curves);
+    record.curves2d = std::move(curves2d);
+    record.surfaces = std::move(surfaces);
+    record.vertices = std::move(vertices);
+    record.edgeValues = std::move(edgeValues);
+    record.edges = std::move(edges);
+    record.faceTolerances = std::move(faceTolerances);
+    record.faces = std::move(faces);
+    record.shells = std::move(shells);
+    auto solid = geom::solidFromRecord(record);
+    if (!solid) {
+        static constexpr std::array kWhy{"a kind of geometry not known",
+                                         "an index or a count out of its table",
+                                         "not a valid solid"};
+        return tl::unexpected(
+            body.error(Kind::Inconsistent, kWhy.at(static_cast<std::size_t>(solid.error()))));
+    }
+    return geom::EntityShape(std::move(*solid));
 }
 
 // --- Core types of the document ------------------------------------------------------
@@ -1710,7 +1810,36 @@ Json writeDrawing(const geom::Drawing& drawing)
             {"dimStyles", std::move(styles)},
             {"currentDimStyle", static_cast<std::uint32_t>(drawing.currentDimStyle())},
             {"ucs", writeUcsTable(drawing)},
-            {"keepRegionSources", drawing.keepRegionSources()}};
+            {"keepRegionSources", drawing.keepRegionSources()},
+            {"solids", writeSolidSettings(drawing.solidSettings())}};
+}
+
+Json writeSolidSettings(const geom::SolidSettings& settings)
+{
+    return {{"style", writeEnum(settings.style)},
+            {"filletRadius", writeNumber(settings.filletRadius)},
+            {"chamferFirst", writeNumber(settings.chamferFirst)},
+            {"chamferSecond", writeNumber(settings.chamferSecond)}};
+}
+
+// REQ-019b-25: the visual style and the values of FILLETEDGE and
+// CHAMFEREDGE, each finite and above 0.
+Decoded<geom::SolidSettings> readSolidSettings(const JsonReader& value)
+{
+    FEM_IO_ASSIGN(style, enumAt<geom::VisualStyle>(value, "style"));
+    geom::SolidSettings settings{.style = style};
+    for (const auto& [key, field] :
+         {std::pair{"filletRadius", &geom::SolidSettings::filletRadius},
+          std::pair{"chamferFirst", &geom::SolidSettings::chamferFirst},
+          std::pair{"chamferSecond", &geom::SolidSettings::chamferSecond}}) {
+        FEM_IO_ASSIGN(number, numberAt(value, key));
+        if (!(number > 0.0) || !std::isfinite(number)) {
+            return tl::unexpected(
+                value.errorAt(key, Kind::Inconsistent, "must be finite and above 0"));
+        }
+        settings.*field = number;
+    }
+    return settings;
 }
 
 Decoded<geom::Drawing> readDrawing(const JsonReader& value)
@@ -1718,6 +1847,8 @@ Decoded<geom::Drawing> readDrawing(const JsonReader& value)
     FEM_IO_ASSIGN(ucsValue, value.at("ucs"));
     FEM_IO_ASSIGN(ucs, readUcsTable(ucsValue));
     FEM_IO_ASSIGN(keepRegionSources, booleanAt(value, "keepRegionSources"));
+    FEM_IO_ASSIGN(solidsValue, value.at("solids"));
+    FEM_IO_ASSIGN(solids, readSolidSettings(solidsValue));
     FEM_IO_ASSIGN(lastId, integerAt<std::uint64_t>(value, "lastId"));
     FEM_IO_ASSIGN(layers, readLayers(value));
     const auto known = [&layers](geom::LayerId id) {
@@ -1778,7 +1909,7 @@ Decoded<geom::Drawing> readDrawing(const JsonReader& value)
     geom::Drawing drawing;
     drawing.restore(std::move(entities), std::move(layers), geom::LayerId{current},
                     std::move(styles), geom::DimStyleId{currentStyle}, lastId, std::move(ucs),
-                    keepRegionSources);
+                    keepRegionSources, solids);
     return drawing;
 }
 

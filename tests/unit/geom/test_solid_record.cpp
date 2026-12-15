@@ -209,3 +209,34 @@ TEST_CASE("solids made apart compare by their description", "[solid_record]")
     CHECK_FALSE(bigger == a);
     CHECK_FALSE(SolidEntity{} == a);
 }
+
+TEST_CASE("a solid with moved geometry reads back every time", "[solid][record]")
+{
+    // The faces of a revolution hold their curves through a location: the
+    // record writes moved copies of them, and two copies must never be
+    // taken for one (their addresses could be reused once freed).
+    const auto line = [](const Vec3& a, const Vec3& b) {
+        return fem::geom::RegionEdge{.shape = fem::geom::LineEntity{.start = a, .end = b},
+                                     .reversed = false};
+    };
+    const fem::geom::RegionEntity profile{
+        .normal = Vec3::UnitZ(),
+        .loops = {
+            {line(Vec3(1, 0, 0), Vec3(3, 0, 0)),
+             fem::geom::RegionEdge{
+                 .shape = fem::geom::SplineEntity{.degree = 2,
+                                                  .controlPoints = {Vec3(3, 0, 0), Vec3(4, 1, 0),
+                                                                    Vec3(3, 2, 0)},
+                                                  .knots = {0, 0, 0, 1, 1, 1}},
+                 .reversed = false},
+             line(Vec3(3, 2, 0), Vec3(1, 2, 0)), line(Vec3(1, 2, 0), Vec3(1, 0, 0))}}};
+    int failed = 0;
+    for (int i = 0; i < 40; ++i) {
+        const auto solid = fem::geom::revolve(profile, Vec3::Zero(), Vec3::UnitY(), 2.0, 1e-9);
+        REQUIRE(solid.has_value());
+        const auto record = fem::geom::solidRecord(*solid);
+        REQUIRE(record.has_value());
+        failed += fem::geom::solidFromRecord(*record).has_value() ? 0 : 1;
+    }
+    CHECK(failed == 0);
+}

@@ -2,6 +2,7 @@
 #include <fem/geom/modify.hpp>
 #include <fem/geom/plane_frame.hpp>
 #include <fem/geom/region.hpp>
+#include <fem/geom/solid.hpp>
 
 #include <tl/expected.hpp>
 
@@ -253,8 +254,8 @@ std::vector<Grip> gripsOf(const Entity& entity)
             } else if constexpr (std::is_same_v<Shape, RegionEntity>) {
                 return {Grip{.kind = Kind::Centroid, .point = regionCentroid(shape)}};
             } else if constexpr (std::is_same_v<Shape, SolidEntity>) {
-                // REQ-019b-21: the grip of the centroid comes with T22.
-                return {};
+                // REQ-019b-21: the grip of the centroid, as a region's.
+                return {Grip{.kind = Kind::Centroid, .point = solidSummary(shape).centroid}};
             } else {
                 static_assert(std::is_same_v<Shape, SplineEntity>);
                 std::vector<Grip> out;
@@ -305,8 +306,12 @@ Constructed<EntityShape> stretchGrip(const Entity& entity, const Grip& grip, con
                 return std::get<RegionEntity>(
                     translated(Entity{.id = {}, .shape = shape}, to - grip.point, {}).shape);
             } else if constexpr (std::is_same_v<Shape, SolidEntity>) {
-                // REQ-019b-21: no grip yet (T22).
-                noSuchGrip();
+                // REQ-019b-21: the centroid only moves the solid.
+                if (grip.kind != Kind::Centroid) {
+                    noSuchGrip();
+                }
+                return std::get<SolidEntity>(
+                    translated(Entity{.id = {}, .shape = shape}, to - grip.point, {}).shape);
             } else if constexpr (std::is_same_v<Shape, PointEntity>) {
                 if (grip.kind != Kind::Point) {
                     noSuchGrip();

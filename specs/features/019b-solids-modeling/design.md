@@ -268,8 +268,12 @@ A `CommandSession` ganha os comandos do §5.4, e:
 ```
 
 As arestas chegam pelo `feedPick(entity, ray)` existente: o comando chama
-`nearestEdge` com a abertura de escolha em unidades do desenho, que o `app`
-já passa à sessão para os snaps.
+`nearestEdge` no sólido clicado, sem limite de distância (o clique já está
+no sólido), e entre arestas à mesma distância da reta do raio (uma atrás da
+outra, vistas ao longo dele) fica a mais perto do olho. Revisto na T20: a
+sessão não recebe a abertura de escolha do `app` (a dos snaps fica no
+`PointResolver`, em pixels), e o REQ-019b-14 pede a aresta mais próxima do
+sólido sob o cursor.
 
 ## 5. Dados e algoritmos
 
@@ -396,6 +400,21 @@ private: ...
   curvas, como os comandos da 016.
 - O FILLETEDGE e o CHAMFEREDGE juntam as arestas por sólido; o Enter aplica
   uma operação por sólido, num só passo do desfazer para o comando.
+- Detalhes fixados na implementação (T15 a T20): o Center do BOX e do
+  WEDGE é o centro da base (a altura parte dela); um ponto dá, no Cube, a
+  distância no plano, e no Length e na largura o deslocamento em X e em Y
+  (com sinal), o dobro a partir do centro; o raio do tubo do TORUS por um
+  ponto é a distância dele ao círculo dos centros do tubo; o Top radius do
+  CONE vale 0 até ser dado; a altura do EXTRUDE por um ponto é a altura dele
+  sobre o primeiro perfil, na normal deste voltada para o Z do plano de
+  trabalho, e cada perfil vai na própria normal assim voltada; o eixo do
+  REVOLVE pelo Object é a linha ou o trecho reto de polilinha clicado; o
+  plano do SLICE pelo Object é o do `ucsFromObject` (019), sem linhas; um
+  ponto do lado do SLICE sobre o plano é recusado.
+- Os textos novos dos pedidos, das opções e das mensagens entram no
+  `DraftingController` junto com cada comando (T15 a T24), porque os
+  `switch` do `app` sobre esses enums não compilam sem eles (os avisos são
+  erros no CI); a T28 fica com os testes deles e o realce das arestas.
 - O MASSPROP (019) olha os tipos como as booleanas e escreve, para os
   sólidos, as linhas do AutoCAD: Mass, Volume, Bounding box, Centroid,
   Moments of inertia, Products of inertia, Radii of gyration, Principal
@@ -412,8 +431,9 @@ private: ...
   orientação, que o OCCT trata. O SCALE já é uniforme. O grip do centroide
   só move (como nas regiões).
 - **Cortes**: `isLeftOutByCuts` substitui `isAnnotationOrRegion` em
-  OFFSET, TRIM, EXTEND, FILLET, CHAMFER, JOIN e BREAK; o EXPLODE ignora os
-  sólidos com a mensagem de entidades ignoradas.
+  OFFSET, TRIM, EXTEND, FILLET, CHAMFER e JOIN (o BREAK ainda não existe
+  no programa); o EXPLODE ignora os sólidos com a mensagem de entidades
+  ignoradas (`SolidsSkipped`).
 - **Malha e modelo**: o `line_mesher` e as atribuições ignoram os sólidos
   com aviso, como as regiões; a malha fica desatualizada por qualquer
   mudança de geometria, como hoje.

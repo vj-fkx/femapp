@@ -2,6 +2,7 @@
 #include <fem/geom/curve_algorithms.hpp>
 #include <fem/geom/point_resolver.hpp>
 #include <fem/geom/region.hpp>
+#include <fem/geom/solid.hpp>
 
 #include <Eigen/Geometry>
 #include <algorithm>
@@ -205,18 +206,27 @@ void PointResolver::refresh(const Drawing& drawing) const
             continue;
         }
         // REQ-019-23: the edges of a region snap as curves, each one its
-        // own, under the id of the region.
+        // own, under the id of the region; REQ-019b-20: so do the visible
+        // edges of a solid.
+        const auto addPiece = [&](EntityShape shape) {
+            const Entity piece{.id = entity.id, .shape = std::move(shape)};
+            const std::vector<Segment> segments = segmentsOf(piece);
+            if (!segments.empty()) {
+                addCurve(curveOf(piece), segments, static_cast<std::uint32_t>(m_points.size()),
+                         centersOf(piece), entity.id);
+            }
+        };
         if (const auto* region = std::get_if<RegionEntity>(&entity.shape)) {
             for (const RegionLoop& loop : region->loops) {
                 for (const RegionEdge& edge : loop) {
-                    const Entity piece{.id = entity.id, .shape = edgeShape(edge)};
-                    const std::vector<Segment> segments = segmentsOf(piece);
-                    if (!segments.empty()) {
-                        addCurve(curveOf(piece), segments,
-                                 static_cast<std::uint32_t>(m_points.size()), centersOf(piece),
-                                 entity.id);
-                    }
+                    addPiece(edgeShape(edge));
                 }
+            }
+            continue;
+        }
+        if (const auto* solid = std::get_if<SolidEntity>(&entity.shape)) {
+            for (const EdgeShape& edge : solidEdges(*solid)) {
+                addPiece(std::visit([](const auto& curve) { return EntityShape(curve); }, edge));
             }
             continue;
         }

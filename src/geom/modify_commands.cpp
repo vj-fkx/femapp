@@ -907,11 +907,13 @@ private:
     Outcome run(Context& context)
     {
         // REQ-018-16: the dimensions are not exploded nor joined;
-        // REQ-019-25, 26: the regions are exploded, not joined.
+        // REQ-019-25, 26: the regions are exploded, not joined;
+        // REQ-019b-22: the solids are neither.
         if (m_name == CommandName::Join) {
             skipAnnotationsAndRegions(m_selection, context);
         } else {
             skipDimensions(m_selection, context);
+            skipSolids(m_selection, context);
         }
         if (!keepEditable(m_selection, context)) {
             return Outcome::Finished;

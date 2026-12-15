@@ -278,7 +278,7 @@ Regras:
 
 ## Fase 3 — Os comandos e o formato
 
-- [ ] **T15** BOX e WEDGE (WE) (design §5.4): os pedidos e as opções
+- [x] **T15** BOX e WEDGE (WE) (design §5.4): os pedidos e as opções
   (Center, Cube, Length, 2Point), as alturas por número e por ponto
   projetado, os sinais, a prévia em curvas, um passo do desfazer; nomes e
   atalhos no `command_input`.
@@ -289,8 +289,13 @@ Regras:
   `detail/draft_command.hpp`, `command_input.cpp`,
   `tests/unit/geom/test_solid_commands.cpp`.
   Cobre: 03, 05, 06, 28, 29.
+  Feito em 2026-12-14. O Center é o centro da base (a altura parte
+  dela); o Cube e o Length por um ponto tomam a distância no plano ou o
+  deslocamento em X e Y com sinal (o dobro a partir do centro); a altura
+  por um ponto é o deslocamento em Z local, e o 2Point a distância. Os
+  textos do `app` entram já aqui (design §5.4, nota da implementação).
 
-- [ ] **T16** CYLINDER (CYL), CONE, SPHERE e TORUS (TOR) (design §5.4):
+- [x] **T16** CYLINDER (CYL), CONE, SPHERE e TORUS (TOR) (design §5.4):
   Diameter, 2Point, Axis endpoint, Top radius; as recusas.
 
   Testes: pela sessão, cada opção (raios, eixos e volumes); o tubo grande
@@ -298,8 +303,11 @@ Regras:
   Arquivos: `solid_commands.cpp`, `command_input.cpp`,
   `test_solid_commands.cpp`.
   Cobre: 04, 05, 06, 28, 29.
+  Feito em 2026-12-14. O Top radius do CONE vale 0 até ser dado; o raio
+  do tubo por um ponto é a distância dele ao círculo dos centros, e o
+  diâmetro o dobro.
 
-- [ ] **T17** EXTRUDE (EXT) e REVOLVE (REV) (design §5.2, §5.4): a
+- [x] **T17** EXTRUDE (EXT) e REVOLVE (REV) (design §5.2, §5.4): a
   escolha, a altura e a Direction; o eixo por dois pontos, Object, X, Y e
   Z, e o ângulo; um sólido por perfil; os perfis apagados pelo
   `keepRegionSources` e o `keepEntity`; as contagens por motivo; um passo
@@ -310,8 +318,13 @@ Regras:
   Arquivos: `solid_commands.cpp`, `command_input.cpp`,
   `test_solid_commands.cpp`.
   Cobre: 07, 08, 09, 10, 28, 29.
+  Feito em 2026-12-14. Cada perfil vai na sua normal voltada para o Z do
+  plano de trabalho; a altura por um ponto é a dele sobre o primeiro
+  perfil. O Object do eixo é a linha ou o trecho reto de polilinha
+  clicado; X, Y e Z passam pela origem do UCS atual; o ângulo 0 é
+  recusado e o Enter dá 360.
 
-- [ ] **T18** As booleanas com sólidos (design §5.3): o UNION, o SUBTRACT e
+- [x] **T18** As booleanas com sólidos (design §5.3): o UNION, o SUBTRACT e
   o INTERSECT da 019 escolhem o caminho pelos tipos; a mistura é
   recusada; o resultado na camada e na cor do primeiro; o vazio.
 
@@ -320,8 +333,11 @@ Regras:
   Arquivos: `region_commands.cpp`, `test_solid_commands.cpp`,
   `test_region_commands.cpp`.
   Cobre: 11, 12, 28, 29.
+  Feito em 2026-12-14. Os não sólidos escolhidos com sólidos (e não
+  regiões com regiões) são contados à parte; a mistura de regiões e
+  sólidos não muda o desenho.
 
-- [ ] **T19** [P] O SLICE (SL) (design §5.4): o plano por 3points, XY, YZ,
+- [x] **T19** [P] O SLICE (SL) (design §5.4): o plano por 3points, XY, YZ,
   ZX e Object; o lado por um ponto ou Both; os sólidos não cortados
   contados; um passo do desfazer.
 
@@ -329,8 +345,11 @@ Regras:
   plano não corta fica.
   Arquivos: `solid_commands.cpp`, `test_solid_commands.cpp`.
   Cobre: 13, 28, 29.
+  Feito em 2026-12-14. O Object toma o plano do `ucsFromObject` (019) e
+  recusa as linhas; um ponto do lado sobre o plano é recusado; o Enter
+  no ponto do plano é a origem do UCS.
 
-- [ ] **T20** FILLETEDGE e CHAMFEREDGE (design §4.4, §5.4): a escolha das
+- [x] **T20** FILLETEDGE e CHAMFEREDGE (design §4.4, §5.4): a escolha das
   arestas pelo `feedPick` e o `nearestEdge`, o Chain, o Radius e o
   Distance guardados no `SolidSettings`, o `pickedEdges()`, o Enter aplica
   por sólido num só passo do desfazer; as recusas.
@@ -340,8 +359,13 @@ Regras:
   Arquivos: `solid_commands.cpp`, `commands.hpp/.cpp`,
   `test_solid_commands.cpp`.
   Cobre: 14, 15, 16, 28, 29.
+  Feito em 2026-12-14. A sessão não recebe a abertura de escolha: vale a
+  aresta mais próxima do sólido clicado, e entre arestas à mesma
+  distância a mais perto do olho (`nearestEdge` revisto; design §4.4
+  atualizado). Os valores mudados no `SolidSettings` ficam fora do
+  desfazer, como o `keepRegionSources` da 019.
 
-- [ ] **T21** [P] O MASSPROP com sólidos (design §5.4, §5.6): os tipos
+- [x] **T21** [P] O MASSPROP com sólidos (design §5.4, §5.6): os tipos
   escolhidos, a recusa da mistura, as linhas do texto nos eixos do UCS.
 
   Testes: pela sessão, um bloco e um conjunto, os números do texto; a
@@ -349,8 +373,10 @@ Regras:
   Arquivos: `region_commands.cpp`, `measure_commands.cpp`,
   `test_solid_commands.cpp`.
   Cobre: 17, 28.
+  Feito em 2026-12-14. No `region_commands.cpp` (o `measure_commands.cpp`
+  não precisou mudar); o texto vem em três linhas.
 
-- [ ] **T22** A edição dos sólidos (design §5.5): MOVE, COPY, ROTATE,
+- [x] **T22** A edição dos sólidos (design §5.5): MOVE, COPY, ROTATE,
   MIRROR, SCALE, ARRAY e ERASE pelo `transformed`; o grip do centroide,
   que só move.
 
@@ -358,16 +384,20 @@ Regras:
   Arquivos: `transform.cpp`, `grips.cpp`, `grip_command.cpp`,
   `modify_commands.cpp`, `array_join.cpp`, `test_solid_commands.cpp`.
   Cobre: 21, 29.
+  Feito em 2026-12-14. Os comandos já passavam pelo `transformed` desde a
+  T06; esta tarefa trouxe o grip do centroide e os testes.
 
-- [ ] **T23** [P] Os snaps nas arestas (design §5.5): as `solidEdges` como
+- [x] **T23** [P] Os snaps nas arestas (design §5.5): as `solidEdges` como
   as arestas das regiões no `PointResolver`.
 
   Testes: extremidade, meio, centro, interseção, perpendicular, tangente e
   mais próximo nas arestas de um cilindro e de um bloco.
   Arquivos: `point_resolver.cpp`, `tests/unit/geom/test_point_resolver.cpp`.
   Cobre: 20.
+  Feito em 2026-12-14. As arestas entram como as das regiões, pelo id do
+  sólido; não seguram cotas associadas (`associate.cpp`).
 
-- [ ] **T24** [P] Os sólidos deixados de fora (design §5.5): OFFSET, TRIM,
+- [x] **T24** [P] Os sólidos deixados de fora (design §5.5): OFFSET, TRIM,
   EXTEND, FILLET, CHAMFER, JOIN, BREAK e EXPLODE pelo `isLeftOutByCuts`,
   com a mensagem; o `line_mesher` ignora os sólidos.
 
@@ -377,8 +407,11 @@ Regras:
   `modify_commands.cpp`, `array_join.cpp`, `mesher/line_mesher.cpp`,
   `test_solid_commands.cpp`.
   Cobre: 22, 24.
+  Feito em 2026-12-14. O BREAK não existe no programa e ficou de fora; o
+  EXPLODE dá `SolidsSkipped`. O teste da malha de linhas ficou em
+  `test_line_mesher.cpp`.
 
-- [ ] **T25** O formato na versão 5 (design §5.8): o nó do sólido com as
+- [x] **T25** O formato na versão 5 (design §5.8): o nó do sólido com as
   tabelas do registro (blocos no binário, arrays no texto), a camada e a
   cor; o `SolidSettings`; a migração 4 → 5; a versão 6 recusada; o
   registro ruim como `ProjectError`; o tipo desconhecido falha o salvar.
@@ -394,6 +427,18 @@ Regras:
   e `.femapp.json` (o pórtico com regiões e UCS, gravados pelo código da
   versão 4 antes da mudança, como exemplo da migração).
   Cobre: 25, 26.
+  Feito em 2026-12-14. A falha ao salvar um tipo desconhecido é a exceção
+  `UnsavableSolid`, que o `saveProject` devolve como `CannotWrite` sem
+  tocar no arquivo; ela não tem teste, porque nenhuma operação do
+  programa faz uma geometria fora das tabelas. O estilo desconhecido é
+  `WrongType`, como os outros enums. Os `frame_v4` foram gravados pelo
+  teste oculto temporário antes da mudança e documentados no `README`.
+  O teste de ida e volta achou uma falha da T07: o registro reconhecia
+  as geometrias pelo endereço, e as cópias movidas por uma localização
+  (as de uma revolução) eram liberadas logo, de modo que outra podia
+  tomar o mesmo endereço e virar a mesma curva (cerca de 5% das
+  revoluções de spline não voltavam). A tabela agora segura os handles;
+  teste novo em `test_solid_record.cpp`.
 
 ## Fase 4 — `render`
 
