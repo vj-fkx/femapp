@@ -2,6 +2,7 @@
 
 #include <fem/geom/modify.hpp>
 #include <fem/geom/region.hpp>
+#include <fem/geom/solid.hpp>
 
 #include <Eigen/Geometry>
 #include <algorithm>
@@ -58,6 +59,55 @@ std::vector<std::array<geom::Vec3, 3>> fillOf(const geom::Entity& entity)
         return {};
     }
     return geom::regionTriangles(*region, sag);
+}
+
+std::optional<geom::Box> edgesBox(const geom::Entity& entity)
+{
+    if (const auto* solid = std::get_if<geom::SolidEntity>(&entity.shape)) {
+        return geom::solidBox(*solid);
+    }
+    return regionBox(entity);
+}
+
+std::vector<geom::Segment> drawnSegments(const geom::Entity& entity, std::optional<double> sag)
+{
+    const auto* solid = std::get_if<geom::SolidEntity>(&entity.shape);
+    if (solid == nullptr) {
+        return sag ? geom::segmentsOf(entity, *sag) : geom::segmentsOf(entity);
+    }
+    std::vector<geom::Segment> segments;
+    for (const geom::EdgeShape& edge : geom::solidEdges(*solid)) {
+        const geom::Entity curve{
+            .id = entity.id,
+            .shape = std::visit([](const auto& shape) { return geom::EntityShape(shape); }, edge)};
+        const auto part = sag ? geom::segmentsOf(curve, *sag) : geom::segmentsOf(curve);
+        segments.insert(segments.end(), part.begin(), part.end());
+    }
+    return segments;
+}
+
+void FaceBatch::add(const geom::Entity& entity, const geom::Vec3& origin, std::uint32_t color,
+                    geom::VisualStyle style)
+{
+    const auto* solid = std::get_if<geom::SolidEntity>(&entity.shape);
+    if (solid == nullptr || style == geom::VisualStyle::Wireframe) {
+        return;
+    }
+    const geom::SolidMesh& mesh = geom::solidMesh(*solid);
+    const auto first = static_cast<std::uint32_t>(vertices.size());
+    vertices.reserve(vertices.size() + mesh.positions.size());
+    for (std::size_t i = 0; i < mesh.positions.size(); ++i) {
+        const Eigen::Vector3f p = (mesh.positions[i] - origin).cast<float>();
+        const Eigen::Vector3f n = i < mesh.normals.size()
+                                      ? Eigen::Vector3f(mesh.normals[i].cast<float>())
+                                      : Eigen::Vector3f::Zero();
+        vertices.push_back(
+            {.position = {p.x(), p.y(), p.z()}, .normal = {n.x(), n.y(), n.z()}, .color = color});
+    }
+    indices.reserve(indices.size() + mesh.indices.size());
+    for (const std::uint32_t index : mesh.indices) {
+        indices.push_back(first + index);
+    }
 }
 
 namespace {

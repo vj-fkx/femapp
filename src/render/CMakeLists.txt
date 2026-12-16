@@ -87,6 +87,8 @@ qt_add_shaders(fem_render "fem_render_shaders"
         shaders/result_line.frag
         shaders/result_point.vert
         shaders/result_point.frag
+        shaders/solid_face.vert
+        shaders/solid_face.frag
         shaders/section.vert
         shaders/section.frag
         shaders/symbol.vert

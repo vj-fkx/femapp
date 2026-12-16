@@ -442,7 +442,7 @@ Regras:
 
 ## Fase 4 — `render`
 
-- [ ] **T26** As faces e as arestas (design §5.7): o pipeline
+- [x] **T26** As faces e as arestas (design §5.7): o pipeline
   `solid_face` (shaders novos com `qsb`), o buffer das `SolidMesh` por
   revisão, a luz, a cor e o realce, o `depthBias`, a ordem (antes das
   linhas; o preenchimento das regiões depois); as arestas como curvas; o
@@ -454,8 +454,16 @@ Regras:
   `shaders/solid_face.vert/.frag`, `src/render/CMakeLists.txt`,
   `tests/unit/render/test_drawing_detail.cpp`.
   Cobre: 18.
+  Feito em 2026-12-15. O `drawing_detail` ganhou o `edgesBox`, o
+  `drawnSegments` (as arestas do sólido como curvas, sem mudar o
+  `segmentsOf` do `geom`) e o `FaceBatch` (posição, normal e cor por
+  vértice, índices); o `DrawingGpu` desenha as faces indexadas antes das
+  linhas e as refaz quando o estilo muda (ele não muda a revisão). A luz
+  usa |n.z| na vista, como o `mesh_face`. O teste do `SceneRenderer` com o
+  backend Null passa por um sólido escolhido e pelo Wireframe. A imagem
+  numa GPU de verdade fica para o roteiro [M] da T33.
 
-- [ ] **T27** [P] A escolha dos sólidos no `DrawingPicker` (design §5.7):
+- [x] **T27** [P] A escolha dos sólidos no `DrawingPicker` (design §5.7):
   a aresta, a face pelo raio (o mais próximo), a janela e o cruzamento; o
   Wireframe só pelas arestas.
 
@@ -463,6 +471,12 @@ Regras:
   inteira e parcial; cruzamento pela aresta, pelo vértice e pelo centro.
   Arquivos: `drawing_picker.cpp`, `tests/unit/render/test_drawing_picker.cpp`.
   Cobre: 19.
+  Feito em 2026-12-15. A face pelo raio (Möller e Trumbore nos
+  triângulos do `solidMesh`, depois da caixa); a janela e o cruzamento
+  usam as arestas e os vértices dos triângulos, porque uma esfera não tem
+  arestas no `solidEdges` (a costura e os polos ficam de fora): só pelas
+  arestas, ela ficaria de fora da janela. No Wireframe a esfera e o toro
+  não têm o que desenhar nem escolher (ver a questão levada ao usuário).
 
 ## Fase 5 — `app`
 

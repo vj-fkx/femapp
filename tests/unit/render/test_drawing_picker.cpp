@@ -2,6 +2,7 @@
 #include <fem/geom/dimension.hpp>
 #include <fem/geom/drawing.hpp>
 #include <fem/geom/modify.hpp>
+#include <fem/geom/solid.hpp>
 #include <fem/render/camera.hpp>
 #include <fem/render/drawing_picker.hpp>
 
@@ -323,5 +324,98 @@ TEST_CASE("a region is picked by its edges and its interior, not its holes",
         const PickRect hole{.from = toPixel(camera, Vec3(3.5, 3.5, 0)),
                             .to = toPixel(camera, Vec3(2.5, 2.5, 0))};
         CHECK(picker.pickRect(h.drawing, camera, hole).empty());
+    }
+}
+
+namespace {
+
+// Feature 019b (REQ-019b-19): seen from above, a block over another, a
+// block beside them and a sphere.
+struct Solids
+{
+    Drawing drawing;
+    EntityId top{};
+    EntityId under{};
+    EntityId beside{};
+    EntityId ball{};
+};
+
+void build(Solids& s)
+{
+    Drawing& d = s.drawing;
+    const auto add = [&d](fem::geom::SolidResult<fem::geom::SolidEntity> made) {
+        REQUIRE(made.has_value());
+        const EntityId id = d.nextId();
+        d.apply({.removed = {}, .added = {{.id = id, .shape = *made}}});
+        return id;
+    };
+    const fem::geom::WorkPlane world;
+    const double tol = d.tolerance();
+    s.top = add(fem::geom::makeBox(world, Vec3(0, 0, 0), Vec3(2, 2, 2), tol));
+    s.under = add(fem::geom::makeBox(world, Vec3(0, 0, -4), Vec3(2, 2, 2), tol));
+    s.beside = add(fem::geom::makeBox(world, Vec3(5, 0, 0), Vec3(2, 2, 2), tol));
+    s.ball = add(fem::geom::makeSphere(world, Vec3(11, 1, 0), 1.0, tol));
+}
+
+} // namespace
+
+TEST_CASE("a solid is picked by its faces and its edges", "[render][picker][solid]")
+{
+    Solids s;
+    build(s);
+    const Camera camera = topCamera(s.drawing);
+    const DrawingPicker picker;
+    const auto at = [&](const Vec3& p) {
+        return picker.pick(s.drawing, camera, toPixel(camera, p), kTolerance);
+    };
+    // The face in front, not the one behind it.
+    CHECK(at(Vec3(1, 1, 0)) == s.top);
+    CHECK(at(Vec3(6, 1, 0)) == s.beside);
+    CHECK(at(Vec3(11, 1, 0)) == s.ball);
+    // An edge, a pixel or two outside the block.
+    const Vec2 edge = toPixel(camera, Vec3(6, 2, 2)) + Vec2(0, -2);
+    CHECK(picker.pick(s.drawing, camera, edge, kTolerance) == s.beside);
+    CHECK_FALSE(at(Vec3(3.5, 1, 0)).has_value());
+
+    SECTION("in the Wireframe style, only by the edges")
+    {
+        s.drawing.setSolidSettings({.style = fem::geom::VisualStyle::Wireframe});
+        CHECK_FALSE(at(Vec3(6, 1, 0)).has_value());
+        CHECK(picker.pick(s.drawing, camera, edge, kTolerance) == s.beside);
+    }
+}
+
+TEST_CASE("the window and the crossing take solids", "[render][picker][solid]")
+{
+    Solids s;
+    build(s);
+    const Camera camera = topCamera(s.drawing);
+    const DrawingPicker picker;
+    const auto rect = [&](const Vec3& from, const Vec3& to) {
+        return picker.pickRect(s.drawing, camera,
+                               {.from = toPixel(camera, from), .to = toPixel(camera, to)});
+    };
+    SECTION("the window takes them whole only")
+    {
+        CHECK(rect(Vec3(4.5, 2.5, 0), Vec3(7.5, -0.5, 0)) == std::vector{s.beside});
+        CHECK(rect(Vec3(4.5, 2.5, 0), Vec3(6, -0.5, 0)).empty());
+        CHECK(rect(Vec3(9.5, 2.5, 0), Vec3(12.5, -0.5, 0)) == std::vector{s.ball});
+        // Half a sphere: its seam may be inside, its faces are not.
+        CHECK(rect(Vec3(9.5, 2.5, 0), Vec3(11.2, -0.5, 0)).empty());
+        CHECK(rect(Vec3(10.8, 2.5, 0), Vec3(12.5, -0.5, 0)).empty());
+    }
+    SECTION("the crossing takes them by an edge, a vertex or the centre")
+    {
+        // From right to left: crossings.
+        CHECK(rect(Vec3(6.2, 2.5, 0), Vec3(5.8, 1.5, 0)) == std::vector{s.beside}); // an edge
+        CHECK(rect(Vec3(7.5, 2.5, 0), Vec3(6.8, 1.8, 0)) == std::vector{s.beside}); // a vertex
+        CHECK(rect(Vec3(6.5, 1.5, 0), Vec3(5.5, 0.5, 0)) == std::vector{s.beside}); // the face
+        CHECK(sorted(rect(Vec3(1.5, 1.5, 0), Vec3(0.5, 0.5, 0))) ==
+              sorted({s.top, s.under})); // both faces, one behind the other
+        CHECK(rect(Vec3(4.5, 1.5, 0), Vec3(3.5, 0.5, 0)).empty());
+        // In the Wireframe style, not by the centre.
+        s.drawing.setSolidSettings({.style = fem::geom::VisualStyle::Wireframe});
+        CHECK(rect(Vec3(6.5, 1.5, 0), Vec3(5.5, 0.5, 0)).empty());
+        CHECK(rect(Vec3(6.2, 2.5, 0), Vec3(5.8, 1.5, 0)) == std::vector{s.beside});
     }
 }

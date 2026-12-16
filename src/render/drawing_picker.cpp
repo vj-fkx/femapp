@@ -4,6 +4,7 @@
 #include <fem/geom/curve.hpp>
 #include <fem/geom/modify.hpp>
 #include <fem/geom/region.hpp>
+#include <fem/geom/solid.hpp>
 #include <fem/render/drawing_picker.hpp>
 
 #include <Eigen/Geometry>
@@ -61,8 +62,9 @@ std::vector<geom::Segment> piecesOf(const geom::Entity& entity, const Camera& ca
     if (detail::straightEntity(entity)) {
         return geom::segmentsOf(entity);
     }
-    // REQ-019-22: the edges of a region, by the box of all of them.
-    std::optional<geom::Box> boxOf = detail::regionBox(entity);
+    // REQ-019-22, REQ-019b-19: the edges of a region or a solid, by the box
+    // of all of them.
+    std::optional<geom::Box> boxOf = detail::edgesBox(entity);
     if (!boxOf) {
         const auto curve = geom::curveOf(entity);
         if (curve == nullptr) {
@@ -84,9 +86,91 @@ std::vector<geom::Segment> piecesOf(const geom::Entity& entity, const Camera& ca
     }
     const double sag = pixels * detail::pixelSizeAt(camera, box);
     if (sag > 0.0 && std::isfinite(sag)) {
-        return geom::segmentsOf(entity, sag);
+        return detail::drawnSegments(entity, sag);
     }
-    return geom::segmentsOf(entity);
+    return detail::drawnSegments(entity, std::nullopt);
+}
+
+// REQ-019b-19 (design §5.7): the solid of an entity whose faces are picked,
+// none for the other entities and in the Wireframe style (only the edges).
+const geom::SolidEntity* shadedSolid(const geom::Entity& entity, const geom::Drawing& drawing)
+{
+    if (drawing.solidSettings().style == geom::VisualStyle::Wireframe) {
+        return nullptr;
+    }
+    return std::get_if<geom::SolidEntity>(&entity.shape);
+}
+
+// Whether the line of `ray` crosses `box` ahead of its origin.
+bool rayCrossesBox(const Ray& ray, const geom::Box& box)
+{
+    double from = 0.0;
+    double to = std::numeric_limits<double>::infinity();
+    for (int k = 0; k < 3; ++k) {
+        const double o = ray.origin[k];
+        const double d = ray.direction[k];
+        if (d == 0.0) {
+            if (o < box.min[k] || o > box.max[k]) {
+                return false;
+            }
+            continue;
+        }
+        const double a = (box.min[k] - o) / d;
+        const double b = (box.max[k] - o) / d;
+        from = std::max(from, std::min(a, b));
+        to = std::min(to, std::max(a, b));
+    }
+    return from <= to;
+}
+
+// REQ-019b-19 (design §5.7): the point of the faces of a shaded solid
+// nearest the eye on the ray of `pixel` (the triangles of geom::solidMesh),
+// if the ray meets them.
+std::optional<geom::Vec3> facePoint(const geom::Entity& entity, const geom::Drawing& drawing,
+                                    const Camera& camera, const Vec2& pixel)
+{
+    const geom::SolidEntity* solid = shadedSolid(entity, drawing);
+    if (solid == nullptr) {
+        return std::nullopt;
+    }
+    const Ray ray = camera.rayThrough(pixel);
+    const geom::Box& box = geom::solidBox(*solid);
+    const double slack = 1e-9 * std::max(1.0, (box.max - box.min).norm());
+    if (!rayCrossesBox(ray, {.min = (box.min.array() - slack).matrix(),
+                             .max = (box.max.array() + slack).matrix()})) {
+        return std::nullopt;
+    }
+    // Möller and Trumbore, both sides of each triangle.
+    const geom::SolidMesh& mesh = geom::solidMesh(*solid);
+    double nearest = std::numeric_limits<double>::infinity();
+    for (std::size_t t = 0; t + 2 < mesh.indices.size(); t += 3) {
+        const geom::Vec3& a = mesh.positions[mesh.indices[t]];
+        const geom::Vec3 ab = mesh.positions[mesh.indices[t + 1]] - a;
+        const geom::Vec3 ac = mesh.positions[mesh.indices[t + 2]] - a;
+        const geom::Vec3 p = ray.direction.cross(ac);
+        const double det = ab.dot(p);
+        if (det == 0.0 || !std::isfinite(det)) {
+            continue; // seen edge on
+        }
+        const geom::Vec3 to = ray.origin - a;
+        const double u = to.dot(p) / det;
+        if (u < 0.0 || u > 1.0) {
+            continue;
+        }
+        const geom::Vec3 q = to.cross(ab);
+        const double v = ray.direction.dot(q) / det;
+        if (v < 0.0 || u + v > 1.0) {
+            continue;
+        }
+        const double along = ac.dot(q) / det;
+        if (along > 0.0 && along < nearest) {
+            nearest = along;
+        }
+    }
+    if (!std::isfinite(nearest)) {
+        return std::nullopt;
+    }
+    return ray.origin + nearest * ray.direction;
 }
 
 // REQ-018-15: a dimension is its lines and the edges of the box of its
@@ -225,6 +309,14 @@ std::optional<geom::EntityId> DrawingPicker::pick(const geom::Drawing& drawing,
                 offer(entity.id, 0.0, s.depth);
             }
         }
+        // REQ-019b-19: a click on a face of a solid, at distance 0; the
+        // nearest to the eye wins.
+        if (const auto onFace = facePoint(entity, drawing, camera, pixel)) {
+            const ScreenPoint s = projector.project(Eigen::Vector3d(*onFace - origin));
+            if (s.inFront) {
+                offer(entity.id, 0.0, s.depth);
+            }
+        }
         // 016 §5.7: the chords of a curve within a quarter of the tolerance.
         for (const geom::Segment& segment :
              piecesOf(entity, camera, projector, origin, 0.25 * tolerancePx, click, tolerancePx)) {
@@ -268,7 +360,16 @@ std::vector<geom::EntityId> DrawingPicker::pickRect(const geom::Drawing& drawing
             dimension ? dimensionPieces(entity)
             : curve   ? piecesOf(entity, camera, projector, origin, kRectSagPx, box, 0.0)
                       : std::vector<geom::Segment>{};
-        if (curve && pieces.empty()) {
+        // REQ-019b-19: a shaded solid is its edges and the vertices of its
+        // faces (a sphere has no edges), when its box meets the rectangle.
+        const geom::SolidEntity* solid = shadedSolid(entity, drawing);
+        if (solid != nullptr) {
+            const auto screen = screenBoxOf(projector, geom::solidBox(*solid), origin);
+            if (screen && (screen->max.x() < box.min.x() || screen->min.x() > box.max.x() ||
+                           screen->max.y() < box.min.y() || screen->min.y() > box.max.y())) {
+                continue;
+            }
+        } else if (curve && pieces.empty()) {
             continue; // its box is apart from the rectangle
         }
         std::vector<geom::Vec3> points =
@@ -276,6 +377,15 @@ std::vector<geom::EntityId> DrawingPicker::pickRect(const geom::Drawing& drawing
         for (const geom::Segment& segment : pieces) {
             points.push_back(segment.a);
             points.push_back(segment.b);
+        }
+        // REQ-019b-19 (design §5.7): and the vertices of the faces of a
+        // shaded solid (a sphere is more than its edges).
+        if (solid != nullptr) {
+            const auto& positions = geom::solidMesh(*solid).positions;
+            points.insert(points.end(), positions.begin(), positions.end());
+        }
+        if (points.empty()) {
+            continue; // nothing of it is drawn
         }
         for (const auto& p : points) {
             const ScreenPoint s = projector.project(Eigen::Vector3d(p - origin));
@@ -295,9 +405,11 @@ std::vector<geom::EntityId> DrawingPicker::pickRect(const geom::Drawing& drawing
                 const ScreenPoint b = projector.project(Eigen::Vector3d(segment.b - origin));
                 selected = detail::segmentTouchesBox(a.pixel, b.pixel, box);
             }
-            // REQ-019-22: a rectangle inside the interior of a region.
-            selected =
-                selected || interiorPoint(entity, camera, 0.5 * (box.min + box.max)).has_value();
+            // REQ-019-22, REQ-019b-19: a rectangle inside the interior of a
+            // region, or on a face of a solid.
+            const Vec2 centre = 0.5 * (box.min + box.max);
+            selected = selected || interiorPoint(entity, camera, centre).has_value() ||
+                       facePoint(entity, drawing, camera, centre).has_value();
         }
         if (selected) {
             result.push_back(entity.id);

@@ -478,7 +478,12 @@ private: ...
   raio contra os triângulos dos sólidos cuja caixa o raio cruza (o mais
   próximo da câmera ganha). Pela janela, os vértices da triangulação e as
   arestas todos dentro; pelo cruzamento, qualquer aresta ou vértice dentro,
-  ou o raio do centro do retângulo acertando um triângulo.
+  ou o raio do centro do retângulo acertando um triângulo. Os vértices da
+  triangulação contam nos dois modos, porque um sólido pode não ter arestas
+  (a esfera e o toro do OCCT só têm costuras e polos, que o `solidEdges`
+  deixa de fora). As arestas são desenhadas e escolhidas pelo
+  `detail::drawnSegments` do `render`; o `geom::segmentsOf` de um sólido
+  continua vazio (T26).
 
 ### 5.8 Formato (versão 5) (REQ-019b-25, 26)
 

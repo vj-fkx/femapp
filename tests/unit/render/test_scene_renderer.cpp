@@ -7,6 +7,7 @@
 #include <fem/core/result_sampling.hpp>
 #include <fem/geom/commands.hpp>
 #include <fem/geom/drawing.hpp>
+#include <fem/geom/solid.hpp>
 #include <fem/render/camera.hpp>
 #include <fem/render/diagram_scene.hpp>
 #include <fem/render/mesh_scene.hpp>
@@ -222,12 +223,22 @@ TEST_CASE("scene renderer draws frames with the Null backend", "[render][rendere
                             .normal = fem::geom::Vec3::UnitZ(),
                             .loops = {{side({5, 0, 0}, {7, 0, 0}), side({7, 0, 0}, {7, 2, 0}),
                                        side({7, 2, 0}, {5, 0, 0})}}}}}});
-        const std::vector<fem::geom::EntityId> drawingSelection = {polyline, region};
+        // REQ-019b-18: a solid, selected, through the face pipeline; the
+        // last frame in the Wireframe style.
+        const auto solid = drawing.nextId();
+        const auto box =
+            fem::geom::makeBox(fem::geom::WorkPlane{}, {8, 0, 0}, {2, 2, 2}, drawing.tolerance());
+        REQUIRE(box.has_value());
+        drawing.apply({.removed = {}, .added = {{.id = solid, .shape = *box}}});
+        const std::vector<fem::geom::EntityId> drawingSelection = {polyline, region, solid};
         fem::geom::Preview preview;
         preview.rubberBand = std::make_pair(fem::geom::Vec3(4, 0, 0), fem::geom::Vec3(6, 1, 0));
         preview.ghosts.push_back(
             {.id = fem::geom::EntityId{}, .shape = fem::geom::PointEntity{.position = {5, 5, 0}}});
-        for (std::uint64_t version = 1; version <= 2; ++version) {
+        for (std::uint64_t version = 1; version <= 3; ++version) {
+            if (version == 3) {
+                drawing.setSolidSettings({.style = fem::geom::VisualStyle::Wireframe});
+            }
             fem::render::DrawingFrame drawingFrame;
             drawingFrame.drawing = &drawing;
             drawingFrame.selection = &drawingSelection;

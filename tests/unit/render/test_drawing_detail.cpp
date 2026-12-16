@@ -7,6 +7,7 @@
 #include <fem/geom/dimension.hpp>
 #include <fem/geom/drawing.hpp>
 #include <fem/geom/region.hpp>
+#include <fem/geom/solid.hpp>
 #include <fem/render/camera.hpp>
 #include <fem/render/drawing_picker.hpp>
 
@@ -20,6 +21,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdint>
 #include <numbers>
 #include <optional>
 #include <vector>
@@ -367,6 +369,95 @@ TEST_CASE("the fill and the edges of a region with a hole", "[render][drawing][r
               {.id = EntityId{1},
                .shape = fem::geom::CircleEntity{.center = Vec3::Zero(), .radius = 1.0}})
               .empty());
+}
+
+TEST_CASE("the faces and the edges of a solid, in both styles", "[render][drawing][solid]")
+{
+    // REQ-019b-18 (design §5.7).
+    namespace geom = fem::geom;
+    const auto made = geom::makeBox(geom::WorkPlane{}, Vec3(1, 2, 3), Vec3(4, 2, 1), 1e-9);
+    REQUIRE(made.has_value());
+    const geom::Entity box{.id = EntityId{7}, .shape = *made};
+    CHECK_FALSE(detail::straightEntity(box));
+
+    // The box of its edges is the box of the solid.
+    const auto edges = detail::edgesBox(box);
+    REQUIRE(edges.has_value());
+    CHECK((edges.value_or(geom::Box{}).min - Vec3(1, 2, 3)).norm() < 1e-9);
+    CHECK((edges.value_or(geom::Box{}).max - Vec3(5, 4, 4)).norm() < 1e-9);
+
+    // Its twelve edges, one chord each, under its id.
+    const auto segments = detail::drawnSegments(box, std::nullopt);
+    REQUIRE(segments.size() == 12);
+    for (const geom::Segment& segment : segments) {
+        CHECK(segment.entity == box.id);
+        const double length = (segment.b - segment.a).norm();
+        CHECK((std::abs(length - 4.0) < 1e-9 || std::abs(length - 2.0) < 1e-9 ||
+               std::abs(length - 1.0) < 1e-9));
+    }
+    // A cylinder's circles as chords, finer with a smaller sag.
+    const auto cylinder = geom::makeCylinder(Vec3::Zero(), Vec3(0, 0, 2), 1.0, Vec3::UnitX(), 1e-9);
+    REQUIRE(cylinder.has_value());
+    const geom::Entity round{.id = EntityId{8}, .shape = *cylinder};
+    const auto coarse = detail::drawnSegments(round, 1e-2);
+    const auto fine = detail::drawnSegments(round, 1e-4);
+    CHECK(coarse.size() > 8);
+    CHECK(fine.size() > coarse.size());
+    for (const geom::Segment& segment : fine) {
+        // Every edge of the cylinder (its two circles and its seam) is on it.
+        CHECK(std::abs(std::hypot(segment.a.x(), segment.a.y()) - 1.0) < 1e-6);
+        CHECK(std::abs(std::hypot(segment.b.x(), segment.b.y()) - 1.0) < 1e-6);
+    }
+
+    // Shaded: the triangles of its faces relative to the origin, a normal
+    // per vertex, in its color with the flags.
+    const Vec3 origin(1, 1, 1);
+    const std::uint32_t color = 0x01102030U;
+    detail::FaceBatch batch;
+    batch.add(box, origin, color, geom::VisualStyle::ShadedWithEdges);
+    const geom::SolidMesh& mesh = geom::solidMesh(std::get<geom::SolidEntity>(box.shape));
+    REQUIRE(batch.vertices.size() == mesh.positions.size());
+    REQUIRE(batch.indices.size() == 36); // two triangles a face
+    double area = 0.0;
+    for (std::size_t t = 0; t < batch.indices.size(); t += 3) {
+        std::array<Vec3, 3> corners;
+        for (std::size_t k = 0; k < 3; ++k) {
+            const std::uint32_t i = batch.indices[t + k];
+            REQUIRE(i < batch.vertices.size());
+            const auto& p = batch.vertices[i].position;
+            corners.at(k) = Vec3(p[0], p[1], p[2]) + origin;
+        }
+        const Vec3 normal = (corners[1] - corners[0]).cross(corners[2] - corners[0]);
+        area += 0.5 * normal.norm();
+        // Outward: the normal of the vertex and of the triangle agree.
+        const auto& n = batch.vertices[batch.indices[t]].normal;
+        CHECK(normal.dot(Vec3(n[0], n[1], n[2])) > 0.0);
+    }
+    CHECK(std::abs(area - 2.0 * (4 * 2 + 4 * 1 + 2 * 1)) < 1e-4);
+    for (const detail::FaceVertex& v : batch.vertices) {
+        CHECK(v.color == color);
+        CHECK(std::abs(Vec3(v.normal[0], v.normal[1], v.normal[2]).norm() - 1.0) < 1e-5);
+    }
+    // A second solid comes after the first, its indices moved.
+    batch.add(round, origin, color, geom::VisualStyle::ShadedWithEdges);
+    CHECK(batch.indices.size() > 36);
+    const std::uint32_t lowest =
+        *std::ranges::min_element(batch.indices.begin() + 36, batch.indices.end());
+    CHECK(lowest == mesh.positions.size());
+
+    // Wireframe: no faces; the edges stay. Other entities have no faces.
+    detail::FaceBatch wire;
+    wire.add(box, origin, color, geom::VisualStyle::Wireframe);
+    wire.add(
+        {.id = EntityId{9}, .shape = geom::CircleEntity{.center = Vec3::Zero(), .radius = 1.0}},
+        origin, color, geom::VisualStyle::ShadedWithEdges);
+    CHECK(wire.vertices.empty());
+    CHECK(wire.indices.empty());
+
+    // A selected solid is marked at its centroid, its grip.
+    const auto markers = detail::markersOf(box);
+    REQUIRE(markers.size() == 1);
+    CHECK((markers[0] - Vec3(3, 3, 3.5)).norm() < 1e-9);
 }
 
 namespace {

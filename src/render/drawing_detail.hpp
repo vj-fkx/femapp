@@ -8,6 +8,7 @@
 
 #include <array>
 #include <cstddef>
+#include <cstdint>
 #include <optional>
 #include <vector>
 
@@ -35,6 +36,39 @@ inline constexpr int kMaxCurveLevel = 20;
 
 // The box of a region, from the boxes of its edges; none for the others.
 [[nodiscard]] std::optional<geom::Box> regionBox(const geom::Entity& entity);
+
+// REQ-019b-18, 19: the box of the edges of a region or of a solid; none for
+// the others.
+[[nodiscard]] std::optional<geom::Box> edgesBox(const geom::Entity& entity);
+
+// REQ-019b-18 (design §5.7): the segments an entity is drawn and picked by:
+// a solid by its edges (geom::solidEdges), as curves, with chords within
+// `sag` (or the default one of each edge); the others by geom::segmentsOf.
+[[nodiscard]] std::vector<geom::Segment> drawnSegments(const geom::Entity& entity,
+                                                       std::optional<double> sag);
+
+// REQ-019b-18 (design §5.7): the shaded faces of the solids, relative to an
+// origin, ready for the GPU: a position, a normal and a color per vertex,
+// three indices per triangle.
+struct FaceVertex
+{
+    std::array<float, 3> position{};
+    std::array<float, 3> normal{};
+    std::uint32_t color = 0; // 0xAABBGGRR, the flags in the alpha
+};
+
+struct FaceBatch
+{
+    // NOLINTBEGIN(readability-redundant-member-init): see PolylineEntity::bulges.
+    std::vector<FaceVertex> vertices{};
+    std::vector<std::uint32_t> indices{};
+    // NOLINTEND(readability-redundant-member-init)
+
+    // Adds the triangles of `entity` (geom::solidMesh) in `color`; nothing
+    // for the other entities, nor in the Wireframe style.
+    void add(const geom::Entity& entity, const geom::Vec3& origin, std::uint32_t color,
+             geom::VisualStyle style);
+};
 
 // REQ-016-28, REQ-017-33: the points a selected entity is marked at, its
 // grips (geom::gripsOf): what is marked is what can be dragged.

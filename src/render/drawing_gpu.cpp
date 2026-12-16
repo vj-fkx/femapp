@@ -111,7 +111,7 @@ struct Geometry
             }
             triangleColors.insert(triangleColors.end(), 3, color | kOwnColorFlag);
         }
-        const auto segments = sag ? geom::segmentsOf(entity, *sag) : geom::segmentsOf(entity);
+        const auto segments = detail::drawnSegments(entity, sag);
         if (segments.empty()) {
             for (const auto& p : geom::verticesOf(entity)) {
                 points.push_back({.position = relative(p), .color = color});
@@ -176,6 +176,7 @@ struct DrawingGpu::Impl
     std::unique_ptr<QRhiGraphicsPipeline> trianglePipeline; // REQ-018-13
     std::unique_ptr<QRhiGraphicsPipeline> previewTrianglePipeline;
     std::unique_ptr<QRhiGraphicsPipeline> fillPipeline; // REQ-019-21
+    std::unique_ptr<QRhiGraphicsPipeline> facePipeline; // REQ-019b-18
 
     const geom::Drawing* drawing = nullptr;
     std::uint64_t revision = 0;
@@ -189,6 +190,12 @@ struct DrawingGpu::Impl
     Buffers preview;
     // REQ-019-21: the fill of the regions (in its triangles).
     Buffers fills;
+    // REQ-019b-18: the faces of the solids, indexed, in the style they
+    // were made for (the style is not in the revision of the drawing).
+    std::unique_ptr<QRhiBuffer> faceVertices;
+    std::unique_ptr<QRhiBuffer> faceIndices;
+    quint32 faceIndexCount = 0;
+    geom::VisualStyle style = geom::VisualStyle::ShadedWithEdges;
     // REQ-019-09: the UCS icon, made again when the view or the UCS moves.
     Buffers icon;
     std::array<double, 9> iconUcs{};
@@ -218,15 +225,14 @@ struct DrawingGpu::Impl
         return pipeline;
     }
 
-    [[nodiscard]] std::unique_ptr<QRhiBuffer> staticBuffer(quint32 size, const void* data,
-                                                           QRhiResourceUpdateBatch* updates,
-                                                           QString* error) const
+    [[nodiscard]] std::unique_ptr<QRhiBuffer>
+    staticBuffer(quint32 size, const void* data, QRhiResourceUpdateBatch* updates, QString* error,
+                 QRhiBuffer::UsageFlags usage = QRhiBuffer::VertexBuffer) const
     {
         if (size == 0) {
             return {};
         }
-        std::unique_ptr<QRhiBuffer> buffer(
-            rhi->newBuffer(QRhiBuffer::Static, QRhiBuffer::VertexBuffer, size));
+        std::unique_ptr<QRhiBuffer> buffer(rhi->newBuffer(QRhiBuffer::Static, usage, size));
         if (!buffer->create()) {
             *error = QStringLiteral("could not create a drawing buffer of %1 bytes").arg(size);
             return {};
@@ -250,6 +256,21 @@ struct DrawingGpu::Impl
         into.pointCount = static_cast<quint32>(geometry.points.size());
         into.triangleVertices = static_cast<quint32>(geometry.triangles.size());
         return error->isEmpty();
+    }
+
+    // REQ-019b-18 (design §5.7): the faces of the solids.
+    void drawFaces(QRhiCommandBuffer* commandBuffer, const QRhiViewport& viewport) const
+    {
+        if (!faceVertices || !faceIndices || faceIndexCount == 0) {
+            return;
+        }
+        commandBuffer->setGraphicsPipeline(facePipeline.get());
+        commandBuffer->setViewport(viewport);
+        commandBuffer->setShaderResources();
+        const QRhiCommandBuffer::VertexInput input(faceVertices.get(), 0);
+        commandBuffer->setVertexInput(0, 1, &input, faceIndices.get(), 0,
+                                      QRhiCommandBuffer::IndexUInt32);
+        commandBuffer->drawIndexed(faceIndexCount);
     }
 
     void drawBuffers(QRhiCommandBuffer* commandBuffer, const QRhiViewport& viewport,
@@ -311,8 +332,11 @@ bool DrawingGpu::create(QRhi* rhi, QRhiRenderPassDescriptor* renderPass, int sam
     const QShader pointFrag = loadShader(QStringLiteral("mesh_point.frag"), error);
     const QShader fillVert = loadShader(QStringLiteral("region_fill.vert"), error);
     const QShader fillFrag = loadShader(QStringLiteral("region_fill.frag"), error);
+    const QShader faceVert = loadShader(QStringLiteral("solid_face.vert"), error);
+    const QShader faceFrag = loadShader(QStringLiteral("solid_face.frag"), error);
     if (!lineVert.isValid() || !lineFrag.isValid() || !pointVert.isValid() ||
-        !pointFrag.isValid() || !fillVert.isValid() || !fillFrag.isValid()) {
+        !pointFrag.isValid() || !fillVert.isValid() || !fillFrag.isValid() || !faceVert.isValid() ||
+        !faceFrag.isValid()) {
         return false;
     }
 
@@ -372,10 +396,25 @@ bool DrawingGpu::create(QRhi* rhi, QRhiRenderPassDescriptor* renderPass, int sam
     d.fillPipeline->setTargetBlends({detail::alphaBlend()});
     d.fillPipeline->setDepthBias(1);
     d.fillPipeline->setSlopeScaledDepthBias(1.0F);
+    // REQ-019b-18 (design §5.7): the faces hide what is behind them, and
+    // are pushed a little back, so that the edges and the lines on them stay
+    // in front.
+    QRhiVertexInputLayout faces;
+    faces.setBindings({{sizeof(detail::FaceVertex)}});
+    faces.setAttributes({{0, 0, QRhiVertexInputAttribute::Float3,
+                          static_cast<quint32>(offsetof(detail::FaceVertex, position))},
+                         {0, 1, QRhiVertexInputAttribute::Float3,
+                          static_cast<quint32>(offsetof(detail::FaceVertex, normal))},
+                         {0, 2, QRhiVertexInputAttribute::UNormByte4,
+                          static_cast<quint32>(offsetof(detail::FaceVertex, color))}});
+    d.facePipeline.reset(d.makePipeline(faceVert, faceFrag, faces, QRhiGraphicsPipeline::Triangles,
+                                        renderPass, sampleCount, true));
+    d.facePipeline->setDepthBias(1);
+    d.facePipeline->setSlopeScaledDepthBias(1.0F);
     if (!d.linePipeline->create() || !d.pointPipeline->create() ||
         !d.previewLinePipeline->create() || !d.previewPointPipeline->create() ||
         !d.trianglePipeline->create() || !d.previewTrianglePipeline->create() ||
-        !d.fillPipeline->create()) {
+        !d.fillPipeline->create() || !d.facePipeline->create()) {
         *error = QStringLiteral("could not create the drawing pipelines");
         return false;
     }
@@ -402,11 +441,14 @@ bool DrawingGpu::prepare(QRhiResourceUpdateBatch* updates, const DrawingFrame& f
     }
 
     const geom::Drawing* drawing = frame.drawing;
+    const geom::VisualStyle style =
+        drawing != nullptr ? drawing->solidSettings().style : geom::VisualStyle::ShadedWithEdges;
     const bool changed = drawing != d.drawing ||
                          (drawing != nullptr && drawing->revision() != d.revision) ||
-                         frame.selectionVersion != d.selectionVersion;
+                         frame.selectionVersion != d.selectionVersion || style != d.style;
     if (changed) {
         Geometry geometry;
+        detail::FaceBatch faces;
         d.drawnCurves.clear();
         if (drawing != nullptr) {
             const auto box = drawing->bounds();
@@ -431,8 +473,10 @@ bool DrawingGpu::prepare(QRhiResourceUpdateBatch* updates, const DrawingFrame& f
                                              kEntityWhite, background)) |
                     (isSelected ? kSelectedFlag : 0U);
                 geometry.addFill(entity, d.origin, color);
-                // REQ-019-21: the edges of a region are curves, by level.
-                std::optional<geom::Box> curveBoxOf = detail::regionBox(entity);
+                faces.add(entity, d.origin, color, style);
+                // REQ-019-21, REQ-019b-18: the edges of a region or a solid
+                // are curves, by level.
+                std::optional<geom::Box> curveBoxOf = detail::edgesBox(entity);
                 if (!curveBoxOf && !detail::straightEntity(entity)) {
                     if (const auto curve = geom::curveOf(entity)) {
                         curveBoxOf = curve->box();
@@ -474,6 +518,15 @@ bool DrawingGpu::prepare(QRhiResourceUpdateBatch* updates, const DrawingFrame& f
             !d.upload(d.fills, fills, updates, error)) {
             return false;
         }
+        d.faceVertices =
+            d.staticBuffer(bytes(faces.vertices), faces.vertices.data(), updates, error);
+        d.faceIndices = d.staticBuffer(bytes(faces.indices), faces.indices.data(), updates, error,
+                                       QRhiBuffer::IndexBuffer);
+        if (!error->isEmpty()) {
+            return false;
+        }
+        d.faceIndexCount = static_cast<quint32>(faces.indices.size());
+        d.style = style;
         d.drawing = drawing;
         d.revision = drawing != nullptr ? drawing->revision() : 0;
         d.selectionVersion = frame.selectionVersion;
@@ -584,6 +637,8 @@ void DrawingGpu::draw(QRhiCommandBuffer* commandBuffer, const QRhiViewport& view
     if (d.rhi == nullptr) {
         return;
     }
+    // REQ-019b-18: the faces of the solids before the lines.
+    d.drawFaces(commandBuffer, viewport);
     d.drawBuffers(commandBuffer, viewport, d.entities, d.linePipeline.get(), d.pointPipeline.get(),
                   d.trianglePipeline.get());
     d.drawBuffers(commandBuffer, viewport, d.curves, d.linePipeline.get(), d.pointPipeline.get(),
