@@ -107,6 +107,7 @@ struct SolidSettings
     VisualStyle style = VisualStyle::ShadedWithEdges;
     double filletRadius = 1.0;
     double chamferFirst = 1.0, chamferSecond = 1.0;
+    int isolines = 4; // REQ-019b-30: per direction of each curved face, 0 to 2047
     friend bool operator==(const SolidSettings&, const SolidSettings&) = default;
 };
 // Drawing: solidSettings(), setSolidSettings(); restore(...) takes them.
@@ -192,6 +193,11 @@ slice(const SolidEntity& solid, const Vec3& planePoint, const Vec3& normal, Slic
 // REQ-019b-18 to 20 (cached in the shape): the visible edges (no seams nor
 // degenerate ones) as curves of the drawing; their index is the edge index.
 [[nodiscard]] std::span<const EdgeShape> solidEdges(const SolidEntity& solid);
+// REQ-019b-30 (cached in the shape for the last count): the isolines of the
+// curved faces, `count` per direction of each face, clipped by its
+// boundary, as curves of the drawing. Empty for count 0 or no curved face.
+inline constexpr int kMaxIsolines = 2047;
+[[nodiscard]] std::span<const EdgeShape> solidIsolines(const SolidEntity& solid, int count);
 // The nearest edge to the ray within `radius` (pick aperture, in drawing
 // units at the solid); nullopt: none.
 [[nodiscard]] std::optional<int> nearestEdge(const SolidEntity& solid, const Ray& ray,
@@ -392,6 +398,7 @@ private: ...
 | SLICE (SL) | `Select objects to slice`; `Specify start point of slicing plane or [Object/XY/YZ/ZX/3points]`; os pontos; `Specify a point on desired side or [keep Both sides]` |
 | FILLETEDGE | `Select an edge or [Chain/Radius]` (repete; Enter aplica); `Enter fillet radius <r>` |
 | CHAMFEREDGE | `Select an edge or [Chain/Distance]` (repete; Enter aplica); `Specify distance 1 <d1>`; `Specify distance 2 <d2>` |
+| ISOLINES | `Enter new value for ISOLINES <n>`; fora de 0 a 2047 ou não inteiro: `Requires an integer between 0 and 2047.` e o pedido de novo; Enter mantém o valor. Muda o `SolidSettings` fora do desfazer, como o Radius do FILLETEDGE |
 
 - As distâncias e as alturas aceitam números, pontos (a distância ao ponto
   anterior, projetada na normal do plano para as alturas) e a entrada
@@ -472,7 +479,24 @@ private: ...
 - **Arestas**: as `solidEdges` vão para as linhas como as curvas, à flecha
   da tela.
 - **Wireframe**: as faces não são desenhadas, e a escolha pelo interior
-  fica desligada (só as arestas).
+  fica desligada (só as arestas e as isolinhas).
+- **Isolinhas** (REQ-019b-30, revisão de 2026-12-16): o
+  `solidIsolines(solid, n)` percorre as faces cuja superfície não é um
+  `Geom_Plane`. Nos limites UV da face (`BRepTools::UVBounds`), cada
+  direção ganha n valores: numa direção periódica, u0 + (k + ½)·(u1 − u0)/n,
+  k = 0 a n − 1 (meio passo longe da costura, que é contorno da face e
+  confundiria o recorte; revisto na T35); senão, u0 + k·(u1 − u0)/(n + 1), k = 1 a n. Cada reta do UV é
+  recortada pelas pcurves do contorno da face com o `Geom2dHatch_Hatcher`
+  (TKGeomAlgo, já ligado), e cada trecho dentro vira o `UIso`/`VIso` da
+  superfície aparado nele, convertido em `EdgeShape` pelo mesmo caminho
+  das `solidEdges`; trechos de comprimento abaixo da tolerância (nos polos)
+  ficam de fora. O resultado fica no cache do `SolidShape` para o último n.
+  No `render`, o `detail::drawnSegments` recebe o `SolidSettings` e, nos
+  dois estilos, junta as isolinhas às arestas (no Shaded with Edges elas
+  ficam sobre as faces, como as arestas, pelo `depthBias`); a geometria de
+  tela é refeita quando o estilo ou o n mudam. O `DrawingPicker` usa os mesmos trechos no
+  clique, na janela e no cruzamento. Os snaps não as veem (só as
+  `solidEdges`).
 - **Escolha** (`DrawingPicker`, na CPU, ADR 0003): pelo clique, a aresta
   mais próxima dentro da abertura, como as curvas; senão, a face, pelo
   raio contra os triângulos dos sólidos cuja caixa o raio cruza (o mais
@@ -513,7 +537,9 @@ private: ...
   ruim dá o `ProjectError` do 014 com o ponto da árvore.
 - **No projeto**, cada sólido é um nó da árvore com as tabelas acima
   (`values` e `ints` como blocos de arrays no binário, arrays de números no
-  texto), ao lado da camada e da cor; o `SolidSettings` vai no desenho.
+  texto), ao lado da camada e da cor; o `SolidSettings` vai no desenho,
+  com o `isolines` (inteiro de 0 a 2047; fora disso, `Inconsistent`).
+  Como a versão 5 ainda não saiu, o campo entra nela, sem versão 6.
   A migração 4 → 5 põe o `SolidSettings` padrão e nenhum sólido; um
   arquivo da versão 6 é recusado.
 
@@ -523,7 +549,9 @@ private: ...
   separador, Extrude, Revolve); Modify ▸ Solid Editing (Slice, Fillet
   Edges, Chamfer Edges); o Modify ▸ Region Booleans vira Modify ▸ Booleans;
   View ▸ Visual Style (Shaded with Edges, Wireframe, exclusivos), que muda
-  o `SolidSettings` sem passo do desfazer e marca o projeto como mudado.
+  o `SolidSettings` sem passo do desfazer e marca o projeto como mudado;
+  depois de um separador, Isolines..., que dispara o comando ISOLINES (o
+  valor pela linha de comando).
 - O painel de propriedades mostra, para um sólido, a camada e a cor
   (editáveis) e o volume, a área, o número de faces e o centroide (só
   leitura), do `solidSummary`.
@@ -582,6 +610,8 @@ ponte, que vira `Failed`.
 | `test_region_commands` (alterado): booleana mista recusada | unitário | REQ-019b-12 | — |
 | `test_point_resolver` (alterado): snaps nas arestas de um cilindro | unitário | REQ-019b-20 | 1e-9 |
 | `test_drawing_detail`, `test_drawing_picker` (alterados): faces e arestas nos dois estilos; clique na face e na aresta, janela, cruzamento | unitário | REQ-019b-18, 19 | — |
+| `test_solid` (isolinhas): esfera, toro, cilindro e cilindro com furo para n = 0, 1, 4; quantas, cada ponto sobre a superfície e dentro da face; o bloco sem isolinhas | unitário | REQ-019b-30 | 1e-7 |
+| `test_solid_commands` (ISOLINES), `test_drawing_detail`, `test_drawing_picker`, `test_project_v5` (alterados): o pedido e as recusas, fora do desfazer; as isolinhas nos dois estilos; a esfera escolhida no Wireframe; o campo salvo e o valor ruim recusado | unitário | REQ-019b-25, 29, 30 | — |
 | `test_project_v5`: sólidos de cada tipo nos dois formatos, idênticos, volumes de volta; versão 4 convertida; versão 6 recusada | unitário | REQ-019b-25, 26 | bytes iguais |
 | `test_solids` (app_widgets): menus, estilo visual, painel, MESH e atribuição com sólidos, desfazer | unitário | REQ-019b-23, 24, 28, 29 | — |
 | `bench_solids`: SUBTRACT de 100 cilindros, FILLETEDGE das 12 arestas, abrir 1 mil sólidos, triangular 1 mil | benchmark | NFR-019b-03, 04 | 2 s, 0,5 s, 2 s, 1 s |

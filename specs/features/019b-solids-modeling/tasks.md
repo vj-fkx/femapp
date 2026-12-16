@@ -476,7 +476,46 @@ Regras:
   usam as arestas e os vértices dos triângulos, porque uma esfera não tem
   arestas no `solidEdges` (a costura e os polos ficam de fora): só pelas
   arestas, ela ficaria de fora da janela. No Wireframe a esfera e o toro
-  não têm o que desenhar nem escolher (ver a questão levada ao usuário).
+  não têm o que desenhar nem escolher; resolvido pelo REQ-019b-30 (T35 a
+  T37).
+
+## Fase 4b — Isolinhas (revisão de 2026-12-16)
+
+- [x] **T35** `solidIsolines` e o `SolidSettings::isolines` (design §4.2,
+  §5.7): as faces curvas, os n valores por direção (periódica ou não), o
+  recorte pelo `Geom2dHatch_Hatcher`, a conversão em `EdgeShape`, o cache
+  pelo último n.
+
+  Testes: esfera, toro, cilindro e cilindro com furo para n = 0, 1 e 4
+  (quantas isolinhas; os pontos sobre a superfície e dentro da face); o
+  bloco sem isolinhas; o n acima de 2047 limitado.
+  Arquivos: `solid.hpp`, `solid.cpp` (ou `solid_isolines.cpp`),
+  `drawing.hpp`, `tests/unit/geom/test_solid.cpp`.
+  Cobre: 30.
+  Feito em 2026-12-16, em `detail/occt_isolines.cpp`. Numa direção
+  periódica as isolinhas começam meio passo depois da costura, que é
+  contorno da face e confundiria o recorte (o design dizia k = 0 na
+  costura). Uma face que o recorte recusa fica só com as arestas.
+
+- [ ] **T36** O comando ISOLINES e o campo no formato (design §5.4,
+  §5.8): o pedido com o valor atual, as recusas, o Enter, fora do
+  desfazer; o `isolines` no `drawing.solids` da versão 5 e na migração.
+
+  Testes: o comando pela sessão (valor, recusas, sem passo do desfazer);
+  ida e volta nos dois formatos; o valor fora de 0 a 2047 recusado.
+  Arquivos: `solid_commands.cpp`, `commands.cpp/.hpp`, `project_model.cpp`,
+  `project_migration.cpp`, `test_solid_commands.cpp`, `test_project_v5.cpp`.
+  Cobre: 25, 28, 29, 30.
+
+- [ ] **T37** As isolinhas na tela e na escolha (design §5.7): o
+  `drawnSegments` com o `SolidSettings`, as isolinhas nos dois estilos,
+  a geometria refeita quando o n muda; o `DrawingPicker` pelas isolinhas.
+
+  Testes: a esfera nos dois estilos com e sem isolinhas; a esfera
+  escolhida pelo clique, pela janela e pelo cruzamento no Wireframe.
+  Arquivos: `drawing_detail.cpp/.hpp`, `drawing_gpu.cpp`,
+  `drawing_picker.cpp`, `test_drawing_detail.cpp`, `test_drawing_picker.cpp`.
+  Cobre: 18, 19, 30.
 
 ## Fase 5 — `app`
 
@@ -509,14 +548,14 @@ Regras:
 
 - [ ] **T31** Os menus (design §5.9): Draw ▸ Solids, Modify ▸ Solid
   Editing, Modify ▸ Booleans (o da 019 renomeado), View ▸ Visual Style
-  (exclusivo, sem passo do desfazer, o projeto marcado como mudado); os
-  menus no `femapp_pt_BR.ts`.
+  (exclusivo, sem passo do desfazer, o projeto marcado como mudado) e
+  Isolines... (dispara o ISOLINES); os menus no `femapp_pt_BR.ts`.
 
   Testes: cada item dispara o comando; o estilo visual muda o
   `SolidSettings` e não o desfazer.
   Arquivos: `main_window.cpp/.hpp`, `i18n/femapp_pt_BR.ts`,
   `test_solids.cpp`.
-  Cobre: 18, 28, 29.
+  Cobre: 18, 28, 29, 30.
 
 ## Fase 6 — Medidas, roteiro e documentação
 
@@ -575,11 +614,12 @@ Regras:
 | REQ-019b-22 | T24 | `test_solid_commands.cpp` |
 | REQ-019b-23 | T02, T30 | `test_solid.cpp`, `test_solids.cpp` (app) |
 | REQ-019b-24 | T24, T29 | `test_solid_commands.cpp`, `test_solids.cpp` (app) |
-| REQ-019b-25 | T07, T08, T25 | `test_solid_record.cpp`, `test_project_v5.cpp` |
+| REQ-019b-25 | T07, T08, T25, T36 | `test_solid_record.cpp`, `test_project_v5.cpp` |
 | REQ-019b-26 | T25 | `test_project_v5.cpp` |
 | REQ-019b-27 | T01, T91 | `check_no_qt_includes`, `check_no_occt_in_public_headers` |
-| REQ-019b-28 | T15 a T21, T28, T31 | `test_solid_commands.cpp`, `test_solids.cpp` (app) |
-| REQ-019b-29 | T15 a T20, T22, T31 | `test_solid_commands.cpp`, `test_solids.cpp` (app) |
+| REQ-019b-28 | T15 a T21, T28, T31, T36 | `test_solid_commands.cpp`, `test_solids.cpp` (app) |
+| REQ-019b-29 | T15 a T20, T22, T31, T36 | `test_solid_commands.cpp`, `test_solids.cpp` (app) |
+| REQ-019b-30 | T35 a T37, T31 | `test_solid.cpp`, `test_solid_commands.cpp`, `test_drawing_detail.cpp`, `test_drawing_picker.cpp`, `test_project_v5.cpp` |
 | NFR-019b-01 | T02, T03, T06 | `test_solid.cpp` |
 | NFR-019b-02 | T11 | `test_solid_boolean.cpp` |
 | NFR-019b-03 | T32 | `bench_solids.cpp` |

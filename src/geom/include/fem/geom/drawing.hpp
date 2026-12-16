@@ -485,6 +485,7 @@ struct SolidSettings
     double filletRadius = 1.0;
     double chamferFirst = 1.0;
     double chamferSecond = 1.0;
+    int isolines = 4; // REQ-019b-30: per direction of each curved face, 0 to 2047
 
     friend bool operator==(const SolidSettings&, const SolidSettings&) = default;
 };

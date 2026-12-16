@@ -8,11 +8,13 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <Eigen/Geometry>
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <limits>
 #include <numbers>
 #include <optional>
+#include <span>
 #include <stdexcept>
 #include <utility>
 #include <variant>
@@ -840,4 +842,87 @@ TEST_CASE("a revolution with the axis out of the plane or across the profile is 
           SolidProblem::AxisCrossesProfile);
     // The axis on an edge is accepted (the cylinder above).
     CHECK(fem::geom::revolve(region, at(plane, 1.0, 0.0), plane.axes.y, kPi, 1e-9).has_value());
+}
+
+namespace {
+
+// The ends of the chords of the isolines of `solid`, at `count`.
+std::vector<Vec3> isolinePoints(const SolidEntity& solid, int count)
+{
+    std::vector<Vec3> points;
+    for (const fem::geom::EdgeShape& edge : fem::geom::solidIsolines(solid, count)) {
+        const Entity curve{
+            .shape = std::visit([](const auto& s) { return fem::geom::EntityShape(s); }, edge)};
+        for (const fem::geom::Segment& segment : fem::geom::segmentsOf(curve)) {
+            points.push_back(segment.a);
+            points.push_back(segment.b);
+        }
+    }
+    return points;
+}
+
+} // namespace
+
+TEST_CASE("the curved faces have isolines, n per direction", "[solid][isolines]")
+{
+    // REQ-019b-30 (T35).
+    const WorkPlane frame = turnedPlane(Vec3(3.0, -4.0, 5.0));
+    const Vec3 centre = frame.origin;
+    const SolidEntity sphere = checked(fem::geom::makeSphere(frame, centre, 2.0, 1e-9));
+    CHECK(fem::geom::solidIsolines(sphere, 0).empty());
+    CHECK(fem::geom::solidIsolines(sphere, -3).empty());
+    CHECK(fem::geom::solidIsolines(sphere, 1).size() == 2);
+    // Four meridians from pole to pole and four parallels.
+    CHECK(fem::geom::solidIsolines(sphere, 4).size() == 8);
+    for (const Vec3& p : isolinePoints(sphere, 4)) {
+        CHECK(std::abs((p - centre).norm() - 2.0) <= 1e-7);
+    }
+
+    const SolidEntity torus = checked(fem::geom::makeTorus(frame, centre, 2.0, 0.5, 1e-9));
+    CHECK(fem::geom::solidIsolines(torus, 4).size() == 8);
+    for (const Vec3& p : isolinePoints(torus, 4)) {
+        const Vec3 local = p - centre;
+        const double up = frame.axes.z.dot(local);
+        const double out = (local - up * frame.axes.z).norm();
+        CHECK(std::abs(std::hypot(out - 2.0, up) - 0.5) <= 1e-7);
+    }
+
+    const Vec3 top = centre + 3.0 * frame.axes.z;
+    const SolidEntity cylinder =
+        checked(fem::geom::makeCylinder(centre, top, 1.0, frame.axes.x, 1e-9));
+    const auto isolines = fem::geom::solidIsolines(cylinder, 4);
+    CHECK(isolines.size() == 8);
+    CHECK(std::ranges::count_if(isolines, [](const fem::geom::EdgeShape& e) {
+              return std::holds_alternative<fem::geom::LineEntity>(e);
+          }) == 4);
+    CHECK(fem::geom::solidIsolines(cylinder, 5000).size() ==
+          fem::geom::solidIsolines(cylinder, fem::geom::kMaxIsolines).size());
+
+    const SolidEntity box = checked(fem::geom::makeBox(frame, centre, Vec3(1.0, 2.0, 3.0), 1e-9));
+    CHECK(fem::geom::solidIsolines(box, 4).empty());
+}
+
+TEST_CASE("the isolines stop at the boundary of a face", "[solid][isolines]")
+{
+    // REQ-019b-30 (T35): a cylinder with a hole across it; with one isoline
+    // per direction, the line along the side and the circle half way up
+    // both cross the hole and come in two pieces each.
+    const SolidEntity cylinder = checked(
+        fem::geom::makeCylinder(Vec3::Zero(), Vec3(0.0, 0.0, 20.0), 5.0, Vec3::UnitX(), 1e-9));
+    const SolidEntity bar = checked(fem::geom::makeCylinder(
+        Vec3(-10.0, 0.0, 10.0), Vec3(10.0, 0.0, 10.0), 2.0, Vec3::UnitY(), 1e-9));
+    const auto cut = fem::geom::solidBoolean(fem::geom::RegionBoolean::Subtract,
+                                             std::span(&cylinder, 1), std::span(&bar, 1), 1e-9);
+    REQUIRE(cut.has_value());
+    REQUIRE(checked(cut).size() == 1);
+    const SolidEntity& holed = checked(cut).front();
+    CHECK(fem::geom::solidIsolines(cylinder, 1).size() == 2);
+    // The outer face: 2 + 2 pieces; the face of the hole: a line and a circle.
+    CHECK(fem::geom::solidIsolines(holed, 1).size() == 6);
+    for (const Vec3& p : isolinePoints(holed, 1)) {
+        const bool outer = std::abs(std::hypot(p.x(), p.y()) - 5.0) <= 1e-7;
+        if (outer) {
+            CHECK(std::hypot(p.y(), p.z() - 10.0) >= 2.0 - 1e-7);
+        }
+    }
 }

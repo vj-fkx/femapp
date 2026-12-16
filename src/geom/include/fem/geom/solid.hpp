@@ -125,6 +125,12 @@ chamferEdges(const SolidEntity& solid, std::span<const int> edges, double first,
 // degenerate ones) as curves of the drawing, cached; an edge is known by
 // its index here.
 [[nodiscard]] std::span<const EdgeShape> solidEdges(const SolidEntity& solid);
+// REQ-019b-30 (design §5.7): the isolines of the curved faces, `count` per
+// direction of each face (clamped to 0 to kMaxIsolines), clipped by the
+// boundary of the face, as curves of the drawing; cached for the last count.
+// Empty for a count of 0 or a solid with flat faces only.
+inline constexpr int kMaxIsolines = 2047;
+[[nodiscard]] std::span<const EdgeShape> solidIsolines(const SolidEntity& solid, int count);
 // REQ-019b-14, 15: the edge nearest the line of `ray`, if within `radius`
 // of it (the pick aperture, in drawing units).
 [[nodiscard]] std::optional<int> nearestEdge(const SolidEntity& solid, const Ray& ray,

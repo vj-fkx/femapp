@@ -31,6 +31,7 @@ femapp_add_module(geom
         array_join.cpp
         detail/occt_region.cpp
         detail/occt_solid.cpp
+        detail/occt_isolines.cpp
         associate.cpp
         box_tree.cpp
         command_input.cpp

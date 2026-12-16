@@ -55,6 +55,8 @@ public:
     [[nodiscard]] std::span<const EdgeShape> edges() const;
     [[nodiscard]] std::span<const TopoDS_Edge> occtEdges() const;
     [[nodiscard]] const SolidMesh& mesh() const;
+    // REQ-019b-30: the isolines for `count` (1 to kMaxIsolines).
+    [[nodiscard]] std::span<const EdgeShape> isolines(int count) const;
     [[nodiscard]] const Described& described() const;
 
 private:
@@ -67,6 +69,8 @@ private:
     mutable std::vector<EdgeShape> m_edges;
     mutable std::vector<TopoDS_Edge> m_occtEdges;
     mutable std::optional<SolidMesh> m_mesh;
+    mutable int m_isolineCount = 0;
+    mutable std::vector<EdgeShape> m_isolines;
     mutable std::optional<Described> m_described;
 };
 

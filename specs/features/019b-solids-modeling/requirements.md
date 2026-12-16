@@ -95,6 +95,7 @@ por padrão, com a mesma opção de mantê-los do REGION (REQ-019-15).
 | ID | Requisito | História |
 |----|-----------|----------|
 | REQ-019b-18 | O viewport DEVE desenhar os sólidos com as faces sombreadas na cor deles, escondendo o que fica atrás, e as arestas como linhas, sem esconder as linhas e as arestas que estão sobre as faces. O sistema DEVE oferecer os estilos Wireframe (só as arestas) e Shaded with Edges (padrão), por View ▸ Visual Style, guardados no projeto. | US-5 |
+| REQ-019b-30 | Nos dois estilos visuais, O sistema DEVE desenhar em cada face curva de um sólido as isolinhas: N linhas de parâmetro constante em cada uma das duas direções da face, recortadas pelo contorno dela, com N (de 0 a 2047, padrão 4) dado pelo comando ISOLINES (na linha de comando e em View ▸ Visual Style ▸ Isolines...) e guardado no projeto; 0 não desenha isolinhas. SE o valor dado não for um inteiro de 0 a 2047, ENTÃO O sistema DEVE repetir o pedido com uma mensagem. As isolinhas DEVEM ser escolhidas pelo clique, pela janela e pelo cruzamento como as arestas, e não têm snaps. | US-5 |
 | REQ-019b-19 | Os sólidos DEVEM ser escolhidos pelo clique nas arestas ou nas faces (a face mais próxima sob o cursor), pela janela (inteiros dentro) e pelo cruzamento (qualquer aresta ou parte de face dentro), e realçados como as outras entidades. | US-5 |
 | REQ-019b-20 | Os snaps de extremidade (os vértices), meio, centro, interseção, perpendicular, tangente e mais próximo (005, 016) DEVEM valer nas arestas dos sólidos, como nas curvas. | US-5 |
 | REQ-019b-21 | MOVE, COPY, ROTATE, MIRROR, SCALE, ARRAY e ERASE DEVEM aceitar sólidos; os sólidos DEVEM ter um grip no centroide, que só move. As cotas feitas por snap em arestas de sólidos ficam sem associação. | US-5 |
@@ -106,11 +107,11 @@ por padrão, com a mesma opção de mantê-los do REGION (REQ-019-15).
 
 | ID | Requisito | História |
 |----|-----------|----------|
-| REQ-019b-25 | O projeto (014) DEVE passar à versão 5 do formato, nos dois formatos (binário e texto), com os sólidos (a topologia e a geometria exata das faces e das arestas, a camada e a cor), o estilo visual e as medidas guardadas do FILLETEDGE e do CHAMFEREDGE. A descrição dos sólidos NÃO DEVE depender do formato de arquivo de uma versão do núcleo geométrico. Salvar, abrir e salvar de novo DEVE dar o mesmo arquivo. | US-5 |
+| REQ-019b-25 | O projeto (014) DEVE passar à versão 5 do formato, nos dois formatos (binário e texto), com os sólidos (a topologia e a geometria exata das faces e das arestas, a camada e a cor), o estilo visual, o número de isolinhas e as medidas guardadas do FILLETEDGE e do CHAMFEREDGE. A descrição dos sólidos NÃO DEVE depender do formato de arquivo de uma versão do núcleo geométrico. Salvar, abrir e salvar de novo DEVE dar o mesmo arquivo. | US-5 |
 | REQ-019b-26 | QUANDO o usuário abrir um projeto da versão 4, O sistema DEVE convertê-lo em memória para a versão 5, sem sólidos e com o estilo padrão. SE o arquivo for de uma versão mais nova, ENTÃO O sistema DEVE recusá-lo como hoje (014). | US-5 |
 | REQ-019b-27 | Os sólidos, os comandos e as propriedades de massa DEVEM ficar no módulo `geom`, sem Qt nem GPU, com testes automáticos; o OpenCASCADE só dentro de `geom` e fora dos headers públicos (ADR 0001). O desenho dos sólidos fica no `render`, e os menus e os painéis no `app`. | US-1 a US-5 |
-| REQ-019b-28 | Os comandos novos DEVEM estar nos menus (Draw ▸ Solids com Box, Cylinder, Cone, Sphere, Wedge, Torus, Extrude e Revolve; Modify ▸ Solid Editing com Slice, Fillet Edges e Chamfer Edges; o Modify ▸ Region Booleans da 019 passa a Modify ▸ Booleans, com Union, Subtract e Intersect para regiões e sólidos; View ▸ Visual Style) e na linha de comando, com os textos por `tr()`. Os nomes e atalhos dos comandos ficam em inglês; a tradução pt_BR vai para a passada de traduções. | US-1 a US-3 |
-| REQ-019b-29 | A criação, as booleanas, o SLICE, o FILLETEDGE, o CHAMFEREDGE e as transformações dos sólidos DEVEM ser passos do desfazer; a troca do estilo visual não. | US-3, US-5 |
+| REQ-019b-28 | Os comandos novos DEVEM estar nos menus (Draw ▸ Solids com Box, Cylinder, Cone, Sphere, Wedge, Torus, Extrude e Revolve; Modify ▸ Solid Editing com Slice, Fillet Edges e Chamfer Edges; o Modify ▸ Region Booleans da 019 passa a Modify ▸ Booleans, com Union, Subtract e Intersect para regiões e sólidos; View ▸ Visual Style, com Isolines... para o ISOLINES) e na linha de comando, com os textos por `tr()`. Os nomes e atalhos dos comandos ficam em inglês; a tradução pt_BR vai para a passada de traduções. | US-1 a US-3 |
+| REQ-019b-29 | A criação, as booleanas, o SLICE, o FILLETEDGE, o CHAMFEREDGE e as transformações dos sólidos DEVEM ser passos do desfazer; a troca do estilo visual e do número de isolinhas não. | US-3, US-5 |
 
 ## 4. Requisitos não funcionais
 
@@ -141,8 +142,10 @@ por padrão, com a mesma opção de mantê-los do REGION (REQ-019-15).
 - [ ] **AC-4** (REQ-019b-17, 23) Testes de `geom` e do `app`: o MASSPROP
   de sólidos contra as fórmulas fechadas, de um e de um conjunto; a recusa
   da mistura; o painel de propriedades.
-- [ ] **AC-5** (REQ-019b-18 a 22) Testes de `geom` e `render`: as faces
-  sombreadas e as arestas, nos dois estilos; a escolha pelo clique na face
+- [ ] **AC-5** (REQ-019b-18 a 22, 30) Testes de `geom` e `render`: as faces
+  sombreadas e as arestas, nos dois estilos; as isolinhas de uma esfera,
+  de um toro e de um cilindro com furo (quantas, recortadas pelo contorno),
+  desenhadas e escolhidas nos dois estilos, e o ISOLINES com as recusas; a escolha pelo clique na face
   e na aresta, pela janela e pelo cruzamento; os snaps nas arestas; as
   transformações e o grip; os comandos que deixam os sólidos de fora.
 - [ ] **AC-6** (REQ-019b-24, 28, 29) Testes do `app`: os menus e os
@@ -152,11 +155,11 @@ por padrão, com a mesma opção de mantê-los do REGION (REQ-019-15).
   cada tipo de face salvo e aberto nos dois formatos, idêntico, com os
   volumes de volta; um arquivo da versão 4 aberto e convertido; um da
   versão 6 recusado.
-- [ ] **AC-8** (REQ-019b-01 a 29, NFR-019b-04) Roteiro manual: modelar a
+- [ ] **AC-8** (REQ-019b-01 a 30, NFR-019b-04) Roteiro manual: modelar a
   base de um pilar (um bloco com quatro furos por SUBTRACT de cilindros,
   arestas arredondadas), uma peça por REVOLVE de uma região e um perfil
   extrudado num UCS inclinado; cortar com SLICE; medir com o MASSPROP;
-  trocar o estilo visual; salvar e reabrir; os 30 FPS com 1 mil sólidos.
+  trocar o estilo visual e o número de isolinhas; salvar e reabrir; os 30 FPS com 1 mil sólidos.
 - [ ] **AC-9** (REQ-019b-27, NFR-019b-03 a 05) Benchmarks dentro dos
   limites, com os números em `tasks.md`; `geom` sem Qt nem OpenCASCADE nos
   headers; cobertura e CI verdes.
@@ -175,6 +178,7 @@ por padrão, com a mesma opção de mantê-los do REGION (REQ-019-15).
   FILLETEDGE e do CHAMFEREDGE.
 - UCS por face de sólido (Face), estilos visuais além dos dois (Hidden,
   Realistic, X-ray) e linhas ocultas no Wireframe.
+- Snaps nas isolinhas.
 - Malha dos sólidos e atribuições neles (025, 027, 037).
 - Importar e exportar sólidos em STEP, IGES e DXF (020).
 - A tradução pt_BR dos textos novos, além dos menus (passada de traduções).
@@ -188,6 +192,17 @@ por mouse e linha de comando), REQ-G-07b (entrada numérica exata), REQ-G-23
 booleanas").
 
 ## 8. Questões em aberto
+
+Proposta aprovada pelo mantenedor em 2026-12-16:
+
+- [x] **Isolinhas** (REQ-019b-30). A implementação da fase 4
+  mostrou que, no Wireframe, a esfera e o toro somem: as faces deles só
+  têm costuras e polos, que não são arestas visíveis. O mantenedor pediu
+  isolinhas com a densidade escolhida pelo usuário, como o ISOLINES do
+  AutoCAD (N por direção de cada face curva, padrão 4, de 0 a 2047, na
+  linha de comando e no menu View ▸ Visual Style ▸ Isolines..., guardado
+  no projeto e fora do desfazer), nos dois estilos visuais. As faces
+  planas não ganham isolinhas.
 
 Propostas aprovadas pelo mantenedor em 2026-12-13:
 
