@@ -529,7 +529,7 @@ Regras:
 
 ## Fase 5 — `app`
 
-- [ ] **T28** O `DraftingController` (design §5.9): os textos novos dos
+- [x] **T28** O `DraftingController` (design §5.9): os textos novos dos
   pedidos, opções e mensagens por `tr()`; o `pickedEdges()` como realce
   durante o FILLETEDGE e o CHAMFEREDGE; o `SolidSettings` para o
   `DrawingGpu`.
@@ -539,8 +539,17 @@ Regras:
   Arquivos: `drafting_controller.cpp/.hpp`,
   `tests/unit/app_widgets/test_solids.cpp`.
   Cobre: 14, 15, 28.
+  Feito em 2026-12-16. As arestas escolhidas entram como fantasmas na
+  prévia, na cor dela; o `Viewport` ganhou o `drawingPreview()` para o
+  teste. O `SolidSettings` já chegava ao `DrawingGpu` pelo desenho (T26,
+  T37); o controlador agora avisa (`solidSettingsChanged`) quando ele muda
+  fora do desfazer, e o desenho é refeito quando o estilo ou as isolinhas
+  mudam. O `restore` do controlador usava o `Drawing::restore` sem o UCS,
+  a opção do REGION e o `SolidSettings`: abrir um projeto perdia os três
+  (o UCS desde a 019). Passou a usar o `restore` completo; o teste "a
+  restored drawing keeps its solid settings and UCS" cobre.
 
-- [ ] **T29** [P] O modelo e a malha: atribuições e MESH ignoram os
+- [x] **T29** [P] O modelo e a malha: atribuições e MESH ignoram os
   sólidos com aviso; o `keepEntity` vale para os perfis; a malha
   desatualizada por um sólido novo.
 
@@ -548,15 +557,23 @@ Regras:
   atribuição mantido pelo EXTRUDE; a malha desatualizada.
   Arquivos: `model_controller.cpp`, `test_solids.cpp`.
   Cobre: 10, 24.
+  Feito em 2026-12-16. O aviso novo `solidsIgnored` (`line_mesh_text`)
+  vai para o histórico no MESH e para a barra de status numa atribuição,
+  junto com o das regiões (`drafting_controller.cpp`, `main_window.cpp`).
+  O EXTRUDE já mantinha os perfis pelo `keepEntity` (T24); o teste do app
+  confirma, com a mensagem `RegionSourcesKept`.
 
-- [ ] **T30** [P] As propriedades dos sólidos: camada e cor editáveis;
+- [x] **T30** [P] As propriedades dos sólidos: camada e cor editáveis;
   volume, área, faces e centroide só para leitura, do `solidSummary`.
 
   Testes: o painel com um sólido e com um sólido e uma linha.
   Arquivos: `fields.cpp/.hpp`, `property_panel.cpp`, `test_solids.cpp`.
   Cobre: 23.
+  Feito em 2026-12-16. Os campos Volume, Surface area, Faces e Centroid
+  (no UCS atual) saem do `solidSummary`, como dados só de leitura; nem o
+  `fields.hpp` nem o `property_panel.cpp` precisaram mudar.
 
-- [ ] **T31** Os menus (design §5.9): Draw ▸ Solids, Modify ▸ Solid
+- [x] **T31** Os menus (design §5.9): Draw ▸ Solids, Modify ▸ Solid
   Editing, Modify ▸ Booleans (o da 019 renomeado), View ▸ Visual Style
   (exclusivo, sem passo do desfazer, o projeto marcado como mudado) e
   Isolines... (dispara o ISOLINES); os menus no `femapp_pt_BR.ts`.
@@ -566,6 +583,12 @@ Regras:
   Arquivos: `main_window.cpp/.hpp`, `i18n/femapp_pt_BR.ts`,
   `test_solids.cpp`.
   Cobre: 18, 28, 29, 30.
+  Feito em 2026-12-16. Draw ▸ Solids, Modify ▸ Solid Editing e Modify ▸
+  Booleans; View ▸ Visual Style marcado pelo desenho (também depois de
+  abrir um projeto), pelo `DraftingController::setVisualStyle`. Qualquer
+  mudança do `SolidSettings` (o estilo, o ISOLINES, o Radius e o Distance
+  do FILLETEDGE e do CHAMFEREDGE) marca o projeto como mudado. Os testes
+  da 017 e da 019 que citavam "Region &Booleans" passaram a "&Booleans".
 
 ## Fase 6 — Medidas, roteiro e documentação
 

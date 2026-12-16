@@ -135,6 +135,7 @@ public:
     void drawingChanged();
     // REQ-005-18: elastic line and ghosts of the running command.
     void setDrawingPreview(geom::Preview preview);
+    [[nodiscard]] const geom::Preview& drawingPreview() const;
     void setSnapMarker(const std::optional<SnapMarker>& marker);
     void setPolarMarker(const std::optional<PolarMarker>& marker);
     void setDynamicInput(const std::optional<DynamicInputMarker>& marker);

@@ -19,6 +19,7 @@
 #include <optional>
 #include <string>
 #include <utility>
+#include <variant>
 #include <vector>
 
 namespace fem::app {
@@ -467,10 +468,17 @@ void DraftingController::restore(const geom::Drawing& drawing, bool meshCurrent)
         static_cast<void>(m_session.takeFinishedEdits());
     }
     m_undo->clear();
+    // REQ-019-29, REQ-019b-25: the UCS, the option of REGION and the
+    // settings of the solids come with the project.
     m_drawing->restore({drawing.entities().begin(), drawing.entities().end()},
                        {drawing.layers().begin(), drawing.layers().end()}, drawing.currentLayer(),
                        {drawing.dimStyles().begin(), drawing.dimStyles().end()},
-                       drawing.currentDimStyle(), drawing.lastId());
+                       drawing.currentDimStyle(), drawing.lastId(),
+                       {.current = drawing.currentUcs(),
+                        .named = {drawing.namedUcs().begin(), drawing.namedUcs().end()},
+                        .lastId = drawing.lastUcsId()},
+                       drawing.keepRegionSources(), drawing.solidSettings());
+    m_shownSolids = m_drawing->solidSettings();
     m_meshedRevision = meshCurrent ? std::optional(m_drawing->geometryRevision()) : std::nullopt;
     m_outdatedWarned = false;
     m_cursor.reset();
@@ -521,6 +529,11 @@ void DraftingController::enterMeshSize(const QString& text)
         const auto regions = std::ranges::count_if(m_drawing->entities(), geom::isRegion);
         if (regions > 0) {
             m_commandLine->appendHistory(regionsIgnored(static_cast<int>(regions)));
+        }
+        // REQ-019b-24: nor the solids.
+        const auto solids = std::ranges::count_if(m_drawing->entities(), geom::isSolid);
+        if (solids > 0) {
+            m_commandLine->appendHistory(solidsIgnored(static_cast<int>(solids)));
         }
     } else {
         m_commandLine->appendHistory(meshAlreadyRunning());
@@ -775,6 +788,7 @@ void DraftingController::sync()
         updatePreview();
     }
     warnIfMeshOutdated();
+    tellSolidSettings();
     if (m_drawing->currentUcs() != m_shownUcs) {
         m_shownUcs = m_drawing->currentUcs();
         if (m_viewport) {
@@ -786,6 +800,32 @@ void DraftingController::sync()
     // Every step of the session starts the boxes over.
     m_dynamic.reset(m_session.inputKind());
     updateDynamic();
+}
+
+void DraftingController::setVisualStyle(geom::VisualStyle style)
+{
+    geom::SolidSettings settings = m_drawing->solidSettings();
+    settings.style = style;
+    m_drawing->setSolidSettings(settings);
+    tellSolidSettings();
+}
+
+void DraftingController::tellSolidSettings()
+{
+    // REQ-019b-18, 29, 30: the visual style, the isolines or a measure of
+    // FILLETEDGE or CHAMFEREDGE changed, out of the undo: the project
+    // changed, and the solids are drawn again when they look different.
+    const geom::SolidSettings& settings = m_drawing->solidSettings();
+    if (settings == m_shownSolids) {
+        return;
+    }
+    const bool drawn =
+        settings.style != m_shownSolids.style || settings.isolines != m_shownSolids.isolines;
+    m_shownSolids = settings;
+    if (drawn && m_viewport) {
+        m_viewport->drawingChanged();
+    }
+    emit solidSettingsChanged();
 }
 
 void DraftingController::report(const setup::FollowReport& report)
@@ -817,7 +857,18 @@ void DraftingController::updatePreview()
     const std::optional<geom::Vec3> cursor = m_cursor && m_session.wantsPoint()
                                                  ? std::optional<geom::Vec3>(m_cursor->point)
                                                  : std::nullopt;
-    m_viewport->setDrawingPreview(m_session.preview(cursor));
+    geom::Preview preview = m_session.preview(cursor);
+    // REQ-019b-14, 15: the edges picked by FILLETEDGE and CHAMFEREDGE are
+    // drawn as ghosts, in the color of the preview.
+    for (const geom::EdgeShape& edge : m_session.pickedEdges()) {
+        preview.ghosts.push_back(
+            {.id = geom::EntityId{},
+             .shape =
+                 std::visit([](const auto& shape) -> geom::EntityShape { return shape; }, edge),
+             .layer = geom::LayerId{},
+             .color = std::nullopt});
+    }
+    m_viewport->setDrawingPreview(std::move(preview));
 }
 
 QString DraftingController::promptText() const

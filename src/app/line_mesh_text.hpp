@@ -36,6 +36,8 @@ struct MeshSize
 [[nodiscard]] QString meshOutOfDate();
 // REQ-019-28: `count` regions left out of a MESH or an assignment.
 [[nodiscard]] QString regionsIgnored(int count);
+// REQ-019b-24: `count` solids left out of a MESH or an assignment.
+[[nodiscard]] QString solidsIgnored(int count);
 
 // REQ-009-11, 13: the report, its first line the counts, then one line per
 // split up to `maxSplits` and a line with how many more; REQ-016-33: a

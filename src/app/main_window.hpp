@@ -291,6 +291,8 @@ private:
 
     QPointer<render::Viewport> m_viewport;
     QList<QAction*> m_viewActions;
+    // REQ-019b-18: View > Visual Style, checked as the drawing says.
+    QList<QAction*> m_styleActions;
     QAction* m_orthographicAction = nullptr;
     std::array<QAction*, 3> m_displayActions{};
     std::array<QAction*, 2> m_colorActions{};

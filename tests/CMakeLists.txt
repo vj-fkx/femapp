@@ -436,6 +436,7 @@ add_executable(test_app_widgets
     unit/app_widgets/test_main_window_project.cpp
     unit/app_widgets/test_regions.cpp
     unit/app_widgets/test_result_display_bar.cpp
+    unit/app_widgets/test_solids.cpp
     unit/app_widgets/test_view_state.cpp
     ${FEMAPP_APP_SOURCES})
 set_target_properties(test_app_widgets PROPERTIES AUTOMOC ON)

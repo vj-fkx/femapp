@@ -189,7 +189,7 @@ TEST_CASE("the Draw menu has the new commands", "[app][drafting][window]")
                                QStringLiteral("&Arc"), QStringLiteral("&Ellipse"),
                                QStringLiteral("&Rectangle"), QStringLiteral("Pol&ygon"),
                                QStringLiteral("&Spline"), QStringLiteral("Re&gion"),
-                               QStringLiteral("Layers...")});
+                               QStringLiteral("Sol&ids"), QStringLiteral("Layers...")});
 
     // A menu command starts its command.
     const auto* controller = window->findChild<DraftingController*>();
@@ -496,7 +496,7 @@ TEST_CASE("the Modify menu has the edit commands", "[app][drafting][window][modi
                                QStringLiteral("E&xtend"), QStringLiteral("&Fillet"),
                                QStringLiteral("C&hamfer"), QStringLiteral("&Array"),
                                QStringLiteral("Ex&plode"), QStringLiteral("&Join"),
-                               QStringLiteral("Region &Booleans")});
+                               QStringLiteral("So&lid Editing"), QStringLiteral("&Booleans")});
     CHECK(textsOf(*menuOf(*d.window, QStringLiteral("&Array"))) ==
           QStringList{QStringLiteral("&Rectangular"), QStringLiteral("&Polar")});
     const std::vector<std::pair<QString, geom::CommandName>> actions{

@@ -1315,13 +1315,23 @@ setup::Targets MainWindow::selectedTargets() const
     }
     if (m_viewport->selectionTarget() == render::SelectionTarget::Drawing) {
         const std::vector<geom::EntityId> selection = m_viewport->drawingSelection();
-        // REQ-019-28: the regions are left out, with a warning.
-        const auto regions = std::ranges::count_if(selection, [this](geom::EntityId id) {
-            const geom::Entity* entity = m_drafting->drawing().find(id);
-            return entity != nullptr && geom::isRegion(*entity);
-        });
-        if (regions > 0) {
-            statusBar()->showMessage(regionsIgnored(static_cast<int>(regions)), 5000);
+        // REQ-019-28, REQ-019b-24: the regions and the solids are left
+        // out, with a warning.
+        const auto count = [&](bool (*kind)(const geom::Entity&)) {
+            return static_cast<int>(std::ranges::count_if(selection, [&](geom::EntityId id) {
+                const geom::Entity* entity = m_drafting->drawing().find(id);
+                return entity != nullptr && kind(*entity);
+            }));
+        };
+        QStringList warnings;
+        if (const int regions = count(&geom::isRegion); regions > 0) {
+            warnings.append(regionsIgnored(regions));
+        }
+        if (const int solids = count(&geom::isSolid); solids > 0) {
+            warnings.append(solidsIgnored(solids));
+        }
+        if (!warnings.isEmpty()) {
+            statusBar()->showMessage(warnings.join(QLatin1Char(' ')), 5000);
         }
         return m_model->targetsFrom(selection, {});
     }
@@ -1731,6 +1741,17 @@ void MainWindow::createDraftingMenus()
     command(drawMenu, tr("&Spline"), CommandName::Spline);
     // REQ-019-32
     command(drawMenu, tr("Re&gion"), CommandName::Region);
+    // REQ-019b-28: the solids.
+    QMenu* solidsMenu = drawMenu->addMenu(tr("Sol&ids"));
+    command(solidsMenu, tr("&Box"), CommandName::Box);
+    command(solidsMenu, tr("&Cylinder"), CommandName::Cylinder);
+    command(solidsMenu, tr("C&one"), CommandName::Cone);
+    command(solidsMenu, tr("&Sphere"), CommandName::Sphere);
+    command(solidsMenu, tr("&Wedge"), CommandName::Wedge);
+    command(solidsMenu, tr("&Torus"), CommandName::Torus);
+    solidsMenu->addSeparator();
+    command(solidsMenu, tr("E&xtrude"), CommandName::Extrude);
+    command(solidsMenu, tr("&Revolve"), CommandName::Revolve);
     drawMenu->addSeparator();
     // REQ-016-24
     command(drawMenu, tr("Layers..."), CommandName::Layer);
@@ -1753,6 +1774,36 @@ void MainWindow::createDraftingMenus()
     QMenu* planMenu = m_viewMenu->addMenu(tr("&Plan View"));
     withOption(planMenu, tr("&Current UCS"), CommandName::Plan, {QStringLiteral("C")});
     withOption(planMenu, tr("&World"), CommandName::Plan, {QStringLiteral("W")});
+
+    // REQ-019b-18, 29, 30: the visual style of the solids, saved and out of
+    // the undo, and the number of isolines, asked by ISOLINES.
+    QMenu* styleMenu = m_viewMenu->addMenu(tr("&Visual Style"));
+    // NOLINTNEXTLINE(cppcoreguidelines-owning-memory): owned by its Qt parent.
+    auto* styleGroup = new QActionGroup(styleMenu);
+    const std::array<std::pair<QString, geom::VisualStyle>, 2> styles{{
+        {tr("Shaded with &Edges"), geom::VisualStyle::ShadedWithEdges},
+        {tr("&Wireframe"), geom::VisualStyle::Wireframe},
+    }};
+    for (const auto& [text, style] : styles) {
+        QAction* action = styleMenu->addAction(
+            text, m_drafting, [this, style = style] { m_drafting->setVisualStyle(style); });
+        action->setCheckable(true);
+        action->setData(static_cast<int>(style));
+        styleGroup->addAction(action);
+        m_viewActions.append(action);
+        m_styleActions.append(action);
+    }
+    const auto showStyle = [this] {
+        const auto style = static_cast<int>(m_drafting->drawing().solidSettings().style);
+        for (QAction* action : std::as_const(m_styleActions)) {
+            action->setChecked(action->data().toInt() == style);
+        }
+    };
+    showStyle();
+    connect(m_drafting, &DraftingController::solidSettingsChanged, this, showStyle);
+    connect(m_drafting, &DraftingController::drawingRestored, this, showStyle);
+    styleMenu->addSeparator();
+    command(styleMenu, tr("&Isolines..."), CommandName::Isolines);
 
     // REQ-005-28 to 30
     QMenu* modifyMenu = menuBar()->addMenu(tr("&Modify"));
@@ -1779,8 +1830,13 @@ void MainWindow::createDraftingMenus()
     command(arrayMenu, tr("&Polar"), CommandName::ArrayPolar);
     command(modifyMenu, tr("Ex&plode"), CommandName::Explode);
     command(modifyMenu, tr("&Join"), CommandName::Join);
-    // REQ-019-16 to 18, 32
-    QMenu* booleanMenu = modifyMenu->addMenu(tr("Region &Booleans"));
+    // REQ-019b-13 to 15, 28: the edits of the solids.
+    QMenu* solidEditMenu = modifyMenu->addMenu(tr("So&lid Editing"));
+    command(solidEditMenu, tr("&Slice"), CommandName::Slice);
+    command(solidEditMenu, tr("&Fillet Edges"), CommandName::FilletEdge);
+    command(solidEditMenu, tr("&Chamfer Edges"), CommandName::ChamferEdge);
+    // REQ-019-16 to 18, 32, REQ-019b-11, 28: of regions and of solids.
+    QMenu* booleanMenu = modifyMenu->addMenu(tr("&Booleans"));
     command(booleanMenu, tr("&Union"), CommandName::Union);
     command(booleanMenu, tr("&Subtract"), CommandName::Subtract);
     command(booleanMenu, tr("&Intersect"), CommandName::Intersect);
@@ -2000,6 +2056,9 @@ void MainWindow::createFileMenu()
     // mesh, a new result (analysisCaseFinished) and the display options
     // the user changes. The camera does not.
     connect(m_model, &ModelController::meshChanged, m_session, &ProjectSession::markChanged);
+    // REQ-019b-18, 29, 30: the settings of the solids, out of the undo.
+    connect(m_drafting, &DraftingController::solidSettingsChanged, m_session,
+            &ProjectSession::markChanged);
     std::vector<QAction*> display{m_orthographicAction, m_nodesAction,       m_gridAction,
                                   m_axesAction,         m_showResultsAction, m_showSectionsAction};
     display.insert(display.end(), m_displayActions.begin(), m_displayActions.end());

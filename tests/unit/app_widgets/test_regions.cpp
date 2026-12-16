@@ -503,7 +503,7 @@ TEST_CASE("the UCS and region menus start their commands", "[app][ucs][region][w
                       QStringLiteral("&Named UCS...")});
     CHECK(textsOf(*menuOf(*w.window, QStringLiteral("&Plan View"))) ==
           QStringList{QStringLiteral("&Current UCS"), QStringLiteral("&World")});
-    CHECK(textsOf(*menuOf(*w.window, QStringLiteral("Region &Booleans"))) ==
+    CHECK(textsOf(*menuOf(*w.window, QStringLiteral("&Booleans"))) ==
           QStringList{QStringLiteral("&Union"), QStringLiteral("&Subtract"),
                       QStringLiteral("&Intersect")});
     const QMenu* draw = menuOf(*w.window, QStringLiteral("&Draw"));
@@ -518,7 +518,7 @@ TEST_CASE("the UCS and region menus start their commands", "[app][ucs][region][w
         geom::PromptId prompt;
     };
     const QMenu* ucs = menuOf(*w.window, QStringLiteral("&UCS"));
-    const QMenu* booleans = menuOf(*w.window, QStringLiteral("Region &Booleans"));
+    const QMenu* booleans = menuOf(*w.window, QStringLiteral("&Booleans"));
     const std::array cases{
         Case{.menu = ucs, .action = "&Origin", .prompt = geom::PromptId::UcsNewOrigin},
         Case{.menu = ucs, .action = "&3 Point", .prompt = geom::PromptId::UcsNewOrigin},

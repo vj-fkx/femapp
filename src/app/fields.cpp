@@ -6,6 +6,7 @@
 #include <fem/geom/dimension.hpp>
 #include <fem/geom/measure.hpp>
 #include <fem/geom/region.hpp>
+#include <fem/geom/solid.hpp>
 #include <fem/setup/actions.hpp>
 
 #include <QCoreApplication>
@@ -919,8 +920,15 @@ std::vector<EntityDatum> dataOf(const geom::Drawing& drawing, const geom::Entity
                 add(FieldText::tr("Centroid"),
                     pointText(drawing.currentUcs().toLocal(geom::regionCentroid(s))), q::kLength);
             } else if constexpr (std::is_same_v<S, geom::SolidEntity>) {
-                // REQ-019b-23: the volume, the area, the faces and the
-                // centroid come with feature 019b, T30.
+                // REQ-019b-23: the volume, the surface area, the faces and
+                // the centroid in the current UCS, read only.
+                const geom::SolidSummary& summary = geom::solidSummary(s);
+                add(FieldText::tr("Volume"), formatNumber(summary.volume),
+                    setup::Quantity{.length = 3});
+                add(FieldText::tr("Surface area"), formatNumber(summary.area), q::kArea);
+                add(FieldText::tr("Faces"), QString::number(summary.faces));
+                add(FieldText::tr("Centroid"),
+                    pointText(drawing.currentUcs().toLocal(summary.centroid)), q::kLength);
             } else {
                 add(FieldText::tr("Degree"), QString::number(s.degree));
                 add(FieldText::tr("Control points"), QString::number(s.controlPoints.size()));

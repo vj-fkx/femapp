@@ -972,6 +972,11 @@ void Viewport::setDrawingPreview(geom::Preview preview)
     update();
 }
 
+const geom::Preview& Viewport::drawingPreview() const
+{
+    return m_impl->preview;
+}
+
 void Viewport::setPolarMarker(const std::optional<PolarMarker>& marker)
 {
     if (!marker) {

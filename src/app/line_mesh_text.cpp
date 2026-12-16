@@ -107,6 +107,12 @@ QString regionsIgnored(int count)
                             nullptr, count);
 }
 
+QString solidsIgnored(int count)
+{
+    return LineMeshText::tr("%n solid(s) ignored: solids are not meshed nor assigned yet.", nullptr,
+                            count);
+}
+
 QStringList meshReportLines(const mesher::LineMeshReport& report, int maxSplits)
 {
     QStringList lines;

@@ -131,6 +131,8 @@ public slots:
     void setDynamicInput(bool on);
     void setGridStep(double step);
     void setAperture(double pixels);
+    // REQ-019b-18: View > Visual Style, out of the undo.
+    void setVisualStyle(fem::geom::VisualStyle style);
     // REQ-009-15: another mesh (an import) replaced the one of MESH.
     void meshReplaced();
 
@@ -143,6 +145,9 @@ signals:
     void drawingRestored();
     // REQ-019-33: the current UCS changed (by a command, out of the undo).
     void currentUcsChanged();
+    // REQ-019b-18, 30: the settings of the solids changed (by a command or
+    // setVisualStyle, out of the undo).
+    void solidSettingsChanged();
     // REQ-005-24: the point a click would give, for the status bar.
     void cursorPointChanged(const QString& coordinates);
     void settingsChanged();
@@ -158,6 +163,8 @@ private:
     FollowTargets m_follow;
     // REQ-017-30: the warnings of a follow, in the history.
     void report(const setup::FollowReport& report);
+    // Emits solidSettingsChanged when the settings are not those last told.
+    void tellSolidSettings();
     void cursorMoved(render::Vec2 pixel);
     void pointRequested(render::Vec2 pixel);
     // REQ-017-14 to 22: an entity clicked while the command asks for one.
@@ -200,6 +207,7 @@ private:
     geom::DynamicInput m_dynamic;
     bool m_dynamicOn = false;
     std::uint64_t m_shownRevision = 0;
+    geom::SolidSettings m_shownSolids;   // the settings of the solids last told
     geom::Ucs m_shownUcs;                // REQ-019-33: the current UCS last told
     std::optional<geom::Vec3> m_hotGrip; // REQ-017-33: the grip being edited
     // Feature 009: the size prompt of MESH, its job, and the revision of the

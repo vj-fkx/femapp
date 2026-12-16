@@ -557,8 +557,8 @@
         <translation>Re&amp;gião</translation>
     </message>
     <message>
-        <source>Region &amp;Booleans</source>
-        <translation>Operações &amp;booleanas de regiões</translation>
+        <source>&amp;Booleans</source>
+        <translation>Operações &amp;booleanas</translation>
     </message>
     <message>
         <source>&amp;Union</source>
@@ -571,6 +571,66 @@
     <message>
         <source>&amp;Intersect</source>
         <translation>&amp;Interseção</translation>
+    </message>
+    <message>
+        <source>Sol&amp;ids</source>
+        <translation>Sól&amp;idos</translation>
+    </message>
+    <message>
+        <source>&amp;Box</source>
+        <translation>&amp;Caixa</translation>
+    </message>
+    <message>
+        <source>&amp;Cylinder</source>
+        <translation>C&amp;ilindro</translation>
+    </message>
+    <message>
+        <source>C&amp;one</source>
+        <translation>C&amp;one</translation>
+    </message>
+    <message>
+        <source>&amp;Sphere</source>
+        <translation>&amp;Esfera</translation>
+    </message>
+    <message>
+        <source>&amp;Wedge</source>
+        <translation>C&amp;unha</translation>
+    </message>
+    <message>
+        <source>&amp;Torus</source>
+        <translation>&amp;Toro</translation>
+    </message>
+    <message>
+        <source>E&amp;xtrude</source>
+        <translation>E&amp;xtrudar</translation>
+    </message>
+    <message>
+        <source>&amp;Revolve</source>
+        <translation>&amp;Revolucionar</translation>
+    </message>
+    <message>
+        <source>&amp;Visual Style</source>
+        <translation>Estilo &amp;visual</translation>
+    </message>
+    <message>
+        <source>&amp;Isolines...</source>
+        <translation>&amp;Isolinhas...</translation>
+    </message>
+    <message>
+        <source>So&amp;lid Editing</source>
+        <translation>Edição de só&amp;lidos</translation>
+    </message>
+    <message>
+        <source>&amp;Slice</source>
+        <translation>&amp;Cortar</translation>
+    </message>
+    <message>
+        <source>&amp;Fillet Edges</source>
+        <translation>&amp;Arredondar arestas</translation>
+    </message>
+    <message>
+        <source>&amp;Chamfer Edges</source>
+        <translation>C&amp;hanfrar arestas</translation>
     </message>
     <message>
         <source>Region/&amp;Mass Properties</source>
