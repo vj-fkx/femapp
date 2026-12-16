@@ -598,6 +598,19 @@ Regras:
   memória por sólido. Os números ficam aqui, contra o NFR-019b-03 e 04.
   Arquivos: `tests/perf/bench_solids.cpp`, `tests/CMakeLists.txt`.
   Cobre: N03, N04.
+  Medido em 2026-12-16 (Release, 12 threads lógicas), o melhor de três:
+  SUBTRACT de 100 cilindros de um bloco 179 ms (limite 2 s); FILLETEDGE
+  das 12 arestas 11 ms (0,5 s); 1 mil cilindros com furo (3,8 MB no
+  binário, 4,3 MB no texto) salvos em 47 e 119 ms e abertos em 0,71 e
+  0,78 s (2 s); a geometria de tela refeita em 46 ms (1 s), com 684 mil
+  triângulos e 398 mil segmentos; 56 kB por sólido com os caches.
+  A primeira montagem, que faz as malhas dos sólidos (`BRepMesh`, cerca de
+  7,5 ms por sólido, qualquer que seja o parâmetro), leva 7,8 s: fora do
+  NFR-019b-04. Feitas em paralelo nas 12 threads, 1,2 s. Em aberto: a
+  decisão sobre a primeira montagem (ver a pergunta ao mantenedor).
+  A medida achou e corrigiu um custo quadrático no `FaceBatch::add` (um
+  `reserve` exato a cada sólido refazia o vetor inteiro): a geometria
+  refeita caiu de 2,7 s para 46 ms.
 
 - [ ] **T33** [M] Roteiro manual (AC-8): a base de um pilar (um bloco com
   quatro furos por SUBTRACT de cilindros, arestas concordadas), uma peça
@@ -606,8 +619,14 @@ Regras:
   reabrir; os 30 FPS com 1 mil sólidos.
   Cobre: 01 a 29, N04.
 
-- [ ] **T34** A documentação: `architecture.md` (os sólidos em `geom`, a
+  Adiado em 2026-12-16, como os roteiros da 009 à 019: fica para a sessão
+  de testes manuais, registrado no roadmap (pendências). A feature segue em
+  `implementando` até ele.
+
+- [x] **T34** A documentação: `architecture.md` (os sólidos em `geom`, a
   tela, a versão 5 do formato) e o `README.md` (os comandos novos).
+  Feito em 2026-12-16; o `architecture.md` também ganhou o `app` dos
+  sólidos (menus, configurações, realce, modelo e propriedades).
 
 ## Fase 7 — Fechamento
 

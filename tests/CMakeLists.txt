@@ -272,6 +272,17 @@ add_executable(bench_regions perf/bench_regions.cpp)
 target_link_libraries(bench_regions PRIVATE fem::geom)
 femapp_set_warnings(bench_regions)
 
+# Feature 019b (T32, NFR-019b-03, 04): the solid booleans and fillets, a
+# project of many solids and their screen geometry; run by hand on a
+# Release build.
+add_executable(bench_solids perf/bench_solids.cpp)
+target_include_directories(bench_solids PRIVATE "${PROJECT_SOURCE_DIR}/src/render")
+target_link_libraries(bench_solids PRIVATE fem::geom fem::io fem::render)
+if(WIN32)
+    target_link_libraries(bench_solids PRIVATE psapi)
+endif()
+femapp_set_warnings(bench_solids)
+
 # Feature 015 (T16): the curve algorithms on the test circles, for reference;
 # run by hand on a Release build.
 add_executable(bench_curves perf/bench_curves.cpp)

@@ -464,6 +464,37 @@ mensagens saem como IDs e são traduzidos no `app`. O desenho não usa o OCCT
   em 1 mil laços (cerca de 0,1 s) e as booleanas de duas regiões de 1 mil
   trechos (cerca de 0,3 s).
 
+**Já implementado (feature 019b, ADR 0018):**
+
+- **Sólidos** (`solid.hpp`): a `SolidEntity` guarda um
+  `shared_ptr<const SolidShape>`, a forma do OCCT escondida atrás do pimpl
+  (`detail/solid_shape.hpp`), com caches preguiçosos sob um mutex: as
+  arestas como formas de curva do desenho (`solidEdges`), as isolinhas do
+  último número pedido (`solidIsolines`), a malha de tela
+  (`solidMesh`, `BRepMesh` numa cópia, flecha relativa 1e-3), a caixa e o
+  resumo (volume, área, faces, centroide). Cópias, MOVE e as
+  transformações fazem uma forma nova (`transformed`), nunca mudam a
+  compartilhada.
+- **Operações** (`detail/occt_solid.cpp`, `occt_isolines.cpp`): as
+  primitivas (BOX, WEDGE, CYLINDER, CONE, SPHERE,
+  TORUS) no plano de trabalho; EXTRUDE e REVOLVE de perfis (`profileOf`:
+  regiões ou curvas fechadas planas, com os recusados contados pelo
+  motivo); as booleanas pelo `solidBoolean` (com `UnifySameDomain`, um
+  sólido por parte conexa); SLICE por um plano; FILLETEDGE e CHAMFEREDGE
+  por índices em `solidEdges`, com a cadeia tangente; o MASSPROP pelo
+  `BRepGProp` numa cópia perto da origem (Gauss-Kronrod quando há faces
+  fora das analíticas) e os eixos principais pelo Eigen. As isolinhas são
+  recortadas pelo contorno de cada face curva com o `Geom2dHatch_Hatcher`.
+- **Comandos** (`solid_commands.cpp`): os pedidos e as opções do AutoCAD;
+  o `SolidSettings` do desenho (estilo visual, raio e distâncias das
+  arestas, número de isolinhas) fica fora do desfazer, como a opção do
+  REGION. Os cortes e o EXPLODE deixam os sólidos de fora
+  (`isLeftOutByCuts`); a malha de linhas e as atribuições também.
+- **Registro próprio** (`solid_record.cpp`, ADR 0018): a geometria e a
+  topologia de um sólido em tabelas de números (superfícies, curvas 3D e
+  2D, vértices, arestas, laços, faces, cascas), sem o formato BRep do
+  OCCT, para o arquivo de projeto não depender da versão do núcleo.
+
 ## 3b. Geração de malha (`mesher`)
 
 | Gerador | Algoritmo |
@@ -676,6 +707,15 @@ entidade dividida vão para `endDetails`, para o aviso.
   `DrawingPicker` escolhe uma região pelas bordas ou pelo interior (o raio
   do clique no plano dela), e o cruzamento também pelo centro do
   retângulo dentro dela.
+- **Sólidos** (feature 019b): o `DrawingGpu` junta as malhas dos sólidos
+  (`FaceBatch`, uma vez por revisão) num pipeline de faces sombreadas com
+  profundidade, na cor da entidade; as arestas e as isolinhas
+  (`drawnSegments`) vão como curvas, por nível de detalhe, nos dois
+  estilos (Shaded with Edges e Wireframe, este sem as faces). A geometria
+  é refeita quando o estilo ou o número de isolinhas muda. O
+  `DrawingPicker` escolhe um sólido pela face mais próxima sob o raio (só
+  no Shaded with Edges) ou pelas arestas e isolinhas, e pela janela e pelo cruzamento pelos
+  segmentos e pelos triângulos.
 - Backends: Windows → D3D11 (D3D12 opcional); macOS → Metal; Linux → Vulkan,
   com fallback OpenGL. Sobreposição por variável de ambiente `FEM_RHI_BACKEND`.
 
@@ -887,6 +927,23 @@ entidade dividida vão para `endDetails`, para o aviso.
     (`ModelController::hasAssignment`). As propriedades de uma região
     mostram área, perímetro, furos e centroide no UCS, com camada e cor
     editáveis.
+- **Sólidos (feature 019b)**:
+  - **Menus.** Draw ▸ Solids (Box, Cylinder, Cone, Sphere, Wedge, Torus,
+    Extrude, Revolve), Modify ▸ Solid Editing (Slice, Fillet Edges,
+    Chamfer Edges), Modify ▸ Booleans (o Region Booleans da 019, para
+    regiões e sólidos) e View ▸ Visual Style (Shaded with Edges, Wireframe,
+    Isolines..., que roda o ISOLINES).
+  - **Configurações.** O `DraftingController` avisa
+    (`solidSettingsChanged`) quando o `SolidSettings` muda fora do
+    desfazer; a janela marca o projeto como mudado e o menu do estilo
+    acompanha. Abrir um projeto restaura o desenho inteiro, com os UCS, a
+    opção do REGION e o `SolidSettings`.
+  - **Realce.** As arestas escolhidas pelo FILLETEDGE e pelo CHAMFEREDGE
+    (`pickedEdges`) vão para a prévia, na cor dela.
+  - **Modelo e propriedades.** Os sólidos ficam fora das atribuições e da
+    malha, com aviso (`solidsIgnored`). As propriedades de um sólido
+    mostram volume, área da superfície, faces e centroide no UCS, só para
+    leitura, com camada e cor editáveis.
 - **`MeshRunner`**: mesma mecânica do `AnalysisJob`, para os geradores de malha.
 - Internacionalização com `tr()` + arquivos `.ts`.
 
@@ -913,6 +970,11 @@ entidade dividida vão para `endDetails`, para o aviso.
     aresta com o sentido e a forma escrita como a entidade), os UCS (o
     atual e os com nome) e a opção de manter as origens do REGION. A
     migração da versão 3 põe o World e a lista vazia.
+  - **Versão 5** (feature 019b): os sólidos, cada um pelas tabelas do
+    registro próprio (blocos no binário, arrays no texto), e o
+    `drawing.solids` com o estilo visual, o raio e as distâncias das
+    arestas e o número de isolinhas. A migração da versão 4 não põe
+    sólidos e as configurações padrão.
   - **Dois formatos da mesma árvore**, reconhecidos pelo conteúdo
     (`projectFormatOf`), não pela extensão:
     - **binário** (`.femapp`, o padrão): assinatura `89 FEMAPP 1A`,

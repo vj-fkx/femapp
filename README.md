@@ -152,8 +152,15 @@ AutoCAD:
 | `UCS` | — | Sistema de coordenadas do usuário: `W` (World), `O` (origem), `3P` (três pontos), `OB` (objeto), `V` (vista), `X`/`Y`/`Z` (gira em torno do eixo), `ZA` (eixo Z), `P` (anterior) e `NA` (com nome: salvar, restaurar, apagar, `?` lista) |
 | `PLAN` | — | Vista de planta do UCS atual (`C`), do World (`W`) ou de um UCS com nome (`NA`) |
 | `REGION` | `REG` | Regiões dos laços fechados escolhidos, com os furos; `K` escolhe se as origens ficam |
-| `UNION` / `SUBTRACT` / `INTERSECT` | `UNI` / `SU` / `IN` | Booleanas de regiões coplanares |
-| `MASSPROP` | — | Área, perímetro, centroide, momentos e eixos principais de regiões |
+| `UNION` / `SUBTRACT` / `INTERSECT` | `UNI` / `SU` / `IN` | Booleanas de regiões coplanares ou de sólidos (não dos dois juntos) |
+| `MASSPROP` | — | Área, perímetro, centroide, momentos e eixos principais de regiões; massa, volume, área, centroide, inércias e eixos principais de sólidos |
+| `BOX` / `WEDGE` | — / `WE` | Bloco ou cunha por dois cantos e a altura; `C` no primeiro canto (centro da base), `C` (cubo) e `L` (comprimento e largura) no segundo |
+| `CYLINDER` / `CONE` | `CYL` / — | Cilindro ou cone pelo centro da base, o raio (`D`: diâmetro) e a altura; `A` (ponta do eixo), `T` (raio do topo, no cone) |
+| `SPHERE` / `TORUS` | — / `TOR` | Esfera pelo centro e o raio; toro pelo centro, o raio e o raio do tubo |
+| `EXTRUDE` / `REVOLVE` | `EXT` / `REV` | Sólidos de perfis fechados (curvas ou regiões): extrusão por uma altura ou direção (`D`); revolução em torno de um eixo (`O`, `X`, `Y`, `Z`) por um ângulo |
+| `SLICE` | `SL` | Corta sólidos por um plano (3 pontos, `O` objeto, `XY`/`YZ`/`ZX`), mantendo um lado ou os dois (`B`) |
+| `FILLETEDGE` / `CHAMFEREDGE` | — | Arredonda ou chanfra as arestas escolhidas (`C`: cadeia tangente); `R` raio, `D` distâncias |
+| `ISOLINES` | — | Número de isolinhas por direção nas faces curvas dos sólidos, de 0 a 2047 |
 | `UNDO` / `REDO` | Ctrl+Z / Ctrl+Y | Desfaz e refaz um comando inteiro |
 | `MESH` | `ME` | Gera a malha de barras do desenho (feature 009) |
 
@@ -214,7 +221,7 @@ resultados. Os projetos passam à versão 3 do formato; os da versão 2 abrem
 normalmente.
 
 UCS e regiões (feature 019), por Tools ▸ UCS, View ▸ Plan View, Draw ▸
-Region, Modify ▸ Region Booleans e Tools ▸ Inquiry ▸ Region/Mass
+Region, Modify ▸ Booleans e Tools ▸ Inquiry ▸ Region/Mass
 Properties. O UCS atual muda as coordenadas digitadas (`*x,y,z` é no
 World), as mostradas na barra de status e o plano onde o mouse desenha; o
 ícone do UCS fica na origem dele, ou no canto inferior direito quando ela
@@ -231,6 +238,23 @@ mostra área, perímetro, furos e centroide. Elas não entram na malha nem
 nas atribuições. Os projetos passam à versão 4 do formato; os da versão 3
 abrem normalmente. O `bench_regions` mede o REGION e as booleanas:
 `build/release/bin/bench_regions`.
+
+Sólidos (feature 019b), por Draw ▸ Solids, Modify ▸ Solid Editing, Modify
+▸ Booleans e View ▸ Visual Style. As primitivas ficam no plano de trabalho
+do UCS atual; o EXTRUDE e o REVOLVE usam curvas fechadas planas e regiões
+como perfis, dizem quantos objetos ficaram de fora e por quê, e mantêm os
+perfis que têm atribuições do modelo. As booleanas, o SLICE, o FILLETEDGE
+e o CHAMFEREDGE são passos do desfazer; as arestas escolhidas ficam
+realçadas até o Enter. Os sólidos são desenhados sombreados com as arestas
+(Shaded with Edges, o padrão) ou só pelas arestas (Wireframe), com as
+isolinhas nas faces curvas; o estilo e o número de isolinhas são salvos no
+projeto e não entram no desfazer. Eles aceitam snaps nas arestas, MOVE,
+COPY, ROTATE, MIRROR, SCALE, as matrizes, o ERASE e o grip do centroide; o
+painel de propriedades mostra volume, área, faces e centroide. Os sólidos
+não entram na malha nem nas atribuições. Os projetos passam à versão 5 do
+formato; os da versão 4 abrem normalmente. O `bench_solids` mede as
+booleanas, o arredondamento, um projeto de 1 mil sólidos e a geometria de
+tela deles: `build/release/bin/bench_solids`.
 
 O `MESH` pede o tamanho dos elementos (Enter: um elemento por trecho, o que
 basta para as vigas exatas) e gera a malha do desenho inteiro fora da thread

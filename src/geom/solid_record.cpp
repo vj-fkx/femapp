@@ -929,6 +929,10 @@ private:
 
 // --- Samples for the tests (T07) ----------------------------------------------
 
+// The samples return a handle of a derived geometry as one of its base: a
+// braced return makes MSVC apply two conversions (C4927, an error in CI),
+// so the return is plain, which modernize-return-braced-init-list flags.
+// NOLINTBEGIN(modernize-return-braced-init-list)
 occ::handle<Geom_BSplineCurve> sampleSpline(bool rational)
 {
     NCollection_Array1<gp_Pnt> poles(1, 5);
@@ -946,13 +950,13 @@ occ::handle<Geom_BSplineCurve> sampleSpline(bool rational)
     mults.SetValue(2, 1);
     mults.SetValue(3, 4);
     if (!rational) {
-        return {handleOf<Geom_BSplineCurve>(poles, knots, mults, 3)};
+        return handleOf<Geom_BSplineCurve>(poles, knots, mults, 3);
     }
     NCollection_Array1<double> weights(1, 5);
     for (int i = 1; i <= 5; ++i) {
         weights.SetValue(i, 1.0 + 0.25 * i);
     }
-    return {handleOf<Geom_BSplineCurve>(poles, weights, knots, mults, 3)};
+    return handleOf<Geom_BSplineCurve>(poles, weights, knots, mults, 3);
 }
 
 const gp_Ax2 kSampleAxes(gp_Pnt(1.0, -2.0, 3.0), gp_Dir(0.2, 0.3, 1.0), gp_Dir(1.0, 0.0, -0.2));
@@ -961,15 +965,15 @@ occ::handle<Geom_Curve> sampleCurve(CurveRecordKind kind)
 {
     switch (kind) {
     case CurveRecordKind::Line:
-        return {handleOf<Geom_Line>(gp_Pnt(1.0, 2.0, 3.0), gp_Dir(1.0, -1.0, 0.5))};
+        return handleOf<Geom_Line>(gp_Pnt(1.0, 2.0, 3.0), gp_Dir(1.0, -1.0, 0.5));
     case CurveRecordKind::Circle:
-        return {handleOf<Geom_Circle>(kSampleAxes, 2.5)};
+        return handleOf<Geom_Circle>(kSampleAxes, 2.5);
     case CurveRecordKind::Ellipse:
-        return {handleOf<Geom_Ellipse>(kSampleAxes, 3.0, 1.25)};
+        return handleOf<Geom_Ellipse>(kSampleAxes, 3.0, 1.25);
     case CurveRecordKind::Parabola:
-        return {handleOf<Geom_Parabola>(kSampleAxes, 0.75)};
+        return handleOf<Geom_Parabola>(kSampleAxes, 0.75);
     case CurveRecordKind::Hyperbola:
-        return {handleOf<Geom_Hyperbola>(kSampleAxes, 2.0, 1.5)};
+        return handleOf<Geom_Hyperbola>(kSampleAxes, 2.0, 1.5);
     case CurveRecordKind::Bezier: {
         NCollection_Array1<gp_Pnt> poles(1, 4);
         poles.SetValue(1, gp_Pnt(0.0, 0.0, 0.0));
@@ -981,14 +985,14 @@ occ::handle<Geom_Curve> sampleCurve(CurveRecordKind kind)
         weights.SetValue(2, 0.5);
         weights.SetValue(3, 2.0);
         weights.SetValue(4, 1.0);
-        return {handleOf<Geom_BezierCurve>(poles, weights)};
+        return handleOf<Geom_BezierCurve>(poles, weights);
     }
     case CurveRecordKind::BSpline:
-        return {sampleSpline(true)};
+        return sampleSpline(true);
     case CurveRecordKind::Trimmed:
-        return {handleOf<Geom_TrimmedCurve>(handleOf<Geom_Circle>(kSampleAxes, 2.0), 0.5, 2.0)};
+        return handleOf<Geom_TrimmedCurve>(handleOf<Geom_Circle>(kSampleAxes, 2.0), 0.5, 2.0);
     case CurveRecordKind::Offset:
-        return {handleOf<Geom_OffsetCurve>(sampleSpline(false), 0.3, gp_Dir(0.0, 0.0, 1.0))};
+        return handleOf<Geom_OffsetCurve>(sampleSpline(false), 0.3, gp_Dir(0.0, 0.0, 1.0));
     }
     return {};
 }
@@ -999,21 +1003,21 @@ occ::handle<Geom2d_Curve> sampleCurve2d(CurveRecordKind kind)
 {
     switch (kind) {
     case CurveRecordKind::Line:
-        return {handleOf<Geom2d_Line>(gp_Pnt2d(1.0, 2.0), gp_Dir2d(1.0, -1.0))};
+        return handleOf<Geom2d_Line>(gp_Pnt2d(1.0, 2.0), gp_Dir2d(1.0, -1.0));
     case CurveRecordKind::Circle:
-        return {handleOf<Geom2d_Circle>(kSampleAxes2d, 2.5)};
+        return handleOf<Geom2d_Circle>(kSampleAxes2d, 2.5);
     case CurveRecordKind::Ellipse:
-        return {handleOf<Geom2d_Ellipse>(kSampleAxes2d, 3.0, 1.25)};
+        return handleOf<Geom2d_Ellipse>(kSampleAxes2d, 3.0, 1.25);
     case CurveRecordKind::Parabola:
-        return {handleOf<Geom2d_Parabola>(kSampleAxes2d, 0.75)};
+        return handleOf<Geom2d_Parabola>(kSampleAxes2d, 0.75);
     case CurveRecordKind::Hyperbola:
-        return {handleOf<Geom2d_Hyperbola>(kSampleAxes2d, 2.0, 1.5)};
+        return handleOf<Geom2d_Hyperbola>(kSampleAxes2d, 2.0, 1.5);
     case CurveRecordKind::Bezier: {
         NCollection_Array1<gp_Pnt2d> poles(1, 3);
         poles.SetValue(1, gp_Pnt2d(0.0, 0.0));
         poles.SetValue(2, gp_Pnt2d(1.0, 3.0));
         poles.SetValue(3, gp_Pnt2d(3.0, 0.0));
-        return {handleOf<Geom2d_BezierCurve>(poles)};
+        return handleOf<Geom2d_BezierCurve>(poles);
     }
     case CurveRecordKind::BSpline: {
         NCollection_Array1<gp_Pnt2d> poles(1, 4);
@@ -1027,13 +1031,12 @@ occ::handle<Geom2d_Curve> sampleCurve2d(CurveRecordKind kind)
         NCollection_Array1<int> mults(1, 2);
         mults.SetValue(1, 4);
         mults.SetValue(2, 4);
-        return {handleOf<Geom2d_BSplineCurve>(poles, knots, mults, 3)};
+        return handleOf<Geom2d_BSplineCurve>(poles, knots, mults, 3);
     }
     case CurveRecordKind::Trimmed:
-        return {
-            handleOf<Geom2d_TrimmedCurve>(handleOf<Geom2d_Circle>(kSampleAxes2d, 2.0), 0.5, 2.0)};
+        return handleOf<Geom2d_TrimmedCurve>(handleOf<Geom2d_Circle>(kSampleAxes2d, 2.0), 0.5, 2.0);
     case CurveRecordKind::Offset:
-        return {handleOf<Geom2d_OffsetCurve>(handleOf<Geom2d_Circle>(kSampleAxes2d, 2.0), 0.3)};
+        return handleOf<Geom2d_OffsetCurve>(handleOf<Geom2d_Circle>(kSampleAxes2d, 2.0), 0.3);
     }
     return {};
 }
@@ -1060,7 +1063,7 @@ occ::handle<Geom_BSplineSurface> sampleSplineSurface()
     NCollection_Array1<int> vmults(1, 2);
     vmults.SetValue(1, 3);
     vmults.SetValue(2, 3);
-    return {handleOf<Geom_BSplineSurface>(poles, weights, uknots, vknots, umults, vmults, 3, 2)};
+    return handleOf<Geom_BSplineSurface>(poles, weights, uknots, vknots, umults, vmults, 3, 2);
 }
 
 occ::handle<Geom_Surface> sampleSurface(SurfaceRecordKind kind)
@@ -1070,21 +1073,20 @@ occ::handle<Geom_Surface> sampleSurface(SurfaceRecordKind kind)
     left.YReverse();
     switch (kind) {
     case SurfaceRecordKind::Plane:
-        return {handleOf<Geom_Plane>(left)};
+        return handleOf<Geom_Plane>(left);
     case SurfaceRecordKind::Cylinder:
-        return {handleOf<Geom_CylindricalSurface>(axes, 1.5)};
+        return handleOf<Geom_CylindricalSurface>(axes, 1.5);
     case SurfaceRecordKind::Cone:
-        return {handleOf<Geom_ConicalSurface>(axes, 0.4, 2.0)};
+        return handleOf<Geom_ConicalSurface>(axes, 0.4, 2.0);
     case SurfaceRecordKind::Sphere:
-        return {handleOf<Geom_SphericalSurface>(left, 2.0)};
+        return handleOf<Geom_SphericalSurface>(left, 2.0);
     case SurfaceRecordKind::Torus:
-        return {handleOf<Geom_ToroidalSurface>(axes, 3.0, 0.5)};
+        return handleOf<Geom_ToroidalSurface>(axes, 3.0, 0.5);
     case SurfaceRecordKind::LinearExtrusion:
-        return {
-            handleOf<Geom_SurfaceOfLinearExtrusion>(sampleSpline(false), gp_Dir(0.1, 0.2, 1.0))};
+        return handleOf<Geom_SurfaceOfLinearExtrusion>(sampleSpline(false), gp_Dir(0.1, 0.2, 1.0));
     case SurfaceRecordKind::Revolution:
-        return {handleOf<Geom_SurfaceOfRevolution>(
-            sampleSpline(true), gp_Ax1(gp_Pnt(0.0, -1.0, 0.0), gp_Dir(1.0, 0.0, 0.0)))};
+        return handleOf<Geom_SurfaceOfRevolution>(
+            sampleSpline(true), gp_Ax1(gp_Pnt(0.0, -1.0, 0.0), gp_Dir(1.0, 0.0, 0.0)));
     case SurfaceRecordKind::Bezier: {
         NCollection_Array2<gp_Pnt> poles(1, 3, 1, 3);
         for (int i = 1; i <= 3; ++i) {
@@ -1092,18 +1094,19 @@ occ::handle<Geom_Surface> sampleSurface(SurfaceRecordKind kind)
                 poles.SetValue(i, j, gp_Pnt(i, j, (i - 2) * (j - 2)));
             }
         }
-        return {handleOf<Geom_BezierSurface>(poles)};
+        return handleOf<Geom_BezierSurface>(poles);
     }
     case SurfaceRecordKind::BSpline:
-        return {sampleSplineSurface()};
+        return sampleSplineSurface();
     case SurfaceRecordKind::RectangularTrimmed:
-        return {handleOf<Geom_RectangularTrimmedSurface>(
-            handleOf<Geom_CylindricalSurface>(axes, 1.5), 0.2, 2.5, -1.0, 3.0)};
+        return handleOf<Geom_RectangularTrimmedSurface>(
+            handleOf<Geom_CylindricalSurface>(axes, 1.5), 0.2, 2.5, -1.0, 3.0);
     case SurfaceRecordKind::Offset:
-        return {handleOf<Geom_OffsetSurface>(sampleSplineSurface(), 0.25)};
+        return handleOf<Geom_OffsetSurface>(sampleSplineSurface(), 0.25);
     }
     return {};
 }
+// NOLINTEND(modernize-return-braced-init-list)
 
 // The parameters to sample over: the domain, or a window of an infinite one.
 std::pair<double, double> window(double first, double last)

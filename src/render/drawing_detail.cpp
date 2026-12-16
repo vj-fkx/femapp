@@ -102,7 +102,6 @@ void FaceBatch::add(const geom::Entity& entity, const geom::Vec3& origin, std::u
     }
     const geom::SolidMesh& mesh = geom::solidMesh(*solid);
     const auto first = static_cast<std::uint32_t>(vertices.size());
-    vertices.reserve(vertices.size() + mesh.positions.size());
     for (std::size_t i = 0; i < mesh.positions.size(); ++i) {
         const Eigen::Vector3f p = (mesh.positions[i] - origin).cast<float>();
         const Eigen::Vector3f n = i < mesh.normals.size()
@@ -111,7 +110,6 @@ void FaceBatch::add(const geom::Entity& entity, const geom::Vec3& origin, std::u
         vertices.push_back(
             {.position = {p.x(), p.y(), p.z()}, .normal = {n.x(), n.y(), n.z()}, .color = color});
     }
-    indices.reserve(indices.size() + mesh.indices.size());
     for (const std::uint32_t index : mesh.indices) {
         indices.push_back(first + index);
     }
