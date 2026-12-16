@@ -97,9 +97,10 @@ struct Geometry
         }
     }
 
-    // A curve with the chords of `sag`; the others from their vertices.
+    // A curve with the chords of `sag`; the others from their vertices. A
+    // solid with its `isolines` per direction (REQ-019b-30).
     void add(const geom::Entity& entity, const Eigen::Vector3d& origin, Rgba color,
-             std::optional<double> sag = std::nullopt)
+             std::optional<double> sag = std::nullopt, int isolines = 0)
     {
         const auto relative = [&](const geom::Vec3& p) {
             const Eigen::Vector3f r = (p - origin).cast<float>();
@@ -111,7 +112,7 @@ struct Geometry
             }
             triangleColors.insert(triangleColors.end(), 3, color | kOwnColorFlag);
         }
-        const auto segments = detail::drawnSegments(entity, sag);
+        const auto segments = detail::drawnSegments(entity, sag, isolines);
         if (segments.empty()) {
             for (const auto& p : geom::verticesOf(entity)) {
                 points.push_back({.position = relative(p), .color = color});
@@ -196,6 +197,7 @@ struct DrawingGpu::Impl
     std::unique_ptr<QRhiBuffer> faceIndices;
     quint32 faceIndexCount = 0;
     geom::VisualStyle style = geom::VisualStyle::ShadedWithEdges;
+    int isolines = 0; // REQ-019b-30: per direction, as the curves were made
     // REQ-019-09: the UCS icon, made again when the view or the UCS moves.
     Buffers icon;
     std::array<double, 9> iconUcs{};
@@ -443,9 +445,10 @@ bool DrawingGpu::prepare(QRhiResourceUpdateBatch* updates, const DrawingFrame& f
     const geom::Drawing* drawing = frame.drawing;
     const geom::VisualStyle style =
         drawing != nullptr ? drawing->solidSettings().style : geom::VisualStyle::ShadedWithEdges;
-    const bool changed = drawing != d.drawing ||
-                         (drawing != nullptr && drawing->revision() != d.revision) ||
-                         frame.selectionVersion != d.selectionVersion || style != d.style;
+    const int isolines = drawing != nullptr ? drawing->solidSettings().isolines : 0;
+    const bool changed =
+        drawing != d.drawing || (drawing != nullptr && drawing->revision() != d.revision) ||
+        frame.selectionVersion != d.selectionVersion || style != d.style || isolines != d.isolines;
     if (changed) {
         Geometry geometry;
         detail::FaceBatch faces;
@@ -527,6 +530,7 @@ bool DrawingGpu::prepare(QRhiResourceUpdateBatch* updates, const DrawingFrame& f
         }
         d.faceIndexCount = static_cast<quint32>(faces.indices.size());
         d.style = style;
+        d.isolines = isolines;
         d.drawing = drawing;
         d.revision = drawing != nullptr ? drawing->revision() : 0;
         d.selectionVersion = frame.selectionVersion;
@@ -550,7 +554,7 @@ bool DrawingGpu::prepare(QRhiResourceUpdateBatch* updates, const DrawingFrame& f
             const auto entities = drawing->entities();
             for (const Impl::DrawnCurve& curve : d.drawnCurves) {
                 geometry.add(entities[curve.entity], d.origin, curve.color,
-                             detail::levelSag(curve.relativeSag, curve.level));
+                             detail::levelSag(curve.relativeSag, curve.level), isolines);
             }
         }
         if (!d.upload(d.curves, geometry, updates, error)) {

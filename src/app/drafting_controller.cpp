@@ -1249,6 +1249,9 @@ QString DraftingController::promptIdText(geom::PromptId id)
     case geom::PromptId::SelectEdgeChain:
         text = tr("Select an edge chain (Enter to apply)");
         break;
+    case geom::PromptId::Isolines:
+        text = tr("Enter the number of isolines, 0 to 2047 (Enter to keep it)");
+        break;
     }
     return text;
 }
@@ -1506,6 +1509,10 @@ QString DraftingController::messageText(const geom::Message& message, const Meas
         return tr("%n edge(s) chamfered.", nullptr, message.count);
     case geom::MessageId::SolidsSkipped:
         return tr("%n solid(s) left out.", nullptr, message.count);
+    case geom::MessageId::BadIsolines:
+        return tr("Requires an integer between 0 and 2047.");
+    case geom::MessageId::IsolinesSet:
+        return tr("%n isoline(s) per direction.", nullptr, message.count);
     case geom::MessageId::SolidMassProperties: {
         // REQ-019b-17: the lines of MASSPROP, in the current UCS.
         const auto number = [&](std::size_t i) { return fixed(value(i), format.decimals); };

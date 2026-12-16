@@ -1186,4 +1186,40 @@ TEST_CASE("the solid commands have their names", "[solid_commands]")
     CHECK(fem::geom::findCommand("BOX") == CommandName::Box);
     CHECK(fem::geom::findCommand("we") == CommandName::Wedge);
     CHECK(fem::geom::findCommand("WEDGE") == CommandName::Wedge);
+    CHECK(fem::geom::findCommand("isolines") == CommandName::Isolines);
+}
+
+TEST_CASE("ISOLINES sets the number of isolines, outside the undo", "[solid_commands]")
+{
+    // REQ-019b-29, 30 (T36).
+    Run run;
+    run.start(CommandName::Isolines);
+    CHECK(run.prompt() == PromptId::Isolines);
+    CHECK(run.session.inputKind() == fem::geom::InputKind::Number);
+
+    SECTION("a whole number of 0 to 2047")
+    {
+        run.type({"12"});
+        CHECK(run.drawing.solidSettings().isolines == 12);
+        CHECK(run.count(MessageId::IsolinesSet) == 12);
+        CHECK(run.prompt() == PromptId::Command);
+        CHECK(run.edits.empty());
+        run.start(CommandName::Isolines);
+        run.type({"0"});
+        CHECK(run.drawing.solidSettings().isolines == 0);
+    }
+    SECTION("anything else is asked again")
+    {
+        run.type({"2.5", "-1", "2048"});
+        CHECK(run.count(MessageId::BadIsolines) == 3);
+        CHECK(run.prompt() == PromptId::Isolines);
+        run.type({"2047"});
+        CHECK(run.drawing.solidSettings().isolines == 2047);
+    }
+    SECTION("Enter keeps it")
+    {
+        run.enter();
+        CHECK(run.prompt() == PromptId::Command);
+        CHECK(run.drawing.solidSettings().isolines == 4);
+    }
 }

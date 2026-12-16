@@ -212,6 +212,8 @@ enum class PromptId : std::uint8_t {
     // FilletRadius, Distance ChamferFirst and ChamferSecond.
     SelectEdge,
     SelectEdgeChain,
+    // ISOLINES (REQ-019b-30): the number per direction (Enter keeps it).
+    Isolines,
 };
 
 // Options of a prompt, typed by their letter (REQ-005-16, 17).
@@ -462,6 +464,10 @@ enum class MessageId : std::uint8_t {
     // REQ-019b-22: `count` solids left out of an edit (OFFSET, TRIM,
     // EXTEND, FILLET, CHAMFER, JOIN, EXPLODE).
     SolidsSkipped,
+    // REQ-019b-30: the number of isolines is not a whole number of 0 to
+    // 2047; `count` isolines per direction set.
+    BadIsolines,
+    IsolinesSet,
 };
 
 struct Prompt

@@ -9,6 +9,7 @@
 #include <fem/geom/dim_style.hpp>
 #include <fem/geom/drawing.hpp>
 #include <fem/geom/region.hpp>
+#include <fem/geom/solid.hpp>
 #include <fem/geom/solid_record.hpp>
 #include <fem/io/project.hpp>
 #include <fem/setup/analysis_settings.hpp>
@@ -1819,11 +1820,12 @@ Json writeSolidSettings(const geom::SolidSettings& settings)
     return {{"style", writeEnum(settings.style)},
             {"filletRadius", writeNumber(settings.filletRadius)},
             {"chamferFirst", writeNumber(settings.chamferFirst)},
-            {"chamferSecond", writeNumber(settings.chamferSecond)}};
+            {"chamferSecond", writeNumber(settings.chamferSecond)},
+            {"isolines", settings.isolines}};
 }
 
-// REQ-019b-25: the visual style and the values of FILLETEDGE and
-// CHAMFEREDGE, each finite and above 0.
+// REQ-019b-25, 30: the visual style, the values of FILLETEDGE and
+// CHAMFEREDGE, each finite and above 0, and the isolines, 0 to 2047.
 Decoded<geom::SolidSettings> readSolidSettings(const JsonReader& value)
 {
     FEM_IO_ASSIGN(style, enumAt<geom::VisualStyle>(value, "style"));
@@ -1839,6 +1841,11 @@ Decoded<geom::SolidSettings> readSolidSettings(const JsonReader& value)
         }
         settings.*field = number;
     }
+    FEM_IO_ASSIGN(isolines, integerAt<std::int64_t>(value, "isolines"));
+    if (isolines < 0 || isolines > geom::kMaxIsolines) {
+        return tl::unexpected(value.errorAt("isolines", Kind::Inconsistent, "must be 0 to 2047"));
+    }
+    settings.isolines = static_cast<int>(isolines);
     return settings;
 }
 

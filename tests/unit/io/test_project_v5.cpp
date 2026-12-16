@@ -104,7 +104,8 @@ Project withSolids()
     drawing.setSolidSettings({.style = geom::VisualStyle::Wireframe,
                               .filletRadius = 0.5,
                               .chamferFirst = 0.25,
-                              .chamferSecond = 0.75});
+                              .chamferSecond = 0.75,
+                              .isolines = 9});
     return project;
 }
 
@@ -243,6 +244,11 @@ TEST_CASE("a damaged solid or setting is refused with its pointer", "[io][projec
         {.pointer = "/drawing/solids/filletRadius",
          .value = 0.0,
          .where = "/drawing/solids/filletRadius"},
+        {.pointer = "/drawing/solids/isolines", .value = 2048, .where = "/drawing/solids/isolines"},
+        {.pointer = "/drawing/solids/isolines",
+         .value = 1.5,
+         .where = "/drawing/solids/isolines",
+         .kind = Kind::WrongType},
         {.pointer = "/drawing/solids/style",
          .value = "Hidden",
          .where = "/drawing/solids/style",

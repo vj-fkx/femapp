@@ -75,6 +75,7 @@ enum class CommandName : std::uint8_t {
     Slice,       // REQ-019b-13
     FilletEdge,  // REQ-019b-14
     ChamferEdge, // REQ-019b-15
+    Isolines,    // REQ-019b-30
 };
 
 struct AbsolutePoint // [#|*]x,y[,z]

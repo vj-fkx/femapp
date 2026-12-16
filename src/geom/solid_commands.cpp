@@ -1694,6 +1694,43 @@ private:
     std::vector<EdgeShape> m_shown; // the edges picked, for pickedEdges
 };
 
+// REQ-019b-30 (design §5.4): ISOLINES asks the number of isolines per
+// direction of each curved face, a whole number of 0 to 2047, and keeps it
+// in the drawing (SolidSettings), outside the undo; Enter keeps it.
+class IsolinesCommand final : public DraftCommand
+{
+public:
+    [[nodiscard]] Prompt prompt() const override
+    {
+        return {.id = PromptId::Isolines, .options = {}};
+    }
+    [[nodiscard]] InputKind inputKind() const override { return InputKind::Number; }
+    [[nodiscard]] bool wantsPoint() const override { return false; }
+
+    Outcome feedPoint(const Vec3& /*point*/, Context& context) override
+    {
+        context.message(MessageId::InvalidInput);
+        return Outcome::Continue;
+    }
+
+    Outcome feedNumber(double value, Context& context) override
+    {
+        if (std::round(value) != value || value < 0.0 || value > kMaxIsolines) {
+            context.message(MessageId::BadIsolines);
+            return Outcome::Continue;
+        }
+        SolidSettings settings = context.drawing().solidSettings();
+        settings.isolines = static_cast<int>(value);
+        context.drawing().setSolidSettings(settings);
+        context.message(MessageId::IsolinesSet, settings.isolines);
+        return Outcome::Finished;
+    }
+
+    Outcome enter(Context& /*context*/) override { return Outcome::Finished; }
+
+    void finish(Context& /*context*/) override {}
+};
+
 } // namespace
 
 std::unique_ptr<DraftCommand> makeSolidCommand(CommandName name)
@@ -1718,6 +1755,8 @@ std::unique_ptr<DraftCommand> makeSolidCommand(CommandName name)
         return std::make_unique<EdgeCommand>(false);
     case CommandName::ChamferEdge:
         return std::make_unique<EdgeCommand>(true);
+    case CommandName::Isolines:
+        return std::make_unique<IsolinesCommand>();
     default:
         break;
     }

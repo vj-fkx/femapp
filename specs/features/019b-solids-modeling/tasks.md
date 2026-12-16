@@ -497,7 +497,7 @@ Regras:
   contorno da face e confundiria o recorte (o design dizia k = 0 na
   costura). Uma face que o recorte recusa fica só com as arestas.
 
-- [ ] **T36** O comando ISOLINES e o campo no formato (design §5.4,
+- [x] **T36** O comando ISOLINES e o campo no formato (design §5.4,
   §5.8): o pedido com o valor atual, as recusas, o Enter, fora do
   desfazer; o `isolines` no `drawing.solids` da versão 5 e na migração.
 
@@ -506,8 +506,14 @@ Regras:
   Arquivos: `solid_commands.cpp`, `commands.cpp/.hpp`, `project_model.cpp`,
   `project_migration.cpp`, `test_solid_commands.cpp`, `test_project_v5.cpp`.
   Cobre: 25, 28, 29, 30.
+  Feito em 2026-12-16. O pedido segue o dos outros valores guardados
+  ("Enter to keep it"), sem o valor atual entre `< >`, que a linha de
+  comando não mostra hoje; a mensagem nova `IsolinesSet` confirma o valor.
+  Os textos do pedido e das mensagens entraram já no `DraftingController`
+  (o `switch` exige), adiantando essa parte da T28. A migração não mudou:
+  ela usa o `writeSolidSettings`, que já grava o campo.
 
-- [ ] **T37** As isolinhas na tela e na escolha (design §5.7): o
+- [x] **T37** As isolinhas na tela e na escolha (design §5.7): o
   `drawnSegments` com o `SolidSettings`, as isolinhas nos dois estilos,
   a geometria refeita quando o n muda; o `DrawingPicker` pelas isolinhas.
 
@@ -516,6 +522,10 @@ Regras:
   Arquivos: `drawing_detail.cpp/.hpp`, `drawing_gpu.cpp`,
   `drawing_picker.cpp`, `test_drawing_detail.cpp`, `test_drawing_picker.cpp`.
   Cobre: 18, 19, 30.
+  Feito em 2026-12-16. O `drawnSegments` recebe o número de isolinhas
+  (0: nenhuma) em vez do `SolidSettings` inteiro; o `DrawingGpu` refaz as
+  linhas quando ele muda. A imagem numa GPU de verdade fica para o
+  roteiro [M] da T33.
 
 ## Fase 5 — `app`
 

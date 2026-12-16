@@ -398,7 +398,7 @@ private: ...
 | SLICE (SL) | `Select objects to slice`; `Specify start point of slicing plane or [Object/XY/YZ/ZX/3points]`; os pontos; `Specify a point on desired side or [keep Both sides]` |
 | FILLETEDGE | `Select an edge or [Chain/Radius]` (repete; Enter aplica); `Enter fillet radius <r>` |
 | CHAMFEREDGE | `Select an edge or [Chain/Distance]` (repete; Enter aplica); `Specify distance 1 <d1>`; `Specify distance 2 <d2>` |
-| ISOLINES | `Enter new value for ISOLINES <n>`; fora de 0 a 2047 ou não inteiro: `Requires an integer between 0 and 2047.` e o pedido de novo; Enter mantém o valor. Muda o `SolidSettings` fora do desfazer, como o Radius do FILLETEDGE |
+| ISOLINES | `Enter the number of isolines, 0 to 2047 (Enter to keep it)` (revisto na T36, como os outros valores guardados); fora de 0 a 2047 ou não inteiro: `Requires an integer between 0 and 2047.` e o pedido de novo; Enter mantém o valor. Muda o `SolidSettings` fora do desfazer, como o Radius do FILLETEDGE |
 
 - As distâncias e as alturas aceitam números, pontos (a distância ao ponto
   anterior, projetada na normal do plano para as alturas) e a entrada
@@ -491,7 +491,7 @@ private: ...
   superfície aparado nele, convertido em `EdgeShape` pelo mesmo caminho
   das `solidEdges`; trechos de comprimento abaixo da tolerância (nos polos)
   ficam de fora. O resultado fica no cache do `SolidShape` para o último n.
-  No `render`, o `detail::drawnSegments` recebe o `SolidSettings` e, nos
+  No `render`, o `detail::drawnSegments` recebe o número de isolinhas e, nos
   dois estilos, junta as isolinhas às arestas (no Shaded with Edges elas
   ficam sobre as faces, como as arestas, pelo `depthBias`); a geometria de
   tela é refeita quando o estilo ou o n mudam. O `DrawingPicker` usa os mesmos trechos no

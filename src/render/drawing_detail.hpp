@@ -41,11 +41,12 @@ inline constexpr int kMaxCurveLevel = 20;
 // the others.
 [[nodiscard]] std::optional<geom::Box> edgesBox(const geom::Entity& entity);
 
-// REQ-019b-18 (design §5.7): the segments an entity is drawn and picked by:
-// a solid by its edges (geom::solidEdges), as curves, with chords within
-// `sag` (or the default one of each edge); the others by geom::segmentsOf.
+// REQ-019b-18, 30 (design §5.7): the segments an entity is drawn and picked
+// by: a solid by its edges (geom::solidEdges) and its `isolines` per
+// direction (geom::solidIsolines), as curves, with chords within `sag` (or
+// the default one of each curve); the others by geom::segmentsOf.
 [[nodiscard]] std::vector<geom::Segment> drawnSegments(const geom::Entity& entity,
-                                                       std::optional<double> sag);
+                                                       std::optional<double> sag, int isolines = 0);
 
 // REQ-019b-18 (design §5.7): the shaded faces of the solids, relative to an
 // origin, ready for the GPU: a position, a normal and a color per vertex,

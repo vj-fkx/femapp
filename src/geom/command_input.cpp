@@ -24,7 +24,7 @@ struct CommandEntry
 // REQ-018-01 to 03, 07 to 10, 24, 26 and REQ-019-02, 10, 13, 16, 20 and REQ-019b-03 to 08, 13 to
 // 15, in completion order: those of 005 first, so that Tab still completes "RE" to REDO and "E" to
 // ERASE.
-constexpr std::array<CommandEntry, 56> kCommands = {{
+constexpr std::array<CommandEntry, 57> kCommands = {{
     {.name = CommandName::Point, .text = "POINT", .aliases = {"PO", ""}},
     {.name = CommandName::Line, .text = "LINE", .aliases = {"L", ""}},
     {.name = CommandName::Pline, .text = "PLINE", .aliases = {"PL", ""}},
@@ -81,6 +81,7 @@ constexpr std::array<CommandEntry, 56> kCommands = {{
     {.name = CommandName::Slice, .text = "SLICE", .aliases = {"SL", ""}},
     {.name = CommandName::FilletEdge, .text = "FILLETEDGE", .aliases = {"", ""}},
     {.name = CommandName::ChamferEdge, .text = "CHAMFEREDGE", .aliases = {"", ""}},
+    {.name = CommandName::Isolines, .text = "ISOLINES", .aliases = {"", ""}},
 }};
 
 std::string_view trim(std::string_view text)

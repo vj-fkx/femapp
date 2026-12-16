@@ -371,6 +371,7 @@ std::unique_ptr<DraftCommand> makeCommand(CommandName name)
     case CommandName::Slice:
     case CommandName::FilletEdge:
     case CommandName::ChamferEdge:
+    case CommandName::Isolines:
         return makeSolidCommand(name);
     case CommandName::Undo:
     case CommandName::Redo:

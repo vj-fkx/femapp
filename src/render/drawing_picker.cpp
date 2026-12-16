@@ -54,10 +54,11 @@ std::optional<Box2> screenBoxOf(const Projector& projector, const geom::Box& box
 
 // 016 §5.7: the pieces of an entity for the picking; a curve with chords
 // within `pixels` pixels at its box, or none when its box is not within
-// `near` pixels of `around`.
+// `near` pixels of `around`. A solid with its `isolines` (REQ-019b-30).
 std::vector<geom::Segment> piecesOf(const geom::Entity& entity, const Camera& camera,
                                     const Projector& projector, const Eigen::Vector3d& origin,
-                                    double pixels, const std::optional<Box2>& around, double near)
+                                    double pixels, const std::optional<Box2>& around, double near,
+                                    int isolines)
 {
     if (detail::straightEntity(entity)) {
         return geom::segmentsOf(entity);
@@ -86,9 +87,9 @@ std::vector<geom::Segment> piecesOf(const geom::Entity& entity, const Camera& ca
     }
     const double sag = pixels * detail::pixelSizeAt(camera, box);
     if (sag > 0.0 && std::isfinite(sag)) {
-        return detail::drawnSegments(entity, sag);
+        return detail::drawnSegments(entity, sag, isolines);
     }
-    return detail::drawnSegments(entity, std::nullopt);
+    return detail::drawnSegments(entity, std::nullopt, isolines);
 }
 
 // REQ-019b-19 (design §5.7): the solid of an entity whose faces are picked,
@@ -319,7 +320,8 @@ std::optional<geom::EntityId> DrawingPicker::pick(const geom::Drawing& drawing,
         }
         // 016 §5.7: the chords of a curve within a quarter of the tolerance.
         for (const geom::Segment& segment :
-             piecesOf(entity, camera, projector, origin, 0.25 * tolerancePx, click, tolerancePx)) {
+             piecesOf(entity, camera, projector, origin, 0.25 * tolerancePx, click, tolerancePx,
+                      drawing.solidSettings().isolines)) {
             const ScreenPoint a = projector.project(Eigen::Vector3d(segment.a - origin));
             const ScreenPoint b = projector.project(Eigen::Vector3d(segment.b - origin));
             if (!a.inFront || !b.inFront) {
@@ -358,7 +360,8 @@ std::vector<geom::EntityId> DrawingPicker::pickRect(const geom::Drawing& drawing
         const bool curve = !detail::straightEntity(entity) || dimension;
         const std::vector<geom::Segment> pieces =
             dimension ? dimensionPieces(entity)
-            : curve   ? piecesOf(entity, camera, projector, origin, kRectSagPx, box, 0.0)
+            : curve   ? piecesOf(entity, camera, projector, origin, kRectSagPx, box, 0.0,
+                                 drawing.solidSettings().isolines)
                       : std::vector<geom::Segment>{};
         // REQ-019b-19: a shaded solid is its edges and the vertices of its
         // faces (a sphere has no edges), when its box meets the rectangle.

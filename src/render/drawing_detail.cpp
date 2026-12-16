@@ -69,19 +69,26 @@ std::optional<geom::Box> edgesBox(const geom::Entity& entity)
     return regionBox(entity);
 }
 
-std::vector<geom::Segment> drawnSegments(const geom::Entity& entity, std::optional<double> sag)
+std::vector<geom::Segment> drawnSegments(const geom::Entity& entity, std::optional<double> sag,
+                                         int isolines)
 {
     const auto* solid = std::get_if<geom::SolidEntity>(&entity.shape);
     if (solid == nullptr) {
         return sag ? geom::segmentsOf(entity, *sag) : geom::segmentsOf(entity);
     }
     std::vector<geom::Segment> segments;
-    for (const geom::EdgeShape& edge : geom::solidEdges(*solid)) {
+    const auto add = [&](const geom::EdgeShape& edge) {
         const geom::Entity curve{
             .id = entity.id,
             .shape = std::visit([](const auto& shape) { return geom::EntityShape(shape); }, edge)};
         const auto part = sag ? geom::segmentsOf(curve, *sag) : geom::segmentsOf(curve);
         segments.insert(segments.end(), part.begin(), part.end());
+    };
+    for (const geom::EdgeShape& edge : geom::solidEdges(*solid)) {
+        add(edge);
+    }
+    for (const geom::EdgeShape& isoline : geom::solidIsolines(*solid, isolines)) {
+        add(isoline);
     }
     return segments;
 }

@@ -385,6 +385,41 @@ TEST_CASE("a solid is picked by its faces and its edges", "[render][picker][soli
     }
 }
 
+TEST_CASE("in the Wireframe style a sphere is picked by its isolines", "[render][picker][solid]")
+{
+    // REQ-019b-30 (T37): the sphere has no edges; seen from above, its
+    // meridians meet at the pole, over its centre.
+    Solids s;
+    build(s);
+    const Camera camera = topCamera(s.drawing);
+    const DrawingPicker picker;
+    const auto at = [&](const Vec3& p) {
+        return picker.pick(s.drawing, camera, toPixel(camera, p), kTolerance);
+    };
+    const auto rect = [&](const Vec3& from, const Vec3& to) {
+        return picker.pickRect(s.drawing, camera,
+                               {.from = toPixel(camera, from), .to = toPixel(camera, to)});
+    };
+    fem::geom::SolidSettings settings{.style = fem::geom::VisualStyle::Wireframe};
+
+    SECTION("with isolines")
+    {
+        settings.isolines = 4;
+        s.drawing.setSolidSettings(settings);
+        CHECK(at(Vec3(11, 1, 2)) == s.ball);
+        CHECK(rect(Vec3(9.5, 2.5, 0), Vec3(12.5, -0.5, 0)) == std::vector{s.ball});
+        CHECK(rect(Vec3(9.5, 2.5, 0), Vec3(11.2, -0.5, 0)).empty());
+        CHECK(rect(Vec3(11.2, 1.2, 0), Vec3(10.8, 0.8, 0)) == std::vector{s.ball}); // crossing
+    }
+    SECTION("without them, nothing to pick")
+    {
+        settings.isolines = 0;
+        s.drawing.setSolidSettings(settings);
+        CHECK_FALSE(at(Vec3(11, 1, 2)).has_value());
+        CHECK(rect(Vec3(11.2, 1.2, 0), Vec3(10.8, 0.8, 0)).empty());
+    }
+}
+
 TEST_CASE("the window and the crossing take solids", "[render][picker][solid]")
 {
     Solids s;

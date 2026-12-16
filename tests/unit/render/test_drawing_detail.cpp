@@ -409,6 +409,23 @@ TEST_CASE("the faces and the edges of a solid, in both styles", "[render][drawin
         CHECK(std::abs(std::hypot(segment.b.x(), segment.b.y()) - 1.0) < 1e-6);
     }
 
+    // REQ-019b-30 (T37): a sphere has no edges, only its isolines, all on it.
+    const auto sphere = geom::makeSphere(geom::WorkPlane{}, Vec3(0, 0, 0), 2.0, 1e-9);
+    REQUIRE(sphere.has_value());
+    const geom::Entity ball{.id = EntityId{9}, .shape = *sphere};
+    CHECK(detail::drawnSegments(ball, 1e-3).empty());
+    CHECK(detail::drawnSegments(ball, 1e-3, 0).empty());
+    const auto isolines = detail::drawnSegments(ball, 1e-3, 4);
+    CHECK(isolines.size() > 8);
+    CHECK(detail::drawnSegments(ball, 1e-3, 8).size() > isolines.size());
+    for (const geom::Segment& segment : isolines) {
+        CHECK(segment.entity == ball.id);
+        CHECK(std::abs(segment.a.norm() - 2.0) < 1e-6);
+        CHECK(std::abs(segment.b.norm() - 2.0) < 1e-6);
+    }
+    // The block has no curved face: the same twelve edges.
+    CHECK(detail::drawnSegments(box, std::nullopt, 4).size() == 12);
+
     // Shaded: the triangles of its faces relative to the origin, a normal
     // per vertex, in its color with the flags.
     const Vec3 origin(1, 1, 1);
