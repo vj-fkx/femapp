@@ -628,6 +628,32 @@ Regras:
   Feito em 2026-12-16; o `architecture.md` também ganhou o `app` dos
   sólidos (menus, configurações, realce, modelo e propriedades).
 
+- [ ] **T38** A primeira montagem da tela em paralelo e a malha mais
+  grossa (design §5.1, §5.7; revisão de 2026-12-16, pela T32): a deflexão
+  da `SolidShape::mesh` absoluta, 1e-3 da diagonal da caixa do sólido; o
+  `geom::prepareSolids(solids, isolines)` faz em paralelo (oneTBB) a malha,
+  as arestas e as isolinhas que faltam; o `DrawingGpu` o chama antes de
+  juntar as faces.
+
+  Testes: o `prepareSolids` de 50 sólidos dá as mesmas malhas, arestas e
+  isolinhas que a chamada em série; a malha de um cilindro com a deflexão
+  nova (os nós sobre a superfície, a flecha dentro do limite); o
+  `bench_solids` com a primeira montagem de 1 mil sólidos ≤ 1 s nesta
+  máquina.
+  Arquivos: `solid.hpp`, `detail/occt_solid.cpp`, `drawing_gpu.cpp`,
+  `test_solid.cpp`, `bench_solids.cpp`.
+  Cobre: 18, N04.
+  Feito em 2026-12-16, menos o limite: a deflexão absoluta e o
+  `prepareSolids` estão no código, com os dois testes. A primeira montagem
+  de 1 mil cilindros com furo caiu de 7,8 s para 1,02 s (5 execuções, de
+  1,015 a 1,087 s; os caches em 0,96 s nas 12 threads, 5,7 vezes a série,
+  e a junção em 0,06 s), com 504 mil triângulos; a refeita, 44 ms. A CPU
+  tem 6 núcleos físicos, então a série não escala mais. Copiar só a
+  topologia para a malha não mudou nada. Com 0,3 rad em vez de 0,2 (cerca
+  de 21 trechos num círculo, em vez de 32), 0,82 s e 384 mil triângulos.
+  Em aberto: a escolha entre o ângulo de 0,3 rad e o limite do
+  NFR-019b-04 (ver a pergunta ao mantenedor).
+
 ## Fase 7 — Fechamento
 
 - [ ] **T90** Build e testes verdes nos presets das três plataformas (CI)
@@ -675,5 +701,5 @@ Regras:
 | NFR-019b-01 | T02, T03, T06 | `test_solid.cpp` |
 | NFR-019b-02 | T11 | `test_solid_boolean.cpp` |
 | NFR-019b-03 | T32 | `bench_solids.cpp` |
-| NFR-019b-04 | T32, T33 | `bench_solids.cpp`; roteiro manual |
+| NFR-019b-04 | T32, T33, T38 | `bench_solids.cpp`, `test_solid.cpp`; roteiro manual |
 | NFR-019b-05 | T92 | job de cobertura no CI |

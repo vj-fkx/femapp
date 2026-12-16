@@ -27,7 +27,6 @@
 
 #include <algorithm>
 #include <array>
-#include <atomic>
 #include <chrono>
 #include <cstddef>
 #include <cstdio>
@@ -40,6 +39,7 @@
 #include <string>
 #include <thread>
 #include <utility>
+#include <variant>
 #include <vector>
 
 #if defined(_WIN32)
@@ -217,16 +217,22 @@ int run(int argc, char** argv)
         const geom::Box box = fem::render::detail::edgesBox(entity).value_or(geom::Box{});
         return fem::render::detail::kRelativeSag * (box.max - box.min).norm();
     };
+    std::vector<const geom::SolidEntity*> solids;
+    for (const geom::Entity& entity : project.drawing.entities()) {
+        solids.push_back(&std::get<geom::SolidEntity>(entity.shape));
+    }
     std::size_t triangles = 0;
     std::size_t segments = 0;
-    double facesTime = 0.0;
+    double prepareTime = 0.0;
     const auto geometry = [&] {
         const auto start = Clock::now();
+        // As the DrawingGpu does (T38): the caches made in parallel first.
+        geom::prepareSolids(solids, 4);
+        prepareTime = millisSince(start);
         fem::render::detail::FaceBatch faces;
         for (const geom::Entity& entity : project.drawing.entities()) {
             faces.add(entity, Vec3::Zero(), 0xff808080U, geom::VisualStyle::ShadedWithEdges);
         }
-        facesTime = millisSince(start);
         segments = 0;
         for (const geom::Entity& entity : project.drawing.entities()) {
             segments += fem::render::detail::drawnSegments(entity, sagOf(entity), 4).size();
@@ -235,8 +241,9 @@ int run(int argc, char** argv)
         return millisSince(start);
     };
     const double firstGeometry = geometry();
-    std::printf("  the first time: faces (the meshes made) %.1f ms, edges and isolines %.1f ms\n",
-                facesTime, firstGeometry - facesTime);
+    std::printf("  the first time: the caches made on %u threads %.1f ms, the rest %.1f ms\n",
+                std::max(1U, std::thread::hardware_concurrency()), prepareTime,
+                firstGeometry - prepareTime);
     const double after = residentMegabytes();
     const double rebuild = bestOfThree(geometry);
     std::printf("screen geometry of %d solids: first %.1f ms, again %.1f ms (%zu triangles, %zu "
@@ -266,8 +273,7 @@ int run(int argc, char** argv)
                     (after - before) * 1e3 / static_cast<double>(count));
     }
 
-    // The meshes of fresh copies made on all the cores, one solid at a
-    // time per thread: what a parallel first build would take.
+    // For reference: the same caches of fresh copies made one by one.
     {
         std::vector<geom::SolidEntity> fresh;
         fresh.reserve(static_cast<std::size_t>(count));
@@ -276,23 +282,13 @@ int run(int argc, char** argv)
             move.translate(gridBase(i) + Vec3(0, 0, 10));
             fresh.push_back(geom::transformed(first, move));
         }
-        const unsigned threads = std::max(1U, std::thread::hardware_concurrency());
-        std::atomic<std::size_t> next{0};
         const auto start = Clock::now();
-        std::vector<std::thread> pool;
-        pool.reserve(threads);
-        for (unsigned t = 0; t < threads; ++t) {
-            pool.emplace_back([&] {
-                for (std::size_t k = next++; k < fresh.size(); k = next++) {
-                    static_cast<void>(geom::solidMesh(fresh[k]));
-                }
-            });
+        for (const geom::SolidEntity& solid : fresh) {
+            static_cast<void>(geom::solidMesh(solid));
+            static_cast<void>(geom::solidEdges(solid));
+            static_cast<void>(geom::solidIsolines(solid, 4));
         }
-        for (std::thread& thread : pool) {
-            thread.join();
-        }
-        std::printf("  the meshes of %d fresh solids on %u threads: %.1f ms\n", count, threads,
-                    millisSince(start));
+        std::printf("  the same caches made one by one: %.1f ms\n", millisSince(start));
     }
 
     // NFR-019b-03: saving and opening the project, in both formats.

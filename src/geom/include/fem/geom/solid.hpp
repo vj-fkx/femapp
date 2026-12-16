@@ -137,7 +137,8 @@ inline constexpr int kMaxIsolines = 2047;
                                              double radius);
 
 // REQ-019b-18, 19 (design §5.1): the triangles of the faces, made once
-// (relative deflection 1e-3, angular 0.2 rad), cached; the normals point
+// (deflection 1e-3 of the diagonal of the solid's box, angular 0.2 rad),
+// cached; the normals point
 // out of the solid. The triangles of face k are the indices from
 // faceStart[k] to faceStart[k + 1] (or the end).
 struct SolidMesh
@@ -150,6 +151,12 @@ struct SolidMesh
     // NOLINTEND(readability-redundant-member-init)
 };
 [[nodiscard]] const SolidMesh& solidMesh(const SolidEntity& solid);
+
+// NFR-019b-04 (design §5.7, T38): fills the caches the screen needs, the
+// mesh, the edges and the isolines of `isolines` per direction (none for
+// 0), of all the solids in parallel; null entries are skipped. The caches
+// are the ones the calls one by one would make.
+void prepareSolids(std::span<const SolidEntity* const> solids, int isolines);
 
 // The box (WCS) that holds the solid, cached.
 [[nodiscard]] const Box& solidBox(const SolidEntity& solid);

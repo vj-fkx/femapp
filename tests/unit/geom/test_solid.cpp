@@ -926,3 +926,100 @@ TEST_CASE("the isolines stop at the boundary of a face", "[solid][isolines]")
         }
     }
 }
+
+TEST_CASE("the mesh of a solid follows the deflection of its size", "[solid][mesh]")
+{
+    // T38 (design §5.1): 1e-3 of the diagonal of the box, at most 0.2 rad.
+    const SolidEntity cylinder = checked(
+        fem::geom::makeCylinder(Vec3::Zero(), Vec3(0.0, 0.0, 2.0), 1.0, Vec3::UnitX(), 1e-9));
+    const fem::geom::SolidMesh& mesh = fem::geom::solidMesh(cylinder);
+    REQUIRE_FALSE(mesh.indices.empty());
+    // The nodes are on the surface: the side or a cap.
+    for (const Vec3& p : mesh.positions) {
+        const double radial = std::hypot(p.x(), p.y());
+        const bool side = std::abs(radial - 1.0) <= 1e-7;
+        const bool cap =
+            (std::abs(p.z()) <= 1e-7 || std::abs(p.z() - 2.0) <= 1e-7) && radial <= 1.0 + 1e-7;
+        CHECK((side || cap));
+    }
+    // The middle of each triangle of the side is within the sag of a chord
+    // of 0.2 rad, and no deeper than the deflection allows.
+    const Box& box = fem::geom::solidBox(cylinder);
+    const double deflection = 1e-3 * (box.max - box.min).norm();
+    const double chord = 1.0 - std::cos(0.1);
+    for (std::size_t t = 0; t + 2 < mesh.indices.size(); t += 3) {
+        const Vec3 a = mesh.positions[mesh.indices[t]];
+        const Vec3 b = mesh.positions[mesh.indices[t + 1]];
+        const Vec3 c = mesh.positions[mesh.indices[t + 2]];
+        const auto onSide = [](const Vec3& p) {
+            return std::abs(std::hypot(p.x(), p.y()) - 1.0) <= 1e-7;
+        };
+        const bool flat = std::abs(a.z() - b.z()) <= 1e-9 && std::abs(a.z() - c.z()) <= 1e-9;
+        if (onSide(a) && onSide(b) && onSide(c) && !flat) { // not a cap
+            const Vec3 middle = (a + b + c) / 3.0;
+            CHECK(1.0 - std::hypot(middle.x(), middle.y()) <= std::max(deflection, chord) + 1e-9);
+        }
+    }
+}
+
+namespace {
+
+// The same curves, in the same order: the same kinds and placing points.
+bool sameEdges(std::span<const fem::geom::EdgeShape> a, std::span<const fem::geom::EdgeShape> b)
+{
+    return std::ranges::equal(a, b, [](const auto& x, const auto& y) {
+        return x.index() == y.index() && placingPoints(x) == placingPoints(y);
+    });
+}
+
+} // namespace
+
+TEST_CASE("the caches prepared in parallel are those made one by one", "[solid][mesh]")
+{
+    // T38 (NFR-019b-04): 50 solids of three kinds, each with its own shape.
+    const SolidEntity cylinder = checked(
+        fem::geom::makeCylinder(Vec3::Zero(), Vec3(0.0, 0.0, 2.0), 1.0, Vec3::UnitX(), 1e-9));
+    const SolidEntity hole = checked(fem::geom::makeCylinder(
+        Vec3(0.0, 0.0, -0.5), Vec3(0.0, 0.0, 2.5), 0.5, Vec3::UnitX(), 1e-9));
+    const auto cut = fem::geom::solidBoolean(fem::geom::RegionBoolean::Subtract,
+                                             std::span(&cylinder, 1), std::span(&hole, 1), 1e-9);
+    REQUIRE(cut.has_value());
+    REQUIRE(checked(cut).size() == 1);
+    const std::array<SolidEntity, 3> kinds{
+        checked(cut).front(), checked(fem::geom::makeSphere(WorkPlane{}, Vec3::Zero(), 1.0, 1e-9)),
+        checked(fem::geom::makeTorus(WorkPlane{}, Vec3::Zero(), 2.0, 0.5, 1e-9))};
+    const auto copies = [&] {
+        std::vector<SolidEntity> solids;
+        for (int i = 0; i < 50; ++i) {
+            Eigen::Affine3d move = Eigen::Affine3d::Identity();
+            move.translate(Vec3(5.0 * i, 0.0, 0.0));
+            solids.push_back(
+                fem::geom::transformed(kinds.at(static_cast<std::size_t>(i % 3)), move));
+        }
+        return solids;
+    };
+    const std::vector<SolidEntity> parallel = copies();
+    const std::vector<SolidEntity> serial = copies();
+    std::vector<const SolidEntity*> pointers{nullptr};
+    for (const SolidEntity& solid : parallel) {
+        pointers.push_back(&solid);
+    }
+    fem::geom::prepareSolids(pointers, 3);
+
+    for (std::size_t i = 0; i < parallel.size(); ++i) {
+        INFO(i);
+        const fem::geom::SolidMesh& a = fem::geom::solidMesh(parallel[i]);
+        const fem::geom::SolidMesh& b = fem::geom::solidMesh(serial[i]);
+        CHECK(a.positions == b.positions);
+        CHECK(a.normals == b.normals);
+        CHECK(a.indices == b.indices);
+        CHECK(a.faceStart == b.faceStart);
+        const auto edgesA = fem::geom::solidEdges(parallel[i]);
+        const auto edgesB = fem::geom::solidEdges(serial[i]);
+        CHECK(sameEdges(edgesA, edgesB));
+        const auto linesA = fem::geom::solidIsolines(parallel[i], 3);
+        const auto linesB = fem::geom::solidIsolines(serial[i], 3);
+        CHECK(sameEdges(linesA, linesB));
+        CHECK_FALSE(linesA.empty());
+    }
+}

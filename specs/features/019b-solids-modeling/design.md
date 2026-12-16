@@ -312,9 +312,12 @@ private: ...
   B-splines; aproximado a 1e-3 × tolerância do desenho nas outras, só para
   a tela e os snaps).
 - **A triangulação**: `BRepMesh_IncrementalMesh` com a deflexão linear
-  relativa de 1e-3 do tamanho de cada face e a angular de 0,2 rad (cerca de
-  32 trechos num círculo), sobre uma cópia da forma, para não mexer na
-  compartilhada. As normais saem da superfície nos nós
+  de 1e-3 da diagonal da caixa do sólido (absoluta, a mesma flecha
+  relativa das curvas na tela, `detail::kRelativeSag`) e a angular de
+  0,2 rad (cerca de 32 trechos num círculo), sobre uma cópia da forma, para
+  não mexer na compartilhada. Revisto na T38: a deflexão relativa ao
+  tamanho de cada face dava 684 triângulos num cilindro com furo e 7,5 ms
+  de malha; a absoluta dá cerca de 500 triângulos, 28% mais rápida. As normais saem da superfície nos nós
   (`BRepLib_ToolTriangulatedShape::ComputeNormals`), viradas pela
   orientação da face. Feita uma vez por sólido, sem depender do zoom: o
   NFR-019b-04 pede 1 mil sólidos em 1 s, e a tela das regiões (019) mostrou
@@ -470,7 +473,13 @@ private: ...
 
 - **Faces**: o `DrawingGpu` junta as `SolidMesh` dos sólidos visíveis num
   buffer por revisão do desenho (só refaz a junção, a triangulação está no
-  cache); o pipeline `solid_face` desenha com as normais por vértice, a luz
+  cache). Revisto na T38 (NFR-019b-04): antes da junção, os caches que
+  faltam (a malha, as arestas e as isolinhas do n atual) são feitos em
+  paralelo pelo `geom::prepareSolids(solids, isolines)`, um sólido por
+  tarefa, no `tbb::parallel_for` (oneTBB, já usado pelo `BoxTree`); cada
+  sólido tem o próprio mutex e cada malha é feita na própria cópia da
+  forma, então as tarefas não se tocam. Em série, a primeira montagem de
+  1 mil cilindros com furo levou 7,8 s; o pipeline `solid_face` desenha com as normais por vértice, a luz
   na direção da câmera (0,35 + 0,65 · |n · v|), a cor da entidade e o
   realce da seleção pelos mesmos bits do `mesh_face`; escreve a
   profundidade, com `depthBias` positivo, e vai antes das linhas. O
@@ -651,6 +660,14 @@ ponte, que vira `Failed`.
   muito da tela (fora do escopo até ser preciso).
 - **Concorrência**: a forma é imutável, e os caches são feitos sob um
   mutex; a leitura do projeto numa thread de trabalho só cria formas novas.
+  O `prepareSolids` (T38) faz os caches de sólidos diferentes ao mesmo
+  tempo; o OCCT malha formas distintas em paralelo sem estado global (o
+  `bench_solids` já o fez em 12 threads), e um teste confere que o
+  resultado é o mesmo da malha em série.
+- **A primeira montagem depende dos núcleos** (T38): 12 threads lógicas
+  dão cerca de 0,9 s estimados para 1 mil sólidos; uma máquina de 4
+  núcleos fica perto de 2,5 s. O NFR-019b-04 é medido nesta máquina, como
+  os outros; o número de threads vai junto no `bench_solids`.
 
 ## 11. Novas dependências
 

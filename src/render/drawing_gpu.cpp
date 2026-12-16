@@ -4,6 +4,7 @@
 #include "rhi_util.hpp"
 
 #include <fem/geom/curve.hpp>
+#include <fem/geom/solid.hpp>
 #include <fem/render/viewport.hpp>
 
 #include <rhi/qrhi.h>
@@ -462,6 +463,16 @@ bool DrawingGpu::prepare(QRhiResourceUpdateBatch* updates, const DrawingFrame& f
                 .b = static_cast<std::uint8_t>(kViewportBackground.blue())};
             const auto& selected = frame.selection;
             const auto entities = drawing->entities();
+            // NFR-019b-04 (T38): the meshes, edges and isolines of the solids
+            // shown, made in parallel before the loop uses them.
+            std::vector<const geom::SolidEntity*> solids;
+            for (const geom::Entity& entity : entities) {
+                if (const auto* solid = std::get_if<geom::SolidEntity>(&entity.shape);
+                    solid != nullptr && drawing->visible(entity)) {
+                    solids.push_back(solid);
+                }
+            }
+            geom::prepareSolids(solids, isolines);
             for (std::size_t e = 0; e < entities.size(); ++e) {
                 const geom::Entity& entity = entities[e];
                 // 016 §5.7: the hidden layers are not drawn, the locked ones

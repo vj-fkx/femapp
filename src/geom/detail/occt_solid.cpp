@@ -62,6 +62,8 @@
 #include <gp_Pnt.hxx>
 #include <gp_Trsf.hxx>
 #include <gp_Vec.hxx>
+#include <tbb/blocked_range.h>
+#include <tbb/parallel_for.h>
 
 #include <Eigen/Eigenvalues>
 #include <algorithm>
@@ -377,9 +379,20 @@ const SolidMesh& SolidShape::mesh() const
     // Design §5.1: on a copy, so that the shape others share gets no
     // triangulation.
     const TopoDS_Shape copy = BRepBuilderAPI_Copy(m_solid, true, false).Shape();
-    constexpr double kDeflection = 1e-3; // relative to the size of each face
-    constexpr double kAngle = 0.2;       // radians
-    const BRepMesh_IncrementalMesh mesher(copy, kDeflection, true, kAngle, false);
+    // T38 (design §5.1): the deflection is 1e-3 of the diagonal of the
+    // solid's box, as the sag of the curves on the screen; relative to each
+    // face it made many more triangles on the small ones.
+    constexpr double kRelativeDeflection = 1e-3;
+    constexpr double kAngle = 0.2; // radians
+    Bnd_Box bounds;
+    BRepBndLib::Add(m_solid, bounds, false);
+    const double diagonal = bounds.IsVoid() ? 0.0 : std::sqrt(bounds.SquareExtent());
+    if (!(diagonal > 0.0) || !std::isfinite(diagonal)) {
+        m_mesh = SolidMesh{};
+        return *m_mesh;
+    }
+    const BRepMesh_IncrementalMesh mesher(copy, kRelativeDeflection * diagonal, false, kAngle,
+                                          false);
     SolidMesh out;
     for (TopExp_Explorer it(copy, TopAbs_FACE); it.More(); it.Next()) {
         const TopoDS_Face& face = TopoDS::Face(it.Current());
@@ -1094,6 +1107,26 @@ std::optional<int> nearestEdge(const SolidEntity& solid, const Ray& ray, double 
 const SolidMesh& solidMesh(const SolidEntity& solid)
 {
     return solid.shape->mesh();
+}
+
+void prepareSolids(std::span<const SolidEntity* const> solids, int isolines)
+{
+    // T38 (design §5.7): one solid per task; each has its own mutex and
+    // meshes its own copy of the shape, so the tasks share nothing.
+    tbb::parallel_for(tbb::blocked_range<std::size_t>(0, solids.size(), 1),
+                      [&](const tbb::blocked_range<std::size_t>& range) {
+                          for (std::size_t i = range.begin(); i != range.end(); ++i) {
+                              const SolidEntity* solid = solids[i];
+                              if (solid == nullptr || !solid->shape) {
+                                  continue;
+                              }
+                              static_cast<void>(solidMesh(*solid));
+                              static_cast<void>(solidEdges(*solid));
+                              if (isolines > 0) {
+                                  static_cast<void>(solidIsolines(*solid, isolines));
+                              }
+                          }
+                      });
 }
 
 const SolidSummary& solidSummary(const SolidEntity& solid)
