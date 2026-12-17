@@ -74,10 +74,11 @@ formato está na ADR 0019.
 namespace fem::geom {
 
 enum class CadFormat : std::uint8_t { Step, Iges, Dxf };
-// REQ-020-01: from the first bytes of the file ("ISO-10303-21;", the
+// REQ-020-01, 05: from the first bytes of the file ("ISO-10303-21;", the
 // IGES columns 73 "S" and the line length, or the "0\nSECTION" of a DXF,
-// blanks allowed); std::nullopt otherwise.
-[[nodiscard]] std::optional<CadFormat> cadFormatOf(std::string_view head);
+// blanks allowed). A DWG or a binary DXF gives UnsupportedVersion with the
+// name of the format in the detail; anything else WrongFormat.
+[[nodiscard]] tl::expected<CadFormat, CadReadError> cadFormatOf(std::string_view head);
 
 // A layer as the file has it; the entities point to it by index.
 struct CadLayer

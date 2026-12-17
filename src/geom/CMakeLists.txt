@@ -34,6 +34,7 @@ femapp_add_module(geom
         detail/occt_isolines.cpp
         associate.cpp
         box_tree.cpp
+        cad_exchange.cpp
         command_input.cpp
         commands.cpp
         construction.cpp

@@ -1,6 +1,6 @@
 # Tarefas — 020 cad-import-export
 
-Status: aprovado
+Status: em andamento
 Design: [design.md](design.md) · Requisitos: [requirements.md](requirements.md) · ADR: [0019](../../decisions/0019-troca-de-arquivos-cad.md)
 
 Regras:
@@ -24,7 +24,7 @@ Regras:
 
 ## Fase 1 — O resultado comum em `geom`
 
-- [ ] **T01** Os tipos e o formato (design §4, §5.1): `cad_exchange.hpp`
+- [x] **T01** Os tipos e o formato (design §4, §5.1): `cad_exchange.hpp`
   com `CadFormat`, `CadLayer`, `CadEntity`, `CadSkip`, `CadSkipped`,
   `CadReport`, `CadImport`, os erros e o `CadProgress`; `cadFormatOf` pelo
   conteúdo (STEP, IGES pelas colunas 73 e o tamanho da linha, DXF com
@@ -35,6 +35,12 @@ Regras:
   Arquivos: `include/fem/geom/cad_exchange.hpp`, `cad_exchange.cpp`,
   `CMakeLists.txt`, `tests/unit/geom/test_cad_exchange.cpp`.
   Cobre: 01, 05.
+  Feito em 2026-12-17: o `cadFormatOf` devolve
+  `tl::expected<CadFormat, CadReadError>` (decisão do mantenedor; design
+  §4 corrigido): o DWG e o DXF binário dão `UnsupportedVersion` com o
+  nome do formato. O header só declara o que já existe; `readStepIges`,
+  `importEdit` e os outros entram nas suas tarefas. `CadReport::skip`
+  junta o que ficou de fora por tipo e motivo (20 nomes no máximo).
 
 - [ ] **T02** `importEdit` e `exportedEntities` (design §4, §5.7, §5.8):
   as camadas casadas pelo nome sem caixa (`findLayer`) ou criadas com
