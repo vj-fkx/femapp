@@ -10,11 +10,16 @@ find_package(TBB CONFIG REQUIRED)
 # module, and it must be a shared library (LGPL).
 # Feature 019 (ADR 0017): the booleans of the regions need TKGeomAlgo, TKBO,
 # TKBool and TKShHealing. Feature 019b (ADR 0018): the fillets and chamfers
-# of the solids need TKFillet, their triangulation TKMesh.
+# of the solids need TKFillet, their triangulation TKMesh. Feature 020
+# (ADR 0019): STEP and IGES through XCAF need the data exchange toolkits
+# (TKDE, TKXSBase, TKDESTEP, TKDEIGES) and the XCAF document (TKXCAF and
+# what it pulls: TKLCAF, TKCAF, TKCDF, TKVCAF, TKV3d, TKService).
 set(FEMAPP_OCCT_LIBS
     TKernel TKMath TKG3d TKGeomBase TKBRep TKTopAlgo TKPrim
     TKGeomAlgo TKBO TKBool TKShHealing
-    TKFillet TKMesh)
+    TKFillet TKMesh
+    TKDE TKXSBase TKDESTEP TKDEIGES
+    TKXCAF TKLCAF TKCAF TKCDF TKVCAF TKV3d TKService)
 
 foreach(lib IN LISTS FEMAPP_OCCT_LIBS)
     get_target_property(_type ${lib} TYPE)
@@ -32,6 +37,7 @@ femapp_add_module(geom
         detail/occt_region.cpp
         detail/occt_solid.cpp
         detail/occt_isolines.cpp
+        detail/occt_exchange.cpp
         associate.cpp
         box_tree.cpp
         cad_exchange.cpp

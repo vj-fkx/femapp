@@ -62,7 +62,7 @@ Regras:
   desde que alguma entidade entre. O `exportedEntities` segue a ordem do
   desenho, uma vez cada.
 
-- [ ] **T03** O OCCT de troca (design §3, §10, ADR 0019): os toolkits
+- [x] **T03** O OCCT de troca (design §3, §10, ADR 0019): os toolkits
   TKDE, TKXSBase, TKDESTEP, TKDEIGES, TKXCAF, TKLCAF, TKCAF, TKCDF,
   TKVCAF, TKV3d e TKService no `CMakeLists.txt` de `geom`;
   `detail/occt_progress.hpp` (o `Message_ProgressIndicator` que chama o
@@ -75,6 +75,13 @@ Regras:
   Arquivos: `CMakeLists.txt`, `detail/occt_progress.hpp`,
   `detail/occt_exchange.cpp`, `.hpp`, `tests/unit/geom/test_cad_step.cpp`.
   Cobre: 06, 26.
+  Feito em 2026-12-17: `detail/occt_exchange` dá o `exchangeMutex`, o
+  `lengthUnitOf`, o `newDocument` (um `TDocStd_Document` com o XCAF, sem a
+  aplicação global), o `readDocument` (o passo 1 do §5.2) e o
+  `writeStepDocument` (AP214 na unidade do documento). O `test_geom`
+  passa a ver o OCCT (inclui e liga os toolkits) para montar os
+  documentos dos testes. O OCCT escreve o seu relatório de transferência
+  no console; fica assim por ora.
 
 - [ ] **T04** [P] Os arquivos de teste STEP e IGES (design §8, §10):
   `tests/tools/make_cad_fixtures.cpp`, que usa o OCCT diretamente e roda

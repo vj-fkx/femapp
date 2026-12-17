@@ -117,6 +117,7 @@ femapp_add_test(geom SOURCES
     test_array_join.cpp
     test_associate.cpp
     test_box_tree.cpp
+    test_cad_step.cpp
     test_segment_contact.cpp
     test_stroke_font.cpp
     test_transform.cpp
@@ -125,6 +126,13 @@ femapp_add_test(geom SOURCES
     test_ucs_commands.cpp)
 # 015: the private headers of geom (detail/) are tested directly.
 target_include_directories(test_geom PRIVATE "${PROJECT_SOURCE_DIR}/src/geom")
+# 020 (T03): the STEP and IGES tests make their documents with
+# OpenCASCADE directly, as geom does (shared libraries, ADR 0019).
+find_package(OpenCASCADE CONFIG REQUIRED)
+target_include_directories(test_geom SYSTEM PRIVATE "${OpenCASCADE_INCLUDE_DIR}")
+target_link_libraries(test_geom PRIVATE
+    TKernel TKMath TKG3d TKGeomBase TKBRep TKTopAlgo TKPrim TKShHealing
+    TKDE TKXSBase TKDESTEP TKDEIGES TKXCAF TKLCAF TKCAF TKCDF)
 femapp_add_test(mesher SOURCES
     test_line_mesher.cpp)
 # Feature 010: the model document.
