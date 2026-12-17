@@ -657,12 +657,24 @@ Regras:
 ## Fase 7 — Fechamento
 
 - [ ] **T90** Build e testes verdes nos presets das três plataformas (CI)
-- [ ] **T91** `clang-format` e `clang-tidy` sem pendências; `core`, `geom`,
+- [x] **T91** `clang-format` e `clang-tidy` sem pendências; `core`, `geom`,
   `mesher`, `setup` e `io` sem headers do Qt (`check_no_qt_includes`) e
   `geom` sem OCCT nos headers (`check_no_occt_in_public_headers`). Cobre: 27.
+  Feito em 2026-12-16: o `clang-format` 19 limpo nos 68 arquivos da 019b,
+  o `clang-tidy` limpo nos 49 `.cpp` dela, e os dois testes de headers
+  verdes no `ctest` (1257 de 1257).
 - [ ] **T92** Conferir todos os critérios de aceite de `requirements.md`,
   com a cobertura de `geom` ≥ 80% no CI. Cobre: N05.
-- [ ] **T93** Atualizar `specs/roadmap.md` (status) e documentação afetada
+  Conferido em 2026-12-16: AC-1 a AC-7 têm testes automáticos e estão
+  marcados (os snaps nas arestas no `test_point_resolver`, a escolha, a
+  janela e o cruzamento no `test_drawing_picker`, o grip no
+  `test_solid_commands`, as versões 4 e 6 no `test_project_v5`). Faltam o
+  AC-8 (o roteiro manual, T33, adiado) e o AC-9 (a cobertura e o CI, pela
+  T90).
+- [x] **T93** Atualizar `specs/roadmap.md` (status) e documentação afetada
+  Feito em 2026-12-16: o roadmap mantém a 019b em `implementando`, com a
+  pendência do roteiro manual (T33); `architecture.md` e `README.md` na
+  T34. A feature passa a `concluída` depois da T33 e da T90.
 
 ## Matriz de rastreabilidade
 

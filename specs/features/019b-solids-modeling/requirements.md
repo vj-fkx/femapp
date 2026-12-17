@@ -125,33 +125,33 @@ por padrão, com a mesma opção de mantê-los do REGION (REQ-019-15).
 
 ## 5. Critérios de aceite
 
-- [ ] **AC-1** (REQ-019b-01 a 06, NFR-019b-01) Testes de `geom`: cada
+- [x] **AC-1** (REQ-019b-01 a 06, NFR-019b-01) Testes de `geom`: cada
   primitiva pela sessão, com cada opção, num UCS girado e longe da origem,
   contra as fórmulas fechadas; as recusas das medidas.
-- [ ] **AC-2** (REQ-019b-07 a 10) Testes de `geom`: o EXTRUDE de um
+- [x] **AC-2** (REQ-019b-07 a 10) Testes de `geom`: o EXTRUDE de um
   círculo, de uma polilinha com arcos e de uma região com furos, pela altura
   e pela Direction; o REVOLVE de um retângulo em torno de cada opção de
   eixo, com 360° e com um ângulo parcial; as recusas com as contagens; os
   perfis apagados, mantidos pela opção e mantidos pela atribuição.
-- [ ] **AC-3** (REQ-019b-02, 11 a 16, NFR-019b-02) Testes de `geom`: UNION,
+- [x] **AC-3** (REQ-019b-02, 11 a 16, NFR-019b-02) Testes de `geom`: UNION,
   SUBTRACT e INTERSECT de sólidos conhecidos, com os volumes e a validade;
   o resultado em partes e o vazio; a recusa da mistura com regiões; o SLICE
   por cada opção de plano, com um lado e com Both; o FILLETEDGE e o
   CHAMFEREDGE de arestas soltas e pela Chain, com os volumes; as recusas
   do raio grande demais; um passo do desfazer por operação.
-- [ ] **AC-4** (REQ-019b-17, 23) Testes de `geom` e do `app`: o MASSPROP
+- [x] **AC-4** (REQ-019b-17, 23) Testes de `geom` e do `app`: o MASSPROP
   de sólidos contra as fórmulas fechadas, de um e de um conjunto; a recusa
   da mistura; o painel de propriedades.
-- [ ] **AC-5** (REQ-019b-18 a 22, 30) Testes de `geom` e `render`: as faces
+- [x] **AC-5** (REQ-019b-18 a 22, 30) Testes de `geom` e `render`: as faces
   sombreadas e as arestas, nos dois estilos; as isolinhas de uma esfera,
   de um toro e de um cilindro com furo (quantas, recortadas pelo contorno),
   desenhadas e escolhidas nos dois estilos, e o ISOLINES com as recusas; a escolha pelo clique na face
   e na aresta, pela janela e pelo cruzamento; os snaps nas arestas; as
   transformações e o grip; os comandos que deixam os sólidos de fora.
-- [ ] **AC-6** (REQ-019b-24, 28, 29) Testes do `app`: os menus e os
+- [x] **AC-6** (REQ-019b-24, 28, 29) Testes do `app`: os menus e os
   textos; o estilo visual; MESH e uma atribuição com sólidos; a malha
   desatualizada por um sólido novo; os passos do desfazer.
-- [ ] **AC-7** (REQ-019b-25, 26) Testes de `io`: o projeto com sólidos de
+- [x] **AC-7** (REQ-019b-25, 26) Testes de `io`: o projeto com sólidos de
   cada tipo de face salvo e aberto nos dois formatos, idêntico, com os
   volumes de volta; um arquivo da versão 4 aberto e convertido; um da
   versão 6 recusado.
