@@ -47,7 +47,7 @@ cargas, resolver e ver diagramas de esforços.
 | 018 | drafting-measure | Distância, ângulo, área (DIST, MEASUREGEOM, AREA); cotas linear, alinhada, angular, de raio e de diâmetro, associativas, com estilos de cota com nome; projeto na versão 3 | 016 | implementando |
 | 019 | ucs-regions | Planos de trabalho (UCS) com nome e PLAN; regiões com furos (REGION), booleanas de regiões, MASSPROP de regiões; projeto na versão 4 | 017, 018 | implementando |
 | 019b | solids-modeling | Extrusão, revolução, primitivas (bloco, cilindro, esfera, cone, cunha, toro), booleanas de sólidos, SLICE, concordância e chanfro de arestas, sólidos na tela | 019 | implementando |
-| 020 | cad-import-export | Importar STEP, IGES e DXF com relatório de entidades ignoradas e reparo; exportar STEP e DXF | 019b | requisitos |
+| 020 | cad-import-export | Importar STEP, IGES e DXF com relatório de entidades ignoradas e reparo; exportar STEP e DXF | 019b | design |
 
 ## v0.4 — Malha 2D e sólidos 2D
 
