@@ -133,6 +133,29 @@ target_include_directories(test_geom SYSTEM PRIVATE "${OpenCASCADE_INCLUDE_DIR}"
 target_link_libraries(test_geom PRIVATE
     TKernel TKMath TKG3d TKGeomBase TKBRep TKTopAlgo TKPrim TKShHealing
     TKDE TKXSBase TKDESTEP TKDEIGES TKXCAF TKLCAF TKCAF TKCDF)
+# 020 (T04, design §8): the STEP and IGES files the import tests read, made
+# by OpenCASCADE directly at build time (not by the writer of geom).
+add_executable(make_cad_fixtures tools/make_cad_fixtures.cpp)
+target_compile_features(make_cad_fixtures PRIVATE cxx_std_20)
+target_include_directories(make_cad_fixtures SYSTEM PRIVATE "${OpenCASCADE_INCLUDE_DIR}")
+target_link_libraries(make_cad_fixtures PRIVATE
+    TKernel TKMath TKG3d TKGeomBase TKBRep TKTopAlgo TKPrim TKBO TKShHealing
+    TKDE TKXSBase TKDESTEP TKDEIGES TKXCAF TKLCAF TKCAF TKCDF)
+set(FEMAPP_CAD_FIXTURES_DIR "${CMAKE_CURRENT_BINARY_DIR}/cad_fixtures")
+set(_femapp_cad_fixtures part_mm.step part_in.step part_mm.igs part_in.igs assembly.step
+    styled.step styled.igs loose_faces.step open_surface.step wires.step wires.igs
+    truncated.step)
+list(TRANSFORM _femapp_cad_fixtures PREPEND "${FEMAPP_CAD_FIXTURES_DIR}/")
+add_custom_command(OUTPUT ${_femapp_cad_fixtures}
+    COMMAND make_cad_fixtures "${FEMAPP_CAD_FIXTURES_DIR}"
+    DEPENDS make_cad_fixtures
+    COMMENT "Making the STEP and IGES test files"
+    VERBATIM)
+add_custom_target(cad_fixtures DEPENDS ${_femapp_cad_fixtures})
+add_dependencies(test_geom cad_fixtures)
+target_compile_definitions(test_geom PRIVATE
+    FEMAPP_CAD_FIXTURES_DIR="${FEMAPP_CAD_FIXTURES_DIR}"
+    FEMAPP_TEST_DATA_DIR="${PROJECT_SOURCE_DIR}/tests/data")
 femapp_add_test(mesher SOURCES
     test_line_mesher.cpp)
 # Feature 010: the model document.

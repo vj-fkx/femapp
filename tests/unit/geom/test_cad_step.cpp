@@ -219,3 +219,17 @@ TEST_CASE("the length unit of OpenCASCADE nearest to a drawing unit", "[cad][ste
     CHECK(lengthUnitOf(0.0) == UnitsMethods_LengthUnit_Millimeter);
     CHECK(lengthUnitOf(-1.0) == UnitsMethods_LengthUnit_Millimeter);
 }
+
+TEST_CASE("every STEP and IGES fixture is read by OpenCASCADE", "[cad][fixtures]")
+{
+    const fs::path folder = FEMAPP_CAD_FIXTURES_DIR;
+    for (const char* name : {"part_mm.step", "part_in.step", "assembly.step", "styled.step",
+                             "loose_faces.step", "open_surface.step", "wires.step"}) {
+        INFO(name);
+        CHECK(readDocument(folder / name, CadFormat::Step, kMillimetre, CadProgress{}).has_value());
+    }
+    for (const char* name : {"part_mm.igs", "part_in.igs", "styled.igs", "wires.igs"}) {
+        INFO(name);
+        CHECK(readDocument(folder / name, CadFormat::Iges, kMillimetre, CadProgress{}).has_value());
+    }
+}

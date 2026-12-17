@@ -83,7 +83,7 @@ Regras:
   documentos dos testes. O OCCT escreve o seu relatório de transferência
   no console; fica assim por ora.
 
-- [ ] **T04** [P] Os arquivos de teste STEP e IGES (design §8, §10):
+- [x] **T04** [P] Os arquivos de teste STEP e IGES (design §8, §10):
   `tests/tools/make_cad_fixtures.cpp`, que usa o OCCT diretamente e roda
   no build dos testes:
   - uma peça (cilindro com furo);
@@ -99,6 +99,14 @@ Regras:
   Arquivos: `tests/tools/make_cad_fixtures.cpp`, `tests/CMakeLists.txt`,
   `tests/data/cad/`.
   Cobre: (base de AC-1).
+  Feito em 2026-12-17: o `make_cad_fixtures` roda no build (alvo
+  `cad_fixtures`, de que o `test_geom` depende) e grava em
+  `build/.../tests/cad_fixtures`; um teste confere que o OCCT lê todos.
+  O IGES em polegadas pede o construtor do `IGESCAFControl_Writer` com a
+  unidade (o `write.iges.unit` global é ignorado no OCCT 8). Não há STEP
+  "sem unidade": o STEP e o IGES sempre declaram a sua; o aviso de
+  unidade assumida fica para o DXF. O arquivo do NIST depende de baixá-lo
+  (pedido ao mantenedor) e passa para a T10.
 
 ## Fase 2 — STEP e IGES em `geom`
 
