@@ -247,7 +247,7 @@ int run(int argc, char** argv)
     const double after = residentMegabytes();
     const double rebuild = bestOfThree(geometry);
     std::printf("screen geometry of %d solids: first %.1f ms, again %.1f ms (%zu triangles, %zu "
-                "segments; NFR: 1000 ms)\n",
+                "segments; NFR: 1100 ms first, 1000 ms again)\n",
                 count, firstGeometry, rebuild, triangles, segments);
     // The parts of a rebuild: the faces, the edges, the isolines.
     const auto part = [&](int which) {

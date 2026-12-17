@@ -592,7 +592,7 @@ Regras:
 
 ## Fase 6 — Medidas, roteiro e documentação
 
-- [ ] **T32** `bench_solids` em Release, o melhor de três: SUBTRACT de 100
+- [x] **T32** `bench_solids` em Release, o melhor de três: SUBTRACT de 100
   cilindros de um bloco; FILLETEDGE das 12 arestas de um bloco; salvar e
   abrir 1 mil cilindros com furo; montar a geometria de tela deles; a
   memória por sólido. Os números ficam aqui, contra o NFR-019b-03 e 04.
@@ -606,8 +606,8 @@ Regras:
   triângulos e 398 mil segmentos; 56 kB por sólido com os caches.
   A primeira montagem, que faz as malhas dos sólidos (`BRepMesh`, cerca de
   7,5 ms por sólido, qualquer que seja o parâmetro), leva 7,8 s: fora do
-  NFR-019b-04. Feitas em paralelo nas 12 threads, 1,2 s. Em aberto: a
-  decisão sobre a primeira montagem (ver a pergunta ao mantenedor).
+  NFR-019b-04. Feitas em paralelo nas 12 threads, 1,2 s. Resolvido pela
+  T38: a primeira montagem em 1,02 s, dentro do limite revisto de 1,1 s.
   A medida achou e corrigiu um custo quadrático no `FaceBatch::add` (um
   `reserve` exato a cada sólido refazia o vetor inteiro): a geometria
   refeita caiu de 2,7 s para 46 ms.
@@ -628,7 +628,7 @@ Regras:
   Feito em 2026-12-16; o `architecture.md` também ganhou o `app` dos
   sólidos (menus, configurações, realce, modelo e propriedades).
 
-- [ ] **T38** A primeira montagem da tela em paralelo e a malha mais
+- [x] **T38** A primeira montagem da tela em paralelo e a malha mais
   grossa (design §5.1, §5.7; revisão de 2026-12-16, pela T32): a deflexão
   da `SolidShape::mesh` absoluta, 1e-3 da diagonal da caixa do sólido; o
   `geom::prepareSolids(solids, isolines)` faz em paralelo (oneTBB) a malha,
@@ -638,12 +638,12 @@ Regras:
   Testes: o `prepareSolids` de 50 sólidos dá as mesmas malhas, arestas e
   isolinhas que a chamada em série; a malha de um cilindro com a deflexão
   nova (os nós sobre a superfície, a flecha dentro do limite); o
-  `bench_solids` com a primeira montagem de 1 mil sólidos ≤ 1 s nesta
-  máquina.
+  `bench_solids` com a primeira montagem de 1 mil sólidos ≤ 1,1 s nesta
+  máquina (o limite revisto do NFR-019b-04).
   Arquivos: `solid.hpp`, `detail/occt_solid.cpp`, `drawing_gpu.cpp`,
   `test_solid.cpp`, `bench_solids.cpp`.
   Cobre: 18, N04.
-  Feito em 2026-12-16, menos o limite: a deflexão absoluta e o
+  Feito em 2026-12-16: a deflexão absoluta e o
   `prepareSolids` estão no código, com os dois testes. A primeira montagem
   de 1 mil cilindros com furo caiu de 7,8 s para 1,02 s (5 execuções, de
   1,015 a 1,087 s; os caches em 0,96 s nas 12 threads, 5,7 vezes a série,
@@ -651,8 +651,8 @@ Regras:
   tem 6 núcleos físicos, então a série não escala mais. Copiar só a
   topologia para a malha não mudou nada. Com 0,3 rad em vez de 0,2 (cerca
   de 21 trechos num círculo, em vez de 32), 0,82 s e 384 mil triângulos.
-  Em aberto: a escolha entre o ângulo de 0,3 rad e o limite do
-  NFR-019b-04 (ver a pergunta ao mantenedor).
+  O mantenedor escolheu manter 0,2 rad e rever o NFR-019b-04: 1,1 s na
+  primeira vez, 1 s depois.
 
 ## Fase 7 — Fechamento
 
