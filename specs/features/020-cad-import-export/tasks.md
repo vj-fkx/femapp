@@ -42,7 +42,7 @@ Regras:
   `importEdit` e os outros entram nas suas tarefas. `CadReport::skip`
   junta o que ficou de fora por tipo e motivo (20 nomes no máximo).
 
-- [ ] **T02** `importEdit` e `exportedEntities` (design §4, §5.7, §5.8):
+- [x] **T02** `importEdit` e `exportedEntities` (design §4, §5.7, §5.8):
   as camadas casadas pelo nome sem caixa (`findLayer`) ou criadas com
   `nextLayerId`, sem mudar as existentes; os ids de `nextId`; a camada
   atual e ByLayer quando o arquivo não diz; as cotas no estilo com o nome
@@ -56,6 +56,11 @@ Regras:
   sem seleção.
   Arquivos: `cad_exchange.cpp`, `tests/unit/geom/test_cad_exchange.cpp`.
   Cobre: 02, 07, 14, 17, 19, 21, 28.
+  Feito em 2026-12-17: as camadas do arquivo sem nome, ou um índice fora
+  da tabela, vão para a camada atual; duas com o mesmo nome (sem caixa)
+  viram uma só; as camadas do arquivo entram mesmo sem entidades nelas,
+  desde que alguma entidade entre. O `exportedEntities` segue a ordem do
+  desenho, uma vez cada.
 
 - [ ] **T03** O OCCT de troca (design §3, §10, ADR 0019): os toolkits
   TKDE, TKXSBase, TKDESTEP, TKDEIGES, TKXCAF, TKLCAF, TKCAF, TKCDF,

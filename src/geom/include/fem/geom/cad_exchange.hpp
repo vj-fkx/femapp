@@ -13,6 +13,7 @@
 #include <cstdint>
 #include <functional>
 #include <optional>
+#include <span>
 #include <stop_token>
 #include <string>
 #include <string_view>
@@ -42,10 +43,11 @@ struct CadLayer
 
 struct CadEntity
 {
-    EntityShape shape;                // a solid, a curve, a point or a dimension
-    std::optional<std::size_t> layer; // into CadImport::layers; none: the current one
-    std::optional<Color> color;       // none: ByLayer
-    std::string dimStyle{};           // a dimension: the name of its style in the file
+    EntityShape shape; // a solid, a curve, a point or a dimension
+    std::optional<std::size_t> layer =
+        std::nullopt;                          // into CadImport::layers; none: the current one
+    std::optional<Color> color = std::nullopt; // none: ByLayer
+    std::string dimStyle{};                    // a dimension: the name of its style in the file
 };
 
 // REQ-020-04: why something stayed out.
@@ -151,5 +153,20 @@ inline constexpr std::string_view kBinaryDxfFormat = "binary DXF";
 // A DWG ("AC10nn") and a binary DXF are UnsupportedVersion, with
 // kDwgFormat or kBinaryDxfFormat as the detail; anything else WrongFormat.
 [[nodiscard]] tl::expected<CadFormat, CadReadError> cadFormatOf(std::string_view head);
+
+// REQ-020-02, 07, 14, 17, 19 (design §5.7): the edit that adds `imported`
+// to `drawing`, one undo step. The layers of the file are matched by name
+// (without its blanks, capitals aside) or added with fresh ids, as the file
+// has them; an existing layer is left as it is. An entity without a layer,
+// or with a layer of no name, goes to the current one. A dimension takes
+// the style of its name, or else the current one, no anchors, and its
+// graphics. Empty when no entity came in, also with layers in the file.
+[[nodiscard]] DrawingEdit importEdit(Drawing& drawing, const CadImport& imported);
+
+// REQ-020-21 (design §5.8): what to export, in the order of the drawing: the
+// whole drawing when `selection` is empty, else the entities of
+// `selection`; ids not in the drawing are ignored.
+[[nodiscard]] std::vector<const Entity*> exportedEntities(const Drawing& drawing,
+                                                          std::span<const EntityId> selection);
 
 } // namespace fem::geom

@@ -1,10 +1,18 @@
 #include <fem/geom/cad_exchange.hpp>
+#include <fem/geom/dimension.hpp>
 
 #include <algorithm>
 #include <cstddef>
+#include <cstdint>
 #include <iterator>
+#include <optional>
+#include <span>
 #include <string>
 #include <string_view>
+#include <unordered_set>
+#include <utility>
+#include <variant>
+#include <vector>
 
 // Feature 020 (design §4, §5.1): the parts of the exchange without
 // OpenCASCADE.
@@ -100,6 +108,49 @@ constexpr std::string_view kBlanks = " \t\r\n\f\v";
     return false;
 }
 
+[[nodiscard]] char lower(char c) noexcept
+{
+    return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c;
+}
+
+[[nodiscard]] bool sameName(std::string_view a, std::string_view b) noexcept
+{
+    return std::ranges::equal(a, b, [](char x, char y) { return lower(x) == lower(y); });
+}
+
+// The layer of each layer of the file in the drawing: found by name, or
+// added to `edit` with a fresh id; none for a layer without a name.
+std::vector<std::optional<LayerId>> matchLayers(Drawing& drawing, std::span<const CadLayer> layers,
+                                                DrawingEdit& edit)
+{
+    std::vector<std::optional<LayerId>> ids;
+    ids.reserve(layers.size());
+    for (const CadLayer& layer : layers) {
+        const std::string_view name = trimmed(layer.name);
+        if (name.empty()) {
+            ids.emplace_back();
+            continue;
+        }
+        if (const Layer* existing = drawing.findLayer(name)) {
+            ids.emplace_back(existing->id);
+            continue;
+        }
+        const auto added = std::ranges::find_if(
+            edit.layersAdded, [&](const Layer& l) { return sameName(l.name, name); });
+        if (added != edit.layersAdded.end()) {
+            ids.emplace_back(added->id);
+            continue;
+        }
+        edit.layersAdded.push_back(Layer{.id = drawing.nextLayerId(),
+                                         .name = std::string(name),
+                                         .color = layer.color,
+                                         .visible = layer.visible,
+                                         .locked = layer.locked});
+        ids.emplace_back(edit.layersAdded.back().id);
+    }
+    return ids;
+}
+
 } // namespace
 
 void CadReport::skip(std::string_view type, CadSkip reason, std::size_t count,
@@ -140,6 +191,59 @@ tl::expected<CadFormat, CadReadError> cadFormatOf(std::string_view head)
         return CadFormat::Dxf;
     }
     return tl::unexpected(CadReadError{.reason = CadReadReason::WrongFormat});
+}
+
+DrawingEdit importEdit(Drawing& drawing, const CadImport& imported)
+{
+    DrawingEdit edit;
+    if (imported.entities.empty()) {
+        return edit;
+    }
+    const std::vector<std::optional<LayerId>> layers = matchLayers(drawing, imported.layers, edit);
+    edit.added.reserve(imported.entities.size());
+    for (const CadEntity& entity : imported.entities) {
+        Entity added{.id = drawing.nextId(),
+                     .shape = entity.shape,
+                     .layer = drawing.currentLayer(),
+                     .color = entity.color};
+        if (entity.layer && *entity.layer < layers.size() && layers[*entity.layer]) {
+            added.layer = *layers[*entity.layer];
+        }
+        if (auto* dimension = std::get_if<DimensionEntity>(&added.shape)) {
+            const DimStyle* style = drawing.findDimStyle(trimmed(entity.dimStyle));
+            if (style == nullptr) {
+                style = drawing.findDimStyle(drawing.currentDimStyle());
+            }
+            dimension->style = style->id;
+            dimension->anchors.assign(dimension->origins.size(), std::nullopt);
+            refreshGraphics(*dimension, *style);
+        }
+        edit.added.push_back(std::move(added));
+    }
+    return edit;
+}
+
+std::vector<const Entity*> exportedEntities(const Drawing& drawing,
+                                            std::span<const EntityId> selection)
+{
+    std::vector<const Entity*> entities;
+    if (selection.empty()) {
+        entities.reserve(drawing.size());
+        for (const Entity& entity : drawing.entities()) {
+            entities.push_back(&entity);
+        }
+        return entities;
+    }
+    std::unordered_set<std::uint64_t> chosen;
+    for (const EntityId id : selection) {
+        chosen.insert(static_cast<std::uint64_t>(id));
+    }
+    for (const Entity& entity : drawing.entities()) {
+        if (chosen.contains(static_cast<std::uint64_t>(entity.id))) {
+            entities.push_back(&entity);
+        }
+    }
+    return entities;
 }
 
 } // namespace fem::geom
