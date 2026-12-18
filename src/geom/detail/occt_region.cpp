@@ -346,6 +346,11 @@ std::optional<EdgeShape> edgeShapeOf(const TopoDS_Edge& edge)
     return back->shape;
 }
 
+TopoDS_Edge occtEdgeOf(const EdgeShape& shape)
+{
+    return edgeOf(RegionEdge{.shape = shape});
+}
+
 std::optional<TopoDS_Face> regionFace(const RegionEntity& region)
 {
     return faceOf(region);

@@ -110,7 +110,7 @@ Regras:
 
 ## Fase 2 — STEP e IGES em `geom`
 
-- [ ] **T05** `readStepIges`, sólidos (design §5.2 passos 1 a 4): o
+- [x] **T05** `readStepIges`, sólidos (design §5.2 passos 1 a 4): o
   documento XCAF por leitura; o `DESTEP_Parameters` no STEP e o
   `Interface_Static` sob o mutex no IGES; a unidade do documento é a do
   desenho; o percurso das montagens com as localizações; a separação das
@@ -123,8 +123,12 @@ Regras:
   Arquivos: `detail/occt_exchange.cpp`, `cad_exchange.cpp`,
   `tests/unit/geom/test_cad_step.cpp`.
   Cobre: 08, 09, 10, 11.
+  Feito em 2026-12-17: o leitor do OCCT já cura as formas ao ler, então o
+  `repaired` raramente passa de 0; um sólido sem reparo (`open_solid.step`,
+  feito à mão em `tests/data/cad/`) chega pelo leitor como as suas faces e
+  é contado como `OpenShell` ou `Invalid`, com o nome.
 
-- [ ] **T06** A costura e o que fica de fora (design §5.2 passos 5 e 7):
+- [x] **T06** A costura e o que fica de fora (design §5.2 passos 5 e 7):
   `BRepBuilderAPI_Sewing` a 1e-6 e depois 1e-4 da diagonal; as cascas
   fechadas viram sólidos (`MakeSolid`, `ShapeFix_Solid`) e contam como
   costuradas; as faces que sobram contam como `OpenShell`; os vértices
@@ -135,8 +139,9 @@ Regras:
   de faces; os pontos soltos contados.
   Arquivos: `detail/occt_exchange.cpp`, `tests/unit/geom/test_cad_step.cpp`.
   Cobre: 10, 13.
+  Feito em 2026-12-17.
 
-- [ ] **T07** As curvas soltas (design §5.2 passo 6, §3): o `edgeShapeOf`
+- [x] **T07** As curvas soltas (design §5.2 passo 6, §3): o `edgeShapeOf`
   da ponte diz quando aproximou; o resto vira B-spline pelo
   `GeomConvert_ApproxCurve` a 1e-6 da diagonal da caixa da aresta,
   contado em `approximated`; os fios abertos em arestas; `occtEdgeOf`
@@ -148,8 +153,11 @@ Regras:
   Arquivos: `detail/occt_bridge.cpp`, `.hpp`, `detail/occt_exchange.cpp`,
   `tests/unit/geom/test_cad_step.cpp`.
   Cobre: 12, N03.
+  Feito em 2026-12-17: os escritores do OCCT gravam a curva offset já como
+  B-spline, então o `offset.step` foi escrito à mão; as cônicas vêm exatas
+  (círculo, elipse) e as B-splines como B-splines, sem aproximação.
 
-- [ ] **T08** Camadas, cores e nomes (design §5.2 passo 2): a cor da
+- [x] **T08** Camadas, cores e nomes (design §5.2 passo 2): a cor da
   superfície, da curva ou a genérica, a mais próxima na árvore; a
   primeira camada do `XCAFDoc_LayerTool` (os níveis do IGES); os nomes
   das peças no relatório (os 20 primeiros).
@@ -158,8 +166,9 @@ Regras:
   pelo `importEdit`, no desenho; sem camada nem cor, a atual e ByLayer.
   Arquivos: `detail/occt_exchange.cpp`, `tests/unit/geom/test_cad_step.cpp`.
   Cobre: 14.
+  Feito em 2026-12-17.
 
-- [ ] **T09** Unidades, progresso, cancelamento e paralelismo (design
+- [x] **T09** Unidades, progresso, cancelamento e paralelismo (design
   §5.2 passo 8): `fileUnit` e `unitAssumed` no relatório; o progresso em
   60% de leitura e 40% por folha; o cancelamento dá `Cancelled`; os
   passos 4 e 5 em `tbb::parallel_for` por folha.
@@ -169,6 +178,8 @@ Regras:
   meio não devolve nada; o resultado paralelo igual ao sequencial.
   Arquivos: `detail/occt_exchange.cpp`, `tests/unit/geom/test_cad_step.cpp`.
   Cobre: 03, 06.
+  Feito em 2026-12-17: a unidade do IGES vem do `UnitFlag` da seção global
+  (o `UnitValue` vem vazio antes da transferência).
 
 - [ ] **T10** [P] Os arquivos ruins e o de referência (design §7, §8): o
   inexistente (`CannotOpen`), o truncado e o corrompido (`Corrupt`, com a
@@ -176,8 +187,12 @@ Regras:
   sólidos válidos.
   Arquivos: `tests/unit/geom/test_cad_step.cpp`.
   Cobre: 05, 08, 09, 10, 11.
+  Em 2026-12-17: os arquivos ruins (inexistente, truncado, lixo, DXF com
+  extensão de STEP, IGES cortado ao meio) estão testados. Falta o arquivo
+  de referência do NIST, que depende da permissão do mantenedor para o
+  download.
 
-- [ ] **T11** `writeStep` (design §5.3): um documento XCAF com uma forma
+- [x] **T11** `writeStep` (design §5.3): um documento XCAF com uma forma
   livre por entidade (o sólido; a região como face plana; a curva como
   aresta e a polilinha como fio; o ponto como vértice); as cotas contadas
   de fora; a cor resolvida e a camada pelo nome; o AP214 na unidade do
@@ -190,6 +205,9 @@ Regras:
   Arquivos: `detail/occt_exchange.cpp`, `cad_exchange.cpp`,
   `tests/unit/geom/test_cad_step.cpp`.
   Cobre: 21, 22, 25, N03.
+  Feito em 2026-12-17: `occtEdgeOf` em `detail/occt_bridge.hpp`; a região
+  vai como face plana, a polilinha como *wire*, o ponto como vértice; a
+  cota fica de fora, contada. Suíte completa: 1290/1290.
 
 ## Fase 3 — Leitura de DXF em `io`
 

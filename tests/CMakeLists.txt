@@ -129,8 +129,9 @@ target_include_directories(test_geom PRIVATE "${PROJECT_SOURCE_DIR}/src/geom")
 # 020 (T03): the STEP and IGES tests make their documents with
 # OpenCASCADE directly, as geom does (shared libraries, ADR 0019).
 find_package(OpenCASCADE CONFIG REQUIRED)
+find_package(TBB CONFIG REQUIRED)
 target_include_directories(test_geom SYSTEM PRIVATE "${OpenCASCADE_INCLUDE_DIR}")
-target_link_libraries(test_geom PRIVATE
+target_link_libraries(test_geom PRIVATE TBB::tbb
     TKernel TKMath TKG3d TKGeomBase TKBRep TKTopAlgo TKPrim TKShHealing
     TKDE TKXSBase TKDESTEP TKDEIGES TKXCAF TKLCAF TKCAF TKCDF)
 # 020 (T04, design §8): the STEP and IGES files the import tests read, made

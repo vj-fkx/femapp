@@ -11,6 +11,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <filesystem>
 #include <functional>
 #include <optional>
 #include <span>
@@ -82,6 +83,7 @@ struct CadReport
     std::vector<CadSkipped> skipped{};
     std::optional<double> fileUnit{}; // metres; none: the file gives none
     bool unitAssumed = false;         // REQ-020-03: the unit of the project was taken
+    bool textLossy = false;           // DXF: bytes of a code page not read, left as U+FFFD
 
     // Counts `count` more of `type` left out for `reason`; `name`, when not
     // empty, joins the names of that entry (the first 20 kept).
@@ -153,6 +155,23 @@ inline constexpr std::string_view kBinaryDxfFormat = "binary DXF";
 // A DWG ("AC10nn") and a binary DXF are UnsupportedVersion, with
 // kDwgFormat or kBinaryDxfFormat as the detail; anything else WrongFormat.
 [[nodiscard]] tl::expected<CadFormat, CadReadError> cadFormatOf(std::string_view head);
+
+// REQ-020-08 to 14 (design §5.2): a STEP or an IGES file (as cadFormatOf
+// tells), in drawing units of `unit` metres: the closed solids, repaired;
+// the loose faces that close a shell, sewn into solids; the loose edges as
+// curves; the rest left out, counted. One lock for all STEP and IGES work.
+[[nodiscard]] tl::expected<CadImport, CadReadError>
+readStepIges(const std::filesystem::path& file, double unit, const CadProgress& progress);
+
+// REQ-020-22, 25 (design §5.3): `entities` of `drawing` as STEP AP214 in
+// the unit of the drawing (`unit` metres): the solids as solids, the
+// regions as planar faces, the curves as edges (a polyline as a wire), the
+// points as vertices, with their colors and layers; the dimensions left
+// out, counted. Written to `file`.tmp, renamed at the end; the file before
+// stays as it was on a failure. Nothing when `entities` is empty.
+[[nodiscard]] tl::expected<CadReport, CadWriteError>
+writeStep(const Drawing& drawing, std::span<const Entity* const> entities,
+          const std::filesystem::path& file, double unit, const CadProgress& progress);
 
 // REQ-020-02, 07, 14, 17, 19 (design §5.7): the edit that adds `imported`
 // to `drawing`, one undo step. The layers of the file are matched by name

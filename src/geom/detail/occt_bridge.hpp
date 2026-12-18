@@ -18,6 +18,10 @@ namespace fem::geom::detail {
 // ellipse (or an arc of one), or else a spline (GeomConvert).
 [[nodiscard]] std::optional<EdgeShape> edgeShapeOf(const TopoDS_Edge& edge);
 
+// Feature 020 (design §5.3): the edge of a curve of the drawing, as the
+// regions make theirs.
+[[nodiscard]] TopoDS_Edge occtEdgeOf(const EdgeShape& shape);
+
 // The planar face of a region; std::nullopt when OpenCASCADE refuses it.
 [[nodiscard]] std::optional<TopoDS_Face> regionFace(const RegionEntity& region);
 

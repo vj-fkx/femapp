@@ -12,7 +12,9 @@
 
 #include <filesystem>
 #include <mutex>
+#include <optional>
 #include <string>
+#include <string_view>
 
 namespace fem::geom::detail {
 
@@ -28,12 +30,20 @@ namespace fem::geom::detail {
 // write has its own: nothing is shared between jobs.
 [[nodiscard]] occ::handle<TDocStd_Document> newDocument(double unit);
 
+// A file read: the document, and the length unit the file declares
+// (metres), when it can be told.
+struct ReadDocument
+{
+    occ::handle<TDocStd_Document> document;
+    std::optional<double> fileUnit;
+};
+
 // Design §5.2 step 1: `file` read into a new document in `unit`, with the
 // colors, the layers and the names; the progress goes from `from` to `to`.
 // Holds exchangeMutex(). CannotOpen when the file is not there, Corrupt
 // (with the message of OpenCASCADE) when the reader refuses it,
 // Cancelled when stopped.
-[[nodiscard]] tl::expected<occ::handle<TDocStd_Document>, CadReadError>
+[[nodiscard]] tl::expected<ReadDocument, CadReadError>
 readDocument(const std::filesystem::path& file, CadFormat format, double unit,
              const CadProgress& progress, double from = 0.0, double to = 1.0);
 
@@ -42,6 +52,10 @@ readDocument(const std::filesystem::path& file, CadFormat format, double unit,
 [[nodiscard]] tl::expected<void, CadWriteError>
 writeStepDocument(const occ::handle<TDocStd_Document>& document, const std::filesystem::path& file,
                   const CadProgress& progress, double from = 0.0, double to = 1.0);
+
+// The length in metres of a unit of STEP by its name ("millimetre",
+// "inch"...); std::nullopt for a name not known.
+[[nodiscard]] std::optional<double> stepUnitInMetres(std::string_view name);
 
 // The file name as OpenCASCADE takes it (UTF-8).
 [[nodiscard]] std::string occtFileName(const std::filesystem::path& file);
