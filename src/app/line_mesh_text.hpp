@@ -3,6 +3,7 @@
 // Feature 009 (REQ-009-12 to 16): the words of the MESH command, apart from
 // the controller so that they can be tested without widgets.
 
+#include <fem/mesher/drawing_mesher.hpp>
 #include <fem/mesher/line_mesher.hpp>
 
 #include <QString>
@@ -34,8 +35,11 @@ struct MeshSize
 [[nodiscard]] QString meshAlreadyRunning();
 [[nodiscard]] QString meshStarted();
 [[nodiscard]] QString meshOutOfDate();
-// REQ-019-28: `count` regions left out of a MESH or an assignment.
+// REQ-019-28, REQ-021-19: `count` regions left out of an assignment (the
+// MESH meshes them since 021).
 [[nodiscard]] QString regionsIgnored(int count);
+// REQ-G-05: Esc while the drawing is being meshed.
+[[nodiscard]] QString meshCancelling();
 // REQ-019b-24: `count` solids left out of a MESH or an assignment.
 [[nodiscard]] QString solidsIgnored(int count);
 
@@ -45,5 +49,14 @@ struct MeshSize
 [[nodiscard]] QStringList meshReportLines(const mesher::LineMeshReport& report, int maxSplits = 20);
 // REQ-009-14: why the drawing could not be meshed, one line per overlap.
 [[nodiscard]] QStringList meshErrorLines(const mesher::LineMeshError& error);
+
+// REQ-021-17: the report of the regions and the bars: the counts, the
+// elements by type, the bars' lines (as above, without their counts), one
+// line per region meshed up to `maxRegions`, the regions left out, the bars
+// and points not linked, the bar ends a node was moved to.
+[[nodiscard]] QStringList meshReportLines(const mesher::DrawingMeshReport& report,
+                                          int maxRegions = 20);
+// REQ-021-10, 11, 18: why the drawing could not be meshed.
+[[nodiscard]] QStringList meshErrorLines(const mesher::DrawingMeshError& error);
 
 } // namespace fem::app

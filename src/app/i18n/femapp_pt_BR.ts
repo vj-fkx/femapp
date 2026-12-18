@@ -872,6 +872,96 @@
         <source>Type S for the selection or A for all.</source>
         <translation>Digite S para a seleção ou A para tudo.</translation>
     </message>
+    <message>
+        <source>Select regions</source>
+        <translation>Selecione as regiões</translation>
+    </message>
+    <message>
+        <source>Choose an option &lt;exit&gt;</source>
+        <translation>Escolha uma opção &lt;sair&gt;</translation>
+    </message>
+    <message>
+        <source>Pick corner 1</source>
+        <translation>Indique o canto 1</translation>
+    </message>
+    <message>
+        <source>Pick corner 2</source>
+        <translation>Indique o canto 2</translation>
+    </message>
+    <message>
+        <source>Pick corner 3</source>
+        <translation>Indique o canto 3</translation>
+    </message>
+    <message>
+        <source>Pick corner 4 &lt;three corners&gt;</source>
+        <translation>Indique o canto 4 &lt;três cantos&gt;</translation>
+    </message>
+    <message>
+        <source>Enter the divisions along direction 1</source>
+        <translation>Informe as divisões na direção 1</translation>
+    </message>
+    <message>
+        <source>Enter the divisions along direction 2</source>
+        <translation>Informe as divisões na direção 2</translation>
+    </message>
+    <message>
+        <source>Choose the element &lt;Quad&gt;</source>
+        <translation>Escolha o elemento &lt;Quad&gt;</translation>
+    </message>
+    <message>
+        <source>Pick the corners of one region at a time.</source>
+        <translation>Indique os cantos de uma região por vez.</translation>
+    </message>
+    <message>
+        <source>The point is not on the outer boundary of the region.</source>
+        <translation>O ponto não está no contorno externo da região.</translation>
+    </message>
+    <message>
+        <source>Requires a whole number of 1 or more.</source>
+        <translation>Requer um número inteiro maior ou igual a 1.</translation>
+    </message>
+    <message numerus="yes">
+        <source>Mesh options of %n region(s) set.</source>
+        <translation>
+            <numerusform>Opções de malha de %n região definidas.</numerusform>
+            <numerusform>Opções de malha de %n regiões definidas.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%n region(s) with holes: they are not meshed structured.</source>
+        <translation>
+            <numerusform>%n região com furos: não recebe malha estruturada.</numerusform>
+            <numerusform>%n regiões com furos: não recebem malha estruturada.</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>%1 corner(s) found: pick 3 or 4 with Corners.</source>
+        <translation>%1 canto(s) encontrado(s): indique 3 ou 4 com Cantos.</translation>
+    </message>
+    <message>
+        <source>Corners (C)</source>
+        <translation>Cantos (C)</translation>
+    </message>
+    <message>
+        <source>Divisions (D)</source>
+        <translation>Divisões (D)</translation>
+    </message>
+    <message>
+        <source>Type (T)</source>
+        <translation>Tipo (T)</translation>
+    </message>
+    <message>
+        <source>Auto (A)</source>
+        <translation>Auto (A)</translation>
+    </message>
+    <message>
+        <source>Quad (Q)</source>
+        <translation>Quad (Q)</translation>
+    </message>
+    <message>
+        <source>Tri (T)</source>
+        <translation>Tri (T)</translation>
+    </message>
 </context>
 <context>
     <name>fem::app::LayerModel</name>
@@ -1274,6 +1364,138 @@
     <message>
         <source>There is not enough memory.</source>
         <translation>Não há memória suficiente.</translation>
+    </message>
+</context>
+<context>
+    <name>fem::app::LineMeshText</name>
+    <message numerus="yes">
+        <source>%n region(s) ignored: regions are not assigned yet.</source>
+        <translation>
+            <numerusform>%n região ignorada: as regiões ainda não recebem atribuições.</numerusform>
+            <numerusform>%n regiões ignoradas: as regiões ainda não recebem atribuições.</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Cancelling the mesh...</source>
+        <translation>Cancelando a malha...</translation>
+    </message>
+    <message>
+        <source>it has holes (a structured mesh needs one loop)</source>
+        <translation>ela tem furos (a malha estruturada pede um só contorno)</translation>
+    </message>
+    <message>
+        <source>fewer than three corners: pick them with MESHREGION</source>
+        <translation>menos de três cantos: escolha-os com MESHREGION</translation>
+    </message>
+    <message>
+        <source>more than four corners: pick them with MESHREGION</source>
+        <translation>mais de quatro cantos: escolha-os com MESHREGION</translation>
+    </message>
+    <message>
+        <source>elements would be inverted: pick other corners</source>
+        <translation>os elementos ficariam invertidos: escolha outros cantos</translation>
+    </message>
+    <message>
+        <source>Elements: %1.</source>
+        <translation>Elementos: %1.</translation>
+    </message>
+    <message>
+        <source>  Region %1: %2 x %3, picked corners.</source>
+        <translation>  Região %1: %2 x %3, cantos escolhidos.</translation>
+    </message>
+    <message>
+        <source>  Region %1: %2 x %3, automatic corners.</source>
+        <translation>  Região %1: %2 x %3, cantos automáticos.</translation>
+    </message>
+    <message>
+        <source>Divisions raised to match a neighbour.</source>
+        <translation>Divisões aumentadas para casar com uma vizinha.</translation>
+    </message>
+    <message>
+        <source>  Region %1: its picked corners are off its boundary; the automatic ones were used.</source>
+        <translation>  Região %1: os cantos escolhidos estão fora do contorno; foram usados os automáticos.</translation>
+    </message>
+    <message>
+        <source>Region %1 not meshed: %2.</source>
+        <translation>Região %1 sem malha: %2.</translation>
+    </message>
+    <message>
+        <source>Not linked to the region around them: entities %1.</source>
+        <translation>Sem ligação com a região em volta: entidades %1.</translation>
+    </message>
+    <message numerus="yes">
+        <source>%n region node(s) moved to the end of a bar.</source>
+        <translation>
+            <numerusform>%n nó de região movido para a ponta de uma barra.</numerusform>
+            <numerusform>%n nós de região movidos para a ponta de uma barra.</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Could not mesh the drawing: there is nothing to mesh.</source>
+        <translation>Não foi possível gerar a malha do desenho: não há nada para malhar.</translation>
+    </message>
+    <message>
+        <source>  Region %1 not meshed: %2.</source>
+        <translation>  Região %1 sem malha: %2.</translation>
+    </message>
+    <message>
+        <source>Could not mesh the drawing: regions %1 and %2 have different divisions on a shared side at %3.</source>
+        <translation>Não foi possível gerar a malha do desenho: as regiões %1 e %2 têm divisões diferentes num lado comum em %3.</translation>
+    </message>
+    <message>
+        <source>Could not mesh the drawing: regions %1 and %2 touch along part of a side at %3.</source>
+        <translation>Não foi possível gerar a malha do desenho: as regiões %1 e %2 se tocam em parte de um lado em %3.</translation>
+    </message>
+    <message>
+        <source>Could not mesh the drawing: entity %1 meets the border of region %2 at %3, far from its nodes; raise the divisions of the region.</source>
+        <translation>Não foi possível gerar a malha do desenho: a entidade %1 encontra a borda da região %2 em %3, longe dos seus nós; aumente as divisões da região.</translation>
+    </message>
+    <message>
+        <source>The mesh was cancelled; the mesh shown is unchanged.</source>
+        <translation>A malha foi cancelada; a malha exibida não mudou.</translation>
+    </message>
+</context>
+<context>
+    <name>fem::app::FieldText</name>
+    <message>
+        <source>None (holes)</source>
+        <translation>Nenhum (furos)</translation>
+    </message>
+    <message>
+        <source>None (%1 found)</source>
+        <translation>Nenhum (%1 encontrados)</translation>
+    </message>
+    <message>
+        <source>Picked (%1)</source>
+        <translation>Escolhidos (%1)</translation>
+    </message>
+    <message>
+        <source>Auto (%1)</source>
+        <translation>Automáticos (%1)</translation>
+    </message>
+    <message>
+        <source>Mesh corners</source>
+        <translation>Cantos da malha</translation>
+    </message>
+    <message>
+        <source>Mesh divisions</source>
+        <translation>Divisões da malha</translation>
+    </message>
+    <message>
+        <source>Auto</source>
+        <translation>Auto</translation>
+    </message>
+    <message>
+        <source>Mesh element</source>
+        <translation>Elemento da malha</translation>
+    </message>
+    <message>
+        <source>Quad</source>
+        <translation>Quad</translation>
+    </message>
+    <message>
+        <source>Tri</source>
+        <translation>Tri</translation>
     </message>
 </context>
 </TS>

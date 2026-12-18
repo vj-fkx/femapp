@@ -536,7 +536,8 @@ relatório. Os erros saem como dados, e o `app` os escreve. O comando `MESH`
 
 - o `DraftingController` faz o pedido de tamanho;
 - o `LineMeshJob` gera a malha e a cena numa thread de trabalho;
-- o `line_mesh_text` tem os textos, em inglês por ora.
+- o `line_mesh_text` tem os textos (os da 021 traduzidos para pt_BR);
+- desde a 021 o `LineMeshJob` chama o `meshDrawing`, e o Esc cancela.
 
 **Curvas (feature 016):** os arcos das polilinhas, os círculos, os arcos, as
 elipses e as splines entram como pedaços curvos. As interseções delas usam
@@ -549,6 +550,33 @@ os mesmos resultados.
 
 Ainda não há progresso nem cancelamento: a geração de 100 mil trechos leva
 0,68 s (0,64 s antes da 015).
+
+**Regiões estruturadas (feature 021, ADR 0020):** as opções de malha moram
+na própria região (`RegionEntity::mesh`: cantos escolhidos, divisões e
+`Quad`/`Tri`), vão junto nas transformações e no projeto (versão 6).
+
+- `geom::regionCorners` acha os cantos (giro ≥ 30°, ou os escolhidos, que
+  valem se estão sobre o contorno) e `regionSides` divide o contorno externo
+  em 3 ou 4 lados; furos ficam de fora.
+- `planRegions` (`transfinite_mesher.hpp`) acha os lados comuns pelo
+  `BoxTree`, propaga as divisões por union-find (o maior vence; divisões
+  próprias diferentes num lado comum são um conflito) e põe os nós dos lados
+  por comprimento de arco; `pullSideNode` puxa um nó para a ponta de uma
+  barra a até meio elemento.
+- `regionGrid` faz a interpolação transfinita discreta (a fórmula de
+  Thompson, exata para grades retas), `Tri3` no ápice de uma região de três
+  lados e a diagonal mais curta no `Tri`; elementos invertidos deixam a
+  região de fora.
+- `meshDrawing` (`drawing_mesher.hpp`) junta tudo: o plano, as barras com
+  os nós dos lados como âncoras (`detail::LineAnchors` no `meshLines`), as
+  grades em paralelo por blocos (juntadas em ordem: determinístico), a fusão
+  dos nós das bordas com os das barras e a conferência de contato parcial
+  entre regiões. O mapa (`DrawingMeshMap`, um `LineMeshMap` com as bordas
+  de cada nó) e o relatório saem como no 009. Aceita progresso e
+  cancelamento (`MeshProgress`, `std::stop_token`).
+
+O `bench_transfinite` gera 1 milhão de `Quad4` em 0,85 s (uma região
+1000 × 1000) e 0,67 s (1000 regiões 32 × 32 com lados comuns).
 
 Erros: `std::expected`-like (`tl::expected` enquanto C++23 não for o piso) para
 falhas esperadas (arquivo inválido, modelo singular); exceções apenas para bugs.

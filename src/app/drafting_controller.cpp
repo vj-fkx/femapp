@@ -113,7 +113,7 @@ DraftingController::DraftingController(render::Viewport* viewport, CommandLineWi
     // REQ-009-13, 14: the mesh of MESH, or why there is none.
     connect(m_meshJob, &LineMeshJob::finished, this,
             [this](std::shared_ptr<const render::MeshScene> scene,
-                   const mesher::LineMeshReport& report,
+                   const mesher::DrawingMeshReport& report,
                    std::shared_ptr<const mesher::LineMeshMap> map, std::uint64_t revision) {
                 const core::Mesh& mesh = scene->mesh();
                 emit meshGenerated(mesh.nodeCount(), mesh.elementCount(),
@@ -130,7 +130,7 @@ DraftingController::DraftingController(render::Viewport* viewport, CommandLineWi
                 // Edited while it was being meshed.
                 warnIfMeshOutdated();
             });
-    connect(m_meshJob, &LineMeshJob::failed, this, [this](const mesher::LineMeshError& error) {
+    connect(m_meshJob, &LineMeshJob::failed, this, [this](const mesher::DrawingMeshError& error) {
         // REQ-G-10: the mesh shown stays as it was.
         for (const QString& line : meshErrorLines(error)) {
             m_commandLine->appendHistory(line);
@@ -231,6 +231,12 @@ void DraftingController::escape()
         m_session.cancel();
         m_commandLine->appendHistory(tr("*Cancel*"));
         sync();
+        return;
+    }
+    // REQ-G-05 (021): Esc stops a MESH that is running.
+    if (m_meshJob->isRunning()) {
+        m_meshJob->cancel();
+        m_commandLine->appendHistory(meshCancelling());
         return;
     }
     // REQ-004-25, REQ-005-25: Esc clears the selections.
@@ -583,18 +589,14 @@ void DraftingController::enterMeshSize(const QString& text)
         return;
     }
     m_meshPrompt = false;
-    mesher::LineMeshOptions options;
+    // REQ-021-06, 19: the size is also that of the regions, meshed with the bars.
+    mesher::DrawingMeshOptions options;
     if (size.kind == MeshSize::Kind::Length) {
-        options.defaults.length = size.length;
+        options.lines.defaults.length = size.length;
     }
     if (m_meshJob->start(*m_drawing, options)) {
         m_commandLine->appendHistory(meshStarted());
-        // REQ-019-28: the regions of the drawing are not meshed.
-        const auto regions = std::ranges::count_if(m_drawing->entities(), geom::isRegion);
-        if (regions > 0) {
-            m_commandLine->appendHistory(regionsIgnored(static_cast<int>(regions)));
-        }
-        // REQ-019b-24: nor the solids.
+        // REQ-019b-24: the solids are not meshed.
         const auto solids = std::ranges::count_if(m_drawing->entities(), geom::isSolid);
         if (solids > 0) {
             m_commandLine->appendHistory(solidsIgnored(static_cast<int>(solids)));
@@ -1370,6 +1372,34 @@ QString DraftingController::promptIdText(geom::PromptId id)
     case geom::PromptId::Isolines:
         text = tr("Enter the number of isolines, 0 to 2047 (Enter to keep it)");
         break;
+    // REQ-021-20, 22 (design 021 §5.10): MESHREGION.
+    case geom::PromptId::SelectRegions:
+        text = tr("Select regions");
+        break;
+    case geom::PromptId::MeshRegionOption:
+        text = tr("Choose an option <exit>");
+        break;
+    case geom::PromptId::MeshCorner1:
+        text = tr("Pick corner 1");
+        break;
+    case geom::PromptId::MeshCorner2:
+        text = tr("Pick corner 2");
+        break;
+    case geom::PromptId::MeshCorner3:
+        text = tr("Pick corner 3");
+        break;
+    case geom::PromptId::MeshCorner4:
+        text = tr("Pick corner 4 <three corners>");
+        break;
+    case geom::PromptId::MeshDivisions1:
+        text = tr("Enter the divisions along direction 1");
+        break;
+    case geom::PromptId::MeshDivisions2:
+        text = tr("Enter the divisions along direction 2");
+        break;
+    case geom::PromptId::MeshElementType:
+        text = tr("Choose the element <Quad>");
+        break;
     }
     return text;
 }
@@ -1631,6 +1661,19 @@ QString DraftingController::messageText(const geom::Message& message, const Meas
         return tr("Requires an integer between 0 and 2047.");
     case geom::MessageId::IsolinesSet:
         return tr("%n isoline(s) per direction.", nullptr, message.count);
+    case geom::MessageId::MeshCornersOneRegion:
+        return tr("Pick the corners of one region at a time.");
+    case geom::MessageId::MeshCornerOffBoundary:
+        return tr("The point is not on the outer boundary of the region.");
+    case geom::MessageId::BadDivisions:
+        return tr("Requires a whole number of 1 or more.");
+    case geom::MessageId::MeshOptionsSet:
+        return tr("Mesh options of %n region(s) set.", nullptr, message.count);
+    case geom::MessageId::MeshRegionHoles:
+        return tr("%n region(s) with holes: they are not meshed structured.", nullptr,
+                  message.count);
+    case geom::MessageId::MeshCornersFound:
+        return tr("%1 corner(s) found: pick 3 or 4 with Corners.").arg(static_cast<int>(value(0)));
     case geom::MessageId::SolidMassProperties: {
         // REQ-019b-17: the lines of MASSPROP, in the current UCS.
         const auto number = [&](std::size_t i) { return fixed(value(i), format.decimals); };
@@ -1796,6 +1839,18 @@ QString DraftingController::optionText(geom::OptionId option)
         return tr("keep Both sides (B)");
     case geom::OptionId::Chain:
         return tr("Chain (C)");
+    case geom::OptionId::Corners:
+        return tr("Corners (C)");
+    case geom::OptionId::Divisions:
+        return tr("Divisions (D)");
+    case geom::OptionId::ElementType:
+        return tr("Type (T)");
+    case geom::OptionId::Auto:
+        return tr("Auto (A)");
+    case geom::OptionId::Quad:
+        return tr("Quad (Q)");
+    case geom::OptionId::Tri:
+        return tr("Tri (T)");
     }
     return {};
 }

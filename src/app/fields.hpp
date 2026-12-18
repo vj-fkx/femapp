@@ -100,7 +100,18 @@ termsOf(std::span<const std::pair<setup::ItemId, QString>> typed);
 // several entities a field whose values differ is empty. Feature 018
 // (REQ-018-17, 28): of dimensions, also the style (chosen) and the text
 // (typed).
-enum class EntityFieldRole : std::uint8_t { Type, Layer, Color, Data, DimStyle, DimText };
+// Feature 021 (REQ-021-21): of regions, the mesh element (chosen) and the
+// mesh divisions (typed).
+enum class EntityFieldRole : std::uint8_t {
+    Type,
+    Layer,
+    Color,
+    Data,
+    DimStyle,
+    DimText,
+    MeshElement,
+    MeshDivisions
+};
 
 struct EntityField
 {
@@ -140,6 +151,12 @@ struct EntityField
                                                                 std::span<const geom::EntityId> ids,
                                                                 const EntityField& field,
                                                                 int index);
+// REQ-021-21: the edit of typing `text` in the mesh divisions of the
+// regions among `ids`: "Auto", or two integers >= 1 ("4 x 6", "4,6" or
+// "4 6"); nullopt when `text` is none of these. Empty text: no change.
+[[nodiscard]] std::optional<geom::DrawingEdit>
+regionDivisionsEdit(const geom::Drawing& drawing, std::span<const geom::EntityId> ids,
+                    const QString& text);
 // REQ-018-17: the edit of typing `text` for the dimensions among `ids`.
 [[nodiscard]] geom::DrawingEdit
 dimTextEdit(const geom::Drawing& drawing, std::span<const geom::EntityId> ids, const QString& text);

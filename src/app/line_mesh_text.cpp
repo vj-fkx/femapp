@@ -16,7 +16,7 @@ namespace {
 // The translation context of these texts (REQ-009-16).
 class LineMeshText
 {
-    Q_DECLARE_TR_FUNCTIONS(LineMeshText)
+    Q_DECLARE_TR_FUNCTIONS(fem::app::LineMeshText)
 };
 
 QString number(double value)
@@ -103,8 +103,12 @@ QString meshOutOfDate()
 
 QString regionsIgnored(int count)
 {
-    return LineMeshText::tr("%n region(s) ignored: regions are not meshed nor assigned yet.",
-                            nullptr, count);
+    return LineMeshText::tr("%n region(s) ignored: regions are not assigned yet.", nullptr, count);
+}
+
+QString meshCancelling()
+{
+    return LineMeshText::tr("Cancelling the mesh...");
 }
 
 QString solidsIgnored(int count)
@@ -178,6 +182,134 @@ QStringList meshErrorLines(const mesher::LineMeshError& error)
     case mesher::LineMeshError::Kind::UnknownEntity:
         lines.append(LineMeshText::tr("Could not mesh the drawing: unknown entities %1.")
                          .arg(ids(error.items)));
+        break;
+    }
+    return lines;
+}
+
+namespace {
+
+QString id(geom::EntityId entity)
+{
+    return QString::number(static_cast<std::uint64_t>(entity));
+}
+
+QString leftOutText(mesher::RegionLeftOut reason)
+{
+    switch (reason) {
+    case mesher::RegionLeftOut::Holes:
+        return LineMeshText::tr("it has holes (a structured mesh needs one loop)");
+    case mesher::RegionLeftOut::TooFewCorners:
+        return LineMeshText::tr("fewer than three corners: pick them with MESHREGION");
+    case mesher::RegionLeftOut::TooManyCorners:
+        return LineMeshText::tr("more than four corners: pick them with MESHREGION");
+    case mesher::RegionLeftOut::Inverted:
+        return LineMeshText::tr("elements would be inverted: pick other corners");
+    }
+    return {};
+}
+
+} // namespace
+
+QStringList meshReportLines(const mesher::DrawingMeshReport& report, int maxRegions)
+{
+    QStringList lines;
+    lines.append(
+        LineMeshText::tr("Mesh: %1 nodes, %2 elements.").arg(report.nodes).arg(report.elements));
+    QStringList types;
+    for (int t = 0; t < core::kElementTypeCount; ++t) {
+        const int count = report.elementsByType[static_cast<std::size_t>(t)];
+        if (count > 0) {
+            const std::string_view name =
+                core::elementTypeInfo(static_cast<core::ElementType>(t)).name;
+            types.append(QStringLiteral("%1 %2").arg(count).arg(
+                QString::fromUtf8(name.data(), static_cast<qsizetype>(name.size()))));
+        }
+    }
+    if (!types.isEmpty()) {
+        lines.append(LineMeshText::tr("Elements: %1.").arg(types.join(QStringLiteral(", "))));
+    }
+    // The bars' lines, without their counts (the first line).
+    QStringList bars = meshReportLines(report.lines, 20);
+    bars.removeFirst();
+    lines.append(bars);
+
+    const auto& r = report.regions;
+    const auto meshed = static_cast<int>(r.meshed.size());
+    for (int i = 0; i < meshed && i < maxRegions; ++i) {
+        const mesher::RegionMeshSummary& m = r.meshed[static_cast<std::size_t>(i)];
+        QString line =
+            (m.pickedCorners ? LineMeshText::tr("  Region %1: %2 x %3, picked corners.")
+                             : LineMeshText::tr("  Region %1: %2 x %3, automatic corners."))
+                .arg(id(m.region))
+                .arg(m.divisions[0])
+                .arg(m.divisions[1]);
+        if (m.propagated) {
+            line += QLatin1Char(' ') + LineMeshText::tr("Divisions raised to match a neighbour.");
+        }
+        lines.append(line);
+        if (m.cornersDropped) {
+            lines.append(LineMeshText::tr("  Region %1: its picked corners are off its boundary; "
+                                          "the automatic ones were used.")
+                             .arg(id(m.region)));
+        }
+    }
+    if (meshed > maxRegions) {
+        lines.append(LineMeshText::tr("  ... and %n more.", nullptr, meshed - maxRegions));
+    }
+    for (const auto& [region, reason] : r.leftOut) {
+        lines.append(
+            LineMeshText::tr("Region %1 not meshed: %2.").arg(id(region), leftOutText(reason)));
+    }
+    if (!r.unlinked.empty()) {
+        lines.append(LineMeshText::tr("Not linked to the region around them: entities %1.")
+                         .arg(ids(r.unlinked)));
+    }
+    if (!r.snapped.empty()) {
+        lines.append(LineMeshText::tr("%n region node(s) moved to the end of a bar.", nullptr,
+                                      static_cast<int>(r.snapped.size())));
+    }
+    return lines;
+}
+
+QStringList meshErrorLines(const mesher::DrawingMeshError& error)
+{
+    using Kind = mesher::DrawingMeshError::Kind;
+    QStringList lines;
+    switch (error.kind) {
+    case Kind::Nothing:
+        lines.append(LineMeshText::tr("Could not mesh the drawing: there is nothing to mesh."));
+        for (const auto& [region, reason] : error.leftOut) {
+            lines.append(LineMeshText::tr("  Region %1 not meshed: %2.")
+                             .arg(id(region), leftOutText(reason)));
+        }
+        break;
+    case Kind::Lines:
+        return meshErrorLines(error.lines);
+    case Kind::DivisionConflict:
+        for (const mesher::DivisionConflict& c : error.conflicts) {
+            lines.append(LineMeshText::tr("Could not mesh the drawing: regions %1 and %2 have "
+                                          "different divisions on a shared side at %3.")
+                             .arg(id(c.first), id(c.second), point(c.at)));
+        }
+        break;
+    case Kind::PartialContact:
+        for (const mesher::DivisionConflict& c : error.conflicts) {
+            lines.append(LineMeshText::tr("Could not mesh the drawing: regions %1 and %2 touch "
+                                          "along part of a side at %3.")
+                             .arg(id(c.first), id(c.second), point(c.at)));
+        }
+        break;
+    case Kind::BarOffNode:
+        for (const mesher::DivisionConflict& c : error.conflicts) {
+            lines.append(LineMeshText::tr("Could not mesh the drawing: entity %1 meets the border "
+                                          "of region %2 at %3, far from its nodes; raise the "
+                                          "divisions of the region.")
+                             .arg(id(c.first), id(c.second), point(c.at)));
+        }
+        break;
+    case Kind::Cancelled:
+        lines.append(LineMeshText::tr("The mesh was cancelled; the mesh shown is unchanged."));
         break;
     }
     return lines;

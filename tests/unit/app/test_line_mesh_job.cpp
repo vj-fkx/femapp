@@ -37,10 +37,10 @@ struct Outcome
     std::shared_ptr<const fem::render::MeshScene> scene;
     std::shared_ptr<const fem::mesher::LineMeshMap> map;
     bool finished = false;
-    fem::mesher::LineMeshReport report;
+    fem::mesher::DrawingMeshReport report;
     std::uint64_t revision = 0;
     bool failed = false;
-    fem::mesher::LineMeshError error;
+    fem::mesher::DrawingMeshError error;
 };
 
 // Waits for the job to finish or fail (at most 30 s).
@@ -49,7 +49,7 @@ void waitFor(fem::app::LineMeshJob& job, Outcome& outcome)
     QEventLoop loop;
     QObject::connect(&job, &fem::app::LineMeshJob::finished, &loop,
                      [&](std::shared_ptr<const fem::render::MeshScene> scene,
-                         const fem::mesher::LineMeshReport& report,
+                         const fem::mesher::DrawingMeshReport& report,
                          std::shared_ptr<const fem::mesher::LineMeshMap> map,
                          std::uint64_t revision) {
                          outcome.scene = std::move(scene);
@@ -60,7 +60,7 @@ void waitFor(fem::app::LineMeshJob& job, Outcome& outcome)
                          loop.quit();
                      });
     QObject::connect(&job, &fem::app::LineMeshJob::failed, &loop,
-                     [&](const fem::mesher::LineMeshError& error) {
+                     [&](const fem::mesher::DrawingMeshError& error) {
                          outcome.failed = true;
                          outcome.error = error;
                          loop.quit();
@@ -89,7 +89,7 @@ TEST_CASE("a drawing is meshed on a worker thread", "[app][mesh]")
     CHECK(outcome.scene->mesh().nodeCount() == 4);
     REQUIRE(outcome.finished);
     CHECK(outcome.report.elements == 3);
-    CHECK(outcome.report.splits.size() == 1);
+    CHECK(outcome.report.lines.splits.size() == 1);
     CHECK(outcome.revision == drawing.revision());
     // Feature 010: the map of the mesh to the drawing comes with it.
     REQUIRE(outcome.map != nullptr);
@@ -112,5 +112,6 @@ TEST_CASE("a drawing without lines fails", "[app][mesh]")
     waitFor(job, outcome);
     CHECK(outcome.scene == nullptr);
     REQUIRE(outcome.failed);
-    CHECK(outcome.error.kind == fem::mesher::LineMeshError::Kind::NoLines);
+    // 021: nothing to mesh (no bars, no regions).
+    CHECK(outcome.error.kind == fem::mesher::DrawingMeshError::Kind::Nothing);
 }

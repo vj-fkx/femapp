@@ -1,6 +1,6 @@
 # Tarefas — 021 mesh-structured-2d
 
-Status: aprovado
+Status: em andamento
 Design: [design.md](design.md) · Requisitos: [requirements.md](requirements.md) · ADR: [0020](../../decisions/0020-opcoes-de-malha-na-regiao.md)
 
 Regras:
@@ -17,7 +17,7 @@ da feature ("move along doing the tasks"), em paralelo onde der.
 
 ## Fase 1 — As opções e os cantos em `geom`
 
-- [ ] **T01** `RegionMeshOptions` e o campo `mesh` da `RegionEntity`
+- [x] **T01** `RegionMeshOptions` e o campo `mesh` da `RegionEntity`
   (design §4, ADR 0020); os cantos transformados com a região no
   `transformed` (§5.9); as cópias levam as opções; REGION e as booleanas
   dão as padrão.
@@ -28,7 +28,7 @@ da feature ("move along doing the tasks"), em paralelo onde der.
   `tests/unit/geom/test_region_corners.cpp`.
   Cobre: 23.
 
-- [ ] **T02** `regionCorners` e `regionSides` (design §5.1, §5.2): os
+- [x] **T02** `regionCorners` e `regionSides` (design §5.1, §5.2): os
   automáticos pela virada de 30°, o ápice dos três lados, os escolhidos
   projetados e ordenados, a partição dos lados com cantos no meio de
   arestas, os problemas.
@@ -43,7 +43,7 @@ da feature ("move along doing the tasks"), em paralelo onde der.
 
 ## Fase 2 — O gerador em `mesher`
 
-- [ ] **T03** `MeshProgress` e o gerador de uma região
+- [x] **T03** `MeshProgress` e o gerador de uma região
   (`transfinite_mesher`, design §5.4 sem a propagação, §5.6): divisões
   pelo tamanho ou próprias, nós dos lados por comprimento de arco, a
   interpolação discreta, `Quad4` e `Tri3`, os três lados, a checagem de
@@ -59,7 +59,7 @@ da feature ("move along doing the tasks"), em paralelo onde der.
   `src/mesher/CMakeLists.txt`, `tests/unit/mesher/test_transfinite.cpp`.
   Cobre: 05, 06, 07, 08, 13, 14, 15, N02, N04.
 
-- [ ] **T04** Os lados comuns e a propagação (design §5.3, §5.4): os
+- [x] **T04** Os lados comuns e a propagação (design §5.3, §5.4): os
   lados canônicos pelo `BoxTree`, o union-find das classes, o maior da
   cadeia, o conflito das divisões próprias.
 
@@ -69,7 +69,7 @@ da feature ("move along doing the tasks"), em paralelo onde der.
   `tests/unit/mesher/test_transfinite.cpp`.
   Cobre: 09, 10.
 
-- [ ] **T05** As âncoras no `meshLines` (design §5.7): as âncoras partem
+- [x] **T05** As âncoras no `meshLines` (design §5.7): as âncoras partem
   as peças sem entrar nas `splits`; o trecho entre âncoras vizinhas de um
   lado vira um elemento.
 
@@ -79,7 +79,7 @@ da feature ("move along doing the tasks"), em paralelo onde der.
   `src/mesher/line_mesher.cpp`, `tests/unit/mesher/test_line_mesher.cpp`.
   Cobre: 11.
 
-- [ ] **T06** `meshDrawing` (design §5.5, §5.8): o puxão dos nós pelas
+- [x] **T06** `meshDrawing` (design §5.5, §5.8): o puxão dos nós pelas
   pontas das barras, a junção com o `meshLines`, a fusão, os grupos, o
   mapa com as bordas, o relatório, a conformidade (`PartialContact`), as
   barras e os pontos no interior, o paralelismo por região, o progresso e
@@ -92,15 +92,20 @@ da feature ("move along doing the tasks"), em paralelo onde der.
   `src/mesher/drawing_mesher.cpp`, `tests/unit/mesher/test_drawing_mesher.cpp`.
   Cobre: 10, 11, 12, 16, 17, 18.
 
-- [ ] **T07** [P] `bench_transfinite` em Release, o melhor de três: uma
+- [x] **T07** [P] `bench_transfinite` em Release, o melhor de três: uma
   região 1000 × 1000 e 1000 regiões 32 × 32 com lados comuns, até 2 s;
   os números anotados aqui.
+  Medido (Release, 12 núcleos, 2026-12-18): uma região 1000 × 1000,
+  1 000 000 de `Quad4` em 0,85 s; 1000 regiões 32 × 32, 1 024 000 de
+  `Quad4` em 0,67 s. A primeira medida deu 2,3 s e 2,1 s: a conferência de
+  contato parcial passava por todas as arestas dos elementos; agora só pelo
+  contorno de cada grade.
   Arquivos: `tests/perf/bench_transfinite.cpp`, `tests/CMakeLists.txt`.
   Cobre: N01.
 
 ## Fase 3 — O projeto em `io`
 
-- [ ] **T08** [P] Versão 6 (design §5.12): `"mesh"` da região escrito só
+- [x] **T08** [P] Versão 6 (design §5.12): `"mesh"` da região escrito só
   fora do padrão; a leitura com as recusas; a migração 5 → 6.
 
   Testes: ida e volta em texto e binário; v5 lido com o padrão; `mesh`
@@ -111,7 +116,7 @@ da feature ("move along doing the tasks"), em paralelo onde der.
 
 ## Fase 4 — O comando e a interface
 
-- [ ] **T09** [P] O MESHREGION em `geom` (design §5.10): a seleção, as
+- [x] **T09** [P] O MESHREGION em `geom` (design §5.10): a seleção, as
   opções Corners (com Auto e o ponto fora), Divisions e Type, o
   `DrawingEdit` de cada uma, a pré-visualização numerada, as mensagens.
 
@@ -122,7 +127,7 @@ da feature ("move along doing the tasks"), em paralelo onde der.
   `tests/unit/geom/test_mesh_region_command.cpp`.
   Cobre: 20, 22, 23.
 
-- [ ] **T10** O MESH no `app` (design §5.13): o `LineMeshJob` com
+- [x] **T10** O MESH no `app` (design §5.13): o `LineMeshJob` com
   `meshDrawing` e o cancelamento por Esc; o relatório e os erros das
   regiões no `line_mesh_text`; sai o aviso das regiões do MESH; o
   `DrawingMeshMap` onde o `LineMeshMap` era usado; as mensagens do
@@ -134,12 +139,12 @@ da feature ("move along doing the tasks"), em paralelo onde der.
   `tests/unit/app_widgets/test_region_mesh.cpp`.
   Cobre: 19.
 
-- [ ] **T11** O painel de propriedades (design §5.11): os três campos,
+- [x] **T11** O painel de propriedades (design §5.11): os três campos,
   "*varies*", o desfazer.
   Arquivos: `src/app/fields.cpp`, `tests/unit/app_widgets/test_region_mesh.cpp`.
   Cobre: 21.
 
-- [ ] **T12** As traduções: os textos novos em pt_BR, com o teste dos
+- [x] **T12** As traduções: os textos novos em pt_BR, com o teste dos
   contextos no `.ts`.
   Arquivos: `src/app/i18n/femapp_pt_BR.ts`,
   `tests/unit/app_widgets/test_region_mesh.cpp`.
@@ -152,7 +157,7 @@ da feature ("move along doing the tasks"), em paralelo onde der.
   de `Quad4`.
   Cobre: 19, 20, 21, 22, N01.
 
-- [ ] **T14** A documentação: `architecture.md` (o `TransfiniteMesher`, o
+- [x] **T14** A documentação: `architecture.md` (o `TransfiniteMesher`, o
   `meshDrawing`, as opções na região) e `README.md` (MESH com regiões, o
   MESHREGION).
   Arquivos: `specs/architecture.md`, `README.md`.
@@ -160,11 +165,17 @@ da feature ("move along doing the tasks"), em paralelo onde der.
 ## Fase 6 — Fechamento
 
 - [ ] **T90** Build e testes verdes nos presets das três plataformas (CI)
-- [ ] **T91** `clang-format` e `clang-tidy` sem pendências; `geom` e
+  Local (windows-msvc, dev): 1379 testes verdes em 2026-12-18, com o
+  `test_app_widgets` refeito depois do último caso. Falta o CI, que pede o
+  push.
+- [x] **T91** `clang-format` e `clang-tidy` sem pendências; `geom` e
   `mesher` sem Qt
 - [ ] **T92** Conferir todos os critérios de aceite de `requirements.md`,
   com a cobertura de `mesher` ≥ 80% (N03)
-- [ ] **T93** Atualizar `specs/roadmap.md` (status) e documentação afetada
+  Em 2026-12-18: AC-1 a AC-7 conferidos e marcados; o AC-8 é o roteiro
+  T13. A cobertura de `mesher` é medida pelo gate do CI (NFR-009-03, o
+  mesmo filtro `src/mesher/`), que roda no T90.
+- [x] **T93** Atualizar `specs/roadmap.md` (status) e documentação afetada
 
 ## Matriz de rastreabilidade
 

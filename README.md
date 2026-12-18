@@ -162,7 +162,8 @@ AutoCAD:
 | `FILLETEDGE` / `CHAMFEREDGE` | — | Arredonda ou chanfra as arestas escolhidas (`C`: cadeia tangente); `R` raio, `D` distâncias |
 | `ISOLINES` | — | Número de isolinhas por direção nas faces curvas dos sólidos, de 0 a 2047 |
 | `UNDO` / `REDO` | Ctrl+Z / Ctrl+Y | Desfaz e refaz um comando inteiro |
-| `MESH` | `ME` | Gera a malha de barras do desenho (feature 009) |
+| `MESH` | `ME` | Gera a malha de barras e de regiões do desenho (features 009 e 021) |
+| `MESHREGION` | `MR` | Opções de malha das regiões: cantos (`C`, ou `A` para os automáticos), divisões (`D`) e elemento (`T`: `Q`uad ou `T`ri) |
 
 Pontos digitados: `x,y` ou `x,y,z` (absoluto), `@dx,dy[,dz]` (relativo ao
 último ponto), `d<ângulo` e `@d<ângulo` (polar, ângulo em graus a partir de
@@ -269,6 +270,18 @@ desatualizada. Cada entidade vira um grupo da malha chamado `entity <id>`.
 Por ora os textos do `MESH` ficam em inglês. O `bench_line_mesh` mede a
 geração de um pórtico com cerca de 100 mil trechos:
 `build/release/bin/bench_line_mesh`.
+
+Desde a feature 021 o `MESH` também gera a malha estruturada das regiões
+sem furos, de `Quad4` (ou `Tri3`), pela interpolação transfinita. Os cantos
+saem sozinhos (vértices com giro de 30° ou mais; uma região precisa de 3 ou
+4) ou são escolhidos no `MESHREGION`, que também fixa as divisões e o tipo
+de elemento; as mesmas opções aparecem no painel de propriedades. O tamanho
+digitado no `MESH` vale para as regiões; regiões vizinhas casam as divisões
+do lado comum, e as barras sobre uma borda dividem os nós com ela. O
+relatório lista cada região, as que ficaram de fora e por quê; o Esc
+cancela uma geração em andamento. Os projetos passam à versão 6 do formato.
+O `bench_transfinite` mede 1 milhão de `Quad4`:
+`build/release/bin/bench_transfinite`.
 
 ### O modelo (menu Model)
 

@@ -13,12 +13,13 @@ LineMeshJob::LineMeshJob(QObject* parent)
     : QObject(parent)
 {}
 
-bool LineMeshJob::start(const geom::Drawing& drawing, const mesher::LineMeshOptions& options)
+bool LineMeshJob::start(const geom::Drawing& drawing, const mesher::DrawingMeshOptions& options)
 {
     if (m_running) {
         return false;
     }
     m_running = true;
+    m_stop = std::stop_source{};
 
     // Filled on the worker thread, read back on the thread of this object
     // once the worker has finished.
@@ -26,27 +27,30 @@ bool LineMeshJob::start(const geom::Drawing& drawing, const mesher::LineMeshOpti
     {
         geom::Drawing drawing;
         std::uint64_t revision = 0;
-        mesher::LineMeshOptions options;
+        mesher::DrawingMeshOptions options;
+        std::stop_token stop;
         std::shared_ptr<const render::MeshScene> scene;
-        mesher::LineMeshReport report;
+        mesher::DrawingMeshReport report;
         std::shared_ptr<const mesher::LineMeshMap> map;
-        std::optional<mesher::LineMeshError> error;
+        std::optional<mesher::DrawingMeshError> error;
     };
     auto result = std::make_shared<Result>();
     result->drawing = drawing;
     // REQ-018-33: a dimension does not make the mesh out of date.
     result->revision = drawing.geometryRevision();
     result->options = options;
+    result->stop = m_stop.get_token();
 
     // NOLINTNEXTLINE(bugprone-exception-escape): only allocation failures can escape.
     QThread* thread = QThread::create([result] {
-        auto meshed = mesher::meshLines(result->drawing, result->options);
+        auto meshed = mesher::meshDrawing(result->drawing, result->options,
+                                          mesher::MeshProgress{.report = {}, .stop = result->stop});
         if (!meshed) {
             result->error = std::move(meshed.error());
             return;
         }
         result->report = std::move(meshed->report);
-        result->map = std::make_shared<const mesher::LineMeshMap>(std::move(meshed->map));
+        result->map = std::make_shared<const mesher::DrawingMeshMap>(std::move(meshed->map));
         result->scene =
             render::buildMeshScene(std::make_shared<const core::Mesh>(std::move(meshed->mesh)));
     });
@@ -56,12 +60,19 @@ bool LineMeshJob::start(const geom::Drawing& drawing, const mesher::LineMeshOpti
         if (result->scene) {
             emit finished(result->scene, result->report, result->map, result->revision);
         } else {
-            emit failed(result->error.value_or(mesher::LineMeshError{}));
+            emit failed(result->error.value_or(mesher::DrawingMeshError{}));
         }
     });
     connect(thread, &QThread::finished, thread, &QObject::deleteLater);
     thread->start();
     return true;
+}
+
+void LineMeshJob::cancel()
+{
+    if (m_running) {
+        m_stop.request_stop();
+    }
 }
 
 } // namespace fem::app

@@ -302,9 +302,10 @@ TEST_CASE("REGION keeps the sources with an assignment", "[app][region]")
         DraftingController::messageText({.id = geom::MessageId::RegionSourcesKept, .count = 1})));
 }
 
-// T31 (REQ-019-28): the regions are left out of the assignments and of
-// MESH, with a warning; a new region leaves the mesh out of date.
-TEST_CASE("the regions stay out of the model and of the mesh", "[app][region][mesh]")
+// T31 (REQ-019-28): the regions are left out of the assignments, with a
+// warning; a new region leaves the mesh out of date. REQ-021-19: MESH meshes
+// them since 021, without the warning.
+TEST_CASE("the regions stay out of the model, not of the mesh", "[app][region][mesh]")
 {
     const Window w;
     w.type({"LINE", "0,5", "4,5", ""});
@@ -325,7 +326,7 @@ TEST_CASE("the regions stay out of the model and of the mesh", "[app][region][me
     CHECK(w.model->targetsFrom(std::vector{region}, {}).entities.empty());
 
     w.type({"MESH", ""});
-    CHECK(w.history().contains(fem::app::regionsIgnored(1)));
+    CHECK_FALSE(w.history().contains(fem::app::regionsIgnored(1)));
 }
 
 // T32 (REQ-019-27): the fields of a region; its layer changed as one undo
@@ -365,7 +366,10 @@ TEST_CASE("the properties of a region", "[app][region][properties]")
     CHECK(labels == QStringList{QStringLiteral("Type"), QStringLiteral("Layer"),
                                 QStringLiteral("Color"), QStringLiteral("Area"),
                                 QStringLiteral("Perimeter"), QStringLiteral("Holes"),
-                                QStringLiteral("Centroid")});
+                                QStringLiteral("Centroid"),
+                                // REQ-021-21: the mesh options.
+                                QStringLiteral("Mesh corners"), QStringLiteral("Mesh divisions"),
+                                QStringLiteral("Mesh element")});
     CHECK(fieldOf(fields, QStringLiteral("Type"))->text == QStringLiteral("Region"));
     CHECK(fieldOf(fields, QStringLiteral("Holes"))->text == QStringLiteral("1"));
     const double hole = 0.25 * std::numbers::pi;

@@ -107,7 +107,9 @@ femapp_add_test(geom SOURCES
     test_point_resolver.cpp
     test_region.cpp
     test_region_boolean.cpp
+    test_mesh_region_command.cpp
     test_region_commands.cpp
+    test_region_corners.cpp
     test_solid.cpp
     test_solid_boolean.cpp
     test_solid_edit.cpp
@@ -158,7 +160,11 @@ target_compile_definitions(test_geom PRIVATE
     FEMAPP_CAD_FIXTURES_DIR="${FEMAPP_CAD_FIXTURES_DIR}"
     FEMAPP_TEST_DATA_DIR="${PROJECT_SOURCE_DIR}/tests/data")
 femapp_add_test(mesher SOURCES
-    test_line_mesher.cpp)
+    test_drawing_mesher.cpp
+    test_line_mesher.cpp
+    test_transfinite.cpp)
+# 021: the anchors of the bars (src/mesher/detail/line_anchors.hpp).
+target_include_directories(test_mesher PRIVATE "${PROJECT_SOURCE_DIR}/src/mesher")
 # Feature 010: the model document.
 femapp_add_test(setup SOURCES
     test_actions.cpp
@@ -323,6 +329,12 @@ femapp_set_warnings(bench_solids)
 add_executable(bench_cad_io perf/bench_cad_io.cpp)
 target_link_libraries(bench_cad_io PRIVATE fem::geom fem::io)
 femapp_set_warnings(bench_cad_io)
+
+# Feature 021 (T07, NFR-021-01): the structured mesh of the regions; run by
+# hand on a Release build.
+add_executable(bench_transfinite perf/bench_transfinite.cpp)
+target_link_libraries(bench_transfinite PRIVATE fem::geom fem::mesher)
+femapp_set_warnings(bench_transfinite)
 
 # Feature 020 (T27, NFR-020-02): libFuzzer over the DXF reader, with ASan;
 # clang only. The reader's sources are built into it, instrumented.
@@ -504,6 +516,7 @@ add_executable(test_app_widgets
     unit/app_widgets/test_drafting_edit.cpp
     unit/app_widgets/test_dimensions.cpp
     unit/app_widgets/test_main_window_project.cpp
+    unit/app_widgets/test_region_mesh.cpp
     unit/app_widgets/test_regions.cpp
     unit/app_widgets/test_result_display_bar.cpp
     unit/app_widgets/test_solids.cpp

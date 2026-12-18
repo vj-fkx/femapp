@@ -15,6 +15,7 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QPushButton>
+#include <QTimer>
 #include <QUndoStack>
 #include <QVBoxLayout>
 
@@ -249,6 +250,25 @@ void PropertyPanel::addEntityField(QFormLayout* form, const EntityField& field)
         connect(line, &QLineEdit::editingFinished, this, [this, line] {
             if (m_drawing != nullptr) {
                 pushEntityEdit(dimTextEdit(*m_drawing, m_entities, line->text()));
+            }
+        });
+        form->addRow(field.label, line);
+        return;
+    }
+    // REQ-021-21: the mesh divisions of regions, "Auto" or "n1 x n2"; empty
+    // when they differ; an invalid entry is refused and the field restored.
+    if (field.role == EntityFieldRole::MeshDivisions) {
+        auto* line = new QLineEdit(field.text, m_body);
+        line->setPlaceholderText(tr("Auto or n1 x n2"));
+        // NOLINTNEXTLINE(bugprone-exception-escape): only allocation failures can escape.
+        connect(line, &QLineEdit::editingFinished, this, [this, line] {
+            if (m_drawing == nullptr) {
+                return;
+            }
+            if (auto edit = regionDivisionsEdit(*m_drawing, m_entities, line->text())) {
+                pushEntityEdit(std::move(*edit));
+            } else {
+                QTimer::singleShot(0, this, &PropertyPanel::rebuild);
             }
         });
         form->addRow(field.label, line);

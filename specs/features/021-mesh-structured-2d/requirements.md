@@ -102,28 +102,28 @@ atribuições às regiões, da 024.
 
 ## 5. Critérios de aceite
 
-- [ ] **AC-1** (REQ-021-01, 02, 05, 06, 08, 13, 14, NFR-021-02) Testes de
+- [x] **AC-1** (REQ-021-01, 02, 05, 06, 08, 13, 14, NFR-021-02) Testes de
   `mesher`: retângulo, paralelogramo, trapézio, setor de anel e uma peça
   com um lado em spline, em `Quad4` e `Tri3`, com os nós analíticos onde
   houver; uma região de três lados em `Quad4` com a fileira de `Tri3`.
-- [ ] **AC-2** (REQ-021-03, 04, 15) Testes: um círculo e uma polilinha com
+- [x] **AC-2** (REQ-021-03, 04, 15) Testes: um círculo e uma polilinha com
   seis cantos recusados sem cantos escolhidos e malhados com eles; uma
   região com furo recusada; uma região muito côncava recusada pela
   inversão, com as demais malhadas.
-- [ ] **AC-3** (REQ-021-09, 10, 11, 12, NFR-021-04) Testes: uma faixa de
+- [x] **AC-3** (REQ-021-09, 10, 11, 12, NFR-021-04) Testes: uma faixa de
   regiões em L com lados comuns e as divisões propagadas; um conflito de
   divisões próprias e um toque parcial recusados; uma viga sobre a borda
   de uma chapa com os nós comuns; uma barra no interior avisada; a
   conformidade de cada malha.
-- [ ] **AC-4** (REQ-021-16, 17, 18) Testes: o mapa das origens e o
+- [x] **AC-4** (REQ-021-16, 17, 18) Testes: o mapa das origens e o
   relatório; o mesmo resultado com 1 e com várias threads; o cancelamento.
-- [ ] **AC-5** (REQ-021-19 a 24) Testes do `app`: o MESH com regiões e
+- [x] **AC-5** (REQ-021-19 a 24) Testes do `app`: o MESH com regiões e
   linhas; o MESHREGION com cada opção, desfazer e refazer; o painel de
   propriedades; as opções seguindo MOVE e COPY e apagadas por uma
   booleana; os textos traduzidos.
-- [ ] **AC-6** (REQ-021-25) Testes de `io`: ida e volta das opções; a
+- [x] **AC-6** (REQ-021-25) Testes de `io`: ida e volta das opções; a
   migração da versão 5.
-- [ ] **AC-7** (NFR-021-01) Benchmark dentro do limite, com o número em
+- [x] **AC-7** (NFR-021-01) Benchmark dentro do limite, com o número em
   `tasks.md`.
 - [ ] **AC-8** (REQ-021-19 a 22, NFR-021-01) Roteiro manual: malhar uma
   chapa com furo dividida em quatro regiões, uma viga na borda; escolher os

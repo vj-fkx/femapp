@@ -6,11 +6,13 @@
 #include <fem/geom/dimension.hpp>
 #include <fem/geom/measure.hpp>
 #include <fem/geom/region.hpp>
+#include <fem/geom/region_corners.hpp>
 #include <fem/geom/solid.hpp>
 #include <fem/setup/actions.hpp>
 
 #include <QCoreApplication>
 #include <QLocale>
+#include <QRegularExpression>
 
 #include <algorithm>
 #include <array>
@@ -31,7 +33,7 @@ namespace q = setup::quantity;
 // The translation context of the field labels.
 class FieldText
 {
-    Q_DECLARE_TR_FUNCTIONS(FieldText)
+    Q_DECLARE_TR_FUNCTIONS(fem::app::FieldText)
 };
 
 QString text(const std::string& s)
@@ -801,6 +803,25 @@ QString degreesText(double radians)
     return formatNumber(radians * 180.0 / std::numbers::pi) + QStringLiteral("°");
 }
 
+// REQ-021-21: how the corners of a region are found and how many.
+QString regionCornersText(const geom::RegionEntity& region, double tolerance)
+{
+    const geom::RegionCorners found = geom::regionCorners(region, tolerance);
+    switch (found.problem) {
+    case geom::RegionCorners::Problem::Holes:
+        return FieldText::tr("None (holes)");
+    case geom::RegionCorners::Problem::TooFew:
+    case geom::RegionCorners::Problem::TooMany:
+        return FieldText::tr("None (%1 found)").arg(found.automaticCount);
+    case geom::RegionCorners::Problem::None:
+        break;
+    }
+    const auto count = static_cast<int>(found.corners.size());
+    return found.source == geom::RegionCorners::Source::Picked
+               ? FieldText::tr("Picked (%1)").arg(count)
+               : FieldText::tr("Auto (%1)").arg(count);
+}
+
 QString yesNo(bool on)
 {
     return on ? FieldText::tr("Yes") : FieldText::tr("No");
@@ -963,13 +984,18 @@ struct NamedColor
 
 // The colors offered by name, as the first seven of the AutoCAD index.
 constexpr std::array<NamedColor, 7> kNamedColors{{
-    {.name = QT_TRANSLATE_NOOP("FieldText", "Red"), .color = {.r = 255, .g = 0, .b = 0}},
-    {.name = QT_TRANSLATE_NOOP("FieldText", "Yellow"), .color = {.r = 255, .g = 255, .b = 0}},
-    {.name = QT_TRANSLATE_NOOP("FieldText", "Green"), .color = {.r = 0, .g = 255, .b = 0}},
-    {.name = QT_TRANSLATE_NOOP("FieldText", "Cyan"), .color = {.r = 0, .g = 255, .b = 255}},
-    {.name = QT_TRANSLATE_NOOP("FieldText", "Blue"), .color = {.r = 0, .g = 0, .b = 255}},
-    {.name = QT_TRANSLATE_NOOP("FieldText", "Magenta"), .color = {.r = 255, .g = 0, .b = 255}},
-    {.name = QT_TRANSLATE_NOOP("FieldText", "White"), .color = {.r = 255, .g = 255, .b = 255}},
+    {.name = QT_TRANSLATE_NOOP("fem::app::FieldText", "Red"), .color = {.r = 255, .g = 0, .b = 0}},
+    {.name = QT_TRANSLATE_NOOP("fem::app::FieldText", "Yellow"),
+     .color = {.r = 255, .g = 255, .b = 0}},
+    {.name = QT_TRANSLATE_NOOP("fem::app::FieldText", "Green"),
+     .color = {.r = 0, .g = 255, .b = 0}},
+    {.name = QT_TRANSLATE_NOOP("fem::app::FieldText", "Cyan"),
+     .color = {.r = 0, .g = 255, .b = 255}},
+    {.name = QT_TRANSLATE_NOOP("fem::app::FieldText", "Blue"), .color = {.r = 0, .g = 0, .b = 255}},
+    {.name = QT_TRANSLATE_NOOP("fem::app::FieldText", "Magenta"),
+     .color = {.r = 255, .g = 0, .b = 255}},
+    {.name = QT_TRANSLATE_NOOP("fem::app::FieldText", "White"),
+     .color = {.r = 255, .g = 255, .b = 255}},
 }};
 
 EntityField layerField(const geom::Drawing& drawing,
@@ -1097,7 +1123,93 @@ std::vector<EntityField> entityFieldsOf(const geom::Drawing& drawing,
                                .role = EntityFieldRole::DimText,
                                .text = QString::fromStdString(common(texts).value_or(""))});
     }
+    // REQ-021-21: the mesh options of regions, after their data.
+    if (oneKind && geom::isRegion(*entities.front())) {
+        std::vector<QString> corners;
+        std::vector<QString> divisions;
+        std::vector<geom::RegionElement> elements;
+        for (const geom::Entity* entity : entities) {
+            const auto& r = std::get<geom::RegionEntity>(entity->shape);
+            corners.push_back(regionCornersText(r, drawing.tolerance()));
+            divisions.push_back(r.mesh.divisions ? QStringLiteral("%1 \u00D7 %2")
+                                                       .arg((*r.mesh.divisions)[0])
+                                                       .arg((*r.mesh.divisions)[1])
+                                                 : FieldText::tr("Auto"));
+            elements.push_back(r.mesh.element);
+        }
+        fields.push_back({.label = FieldText::tr("Mesh corners"),
+                          .role = EntityFieldRole::Data,
+                          .text = common(corners).value_or(QString())});
+        fields.push_back({.label = FieldText::tr("Mesh divisions"),
+                          .role = EntityFieldRole::MeshDivisions,
+                          .text = common(divisions).value_or(QString())});
+        EntityField element{.label = FieldText::tr("Mesh element"),
+                            .role = EntityFieldRole::MeshElement};
+        element.choices = {FieldText::tr("Quad"), FieldText::tr("Tri")};
+        if (const auto shared = common(elements)) {
+            element.current = *shared == geom::RegionElement::Quad ? 0 : 1;
+        }
+        fields.push_back(std::move(element));
+    }
     return fields;
+}
+
+namespace {
+
+// REQ-021-21: an edit of the mesh options of the regions among `ids`.
+template <typename Change>
+geom::DrawingEdit changedRegions(const geom::Drawing& drawing, std::span<const geom::EntityId> ids,
+                                 Change change)
+{
+    geom::DrawingEdit edit;
+    for (const geom::EntityId id : ids) {
+        const geom::Entity* entity = drawing.find(id);
+        if (entity == nullptr || !geom::isRegion(*entity) ||
+            std::ranges::find(edit.removed, id, &geom::Entity::id) != edit.removed.end()) {
+            continue;
+        }
+        geom::Entity after = *entity;
+        auto& options = std::get<geom::RegionEntity>(after.shape).mesh;
+        const geom::RegionMeshOptions before = options;
+        change(options);
+        if (options != before) {
+            edit.removed.push_back(*entity);
+            edit.added.push_back(std::move(after));
+        }
+    }
+    return edit;
+}
+
+} // namespace
+
+std::optional<geom::DrawingEdit> regionDivisionsEdit(const geom::Drawing& drawing,
+                                                     std::span<const geom::EntityId> ids,
+                                                     const QString& text)
+{
+    const QString typed = text.trimmed();
+    if (typed.isEmpty()) {
+        return geom::DrawingEdit{};
+    }
+    std::optional<std::array<int, 2>> divisions;
+    if (typed.compare(QStringLiteral("auto"), Qt::CaseInsensitive) != 0 &&
+        typed.compare(FieldText::tr("Auto"), Qt::CaseInsensitive) != 0) {
+        static const QRegularExpression kPair(
+            QStringLiteral(R"(^\s*(\d+)\s*(?:[xX\x{00D7},;]|\s)\s*(\d+)\s*$)"));
+        const QRegularExpressionMatch match = kPair.match(typed);
+        if (!match.hasMatch()) {
+            return std::nullopt;
+        }
+        bool ok1 = false;
+        bool ok2 = false;
+        const int n1 = match.captured(1).toInt(&ok1);
+        const int n2 = match.captured(2).toInt(&ok2);
+        if (!ok1 || !ok2 || n1 < 1 || n2 < 1) {
+            return std::nullopt;
+        }
+        divisions = std::array<int, 2>{n1, n2};
+    }
+    return changedRegions(drawing, ids,
+                          [&](geom::RegionMeshOptions& options) { options.divisions = divisions; });
 }
 
 geom::DrawingEdit dimTextEdit(const geom::Drawing& drawing, std::span<const geom::EntityId> ids,
@@ -1123,6 +1235,14 @@ std::optional<geom::DrawingEdit> entityChoiceEdit(const geom::Drawing& drawing,
     }
     if (field.role == EntityFieldRole::DimStyle && at < field.styles.size()) {
         return geom::assignDimStyle(drawing, ids, field.styles[at]);
+    }
+    // REQ-021-21: Quad (0) or Tri (1).
+    if (field.role == EntityFieldRole::MeshElement && at < 2) {
+        const geom::RegionElement element =
+            at == 0 ? geom::RegionElement::Quad : geom::RegionElement::Tri;
+        return changedRegions(drawing, ids, [element](geom::RegionMeshOptions& options) {
+            options.element = element;
+        });
     }
     return std::nullopt;
 }
