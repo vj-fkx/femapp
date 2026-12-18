@@ -9,8 +9,8 @@ namespace fem::render {
 // REQ-004-11
 enum class DisplayMode : std::uint8_t { ShadedWithEdges, Shaded, Wireframe };
 
-// REQ-004-14
-enum class ColorMode : std::uint8_t { ByDimension, ByGroup };
+// REQ-004-14; REQ-023-10: ByQuality, from a QualityDisplay (quality_display.hpp)
+enum class ColorMode : std::uint8_t { ByDimension, ByGroup, ByQuality };
 
 // REQ-004-19, 32: what can be selected. Faces and edges are those of the outer
 // surface of the solids (MeshSurface::faces3d and edges3d).

@@ -11,6 +11,8 @@
 
 #include <QWidget>
 
+#include <optional>
+
 class QPainter;
 
 namespace fem::render {
@@ -23,13 +25,20 @@ public:
     void setAnnotations(ResultAnnotations annotations);
     // After a frame: what it showed (nothing when `shown` is false); the
     // factor of the deformed shape and that of the diagram (REQ-013-05).
-    void setFrame(const Camera& camera, double scale, double diagramScale, bool shown);
+    // REQ-023-11: `qualityShown`, the legend of the quality while no result
+    // is shown.
+    void setFrame(const Camera& camera, double scale, double diagramScale, bool shown,
+                  bool qualityShown = false);
+    // REQ-023-11: min is the worst value (bottom, red), max the best (top,
+    // blue); min > max is allowed.
+    void setQualityLegend(std::optional<ResultLegend> legend);
 
 protected:
     void paintEvent(QPaintEvent* event) override;
 
 private:
-    void paintLegend(QPainter& painter, const ResultLegend& legend) const;
+    // `quality`: red at min (bottom) to blue at max (top), with the mark.
+    void paintLegend(QPainter& painter, const ResultLegend& legend, bool quality = false) const;
     void paintHeadline(QPainter& painter) const;
     void paintLabels(QPainter& painter) const;
 
@@ -38,6 +47,8 @@ private:
     double m_scale = 1.0;
     double m_diagramScale = 1.0;
     bool m_shown = false;
+    std::optional<ResultLegend> m_qualityLegend;
+    bool m_qualityShown = false;
 };
 
 } // namespace fem::render

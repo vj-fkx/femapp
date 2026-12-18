@@ -11,6 +11,7 @@
 #include <memory>
 #include <optional>
 #include <span>
+#include <stop_token>
 #include <vector>
 
 namespace fem::render {
@@ -113,7 +114,8 @@ public:
 
 private:
     friend std::shared_ptr<const MeshScene> buildMeshScene(std::shared_ptr<const core::Mesh> mesh,
-                                                           const std::vector<bool>* include);
+                                                           const std::vector<bool>* include,
+                                                           const std::stop_token& stop);
 
     std::shared_ptr<const core::Mesh> m_mesh;
     core::MeshSurface m_surface;
@@ -136,8 +138,10 @@ private:
 // Builds the scene of a mesh (REQ-004-09, 10, 16, 18).
 // With `include` (one flag per element), only the included elements are
 // drawn, as a part of their own (REQ-004-37); indices stay those of the mesh.
+// REQ-023-20: nullptr when `stop` is requested (checked between the steps).
 [[nodiscard]] std::shared_ptr<const MeshScene>
-buildMeshScene(std::shared_ptr<const core::Mesh> mesh, const std::vector<bool>* include = nullptr);
+buildMeshScene(std::shared_ptr<const core::Mesh> mesh, const std::vector<bool>* include = nullptr,
+               const std::stop_token& stop = {});
 
 // REQ-004-36: the standard view looking straight at a mesh without solids
 // that lies in a coordinate plane (Top for XY, Front for XZ, Right for YZ);

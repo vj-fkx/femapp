@@ -7,6 +7,7 @@
 #include <fem/render/diagram_scene.hpp>
 #include <fem/render/display_options.hpp>
 #include <fem/render/mesh_scene.hpp>
+#include <fem/render/quality_display.hpp>
 #include <fem/render/result_display.hpp>
 #include <fem/render/result_picker.hpp>
 #include <fem/render/result_scene.hpp>
@@ -192,6 +193,19 @@ public:
     // REQ-013-07: hidden, the buffers stay on the GPU.
     void setSectionsShown(bool shown);
     [[nodiscard]] bool sectionsShown() const;
+
+    // REQ-023-09, 10: the quality of the mesh shown, by element index of its
+    // mesh (nothing: plain colors). Only the colors are sent again. setScene
+    // clears it.
+    void setQualityDisplay(std::optional<fem::render::QualityDisplay> display);
+    [[nodiscard]] const std::optional<fem::render::QualityDisplay>& qualityDisplay() const;
+    // REQ-023-11: the legend of the quality, drawn while the color mode is
+    // ByQuality, a mesh is shown and no result is. Its `min` is the worst value
+    // (bottom, red) and its `max` the best (top, blue); min > max is allowed
+    // (a metric where lower is worse). `mark` is the limit. setScene keeps it.
+    void setQualityLegend(std::optional<fem::render::ResultLegend> legend);
+    // REQ-023-14: frames a box (Camera::fit).
+    void fitBounds(const fem::render::Aabb& bounds);
 
 public slots:
     void setGridVisible(bool visible);

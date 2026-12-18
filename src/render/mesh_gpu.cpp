@@ -280,7 +280,11 @@ bool MeshGpu::prepare(QRhiResourceUpdateBatch* updates, const MeshFrame& frame,
 
     // Colors and selected nodes: when the color mode or the selection changes.
     if (newScene || d.colorVersion != frame.colorVersion) {
-        const std::vector<Rgba> elementColors = scene->elementColors(frame.display.color);
+        // REQ-023-09, 10: the quality colors and the highlight over the base.
+        const std::vector<Rgba> elementColors =
+            frame.quality != nullptr ? qualityColors(*frame.quality, frame.display.color,
+                                                     scene->elementColors(frame.display.color))
+                                     : scene->elementColors(frame.display.color);
         const Selection* selection = frame.selection;
         const MeshScene* indexScene = frame.indexScene != nullptr ? frame.indexScene : scene;
         // Isolated (REQ-004-37): everything drawn is selected, so the elements

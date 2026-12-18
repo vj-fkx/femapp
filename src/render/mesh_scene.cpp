@@ -169,7 +169,9 @@ std::vector<Rgba> MeshScene::elementColors(ColorMode mode) const
 {
     const core::Mesh& mesh = *m_mesh;
     std::vector<Rgba> colors(static_cast<std::size_t>(mesh.elementCount()), kNoGroupColor);
-    if (mode == ColorMode::ByDimension) {
+    // ByQuality (023): the dimension colors are the base, for elements without
+    // a quality display.
+    if (mode == ColorMode::ByDimension || mode == ColorMode::ByQuality) {
         for (const core::ElementBlock& block : mesh.blocks()) {
             const Rgba color = dimensionColor(core::elementTypeInfo(block.type).dimension);
             const auto first = static_cast<std::size_t>(block.firstElement);
@@ -228,14 +230,20 @@ StandardView initialView(const MeshScene& scene)
 }
 
 std::shared_ptr<const MeshScene> buildMeshScene(std::shared_ptr<const core::Mesh> mesh,
-                                                const std::vector<bool>* include)
+                                                const std::vector<bool>* include,
+                                                const std::stop_token& stop)
 {
+    // REQ-023-20: checked between the steps; nothing when stopped.
+    const auto stopped = [&stop] { return stop.stop_requested(); };
     // NOLINTNEXTLINE(modernize-make-shared): the constructor is private.
     auto scene = std::shared_ptr<MeshScene>(new MeshScene());
     scene->m_mesh = std::move(mesh);
     const core::Mesh& m = *scene->m_mesh;
 
     scene->m_surface = core::extractSurface(m, include);
+    if (stopped()) {
+        return nullptr;
+    }
     scene->m_bounds = m.boundingBox();
     if (!scene->m_bounds.isEmpty()) {
         scene->m_origin = 0.5 * (scene->m_bounds.min + scene->m_bounds.max);
@@ -248,6 +256,9 @@ std::shared_ptr<const MeshScene> buildMeshScene(std::shared_ptr<const core::Mesh
     }
     const auto& positions = scene->m_nodePositions;
     const auto at = [&](core::NodeIndex node) { return positions[static_cast<std::size_t>(node)]; };
+    if (stopped()) {
+        return nullptr;
+    }
 
     // Triangles: 2D faces, then 3D outer faces.
     const auto addFaces = [&](const std::vector<core::SurfaceFace>& faces) {
@@ -278,9 +289,13 @@ std::shared_ptr<const MeshScene> buildMeshScene(std::shared_ptr<const core::Mesh
             std::ranges::sort(key);
             return key;
         };
+        // Only with solids: a 2D mesh alone needs no table (023: 1 million
+        // faces cost a third of the scene).
         std::map<Key, core::ElementIndex> flat;
-        for (const core::SurfaceFace& face : scene->m_surface.faces2d) {
-            flat.emplace(keyOf(face), face.element);
+        if (!scene->m_surface.faces3d.empty()) {
+            for (const core::SurfaceFace& face : scene->m_surface.faces2d) {
+                flat.emplace(keyOf(face), face.element);
+            }
         }
         scene->m_coveringElements.assign(scene->m_surface.faces3d.size(), -1);
         if (!flat.empty()) {
@@ -292,8 +307,14 @@ std::shared_ptr<const MeshScene> buildMeshScene(std::shared_ptr<const core::Mesh
             }
         }
     }
+    if (stopped()) {
+        return nullptr;
+    }
     scene->m_triangleRanges[0] = addFaces(scene->m_surface.faces2d);
     scene->m_triangleRanges[1] = addFaces(scene->m_surface.faces3d);
+    if (stopped()) {
+        return nullptr;
+    }
 
     // Segments: 1D elements (by their vertices), 2D edges, 3D edges.
     const auto addSegment = [&](core::NodeIndex a, core::NodeIndex b, core::ElementIndex element) {
@@ -336,6 +357,9 @@ std::shared_ptr<const MeshScene> buildMeshScene(std::shared_ptr<const core::Mesh
         addSegment(edge.a, edge.b, edge.element);
     }
     scene->m_lineRanges[2] = {.first = first, .count = segmentCount() - first};
+    if (stopped()) {
+        return nullptr;
+    }
 
     // REQ-004-34: the nodes on the visible surface, higher order ones
     // included. Points, lines and 2D elements are drawn whole; of the solids,

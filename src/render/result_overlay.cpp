@@ -3,6 +3,7 @@
 #include "pick_util.hpp"
 
 #include <fem/render/colormap.hpp>
+#include <fem/render/quality_display.hpp>
 
 #include <QColor>
 #include <QFontMetricsF>
@@ -50,13 +51,21 @@ void ResultOverlay::setAnnotations(ResultAnnotations annotations)
     update();
 }
 
-void ResultOverlay::setFrame(const Camera& camera, double scale, double diagramScale, bool shown)
+void ResultOverlay::setQualityLegend(std::optional<ResultLegend> legend)
+{
+    m_qualityLegend = std::move(legend);
+    update();
+}
+
+void ResultOverlay::setFrame(const Camera& camera, double scale, double diagramScale, bool shown,
+                             bool qualityShown)
 {
     m_camera = camera;
     m_scale = scale;
     m_diagramScale = diagramScale;
     m_shown = shown;
-    if (!shown) {
+    m_qualityShown = !shown && qualityShown && m_qualityLegend.has_value();
+    if (!shown && !m_qualityShown) {
         hide();
         return;
     }
@@ -68,12 +77,17 @@ void ResultOverlay::setFrame(const Camera& camera, double scale, double diagramS
 
 void ResultOverlay::paintEvent(QPaintEvent* /*event*/)
 {
-    if (!m_shown) {
+    if (!m_shown && !m_qualityShown) {
         return;
     }
     QPainter painter(this);
     painter.setRenderHint(QPainter::Antialiasing);
     painter.setRenderHint(QPainter::TextAntialiasing);
+    if (!m_shown) {
+        // REQ-023-11: only the legend of the quality.
+        paintLegend(painter, *m_qualityLegend, true);
+        return;
+    }
     paintLabels(painter);
     paintHeadline(painter);
     if (m_annotations.legend) {
@@ -81,7 +95,7 @@ void ResultOverlay::paintEvent(QPaintEvent* /*event*/)
     }
 }
 
-void ResultOverlay::paintLegend(QPainter& painter, const ResultLegend& legend) const
+void ResultOverlay::paintLegend(QPainter& painter, const ResultLegend& legend, bool quality) const
 {
     const QFontMetricsF metrics(font());
     double textWidth = metrics.horizontalAdvance(legend.title);
@@ -108,12 +122,25 @@ void ResultOverlay::paintLegend(QPainter& painter, const ResultLegend& legend) c
     for (int row = 0; row < rows; ++row) {
         const double t = 1.0 - (row + 0.5) / rows;
         const double value = legend.min + t * (legend.max - legend.min);
-        painter.fillRect(QRectF(left, top + row, kBarWidthPx, 1.0),
-                         toQColor(valueColor(value, legend.min, legend.max, legend.bands)));
+        // REQ-023-11: the quality goes from red (worst, bottom) to blue.
+        const Rgba color = quality ? colormapColor(1.0 - t)
+                                   : valueColor(value, legend.min, legend.max, legend.bands);
+        painter.fillRect(QRectF(left, top + row, kBarWidthPx, 1.0), toQColor(color));
     }
     const double span = legend.max - legend.min;
+    // REQ-023-11: the limit, a tick across the bar in the highlight color.
+    if (legend.mark && span != 0.0) {
+        const double t = (*legend.mark - legend.min) / span;
+        if (t >= 0.0 && t <= 1.0) {
+            const double y = top + (1.0 - t) * kBarHeightPx;
+            painter.save();
+            painter.setPen(QPen(toQColor(kPoorColor), 2.0));
+            painter.drawLine(QPointF(left - 3, y), QPointF(left + kBarWidthPx + 3, y));
+            painter.restore();
+        }
+    }
     for (const auto& [value, text] : legend.ticks) {
-        const double t = span > 0.0 ? (value - legend.min) / span : 0.0;
+        const double t = span != 0.0 ? (value - legend.min) / span : 0.0;
         const double y = top + (1.0 - t) * kBarHeightPx;
         painter.drawLine(QPointF(left + kBarWidthPx, y), QPointF(left + kBarWidthPx + 3, y));
         painter.drawText(QPointF(left + kBarWidthPx + kPaddingPx + 2,

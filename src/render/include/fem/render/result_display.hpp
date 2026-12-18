@@ -79,6 +79,7 @@ struct ResultLegend
     double max = 1.0;
     int bands = 0;
     std::vector<std::pair<double, QString>> ticks; // values and their texts
+    std::optional<double> mark; // REQ-023-11: the quality limit, a tick in kPoorColor
 };
 
 struct ResultAnnotations

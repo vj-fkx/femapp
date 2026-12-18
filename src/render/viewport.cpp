@@ -156,6 +156,10 @@ public:
     std::uint64_t sectionValueVersion = 0;
     bool sectionsShown = false;
 
+    // Feature 023: the quality colors and the legend of the mesh.
+    std::optional<QualityDisplay> quality;
+    std::optional<ResultLegend> qualityLegend;
+
     // REQ-011-15: the selection shows on the result when it is on the mesh
     // shown.
     [[nodiscard]] bool resultOnMesh() const
@@ -163,6 +167,12 @@ public:
         return resultScene && scene && resultScene->mesh() == scene->sharedMesh();
     }
     [[nodiscard]] bool drawsResult() const { return resultsShown && resultScene != nullptr; }
+    // REQ-023-11: the legend of the quality instead of the result's.
+    [[nodiscard]] bool drawsQualityLegend() const
+    {
+        return !drawsResult() && scene != nullptr && qualityLegend.has_value() &&
+               display.color == ColorMode::ByQuality;
+    }
 
     // REQ-013-01, 04: the diagram goes with the result shown.
     [[nodiscard]] DiagramFrame diagramFrame() const
@@ -339,6 +349,7 @@ void Viewport::fitAll()
 void Viewport::setScene(std::shared_ptr<const MeshScene> scene)
 {
     m_impl->scene = std::move(scene);
+    m_impl->quality.reset(); // REQ-023-12: the quality of another mesh
     m_impl->isolated = false;
     m_impl->isolatedScene.reset();
     m_impl->isolatedPicker.reset();
@@ -686,6 +697,7 @@ void Viewport::render(QRhiCommandBuffer* commandBuffer)
         }
     }
     mesh.selection = &m_impl->selection;
+    mesh.quality = m_impl->quality ? &*m_impl->quality : nullptr; // REQ-023-09, 10
     // REQ-012-15: the factor of this frame.
     const bool animating = m_impl->drawsResult() && m_impl->resultDisplay.playing &&
                            m_impl->resultDisplay.animation != Animation::Off;
@@ -730,7 +742,8 @@ void Viewport::render(QRhiCommandBuffer* commandBuffer)
     ++m_impl->frameCount;
     // Feature 012: the texts of the result follow this frame.
     m_impl->resultOverlay->setFrame(m_impl->camera, m_impl->frameScale,
-                                    m_impl->diagramDisplay.scale, m_impl->drawsResult());
+                                    m_impl->diagramDisplay.scale, m_impl->drawsResult(),
+                                    m_impl->drawsQualityLegend());
     emit frameRendered();
     if (animating) {
         update(); // the next frame of the animation
@@ -1261,6 +1274,32 @@ double Viewport::animatedScale() const
 void Viewport::setResultAnnotations(ResultAnnotations annotations)
 {
     m_impl->resultOverlay->setAnnotations(std::move(annotations));
+}
+
+void Viewport::setQualityDisplay(std::optional<QualityDisplay> display)
+{
+    m_impl->quality = std::move(display);
+    ++m_impl->colorVersion;
+    update();
+}
+
+const std::optional<QualityDisplay>& Viewport::qualityDisplay() const
+{
+    return m_impl->quality;
+}
+
+void Viewport::setQualityLegend(std::optional<ResultLegend> legend)
+{
+    m_impl->qualityLegend = legend;
+    m_impl->resultOverlay->setQualityLegend(std::move(legend));
+    update();
+}
+
+void Viewport::fitBounds(const Aabb& bounds)
+{
+    m_impl->camera.setViewportSize(width(), height());
+    m_impl->camera.fit(bounds);
+    update();
 }
 
 void Viewport::setDiagramScene(std::shared_ptr<const DiagramScene> scene)

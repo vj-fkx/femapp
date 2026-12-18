@@ -3,6 +3,7 @@
 #include <fem/render/camera.hpp>
 #include <fem/render/display_options.hpp>
 #include <fem/render/mesh_scene.hpp>
+#include <fem/render/quality_display.hpp>
 #include <fem/render/selection.hpp>
 
 #include <QSize>
@@ -35,6 +36,9 @@ struct MeshFrame
     // selected faces and edges refer to `indexScene`, the whole mesh.
     bool isolated = false;
     const MeshScene* indexScene = nullptr; // nullptr: `scene`
+    // REQ-023-09, 10: the quality colors and marks of the mesh; nullptr: none.
+    // Its changes come with colorVersion.
+    const QualityDisplay* quality = nullptr;
 };
 
 // GPU buffers and pipelines that draw a MeshScene: faces, lines, 0D points,
