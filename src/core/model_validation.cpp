@@ -6,6 +6,7 @@
 #include <fem/core/mesh.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <map>
@@ -14,6 +15,8 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <variant>
+#include <vector>
 
 namespace fem::core::detail {
 
@@ -62,24 +65,33 @@ public:
         m_tables.connectionOf.assign(elements, {kNoItem, kNoItem});
         m_flexible.assign(elements, -1.0);
         m_valid.assign(m_model.assignments.size(), false);
+        m_tables.planeOwner.assign(elements, kNoAssignment);
+        m_tables.inactive.assign(elements, 0);
         for (const Assignment& assignment : m_model.assignments) {
             m_tables.hasBeams = m_tables.hasBeams || isBeam(assignment.kind);
         }
+        checkInactive();
         checkAssignments();
+        checkPlaneAssignments();
         checkUnassigned();
         checkConnections();
         checkOffsets();
         checkFoundations();
         checkWarpingEnds();
         checkBars();
+        checkPlanes();
         checkArcMiddles();
         checkThermal();
         checkInitialStrains();
+        checkPlaneInitialStrains();
         checkGradients();
         checkDistributedLoads();
         checkConcentratedLoads();
         checkRestraints();
         checkForces();
+        checkEdgeLoads();
+        checkEdgeSprings();
+        checkNodalSprings();
         return std::move(m_tables);
     }
 
@@ -109,6 +121,13 @@ private:
     [[nodiscard]] int ownerOf(ElementIndex element) const
     {
         return m_tables.owner[static_cast<std::size_t>(element)];
+    }
+
+    [[nodiscard]] const PlaneAssignment* planeAssignmentOf(ElementIndex element) const
+    {
+        const int owner = m_tables.planeOwner[static_cast<std::size_t>(element)];
+        return owner == kNoAssignment ? nullptr
+                                      : &m_model.planeAssignments[static_cast<std::size_t>(owner)];
     }
 
     [[nodiscard]] const Assignment* assignmentOf(ElementIndex element) const
@@ -277,7 +296,19 @@ private:
         std::vector<ElementIndex> missing;
         bool anyAssigned = false;
         for (ElementIndex element = 0; element < m_mesh.elementCount(); ++element) {
-            if (ownerOf(element) != kNoAssignment) {
+            const auto e = static_cast<std::size_t>(element);
+            const bool owned =
+                ownerOf(element) != kNoAssignment || m_tables.planeOwner[e] != kNoAssignment;
+            if (m_tables.inactive[e] != 0) {
+                // REQ-024-10: inactive elements need no assignment, and take
+                // no part even with one.
+                if (owned) {
+                    add("The " + elementName(element) +
+                        " is inactive (a line on a region border) but has an assignment.");
+                }
+                continue;
+            }
+            if (owned) {
                 anyAssigned = true;
             } else if (elementTypeInfo(m_mesh.elementType(element)).dimension > 0) {
                 missing.push_back(element);
@@ -465,13 +496,13 @@ private:
                 // supports there stay valid.
                 checkBeam(element, (b - a).norm());
             }
-            // The middle node of an arc has no dofs (design 008b §5.2).
+            // The middle node of an arc has no dofs (design 008b Â§5.2).
             const bool arc = curved && assignment->curved == CurvedFormulation::Arc;
             if (arc) {
                 m_arcMiddle[nodes[2]] = element;
             }
             // REQ-008d-01: a beam with warping may give its nodes the warping
-            // dof (design 008d §5.2).
+            // dof (design 008d Â§5.2).
             DofMask dofs = dofsOf(kind);
             if (kind == ElementKind::Beam3D && assignment->warping) {
                 dofs = static_cast<DofMask>(dofs | mask(DofType::Warp));
@@ -532,14 +563,19 @@ private:
     // The thermal expansion of the material of an element, for `what`.
     void needExpansion(ElementIndex element, std::string_view what)
     {
-        const Assignment* assignment = assignmentOf(element);
-        if (assignment == nullptr) {
+        const std::string* name = nullptr;
+        if (const Assignment* assignment = assignmentOf(element)) {
+            name = &assignment->material;
+        } else if (const PlaneAssignment* plane = planeAssignmentOf(element)) {
+            name = &plane->material; // REQ-024-04
+        }
+        if (name == nullptr) {
             return;
         }
-        const Material* material = m_model.findMaterial(assignment->material);
+        const Material* material = m_model.findMaterial(*name);
         if (material != nullptr && !material->thermalExpansion) {
-            addOnce("Material " + quoted(assignment->material) +
-                    ": the thermal expansion must be given for the " + std::string(what) + ".");
+            addOnce("Material " + quoted(*name) + ": the thermal expansion must be given for the " +
+                    std::string(what) + ".");
         }
     }
 
@@ -547,7 +583,7 @@ private:
     {
         const auto& changes = m_model.temperatureChanges;
         for (std::size_t i = 0; i < changes.size(); ++i) {
-            const auto elements = resolve(m_mesh, changes[i].elements);
+            const auto elements = resolveBarsAndPlanes(m_mesh, changes[i].elements);
             if (!elements) {
                 add(itemLabel("Temperature change", i) + ": " + elements.error().message);
                 continue;
@@ -748,6 +784,311 @@ private:
         }
     }
 
+    // Feature 024 (design 024 §5.3).
+
+    // REQ-024-10: the elements that take no part.
+    void checkInactive()
+    {
+        for (const ExternalId id : m_model.inactive.ids) {
+            const auto element = m_mesh.findElement(id);
+            if (!element) {
+                add("Inactive elements: the mesh has no element " + std::to_string(id) + ".");
+                continue;
+            }
+            m_tables.inactive[static_cast<std::size_t>(*element)] = 1;
+        }
+    }
+
+    // REQ-024-16: E, nu (and the density for the self-weight) of the
+    // material of 2D elements; true when usable.
+    bool checkPlaneMaterial(const Material& material, PlaneState state)
+    {
+        const std::string name = "Material " + quoted(material.name);
+        bool valid = true;
+        if (!(material.youngsModulus.value_or(0.0) > 0.0)) {
+            addOnce(name + ": the Young's modulus must be given and positive.");
+            valid = false;
+        }
+        if (!material.poissonsRatio) {
+            addOnce(name + ": the Poisson's ratio must be given for 2D elements.");
+            valid = false;
+        } else if (const double nu = *material.poissonsRatio; !(nu > -1.0) || !(nu < 0.5)) {
+            if (state == PlaneState::PlaneStress) {
+                addOnce(name + ": the Poisson's ratio must be between -1 and 0.5 for 2D elements.");
+            } else {
+                addOnce(name + ": the Poisson's ratio must be between -1 and 0.5, and strictly "
+                               "below 0.5, for plane strain and axisymmetric 2D elements (an "
+                               "incompressible material cannot be solved there).");
+            }
+            valid = false;
+        }
+        if (m_model.gravity && !(material.density.value_or(0.0) > 0.0)) {
+            addOnce(name + ": the density must be given and positive for the self-weight.");
+        }
+        return valid;
+    }
+
+    static std::string stateName(PlaneState state)
+    {
+        switch (state) {
+        case PlaneState::PlaneStress:
+            return "plane stress";
+        case PlaneState::PlaneStrain:
+            return "plane strain";
+        case PlaneState::Axisymmetric:
+            break;
+        }
+        return "axisymmetric";
+    }
+
+    // REQ-024-01, 09, 15, 16: material, thickness, element types, one owner
+    // per element, one state, bars only in plane stress and in 2D.
+    void checkPlaneAssignments()
+    {
+        const auto& planes = m_model.planeAssignments;
+        bool mixed = false;
+        for (std::size_t i = 0; i < planes.size(); ++i) {
+            const PlaneAssignment& plane = planes[i];
+            const std::string label = itemLabel("Plane assignment", i);
+            if (const Material* material = m_model.findMaterial(plane.material)) {
+                (void)checkPlaneMaterial(*material, plane.state);
+            } else {
+                add(label + ": material " + quoted(plane.material) + " does not exist.");
+            }
+            if (plane.state == PlaneState::PlaneStress && !(plane.thickness > 0.0)) {
+                add(label + ": the thickness must be positive.");
+            }
+            if (!m_tables.planeState) {
+                m_tables.planeState = plane.state;
+            } else if (*m_tables.planeState != plane.state) {
+                mixed = true;
+            }
+            const auto elements = resolve(m_mesh, plane.elements, 2);
+            if (!elements) {
+                add(label + ": " + elements.error().message);
+                continue;
+            }
+            bool typeSaid = false;
+            for (const ElementIndex element : *elements) {
+                const ElementType type = m_mesh.elementType(element);
+                if (type != ElementType::Tri3 && type != ElementType::Quad4) {
+                    if (!typeSaid) {
+                        const ElementTypeInfo& info = elementTypeInfo(type);
+                        add(label + ": the " + elementName(element) + " is a " +
+                            std::string(info.name) +
+                            (info.dimension == 2
+                                 ? ": only Tri3 and Quad4 are supported (Tri6, Quad8 and other 2D "
+                                   "elements come with feature 028)."
+                                 : ", not a 2D element."));
+                        typeSaid = true;
+                    }
+                    continue;
+                }
+                const auto e = static_cast<std::size_t>(element);
+                if (const int bar = m_tables.owner[e]; bar != kNoAssignment) {
+                    add("The " + elementName(element) + " has two assignments (assignment " +
+                        std::to_string(bar + 1) + " and plane assignment " + std::to_string(i + 1) +
+                        ").");
+                    continue;
+                }
+                int& owner = m_tables.planeOwner[e];
+                if (owner != kNoAssignment) {
+                    add("The " + elementName(element) + " has two plane assignments (" +
+                        std::to_string(owner + 1) + " and " + std::to_string(i + 1) + ").");
+                    continue;
+                }
+                owner = static_cast<int>(i);
+            }
+        }
+        if (mixed) {
+            std::string list;
+            for (std::size_t i = 0; i < planes.size(); ++i) {
+                list += (i == 0 ? "" : ", ") + itemLabel("plane assignment", i) + " is " +
+                        stateName(planes[i].state);
+            }
+            add("The 2D elements must all have the same state: " + list + ".");
+        }
+        if (!m_tables.planeState) {
+            return;
+        }
+        const auto& bars = m_model.assignments;
+        for (std::size_t i = 0; i < bars.size(); ++i) {
+            const std::string label = itemLabel("Assignment", i);
+            if (*m_tables.planeState != PlaneState::PlaneStress) {
+                add(label + ": bars cannot be part of a " + stateName(*m_tables.planeState) +
+                    " model; only plane stress 2D elements take bars.");
+            } else if (bars[i].kind != ElementKind::Truss2D &&
+                       bars[i].kind != ElementKind::Beam2D) {
+                add(label + ": with 2D elements, bars must be 2D trusses or 2D beams.");
+            }
+        }
+    }
+
+    // REQ-024-08: 2D elements in the XY plane, at x >= 0 when axisymmetric;
+    // their nodes get u and v.
+    void checkPlanes()
+    {
+        const double tolerance = kPlaneTolerance * modelSize(m_mesh);
+        const auto& planes = m_model.planeAssignments;
+        std::vector<bool> offPlane(planes.size(), false);
+        std::vector<bool> negative(planes.size(), false);
+        const DofMask dofs = mask(DofType::U) | mask(DofType::V);
+        for (ElementIndex element = 0; element < m_mesh.elementCount(); ++element) {
+            const int owner = m_tables.planeOwner[static_cast<std::size_t>(element)];
+            if (owner == kNoAssignment) {
+                continue;
+            }
+            const auto i = static_cast<std::size_t>(owner);
+            const std::string label = itemLabel("Plane assignment", i);
+            const auto nodes = m_mesh.elementNodes(element);
+            bool flat = true;
+            bool positive = true;
+            for (const NodeIndex node : nodes) {
+                const Eigen::Vector3d x = m_mesh.nodeCoordinates(node);
+                flat = flat && std::abs(x.z()) <= tolerance;
+                positive = positive && x.x() >= -tolerance;
+            }
+            if (!flat) {
+                if (!offPlane[i]) {
+                    add(label + ": the " + elementName(element) +
+                        " does not lie in the XY plane, where 2D elements must be.");
+                    offPlane[i] = true;
+                }
+                continue;
+            }
+            if (planes[i].state == PlaneState::Axisymmetric && !positive) {
+                if (!negative[i]) {
+                    add(label + ": the " + elementName(element) +
+                        " has a point with x < 0; an axisymmetric model lies at x >= 0 (x is the "
+                        "radius).");
+                    negative[i] = true;
+                }
+                continue;
+            }
+            for (const NodeIndex node : nodes) {
+                m_tables.nodeDofs[static_cast<std::size_t>(node)] |= dofs;
+            }
+        }
+    }
+
+    // REQ-024-04
+    void checkPlaneInitialStrains()
+    {
+        const auto& strains = m_model.planeInitialStrains;
+        for (std::size_t i = 0; i < strains.size(); ++i) {
+            const std::string label = itemLabel("Plane initial strain", i);
+            const auto elements = resolve(m_mesh, strains[i].elements, 2);
+            if (!elements) {
+                add(label + ": " + elements.error().message);
+                continue;
+            }
+            for (const ElementIndex element : *elements) {
+                if (elementTypeInfo(m_mesh.elementType(element)).dimension != 2 ||
+                    ownerOf(element) != kNoAssignment) {
+                    add(label + ": the " + elementName(element) + " is not a 2D element.");
+                    break;
+                }
+            }
+        }
+    }
+
+    // ADR 0023: the sides of an edge item exist, on 2D elements.
+    void checkSides(const std::string& label, const std::vector<ElementSide>& sides)
+    {
+        for (const ElementSide& side : sides) {
+            const auto element = m_mesh.findElement(side.element);
+            if (!element) {
+                add(label + ": the mesh has no element " + std::to_string(side.element) + ".");
+                return;
+            }
+            const ElementTypeInfo& info = elementTypeInfo(m_mesh.elementType(*element));
+            if (info.dimension != 2 || ownerOf(*element) != kNoAssignment) {
+                add(label + ": the " + elementName(*element) + " is not a 2D element.");
+                return;
+            }
+            if (side.side < 0 || side.side >= info.vertexCount) {
+                add(label + ": the " + elementName(*element) + " has no side " +
+                    std::to_string(side.side) + " (its sides are 0 to " +
+                    std::to_string(info.vertexCount - 1) + ").");
+                return;
+            }
+        }
+    }
+
+    // REQ-024-11
+    void checkEdgeLoads()
+    {
+        const auto& loads = m_model.edgeLoads;
+        for (std::size_t i = 0; i < loads.size(); ++i) {
+            const std::string label = itemLabel("Edge load", i);
+            const EdgeLoad& load = loads[i];
+            if (load.start.size() != load.sides.size() || load.end.size() != load.sides.size()) {
+                add(label + ": it needs one value at the start and one at the end of each side.");
+                continue;
+            }
+            checkSides(label, load.sides);
+        }
+    }
+
+    // REQ-024-14
+    void checkEdgeSprings()
+    {
+        const auto& springs = m_model.edgeSprings;
+        std::map<std::pair<ExternalId, int>, EdgeAxes> axesOf;
+        for (std::size_t i = 0; i < springs.size(); ++i) {
+            const std::string label = itemLabel("Edge spring", i);
+            if (!(springs[i].stiffness.minCoeff() >= 0.0) || !springs[i].stiffness.allFinite()) {
+                add(label + ": the stiffness must not be negative.");
+            }
+            checkSides(label, springs[i].sides);
+            // A side holds springs in one set of axes (PlaneSide).
+            for (const ElementSide& side : springs[i].sides) {
+                const auto [it, added] =
+                    axesOf.try_emplace({side.element, side.side}, springs[i].axes);
+                if (!added && it->second != springs[i].axes) {
+                    add(label + ": the side " + std::to_string(side.side) + " of the element " +
+                        std::to_string(side.element) +
+                        " already has a spring in other axes (global or normal and tangent).");
+                    break;
+                }
+            }
+        }
+    }
+
+    // REQ-024-14: a rotational spring where the node rotates.
+    void checkNodalSprings()
+    {
+        const auto& springs = m_model.nodalSprings;
+        for (std::size_t i = 0; i < springs.size(); ++i) {
+            const std::string label = itemLabel("Nodal spring", i);
+            const NodalSpring& spring = springs[i];
+            if (!(spring.translational.minCoeff() >= 0.0) ||
+                !(spring.rotational.minCoeff() >= 0.0) || !spring.translational.allFinite() ||
+                !spring.rotational.allFinite()) {
+                add(label + ": the stiffness must not be negative.");
+            }
+            const auto nodes = resolve(m_mesh, spring.nodes);
+            if (!nodes) {
+                add(label + ": " + nodes.error().message);
+                continue;
+            }
+            std::vector<DofType> needed = {DofType::U};
+            const std::array<DofType, 3> rotations = {DofType::RX, DofType::RY, DofType::RZ};
+            for (std::size_t k = 0; k < rotations.size(); ++k) {
+                if (spring.rotational(static_cast<Eigen::Index>(k)) != 0.0) {
+                    needed.push_back(rotations.at(k));
+                }
+            }
+            for (const NodeIndex node : *nodes) {
+                for (const DofType dof : needed) {
+                    if (!checkNode(label, node, dof)) {
+                        break;
+                    }
+                }
+            }
+        }
+    }
+
     const Model& m_model;
     const Mesh& m_mesh;
     ValidationTables m_tables;
@@ -759,6 +1100,31 @@ private:
 };
 
 } // namespace
+
+Expected<std::vector<ElementIndex>> resolveBarsAndPlanes(const Mesh& mesh,
+                                                         const ElementTarget& target)
+{
+    const auto* group = std::get_if<GroupRef>(&target);
+    if (group == nullptr) {
+        return resolve(mesh, target);
+    }
+    auto lines = resolve(mesh, target, 1);
+    auto surfaces = resolve(mesh, target, 2);
+    if (!lines && !surfaces) {
+        return makeError("The mesh has no group \"" + group->name + "\" of lines or surfaces.");
+    }
+    std::vector<ElementIndex> elements = lines.value_or(std::vector<ElementIndex>{});
+    const auto more = surfaces.value_or(std::vector<ElementIndex>{});
+    elements.insert(elements.end(), more.begin(), more.end());
+    std::ranges::sort(elements);
+    return elements;
+}
+
+double modelSize(const Mesh& mesh)
+{
+    const BoundingBox box = mesh.boundingBox();
+    return box.isEmpty() ? 0.0 : (box.max - box.min).norm();
+}
 
 std::string quoted(std::string_view name)
 {
@@ -834,7 +1200,7 @@ Expected<BeamSetup> beamSetup(const Model& model, ElementIndex element,
         return makeError("the rigid offsets leave no flexible length.");
     }
     // REQ-008b-13: an arc through the ends of the flexible length and the
-    // middle node (design 008b §5.2).
+    // middle node (design 008b Â§5.2).
     std::optional<Arc> arc;
     const bool line3 = mesh.elementType(element) == ElementType::Line3;
     Eigen::Vector3d towards = q;

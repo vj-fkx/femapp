@@ -12,6 +12,7 @@
 
 #include <array>
 #include <cstddef>
+#include <cstdint>
 #include <memory>
 #include <optional>
 #include <string>
@@ -33,6 +34,11 @@ struct ValidationTables
     std::vector<int> foundationOf;
     std::vector<std::array<int, 2>> connectionOf; // start, end
     bool hasBeams = false;
+    // Feature 024: per element, its PlaneAssignment or kNoAssignment; the
+    // elements of Model::inactive (1); the state of the 2D elements.
+    std::vector<int> planeOwner;
+    std::vector<std::uint8_t> inactive;
+    std::optional<PlaneState> planeState;
     // Per section of the model: solved once (design 008b §5.7), null when
     // invalid or unused.
     std::vector<std::shared_ptr<const SectionSolution>> sections;
@@ -46,6 +52,16 @@ struct Validation
 
 // Every problem of a model that has a mesh, in model order.
 [[nodiscard]] Validation validateModel(const Model& model);
+
+// The elements of a target whose group may hold lines or surfaces (loads
+// that apply to bars and to 2D elements alike, feature 024): a group name
+// takes the groups of dimension 1 and 2 with that name.
+[[nodiscard]] Expected<std::vector<ElementIndex>> resolveBarsAndPlanes(const Mesh& mesh,
+                                                                       const ElementTarget& target);
+
+// The length that scales the geometric tolerances: the diagonal of the
+// bounding box of the mesh.
+[[nodiscard]] double modelSize(const Mesh& mesh);
 
 // The dofs an element kind gives to its nodes.
 [[nodiscard]] DofMask dofsOf(ElementKind kind);

@@ -578,6 +578,11 @@ FieldSamples sampleField(const ResultFields& fields, const ShapeSamples& shape,
 double valueAt(const ResultFields& fields, ElementIndex element, const Station& at,
                ResultQuantity quantity)
 {
+    // REQ-024-17: the stresses and strains of 2D elements have no value on
+    // bars.
+    if (isPlaneQuantity(quantity)) {
+        return kNoValue;
+    }
     const auto e = static_cast<std::size_t>(element);
     const bool beam = isBeam(fields, e);
     if (!beam && !isTruss(fields, e)) {

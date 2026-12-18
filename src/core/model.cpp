@@ -36,10 +36,21 @@ const Section* Model::findSection(std::string_view name) const
 
 Expected<std::vector<ElementIndex>> resolve(const Mesh& mesh, const ElementTarget& target)
 {
+    return resolve(mesh, target, 1);
+}
+
+Expected<std::vector<ElementIndex>> resolve(const Mesh& mesh, const ElementTarget& target,
+                                            int dimension)
+{
     if (const auto* group = std::get_if<GroupRef>(&target)) {
-        const Group* found = mesh.findGroup(group->name, 1);
+        const Group* found = mesh.findGroup(group->name, dimension);
         if (found == nullptr) {
-            return makeError("The mesh has no group \"" + group->name + "\" of lines.");
+            // REQ-024-06: the groups of 2D elements are surfaces.
+            const char* what = dimension == 1   ? "lines"
+                               : dimension == 2 ? "surfaces"
+                               : dimension == 3 ? "volumes"
+                                                : "points";
+            return makeError("The mesh has no group \"" + group->name + "\" of " + what + ".");
         }
         return found->elements;
     }

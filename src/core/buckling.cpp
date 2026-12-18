@@ -957,6 +957,11 @@ Expected<BucklingResult> runLinearBuckling(const Model& model, const BucklingOpt
 {
     // REQ-011-08: an error met after a cancellation (some steps of the search
     // step around a failed count) is the cancellation.
+    // Feature 024: 2D elements are linear static only.
+    if (!model.planeAssignments.empty()) {
+        return makeError("Second-order and buckling analyses of 2D elements are not available "
+                         "yet.");
+    }
     auto result = buckling(model, options);
     if (!result && options.base.control.cancelled()) {
         return makeCancelled();

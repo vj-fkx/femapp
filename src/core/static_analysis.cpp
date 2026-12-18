@@ -12,6 +12,7 @@
 #include <fem/core/element_formulation.hpp>
 #include <fem/core/element_type.hpp>
 #include <fem/core/linear_solver.hpp>
+#include <fem/core/plane_element.hpp>
 #include <fem/core/static_analysis.hpp>
 #include <fem/core/truss_element.hpp>
 
@@ -29,8 +30,11 @@
 #include <limits>
 #include <map>
 #include <memory>
+#include <mutex>
 #include <numbers>
+#include <optional>
 #include <set>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -39,13 +43,14 @@ namespace fem::core {
 
 namespace {
 
-constexpr double kNoStiffness = 1e-12; // of the largest diagonal entry
+constexpr double kNoStiffness = 1e-12;  // of the largest diagonal entry
+constexpr double kAxisTolerance = 1e-9; // of the model size (REQ-024-13)
 
 using detail::kNoAssignment;
 using detail::quoted;
 
 // Per element: EA, imposed strain and weight; zero for elements that are not
-// bars (design 007 §5.1).
+// bars (design 007 Â§5.1).
 std::vector<BarData> barData(const Model& model, const detail::ValidationTables& tables)
 {
     const Mesh& mesh = *model.mesh;
@@ -87,7 +92,138 @@ std::vector<BarData> barData(const Model& model, const detail::ValidationTables&
 
 using detail::Beams;
 
-// REQ-008d-03 (design 008d §5.2): the warping of each end of the beams with
+// ADR 0023: the outward normal and the tangent (z x n) of side `side` of a
+// 2D element, from the order of its vertices and the sign of its area.
+std::pair<Eigen::Vector2d, Eigen::Vector2d> sideAxes(const Mesh& mesh, ElementIndex element,
+                                                     int side)
+{
+    const auto nodes = mesh.elementNodes(element);
+    const int n = elementTypeInfo(mesh.elementType(element)).vertexCount;
+    double area = 0.0;
+    for (int k = 0; k < n; ++k) {
+        const Eigen::Vector3d a = mesh.nodeCoordinates(nodes[static_cast<std::size_t>(k)]);
+        const Eigen::Vector3d b =
+            mesh.nodeCoordinates(nodes[static_cast<std::size_t>((k + 1) % n)]);
+        area += a.x() * b.y() - b.x() * a.y();
+    }
+    const Eigen::Vector3d a = mesh.nodeCoordinates(nodes[static_cast<std::size_t>(side)]);
+    const Eigen::Vector3d b = mesh.nodeCoordinates(nodes[static_cast<std::size_t>((side + 1) % n)]);
+    const Eigen::Vector2d t = Eigen::Vector2d(b.x() - a.x(), b.y() - a.y()).normalized();
+    const Eigen::Vector2d normal =
+        area >= 0.0 ? Eigen::Vector2d(t.y(), -t.x()) : Eigen::Vector2d(-t.y(), t.x());
+    return {normal, Eigen::Vector2d(-normal.y(), normal.x())};
+}
+
+// Design 024 §5.1: what each 2D element needs, from its PlaneAssignment, its
+// material and the loads and springs on it; default values for the others.
+std::vector<PlaneData> planeData(const Model& model, const detail::ValidationTables& tables)
+{
+    const Mesh& mesh = *model.mesh;
+    const auto count = static_cast<std::size_t>(mesh.elementCount());
+    std::vector<PlaneData> planes(count);
+    if (!tables.planeState) {
+        return planes;
+    }
+    std::vector<const Material*> materials(count, nullptr);
+    for (std::size_t e = 0; e < count; ++e) {
+        const int owner = tables.planeOwner[e];
+        if (owner == kNoAssignment) {
+            continue;
+        }
+        const PlaneAssignment& plane = model.planeAssignments[static_cast<std::size_t>(owner)];
+        const Material* material = model.findMaterial(plane.material);
+        materials[e] = material;
+        PlaneData& data = planes[e];
+        data.state = plane.state;
+        data.quad = plane.quad;
+        data.youngsModulus = material->youngsModulus.value_or(0.0);
+        data.poissonsRatio = material->poissonsRatio.value_or(0.0);
+        data.thickness = plane.state == PlaneState::PlaneStress ? plane.thickness : 1.0;
+        if (model.gravity) {
+            data.bodyForce = material->density.value_or(0.0) * model.gravity->head<2>();
+        }
+    }
+    const auto isPlane = [&tables](ElementIndex element) {
+        return tables.planeOwner[static_cast<std::size_t>(element)] != kNoAssignment;
+    };
+    for (const TemperatureChange& change : model.temperatureChanges) {
+        for (const ElementIndex element : detail::resolveBarsAndPlanes(mesh, change.elements)
+                                              .value_or(std::vector<ElementIndex>{})) {
+            if (isPlane(element)) {
+                const auto e = static_cast<std::size_t>(element);
+                planes[e].freeStrain +=
+                    materials[e]->thermalExpansion.value_or(0.0) * change.deltaT;
+            }
+        }
+    }
+    for (const PlaneInitialStrain& initial : model.planeInitialStrains) {
+        for (const ElementIndex element :
+             resolve(mesh, initial.elements, 2).value_or(std::vector<ElementIndex>{})) {
+            if (isPlane(element)) {
+                PlaneTensor& strain = planes[static_cast<std::size_t>(element)].initialStrain;
+                strain.xx += initial.strain.xx;
+                strain.yy += initial.strain.yy;
+                strain.xy += initial.strain.xy;
+                strain.zz += initial.strain.zz;
+            }
+        }
+    }
+    // REQ-024-11: tractions on the sides; a side with tractions in both
+    // axes takes them all in global axes (the side is straight, so the
+    // normal is constant along it).
+    for (const EdgeLoad& load : model.edgeLoads) {
+        for (std::size_t j = 0; j < load.sides.size(); ++j) {
+            const auto element = mesh.findElement(load.sides[j].element);
+            if (!element || !isPlane(*element)) {
+                continue;
+            }
+            const int k = load.sides[j].side;
+            PlaneSide& side =
+                planes[static_cast<std::size_t>(*element)].sides.at(static_cast<std::size_t>(k));
+            Eigen::Vector2d start = load.start[j];
+            Eigen::Vector2d end = load.end[j];
+            if (!side.loaded()) {
+                side.tractionAxes = load.axes;
+            } else if (side.tractionAxes != load.axes) {
+                const std::pair<Eigen::Vector2d, Eigen::Vector2d> axes =
+                    sideAxes(mesh, *element, k);
+                const auto global = [&axes](const Eigen::Vector2d& v) {
+                    return Eigen::Vector2d(v.x() * axes.first + v.y() * axes.second);
+                };
+                if (side.tractionAxes == EdgeAxes::NormalTangent) {
+                    side.tractionStart = global(side.tractionStart);
+                    side.tractionEnd = global(side.tractionEnd);
+                } else {
+                    start = global(start);
+                    end = global(end);
+                }
+                side.tractionAxes = EdgeAxes::Global;
+            }
+            side.tractionStart += start;
+            side.tractionEnd += end;
+        }
+    }
+    // REQ-024-14: springs on the sides (one set of axes per side, checked).
+    for (const EdgeSpring& spring : model.edgeSprings) {
+        for (const ElementSide& item : spring.sides) {
+            const auto element = mesh.findElement(item.element);
+            if (!element || !isPlane(*element)) {
+                continue;
+            }
+            PlaneSide& side = planes[static_cast<std::size_t>(*element)].sides.at(
+                static_cast<std::size_t>(item.side));
+            side.springAxes = spring.axes;
+            side.springStiffness += spring.stiffness;
+        }
+    }
+    for (PlaneData& data : planes) {
+        data.hasSides = std::ranges::any_of(
+            data.sides, [](const PlaneSide& side) { return side.loaded() || side.sprung(); });
+    }
+    return planes;
+}
+
+// REQ-008d-03 (design 008d Â§5.2): the warping of each end of the beams with
 // warping. By default continuous between ends whose tangents at a node are
 // collinear, free otherwise; the WarpingEnd items override it.
 void resolveWarping(const Model& model, Beams& beams)
@@ -365,9 +501,9 @@ StaticProblem::prepare(const Model& model, const StaticOptions& options, bool se
     p.m_beams = beamData(model, tables, secondOrder);
     p.m_negative.assign(elementCount, 0);
     p.m_kindOf.assign(elementCount, ElementKind::Truss3D);
-    // The exact beams (design 008b §5.3, 008d §5.2): a set per kind and pair
+    // The exact beams (design 008b Â§5.3, 008d Â§5.2): a set per kind and pair
     // of continuous warping ends, since the ends decide the dofs. The same
-    // for the isoparametric ones, with or without warping (design 008d §5.3).
+    // for the isoparametric ones, with or without warping (design 008d Â§5.3).
     std::map<int, std::vector<ElementIndex>> exactMembers;
     std::map<int, std::vector<ElementIndex>> isoMembers;
     const auto isoKey = [&p](ElementKind kind, std::size_t e) {
@@ -414,6 +550,19 @@ StaticProblem::prepare(const Model& model, const StaticOptions& options, bool se
         p.m_sets.push_back(
             {.elements = p.m_isoMembers.back(), .formulation = p.m_formulations.back().get()});
     }
+    // Feature 024: the 2D elements, one set (design 024 §5.1); the inactive
+    // elements are in no set.
+    p.m_planes = planeData(model, tables);
+    for (ElementIndex element = 0; element < mesh.elementCount(); ++element) {
+        if (tables.planeOwner[static_cast<std::size_t>(element)] != kNoAssignment) {
+            p.m_planeMembers.push_back(element);
+        }
+    }
+    if (!p.m_planeMembers.empty()) {
+        p.m_formulations.push_back(std::make_unique<PlaneElement>(p.m_planes));
+        p.m_sets.push_back(
+            {.elements = p.m_planeMembers, .formulation = p.m_formulations.back().get()});
+    }
     p.m_exactMembers.reserve(exactMembers.size());
     for (auto& [key, elements] : exactMembers) {
         p.m_exactMembers.push_back(std::move(elements));
@@ -436,8 +585,36 @@ StaticProblem::prepare(const Model& model, const StaticOptions& options, bool se
             }
         }
     }
+    // REQ-024-13: in an axisymmetric model the nodes on the axis cannot
+    // move radially; not a support of the user.
+    if (tables.planeState == PlaneState::Axisymmetric) {
+        const double tolerance = kAxisTolerance * detail::modelSize(mesh);
+        for (NodeIndex node = 0; node < mesh.nodeCount(); ++node) {
+            const auto dof = p.m_dofs.find(node, DofType::U);
+            if (dof && !p.m_dofs.isPrescribed(*dof) &&
+                std::abs(mesh.nodeCoordinates(node).x()) <= tolerance &&
+                (p.m_dofs.maskOf(node) & mask(DofType::RZ)) == 0) {
+                (void)p.m_dofs.prescribe(node, DofType::U, 0.0);
+            }
+        }
+    }
     constexpr std::array<DofType, 6> kNodeDofs = {DofType::U,  DofType::V,  DofType::W,
                                                   DofType::RX, DofType::RY, DofType::RZ};
+    // REQ-024-14: the nodal springs, per dof (where the dof exists).
+    p.m_springs.assign(static_cast<std::size_t>(p.m_dofs.size()), 0.0);
+    for (const NodalSpring& spring : model.nodalSprings) {
+        Eigen::Matrix<double, 6, 1> stiffness;
+        stiffness << spring.translational, spring.rotational;
+        for (const NodeIndex node :
+             resolve(mesh, spring.nodes).value_or(std::vector<NodeIndex>{})) {
+            for (std::size_t k = 0; k < kNodeDofs.size(); ++k) {
+                const double value = stiffness(static_cast<Eigen::Index>(k));
+                if (const auto dof = p.m_dofs.find(node, kNodeDofs.at(k)); value != 0.0 && dof) {
+                    p.m_springs[static_cast<std::size_t>(*dof)] += value;
+                }
+            }
+        }
+    }
     for (const NodalForce& force : model.nodalForces) {
         Eigen::Matrix<double, 6, 1> values;
         values << force.force, force.moment;
@@ -466,7 +643,20 @@ StaticProblem::prepare(const Model& model, const StaticOptions& options, bool se
 Expected<AssembledSystem> StaticProblem::assemble() const
 {
     std::ranges::fill(m_negative, 0);
-    return core::assemble(mesh(), m_dofs, m_sets, m_loads, m_options.threads, &m_options.control);
+    auto system =
+        core::assemble(mesh(), m_dofs, m_sets, m_loads, m_options.threads, &m_options.control);
+    if (!system) {
+        return system;
+    }
+    // REQ-024-14 (design 024 §5.2): the nodal springs on the diagonal of the
+    // free dofs; the pattern always has the diagonal.
+    for (DofIndex d = 0; d < m_dofs.size(); ++d) {
+        const double k = m_springs[static_cast<std::size_t>(d)];
+        if (const std::int32_t eq = m_dofs.equation(d); k != 0.0 && eq >= 0) {
+            system->matrix.coeffRef(eq, eq) += k;
+        }
+    }
+    return system;
 }
 
 Expected<void> StaticProblem::checkDiagonal(const SparseMatrix& matrix) const
@@ -582,7 +772,7 @@ std::vector<double> StaticProblem::nodeValues(ElementIndex element, int nodes,
     std::vector<double> out;
     for (int k = 0; k < nodes; ++k) {
         // The dofs of the beam kind, and the warping at a continuous end of
-        // an exact beam (design 008d §5.2).
+        // an exact beam (design 008d Â§5.2).
         DofMask used = dofsOf(m_kindOf[e]);
         const BeamData& beam = m_beams.data[e];
         const bool continuous = k < 2 && beam.warpingContinuous.at(static_cast<std::size_t>(k));
@@ -651,7 +841,7 @@ std::vector<ReferenceProfile> StaticProblem::profilesOf(const Eigen::VectorXd& v
                 nodes.x.at(k) = mesh.nodeCoordinates(ids[k]);
             }
             const std::vector<double> local = nodeValues(element, 3, values);
-            // Feature 008d (T24b, design 008d §5.8): the moments spatial, as
+            // Feature 008d (T24b, design 008d Â§5.8): the moments spatial, as
             // the second order feeds them back, C kappa + theta x M0 about the
             // reference the beam was solved with; the forces as the exact
             // engine takes them (its force states, material and spatial alike
@@ -698,7 +888,7 @@ std::vector<ReferenceProfile> StaticProblem::profilesOf(const Eigen::VectorXd& v
             });
         };
         if (beam.arcLength > 0.0) {
-            // An arc: the forces turn with the frame (design 008c §5.2).
+            // An arc: the forces turn with the frame (design 008c Â§5.2).
             const double angle = beam.arcLength * beam.curvature.norm();
             const int parts =
                 std::clamp(static_cast<int>(std::ceil(angle / (std::numbers::pi / 16.0))), 1,
@@ -708,7 +898,7 @@ std::vector<ReferenceProfile> StaticProblem::profilesOf(const Eigen::VectorXd& v
             return;
         }
         // A straight bar: by statics from its start, which the engine
-        // evaluates exactly (`statics`, design 008c §5.2, 008d §5.4), plus
+        // evaluates exactly (`statics`, design 008c Â§5.2, 008d Â§5.4), plus
         // what the spatial forces of its states differ from them by,
         // sampled in 4 parts (feature 008d, T24b: the P-delta of its own
         // deflection; zero in a linear solution).
@@ -886,8 +1076,56 @@ Expected<StaticResult> StaticProblem::recover(const Eigen::VectorXd& values, boo
     result.strain.assign(elementCount, kNotABar);
     result.stress.assign(elementCount, kNotABar);
     result.beams.resize(elementCount);
+    // Feature 024: the 2D elements and the springs.
+    result.planes.resize(elementCount);
+    result.planeGroup.assign(elementCount, -1);
+    result.planeState = tables.planeState;
+    result.springForces.assign(nodeCount, Eigen::Vector3d::Zero());
+    result.springMoments.assign(nodeCount, Eigen::Vector3d::Zero());
+    const bool sprungSides = !model.edgeSprings.empty();
+    std::vector<std::array<Eigen::Vector2d, 4>> sideForces(sprungSides ? elementCount : 0U);
+    std::mutex failure;
+    std::optional<std::string> planeError;
+    // REQ-024-05: the stresses of a 2D element; the forces of the springs on
+    // its sides (REQ-024-14).
+    const auto planeOf = [&](std::size_t e) {
+        const auto element = static_cast<ElementIndex>(e);
+        const auto ids = mesh.elementNodes(element);
+        const int corners = elementTypeInfo(mesh.elementType(element)).vertexCount;
+        ElementNodes nodes;
+        nodes.type = mesh.elementType(element);
+        nodes.count = corners;
+        std::array<Eigen::Vector2d, 4> u{};
+        for (int k = 0; k < corners; ++k) {
+            const auto node = static_cast<std::size_t>(ids[static_cast<std::size_t>(k)]);
+            nodes.x.at(static_cast<std::size_t>(k)) =
+                mesh.nodeCoordinates(ids[static_cast<std::size_t>(k)]);
+            u.at(static_cast<std::size_t>(k)) = result.displacements[node].head<2>();
+        }
+        const PlaneData& data = m_planes[e];
+        const std::span<const Eigen::Vector2d> displacements(u.data(),
+                                                             static_cast<std::size_t>(corners));
+        auto plane = planeResult(nodes, data, displacements);
+        if (!plane) {
+            const std::scoped_lock lock(failure);
+            if (!planeError) {
+                planeError = "The " + std::string("element ") +
+                             std::to_string(mesh.elementId(element)) + ": " + plane.error().message;
+            }
+            return;
+        }
+        result.planes[e] = *plane;
+        result.planeGroup[e] = tables.planeOwner[e];
+        if (sprungSides && std::ranges::any_of(data.sides, &PlaneSide::sprung)) {
+            sideForces[e] = sideSpringForces(nodes, data, displacements);
+        }
+    };
     // Each element writes only its own entries: in parallel, as the assembly.
     const auto resultOf = [&](std::size_t e) {
+        if (tables.planeOwner[e] != kNoAssignment) {
+            planeOf(e);
+            return;
+        }
         const int owner = tables.owner[e];
         if (owner == kNoAssignment) {
             return;
@@ -999,6 +1237,35 @@ Expected<StaticResult> StaticProblem::recover(const Eigen::VectorXd& values, boo
     });
     if (control.cancelled()) {
         return makeCancelled();
+    }
+    if (planeError) {
+        return makeError(*planeError);
+    }
+    // REQ-024-14: the forces on the springs, in a fixed order (the same for
+    // any number of threads). The reactions of the supports do not include
+    // them: the springs are part of the stiffness.
+    if (sprungSides) {
+        for (const ElementIndex element : m_planeMembers) {
+            const auto e = static_cast<std::size_t>(element);
+            const auto ids = mesh.elementNodes(element);
+            for (std::size_t k = 0; k < static_cast<std::size_t>(result.planes[e].corners); ++k) {
+                result.springForces[static_cast<std::size_t>(ids[k])].head<2>() +=
+                    sideForces[e].at(k);
+            }
+        }
+    }
+    for (DofIndex d = 0; d < dofs.size(); ++d) {
+        const double k = m_springs[static_cast<std::size_t>(d)];
+        if (k == 0.0) {
+            continue;
+        }
+        const auto node = static_cast<std::size_t>(dofs.nodeOf(d));
+        const auto type = static_cast<Eigen::Index>(dofs.typeOf(d));
+        if (type < 3) {
+            result.springForces[node](type) += k * values[d];
+        } else if (type < 6) {
+            result.springMoments[node](type - 3) += k * values[d];
+        }
     }
     return result;
 }

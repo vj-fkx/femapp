@@ -15,6 +15,7 @@
 #include <fem/core/dof_map.hpp>
 #include <fem/core/element_formulation.hpp>
 #include <fem/core/expected.hpp>
+#include <fem/core/plane_element.hpp>
 #include <fem/core/static_analysis.hpp>
 #include <fem/core/truss_element.hpp>
 
@@ -128,6 +129,11 @@ private:
     DofMap m_dofs;
     std::vector<NodalLoad> m_loads;
     std::vector<DofIndex> m_dofOfEquation;
+    // Feature 024: the data of the 2D elements (per element), their set,
+    // and the stiffness of the nodal springs per DofIndex (REQ-024-14).
+    std::vector<PlaneData> m_planes;
+    std::vector<ElementIndex> m_planeMembers;
+    std::vector<double> m_springs;
     mutable std::vector<int> m_negative; // per element, written by the exact elements
 };
 
