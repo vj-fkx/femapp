@@ -118,24 +118,24 @@ isotrópicos e não lineares, para depois.
   matrizes simétricas e positivas semidefinidas com os modos de corpo
   rígido certos (3 no plano, 1 no axissimétrico), os benchmarks do
   NFR-024-02, a temperatura e a deformação inicial, as tensões derivadas.
-- [ ] **AC-2** (REQ-024-06 a 09) Testes de `setup` e do `app`: a atribuição
+- [x] **AC-2** (REQ-024-06 a 09) Testes de `setup` e do `app`: a atribuição
   a uma região, a um grupo e a elementos; desfazer e refazer; o painel; a
   verificação (fora do plano, x < 0, estados misturados).
-- [ ] **AC-3** (REQ-024-10 a 14) Testes: a borda de região como alvo
+- [x] **AC-3** (REQ-024-10 a 14) Testes: a borda de região como alvo
   (segue a região num MOVE, fica inválida quando a região é recriada); a
   linha na borda sem virar barra; pressão, tração linear, forças, peso,
   ΔT; apoios e o eixo do axissimétrico; molas nos nós e nas bordas contra
   soluções à mão (uma faixa sobre apoio elástico).
-- [ ] **AC-4** (REQ-024-15) Teste: uma chapa com enrijecedor `Beam2D`
+- [x] **AC-4** (REQ-024-15) Teste: uma chapa com enrijecedor `Beam2D`
   contra uma referência; a recusa das barras em plano de deformação.
-- [ ] **AC-5** (REQ-024-16 a 20) Testes do `app`: a análise de uma chapa,
+- [x] **AC-5** (REQ-024-16 a 20) Testes do `app`: a análise de uma chapa,
   as grandezas no dock, média e por elemento (sem média entre atribuições
   diferentes), a consulta, as marcas, a deformada, as reações e as forças
   nas molas.
-- [ ] **AC-6** (REQ-024-21, 22) Testes de `io`: o `.vtu` com os campos; ida
+- [x] **AC-6** (REQ-024-21, 22) Testes de `io`: o `.vtu` com os campos; ida
   e volta do projeto versão 8; um projeto versão 7 abre igual.
-- [ ] **AC-7** (REQ-024-23) Teste das traduções.
-- [ ] **AC-8** (NFR-024-01, 03) Benchmark dentro do limite, com o número
+- [x] **AC-7** (REQ-024-23) Teste das traduções.
+- [x] **AC-8** (NFR-024-01, 03) Benchmark dentro do limite, com o número
   em `tasks.md`; montagem com 1 e várias threads iguais.
 - [ ] **AC-9** Roteiro manual: uma chapa com furo e um enrijecedor sob
   tração, com apoio elástico numa borda; um tubo axissimétrico sob

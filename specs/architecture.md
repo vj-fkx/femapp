@@ -263,6 +263,27 @@ Conceitos principais:
     deslocamentos, e a seção de cada elemento. A amostragem dos resultados
     dá então as estações e os eixos do modelo.
 
+**Elasticidade 2D (feature 024, ADR 0023).** O `PlaneElement`
+(`plane_element.hpp`) é uma formulação a mais na montagem paralela da 006:
+`Tri3` (deformação constante) e `Quad4` padrão (2×2) ou com modos
+incompatíveis (QM6, com o B dos modos corrigido pela média no volume, o que
+passa o patch test também no axissimétrico), nos estados plano de tensão,
+plano de deformação e axissimétrico (`plane.hpp`: D, principais, von Mises,
+Tresca). Temperatura, deformação inicial e peso entram no vetor do elemento;
+as cargas e as molas de borda viajam nos dados do elemento (`PlaneSide`, um
+por lado), sem caminho novo de montagem. O `Model` ganha
+`planeAssignments`, `edgeLoads`, `edgeSprings`, `nodalSprings`,
+`planeInitialStrains` e `inactive`; as molas nos nós entram na diagonal; no
+axissimétrico, os nós do eixo têm u = 0 sozinhos. Barras `Truss2D`/`Beam2D`
+partilham nós com os elementos 2D no plano de tensão. O `StaticResult`
+ganha as tensões nos cantos e no centroide (`planes`), o grupo de cada
+elemento, o estado e as forças nas molas. `plane_fields.hpp` dá os valores
+por canto de elemento (`planeField`), com média nos nós por atribuição ou
+por elemento, as grandezas `Sxx` a `Ezz` do `ResultQuantity`. Os
+benchmarks (flexão pura, Cook, Kirsch, Lamé, NAFEMS LE1) ficam em
+`test_elasticity_2d_benchmarks`, e o `bench_elasticity_2d` mede 100 mil
+`Quad4` (5,3 s em Release).
+
 ## 3a. Geometria (`geom`)
 
 Duas camadas (ADR-0001):
@@ -1044,6 +1065,13 @@ entidade dividida vão para `endDetails`, para o aviso.
     `drawing.solids` com o estilo visual, o raio e as distâncias das
     arestas e o número de isolinhas. A migração da versão 4 não põe
     sólidos e as configurações padrão.
+  - **Versão 8** (feature 024): as atribuições 2D, as molas, as cargas de
+    borda e a deformação inicial plana; os alvos por borda de região
+    (`regionEdges`); as bordas do mapa da malha (`borders`, blocos por nó);
+    no resultado estático, as tensões dos elementos 2D, o grupo de cada
+    elemento, o estado e as forças nas molas, gravados só quando existem.
+    A migração da versão 7 não muda nada (os campos novos têm padrão). O
+    `.vtu` leva as tensões por célula (no centroide) e a média nos nós.
   - **Dois formatos da mesma árvore**, reconhecidos pelo conteúdo
     (`projectFormatOf`), não pela extensão:
     - **binário** (`.femapp`, o padrão): assinatura `89 FEMAPP 1A`,

@@ -338,6 +338,28 @@ A árvore Model, à esquerda, mostra tudo isso e a malha. Um duplo clique ativa
 um caso, e o menu de contexto renomeia, duplica, copia cargas e apaga. Os
 textos do menu Model ficam em inglês por ora.
 
+### Regiões planas: elasticidade 2D
+
+Desde a feature 024, as regiões malhadas no plano XY são analisadas como
+chapas (estado plano de tensão, com a espessura), seções longas (estado plano
+de deformação) ou peças de revolução (axissimétrico: x é o raio, y o eixo).
+Model ▸ Assign Plane Regions… dá o material, o estado, a espessura e a
+formulação do quadrilátero (modos incompatíveis, o padrão, ou bilinear). Model
+▸ Pick Region Edges escolhe bordas de região no viewport (Shift ou Ctrl
+acrescenta; Enter confirma), onde entram a pressão e a tração (Add load ▸ Edge
+Pressure/Edge Traction, uniformes ou lineares), os apoios e as molas de borda
+(Springs ▸ Edge Spring); Springs ▸ Nodal Spring põe molas em pontos e nós. A
+carga numa borda é guardada pela borda, não pela malha: ela vai para a malha
+de cada análise, e continua valendo depois de um novo MESH. Linhas
+desenhadas sobre uma borda, sem atribuição de barra, só servem de alvo. Vigas
+e treliças 2D podem partilhar nós com uma chapa (um enrijecedor). Nos
+resultados, o dock oferece σx, σy, τxy, σz, as principais, von Mises,
+Tresca e as deformações (σr, σz, τrz, σθ no axissimétrico), com média nos
+nós (sem misturar atribuições) ou por elemento; um clique num elemento
+mostra os valores ali. O painel de resultados ganha as tabelas de tensões
+e de forças nas molas. Os projetos passam à versão 8 do formato. O
+`bench_elasticity_2d` mede a análise: `build/release/bin/bench_elasticity_2d`.
+
 ### A análise (menu Analysis)
 
 Com o modelo pronto, o menu **Analysis** roda a análise (feature 011):
