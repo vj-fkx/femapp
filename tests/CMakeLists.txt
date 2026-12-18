@@ -134,7 +134,7 @@ target_include_directories(test_geom SYSTEM PRIVATE "${OpenCASCADE_INCLUDE_DIR}"
 target_link_libraries(test_geom PRIVATE TBB::tbb
     TKernel TKMath TKG3d TKGeomBase TKBRep TKTopAlgo TKPrim TKShHealing
     TKDE TKXSBase TKDESTEP TKDEIGES TKXCAF TKLCAF TKCAF TKCDF)
-# 020 (T04, design Â§8): the STEP and IGES files the import tests read, made
+# 020 (T04, design §8): the STEP and IGES files the import tests read, made
 # by OpenCASCADE directly at build time (not by the writer of geom).
 add_executable(make_cad_fixtures tools/make_cad_fixtures.cpp)
 target_compile_features(make_cad_fixtures PRIVATE cxx_std_20)
@@ -476,6 +476,7 @@ catch_discover_tests(test_app DISCOVERY_MODE PRE_TEST)
 # up to the main window (T20): built with every source of the app.
 get_property(FEMAPP_APP_SOURCES GLOBAL PROPERTY FEMAPP_APP_SOURCES)
 add_executable(test_app_widgets
+    unit/app_widgets/test_cad_import.cpp
     unit/app_widgets/test_drafting_commands.cpp
     unit/app_widgets/test_drafting_edit.cpp
     unit/app_widgets/test_dimensions.cpp
@@ -490,7 +491,10 @@ target_include_directories(test_app_widgets PRIVATE "${PROJECT_SOURCE_DIR}/src/a
                                                     "${PROJECT_SOURCE_DIR}/src/render"
                                                     "${PROJECT_SOURCE_DIR}/tests/unit/setup")
 target_compile_features(test_app_widgets PRIVATE cxx_std_20)
-target_compile_definitions(test_app_widgets PRIVATE FEMAPP_TEST_DATA_DIR="${PROJECT_SOURCE_DIR}/tests/data")
+target_compile_definitions(test_app_widgets PRIVATE FEMAPP_TEST_DATA_DIR="${PROJECT_SOURCE_DIR}/tests/data"
+                                                    FEMAPP_CAD_FIXTURES_DIR="${CMAKE_CURRENT_BINARY_DIR}/cad_fixtures"
+                                                    FEMAPP_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
+add_dependencies(test_app_widgets cad_fixtures)
 target_link_libraries(test_app_widgets PRIVATE fem::core fem::geom fem::mesher fem::io fem::render
                                                fem::setup Qt6::Widgets Catch2::Catch2WithMain)
 femapp_set_warnings(test_app_widgets)

@@ -3,12 +3,16 @@
 #include "analysis_job.hpp"
 #include "analysis_settings_dialog.hpp"
 #include "analysis_text.hpp"
+#include "cad_job.hpp"
+#include "cad_report_dialog.hpp"
+#include "cad_text.hpp"
 #include "check_panel.hpp"
 #include "command_line_widget.hpp"
 #include "dim_style_model.hpp"
 #include "dim_style_panel.hpp"
 #include "drafting_controller.hpp"
 #include "drafting_settings_dialog.hpp"
+#include "drawing_undo_command.hpp"
 #include "layer_model.hpp"
 #include "layer_panel.hpp"
 #include "line_mesh_text.hpp"
@@ -82,6 +86,7 @@
 #include <algorithm>
 #include <array>
 #include <chrono>
+#include <cmath>
 #include <iostream>
 #include <span>
 #include <string_view>
@@ -166,6 +171,47 @@ public:
         const io::ProjectFormat chosen =
             filter == text ? io::ProjectFormat::Text : io::ProjectFormat::Binary;
         return Target{.path = projectPathFor(path, chosen), .format = chosen};
+    }
+
+    QString cadImportPath(QWidget* parent) override
+    {
+        return QFileDialog::getOpenFileName(parent, tr("Import CAD"), QString(), cadImportFilter());
+    }
+
+    QString cadExportPath(QWidget* parent, const QString& suggested) override
+    {
+        QString filter = cadStepFilter();
+        QString path = QFileDialog::getSaveFileName(parent, tr("Export CAD"), suggested,
+                                                    cadExportFilter(), &filter);
+        if (path.isEmpty()) {
+            return path;
+        }
+        const bool dxf = filter == cadDxfFilter();
+        const QString suffix = QFileInfo(path).suffix().toLower();
+        if (suffix != QStringLiteral("dxf") && suffix != QStringLiteral("step") &&
+            suffix != QStringLiteral("stp")) {
+            path += dxf ? QStringLiteral(".dxf") : QStringLiteral(".step");
+        }
+        return path;
+    }
+
+    std::optional<bool> askExportSelection(QWidget* parent, int count) override
+    {
+        QMessageBox box(
+            QMessageBox::Question, tr("Export CAD"),
+            tr("Export only the %n object(s) selected, or all of the drawing?", nullptr, count),
+            QMessageBox::Cancel, parent);
+        QPushButton* selection = box.addButton(tr("&Selection"), QMessageBox::AcceptRole);
+        QPushButton* all = box.addButton(tr("&All"), QMessageBox::AcceptRole);
+        box.setDefaultButton(selection);
+        box.exec();
+        if (box.clickedButton() == selection) {
+            return true;
+        }
+        if (box.clickedButton() == all) {
+            return false;
+        }
+        return std::nullopt;
     }
 };
 
@@ -272,6 +318,16 @@ MainWindow::MainWindow(QWidget* parent)
     m_meshInfo = new QLabel(this);
     m_selectionInfo = new QLabel(this);
     m_import = new MeshImport(this);
+    // Feature 020: the CAD import and export.
+    m_cad = new CadJob(this);
+    connect(m_cad, &CadJob::progress, this, [this](double fraction) {
+        if (m_cadProgress) {
+            m_cadProgress->setValue(static_cast<int>(std::lround(fraction * 1000.0)));
+        }
+    });
+    connect(m_cad, &CadJob::imported, this, &MainWindow::cadImportDone);
+    connect(m_cad, &CadJob::exported, this, &MainWindow::cadExportDone);
+    connect(m_cad, &CadJob::failed, this, &MainWindow::cadJobFailed);
     // NOLINTEND(cppcoreguidelines-owning-memory)
     statusBar()->addPermanentWidget(m_selectionInfo);
     statusBar()->addPermanentWidget(m_meshInfo);
@@ -1657,6 +1713,10 @@ void MainWindow::createDraftingUi()
     m_layerDock->setWidget(m_layerPanel);
     addDockWidget(Qt::RightDockWidgetArea, m_layerDock);
     m_layerDock->hide();
+    // REQ-020-01, 21: IMPORT and EXPORT typed.
+    connect(m_drafting, &DraftingController::cadImportRequested, this, &MainWindow::chooseCadFile);
+    connect(m_drafting, &DraftingController::cadExportRequested, this,
+            [this](bool selectionOnly) { exportCad(selectionOnly); });
     connect(m_drafting, &DraftingController::layerPanelRequested, this, [this] {
         m_layerDock->show();
         m_layerDock->raise();
@@ -2040,6 +2100,9 @@ void MainWindow::createFileMenu()
     // REQ-004-01
     m_importAction = fileMenu->addAction(tr("&Import Mesh..."), this, &MainWindow::chooseMeshFile);
     m_importAction->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_I));
+    // REQ-020-01, 21
+    m_importCadAction = fileMenu->addAction(tr("Import &CAD..."), this, &MainWindow::chooseCadFile);
+    m_exportCadAction = fileMenu->addAction(tr("Export C&AD..."), this, [this] { exportCad(); });
     // REQ-014-15
     fileMenu->addAction(tr("&Export VTU..."), this, &MainWindow::exportVtu);
     fileMenu->addSeparator();
@@ -2543,6 +2606,13 @@ void MainWindow::closeEvent(QCloseEvent* event)
         }
         return;
     }
+    // Feature 020: a CAD job is stopped, then the window closes.
+    if (m_cad->isRunning()) {
+        event->ignore();
+        m_closeAfterJob = true;
+        m_cad->cancel();
+        return;
+    }
     // The copy or the export being written would outlive the close.
     if (isBackgroundJobRunning()) {
         event->ignore();
@@ -2602,6 +2672,214 @@ bool MainWindow::eventFilter(QObject* watched, QEvent* event)
         }
     }
     return QMainWindow::eventFilter(watched, event);
+}
+
+// --- Feature 020: CAD files ----------------------------------------------------
+
+double MainWindow::drawingUnit() const
+{
+    // REQ-020-03: the drawing is in the length unit of the project.
+    return setup::conversionFactor(m_model->document().units(), setup::UnitSystem::NewtonMetre,
+                                   setup::quantity::kLength);
+}
+
+bool MainWindow::refuseCad(const QString& title)
+{
+    if (m_drafting == nullptr) {
+        return true;
+    }
+    if (m_cad->isRunning()) {
+        showMessage(title, cadAlreadyRunning(), true);
+        return true;
+    }
+    // Design §6: not with a job of the project, a mesh import or an analysis.
+    if (isProjectBusy() || m_projectJob->isRunning()) {
+        showMessage(title, tr("Try again once the project is written."), true);
+        return true;
+    }
+    if (m_import->isRunning() || m_analysis->isRunning()) {
+        showMessage(title, tr("Wait for the mesh import or the analysis to finish, or cancel it."),
+                    true);
+        return true;
+    }
+    return false;
+}
+
+void MainWindow::chooseCadFile()
+{
+    if (refuseCad(tr("Import CAD"))) {
+        return;
+    }
+    const QString path = m_prompts->cadImportPath(this);
+    if (!path.isEmpty()) {
+        importCad(path);
+    }
+}
+
+void MainWindow::importCad(const QString& path)
+{
+    if (refuseCad(tr("Import CAD"))) {
+        return;
+    }
+    m_cadExporting = false;
+    m_cad->import(path, drawingUnit());
+    cadStarted(tr("Importing %1...").arg(QFileInfo(path).fileName()));
+}
+
+void MainWindow::exportCad(std::optional<bool> selectionOnly)
+{
+    if (refuseCad(tr("Export CAD"))) {
+        return;
+    }
+    // REQ-020-21: nothing to export is said without asking for a file.
+    if (m_drafting->drawing().size() == 0) {
+        showMessage(tr("Export CAD"), cadWriteErrorText({.reason = geom::CadWriteReason::Nothing}),
+                    false);
+        return;
+    }
+    std::vector<geom::EntityId> selection =
+        m_viewport ? m_viewport->drawingSelection() : std::vector<geom::EntityId>{};
+    if (!selection.empty()) {
+        const std::optional<bool> only =
+            selectionOnly ? selectionOnly
+                          : m_prompts->askExportSelection(this, static_cast<int>(selection.size()));
+        if (!only) {
+            return;
+        }
+        if (!*only) {
+            selection.clear();
+        }
+    }
+    const QString stem = m_session->path().isEmpty()
+                             ? tr("Untitled")
+                             : projectPathFor(m_session->path(), io::ProjectFormat::Binary)
+                                   .chopped(kBinarySuffix.size());
+    QString path = m_prompts->cadExportPath(this, stem + QStringLiteral(".step"));
+    if (path.isEmpty()) {
+        return;
+    }
+    const QString suffix = QFileInfo(path).suffix().toLower();
+    if (suffix != QStringLiteral("dxf") && suffix != QStringLiteral("step") &&
+        suffix != QStringLiteral("stp")) {
+        path += QStringLiteral(".step");
+    }
+    // Design §5.8: a copy of the drawing goes to the thread.
+    auto snapshot = std::make_shared<const geom::Drawing>(m_drafting->drawing());
+    m_cadExporting = true;
+    m_cad->exportTo(std::move(snapshot), std::move(selection), path, drawingUnit());
+    cadStarted(tr("Exporting %1...").arg(QFileInfo(path).fileName()));
+}
+
+void MainWindow::cancelCad()
+{
+    m_cad->cancel();
+}
+
+void MainWindow::cadStarted(const QString& text)
+{
+    m_importCadAction->setEnabled(false);
+    m_exportCadAction->setEnabled(false);
+    statusBar()->showMessage(text);
+    m_commandLine->appendHistory(text);
+    if (m_quietMessages) {
+        return;
+    }
+    // REQ-020-06: the progress, with Cancel.
+    // NOLINTNEXTLINE(cppcoreguidelines-owning-memory): owned by this window.
+    m_cadProgress = new QProgressDialog(text, tr("Cancel"), 0, 1000, this);
+    m_cadProgress->setWindowModality(Qt::WindowModal);
+    m_cadProgress->setMinimumDuration(300);
+    m_cadProgress->setAutoClose(false);
+    m_cadProgress->setAutoReset(false);
+    connect(m_cadProgress, &QProgressDialog::canceled, m_cad, &CadJob::cancel);
+}
+
+void MainWindow::cadFinished()
+{
+    m_importCadAction->setEnabled(true);
+    m_exportCadAction->setEnabled(true);
+    statusBar()->clearMessage();
+    if (m_cadProgress) {
+        m_cadProgress->disconnect(m_cad);
+        m_cadProgress->deleteLater();
+        m_cadProgress = nullptr;
+    }
+    if (m_closeAfterJob && !isProjectBusy() && !isBackgroundJobRunning()) {
+        m_closeAfterJob = false;
+        QTimer::singleShot(0, this, &QWidget::close);
+    }
+}
+
+void MainWindow::showCadReport(const QString& title, const QString& path, const QStringList& lines)
+{
+    for (const QString& line : lines) {
+        m_commandLine->appendHistory(line);
+    }
+    if (m_quietMessages || m_closeAfterJob) {
+        return;
+    }
+    // REQ-020-04: the report, apart from the console.
+    // NOLINTNEXTLINE(cppcoreguidelines-owning-memory): deleted on close.
+    auto* dialog = new CadReportDialog(title, QDir::toNativeSeparators(path), lines, this);
+    dialog->setAttribute(Qt::WA_DeleteOnClose);
+    dialog->open();
+}
+
+void MainWindow::cadImportDone(const QString& path,
+                               const std::shared_ptr<const geom::CadImport>& result)
+{
+    cadFinished();
+    if (m_closeAfterJob) {
+        return;
+    }
+    QStringList lines = cadReportLines(result->report, true);
+    // Design §5.7: one step of the undo, the new entities selected.
+    m_drafting->cancelCommand();
+    geom::Drawing& drawing = m_drafting->editableDrawing();
+    geom::DrawingEdit edit = geom::importEdit(drawing, *result);
+    const int added = static_cast<int>(edit.added.size());
+    if (added == 0) {
+        // REQ-020-07: only the report.
+        lines.prepend(cadNothingImported());
+    } else {
+        std::vector<geom::EntityId> ids;
+        ids.reserve(edit.added.size());
+        for (const geom::Entity& entity : edit.added) {
+            ids.push_back(entity.id);
+        }
+        // NOLINTNEXTLINE(cppcoreguidelines-owning-memory): owned by the undo stack.
+        m_drafting->undoStack()->push(new DrawingUndoCommand(
+            drawing, std::move(edit), tr("import %1").arg(QFileInfo(path).fileName()), false));
+        if (m_viewport) {
+            m_viewport->setDrawingSelection(std::move(ids));
+        }
+    }
+    showCadReport(tr("Import CAD"), path, lines);
+    emit cadImported(path, added, lines);
+}
+
+void MainWindow::cadExportDone(const QString& path, const geom::CadReport& report)
+{
+    cadFinished();
+    const QStringList lines = cadReportLines(report, false);
+    showCadReport(tr("Export CAD"), path, lines);
+    emit cadExported(path, lines);
+}
+
+void MainWindow::cadJobFailed(const QString& path, const QString& message)
+{
+    cadFinished();
+    m_commandLine->appendHistory(message);
+    // REQ-020-05: the drawing stays as it was; a cancel is no error.
+    const bool cancelled =
+        message == cadReadErrorText({.reason = geom::CadReadReason::Cancelled}) ||
+        message == cadWriteErrorText({.reason = geom::CadWriteReason::Cancelled});
+    if (!cancelled && !m_closeAfterJob) {
+        showMessage(m_cadExporting ? tr("Could not export %1").arg(QFileInfo(path).fileName())
+                                   : tr("Could not import %1").arg(QFileInfo(path).fileName()),
+                    message, true);
+    }
+    emit cadFailed(path, message);
 }
 
 void MainWindow::chooseMeshFile()
@@ -2723,6 +3001,12 @@ void MainWindow::dropEvent(QDropEvent* event)
     if (isProjectFile(path)) {
         // REQ-014-11: asks to save the changes first, as Open does.
         openProject(path);
+    } else if (const QString suffix = QFileInfo(path).suffix().toLower();
+               suffix == QStringLiteral("step") || suffix == QStringLiteral("stp") ||
+               suffix == QStringLiteral("iges") || suffix == QStringLiteral("igs") ||
+               suffix == QStringLiteral("dxf")) {
+        // Feature 020: a CAD file dropped is imported.
+        importCad(path);
     } else {
         importMesh(path);
     }

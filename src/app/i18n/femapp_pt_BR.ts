@@ -636,6 +636,69 @@
         <source>Region/&amp;Mass Properties</source>
         <translation>Propriedades de região/&amp;massa</translation>
     </message>
+    <message>
+        <source>Import &amp;CAD...</source>
+        <translation>Importar &amp;CAD...</translation>
+    </message>
+    <message>
+        <source>Export C&amp;AD...</source>
+        <translation>Exportar C&amp;AD...</translation>
+    </message>
+    <message>
+        <source>Import CAD</source>
+        <translation>Importar CAD</translation>
+    </message>
+    <message>
+        <source>Export CAD</source>
+        <translation>Exportar CAD</translation>
+    </message>
+    <message>
+        <source>Importing %1...</source>
+        <translation>Importando %1...</translation>
+    </message>
+    <message>
+        <source>Exporting %1...</source>
+        <translation>Exportando %1...</translation>
+    </message>
+    <message>
+        <source>import %1</source>
+        <translation>importar %1</translation>
+    </message>
+    <message>
+        <source>Could not import %1</source>
+        <translation>Não foi possível importar %1</translation>
+    </message>
+    <message>
+        <source>Could not export %1</source>
+        <translation>Não foi possível exportar %1</translation>
+    </message>
+    <message numerus="yes">
+        <source>Export only the %n object(s) selected, or all of the drawing?</source>
+        <translation>
+            <numerusform>Exportar só o %n objeto selecionado, ou todo o desenho?</numerusform>
+            <numerusform>Exportar só os %n objetos selecionados, ou todo o desenho?</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>&amp;Selection</source>
+        <translation>&amp;Seleção</translation>
+    </message>
+    <message>
+        <source>&amp;All</source>
+        <translation>&amp;Tudo</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>Cancelar</translation>
+    </message>
+    <message>
+        <source>Try again once the project is written.</source>
+        <translation>Tente de novo depois que o projeto for gravado.</translation>
+    </message>
+    <message>
+        <source>Wait for the mesh import or the analysis to finish, or cancel it.</source>
+        <translation>Espere a importação da malha ou a análise terminar, ou cancele-a.</translation>
+    </message>
 </context>
 <context>
     <name>fem::render::Viewport</name>
@@ -801,6 +864,14 @@
             <numerusform>%n objetos apagados.</numerusform>
         </translation>
     </message>
+    <message>
+        <source>EXPORT [Selection/All] &lt;Selection&gt;:</source>
+        <translation>EXPORT [Seleção/Tudo] &lt;Seleção&gt;:</translation>
+    </message>
+    <message>
+        <source>Type S for the selection or A for all.</source>
+        <translation>Digite S para a seleção ou A para tudo.</translation>
+    </message>
 </context>
 <context>
     <name>fem::app::LayerModel</name>
@@ -944,6 +1015,265 @@
     <message>
         <source>&amp;Nearest</source>
         <translation>Mais pró&amp;ximo</translation>
+    </message>
+</context>
+<context>
+    <name>fem::app::CadText</name>
+    <message numerus="yes">
+        <source>%n point(s)</source>
+        <translation>
+            <numerusform>%n ponto</numerusform>
+            <numerusform>%n pontos</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%n line(s)</source>
+        <translation>
+            <numerusform>%n reta</numerusform>
+            <numerusform>%n retas</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%n polyline(s)</source>
+        <translation>
+            <numerusform>%n polilinha</numerusform>
+            <numerusform>%n polilinhas</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%n circle(s)</source>
+        <translation>
+            <numerusform>%n círculo</numerusform>
+            <numerusform>%n círculos</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%n arc(s)</source>
+        <translation>
+            <numerusform>%n arco</numerusform>
+            <numerusform>%n arcos</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%n ellipse(s)</source>
+        <translation>
+            <numerusform>%n elipse</numerusform>
+            <numerusform>%n elipses</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%n spline(s)</source>
+        <translation>
+            <numerusform>%n spline</numerusform>
+            <numerusform>%n splines</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%n dimension(s)</source>
+        <translation>
+            <numerusform>%n cota</numerusform>
+            <numerusform>%n cotas</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%n region(s)</source>
+        <translation>
+            <numerusform>%n região</numerusform>
+            <numerusform>%n regiões</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%n solid(s)</source>
+        <translation>
+            <numerusform>%n sólido</numerusform>
+            <numerusform>%n sólidos</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>solid</source>
+        <translation>sólido</translation>
+    </message>
+    <message>
+        <source>face</source>
+        <translation>face</translation>
+    </message>
+    <message>
+        <source>vertex</source>
+        <translation>vértice</translation>
+    </message>
+    <message>
+        <source>dimension</source>
+        <translation>cota</translation>
+    </message>
+    <message>
+        <source>region</source>
+        <translation>região</translation>
+    </message>
+    <message>
+        <source>not supported</source>
+        <translation>não suportado</translation>
+    </message>
+    <message>
+        <source>invalid</source>
+        <translation>inválido</translation>
+    </message>
+    <message>
+        <source>in the paper space</source>
+        <translation>no espaço do papel</translation>
+    </message>
+    <message>
+        <source>faces that close no solid</source>
+        <translation>faces que não fecham um sólido</translation>
+    </message>
+    <message>
+        <source>degenerate</source>
+        <translation>degenerado</translation>
+    </message>
+    <message>
+        <source>The file could not be opened.</source>
+        <translation>Não foi possível abrir o arquivo.</translation>
+    </message>
+    <message>
+        <source>The file is not STEP, IGES or DXF.</source>
+        <translation>O arquivo não é STEP, IGES nem DXF.</translation>
+    </message>
+    <message>
+        <source>The file is %1, which cannot be imported: save it as STEP, IGES or ASCII DXF.</source>
+        <translation>O arquivo é %1, que não pode ser importado: salve-o como STEP, IGES ou DXF ASCII.</translation>
+    </message>
+    <message>
+        <source>The file is damaged.</source>
+        <translation>O arquivo está danificado.</translation>
+    </message>
+    <message>
+        <source>The file ends too soon.</source>
+        <translation>O arquivo termina antes da hora.</translation>
+    </message>
+    <message>
+        <source>The version %1 is not supported (DXF R12 to 2018).</source>
+        <translation>A versão %1 não é suportada (DXF R12 a 2018).</translation>
+    </message>
+    <message>
+        <source>The file has too many entities once its blocks are exploded.</source>
+        <translation>O arquivo tem entidades demais depois de explodir os blocos.</translation>
+    </message>
+    <message>
+        <source>The import was cancelled.</source>
+        <translation>A importação foi cancelada.</translation>
+    </message>
+    <message>
+        <source>Line %1.</source>
+        <translation>Linha %1.</translation>
+    </message>
+    <message>
+        <source>There is nothing to export.</source>
+        <translation>Não há nada a exportar.</translation>
+    </message>
+    <message>
+        <source>The file could not be written: %1</source>
+        <translation>Não foi possível gravar o arquivo: %1</translation>
+    </message>
+    <message>
+        <source>The export failed: %1</source>
+        <translation>A exportação falhou: %1</translation>
+    </message>
+    <message>
+        <source>The export was cancelled.</source>
+        <translation>A exportação foi cancelada.</translation>
+    </message>
+    <message>
+        <source>%1 m</source>
+        <translation>%1 m</translation>
+    </message>
+    <message>
+        <source>nothing</source>
+        <translation>nada</translation>
+    </message>
+    <message>
+        <source>Imported: %1.</source>
+        <translation>Importado: %1.</translation>
+    </message>
+    <message>
+        <source>Exported: %1.</source>
+        <translation>Exportado: %1.</translation>
+    </message>
+    <message numerus="yes">
+        <source>%n solid(s) repaired.</source>
+        <translation>
+            <numerusform>%n sólido reparado.</numerusform>
+            <numerusform>%n sólidos reparados.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%n solid(s) sewn from loose faces.</source>
+        <translation>
+            <numerusform>%n sólido costurado de faces soltas.</numerusform>
+            <numerusform>%n sólidos costurados de faces soltas.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%n curve(s) approximated by splines.</source>
+        <translation>
+            <numerusform>%n curva aproximada por splines.</numerusform>
+            <numerusform>%n curvas aproximadas por splines.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%n block insert(s) exploded.</source>
+        <translation>
+            <numerusform>%n inserção de bloco explodida.</numerusform>
+            <numerusform>%n inserções de bloco explodidas.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%n region(s) and solid(s) written as their edges.</source>
+        <translation>
+            <numerusform>%n região ou sólido gravado como as suas arestas.</numerusform>
+            <numerusform>%n regiões e sólidos gravados como as suas arestas.</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Left out: %1 %2 (%3).</source>
+        <translation>Deixado de fora: %1 %2 (%3).</translation>
+    </message>
+    <message>
+        <source>The file gives no unit: the unit of the project was taken.</source>
+        <translation>O arquivo não diz a unidade: foi usada a do projeto.</translation>
+    </message>
+    <message>
+        <source>Unit of the file: %1.</source>
+        <translation>Unidade do arquivo: %1.</translation>
+    </message>
+    <message>
+        <source>Some text is in a code page that could not be read.</source>
+        <translation>Algum texto está numa página de código que não pôde ser lida.</translation>
+    </message>
+    <message>
+        <source>The file has nothing that the drawing can take.</source>
+        <translation>O arquivo não tem nada que o desenho aceite.</translation>
+    </message>
+    <message>
+        <source>A CAD import or export is already running.</source>
+        <translation>Uma importação ou exportação de CAD já está em andamento.</translation>
+    </message>
+    <message>
+        <source>STEP (*.step *.stp)</source>
+        <translation>STEP (*.step *.stp)</translation>
+    </message>
+    <message>
+        <source>DXF (*.dxf)</source>
+        <translation>DXF (*.dxf)</translation>
+    </message>
+    <message>
+        <source>CAD files (*.step *.stp *.iges *.igs *.dxf);;STEP (*.step *.stp);;IGES (*.iges *.igs);;DXF (*.dxf);;All files (*)</source>
+        <translation>Arquivos de CAD (*.step *.stp *.iges *.igs *.dxf);;STEP (*.step *.stp);;IGES (*.iges *.igs);;DXF (*.dxf);;Todos os arquivos (*)</translation>
+    </message>
+</context>
+<context>
+    <name>fem::app::CadJob</name>
+    <message>
+        <source>There is not enough memory.</source>
+        <translation>Não há memória suficiente.</translation>
     </message>
 </context>
 </TS>

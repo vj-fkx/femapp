@@ -151,6 +151,10 @@ signals:
     // REQ-005-24: the point a click would give, for the status bar.
     void cursorPointChanged(const QString& coordinates);
     void settingsChanged();
+    // REQ-020-01: IMPORT typed, for the window to choose a file.
+    void cadImportRequested();
+    // REQ-020-21: EXPORT typed: only the selection, or all.
+    void cadExportRequested(bool selectionOnly);
     // REQ-009-13: the MESH command put a mesh in the viewport.
     void meshGenerated(int nodes, int elements, int groups);
     // Feature 010 (design §5.8): the mesh of MESH, with its map to the
@@ -190,6 +194,9 @@ private:
     void showPlan(const std::optional<geom::Ucs>& ucs);
     // Feature 009: the MESH command.
     void startMeshPrompt();
+    void startExportPrompt();
+    void cancelExportPrompt();
+    void enterExportChoice(const QString& text);
     void cancelMeshPrompt();
     void enterMeshSize(const QString& text);
     void warnIfMeshOutdated();
@@ -213,6 +220,7 @@ private:
     // Feature 009: the size prompt of MESH, its job, and the revision of the
     // drawing in the mesh shown (REQ-009-15).
     bool m_meshPrompt = false;
+    bool m_exportPrompt = false; // REQ-020-21: Selection or All
     LineMeshJob* m_meshJob = nullptr;
     std::optional<std::uint64_t> m_meshedRevision;
     bool m_outdatedWarned = false;

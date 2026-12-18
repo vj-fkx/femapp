@@ -6,6 +6,7 @@
 #include "symbol_builder.hpp"
 #include "view_state.hpp"
 
+#include <fem/geom/cad_exchange.hpp>
 #include <fem/io/project.hpp>
 #include <fem/render/display_options.hpp>
 #include <fem/setup/analysis.hpp>
@@ -69,6 +70,7 @@ class ModelTree;
 class PropertyPanel;
 class CheckPanel;
 class MeshImport;
+class CadJob;
 class ProjectJob;
 class ProjectSession;
 class RecentFiles;
@@ -109,6 +111,14 @@ public:
     // completed (projectPathFor); none when cancelled.
     [[nodiscard]] virtual std::optional<Target> savePath(QWidget* parent, const QString& suggested,
                                                          io::ProjectFormat format) = 0;
+    // REQ-020-01: the STEP, IGES or DXF file to import; empty when cancelled.
+    [[nodiscard]] virtual QString cadImportPath(QWidget* parent) = 0;
+    // REQ-020-21: the STEP or DXF file to export to, from `suggested`;
+    // empty when cancelled.
+    [[nodiscard]] virtual QString cadExportPath(QWidget* parent, const QString& suggested) = 0;
+    // REQ-020-21: only the `count` entities selected (true) or all of the
+    // drawing (false); none when cancelled.
+    [[nodiscard]] virtual std::optional<bool> askExportSelection(QWidget* parent, int count) = 0;
 };
 
 // REQ-014-20: `path` with the extension of `format`: ".femapp" or
@@ -168,6 +178,14 @@ public slots:
     // REQ-014-15 to 17: the mesh and the results for ParaView, in the
     // background, from a snapshot (the edits go on).
     void exportVtu();
+    // REQ-020-01 to 07: a STEP, IGES or DXF file into the drawing, in the
+    // background, as one step of the undo.
+    void importCad(const QString& path);
+    // REQ-020-21 to 25: the drawing, or the selection, to STEP or DXF;
+    // asks which when there is a selection and `selectionOnly` is none.
+    void exportCad(std::optional<bool> selectionOnly = std::nullopt);
+    // REQ-020-06: stops the CAD import or export running.
+    void cancelCad();
 
 signals:
     void viewportFrameRendered();
@@ -184,6 +202,11 @@ signals:
     // REQ-014-15: exported to `path` (a failure is projectFailed); the
     // warnings of REQ-014-16, if any.
     void vtuExported(const QString& path, const QStringList& warnings);
+    // Feature 020: `added` entities came in (0: only the report); the
+    // lines of the report.
+    void cadImported(const QString& path, int added, const QStringList& report);
+    void cadExported(const QString& path, const QStringList& report);
+    void cadFailed(const QString& path, const QString& message);
 
 private slots:
     void showAbout();
@@ -193,6 +216,11 @@ private slots:
                       const QStringList& warnings);
     void meshFailed(const QString& path, const QString& message);
     void showSelection();
+    void chooseCadFile();
+    void cadImportDone(const QString& path,
+                       const std::shared_ptr<const fem::geom::CadImport>& result);
+    void cadExportDone(const QString& path, const fem::geom::CadReport& report);
+    void cadJobFailed(const QString& path, const QString& message);
 
 protected:
     bool eventFilter(QObject* watched, QEvent* event) override;
@@ -269,6 +297,13 @@ private:
         return m_autosaving || m_exporting;
     }
     void backgroundJobDone();
+    // Feature 020: the length of a drawing unit in metres; a CAD job
+    // refused with the reason; its start and end.
+    [[nodiscard]] double drawingUnit() const;
+    bool refuseCad(const QString& title);
+    void cadStarted(const QString& text);
+    void cadFinished();
+    void showCadReport(const QString& title, const QString& path, const QStringList& lines);
     void projectJobExported(const QString& path, const QStringList& warnings);
     // Runs `then` when there are no changes, or they were saved or
     // discarded; not when cancelled or the save failed.
@@ -302,6 +337,11 @@ private:
     QAction* m_axesAction = nullptr;
     MeshImport* m_import = nullptr;
     QAction* m_importAction = nullptr;
+    QAction* m_importCadAction = nullptr;
+    QAction* m_exportCadAction = nullptr;
+    CadJob* m_cad = nullptr;
+    QPointer<QProgressDialog> m_cadProgress;
+    bool m_cadExporting = false;
     QProgressBar* m_progress = nullptr;
     QLabel* m_meshInfo = nullptr;
     QLabel* m_selectionInfo = nullptr;

@@ -1,5 +1,6 @@
 #include "drafting_controller.hpp"
 
+#include "cad_text.hpp"
 #include "command_line_widget.hpp"
 #include "drawing_undo_command.hpp"
 #include "line_mesh_job.hpp"
@@ -172,12 +173,25 @@ void DraftingController::enterText(const QString& text)
         enterMeshSize(text);
         return;
     }
+    if (m_exportPrompt) {
+        enterExportChoice(text);
+        return;
+    }
     // A command name with nothing running starts it with the current
     // selection; the rest goes to the session. MESH belongs to the app
     // (REQ-009-17).
     if (!m_session.isActive()) {
         if (isMeshCommand(text)) {
             startMeshPrompt();
+            return;
+        }
+        // REQ-020-01, 21: IMPORT and EXPORT belong to the window.
+        if (isCadImportCommand(text)) {
+            emit cadImportRequested();
+            return;
+        }
+        if (isCadExportCommand(text)) {
+            startExportPrompt();
             return;
         }
         if (const auto name = geom::findCommand(input)) {
@@ -209,6 +223,10 @@ void DraftingController::escape()
         cancelMeshPrompt();
         return;
     }
+    if (m_exportPrompt) {
+        cancelExportPrompt();
+        return;
+    }
     if (m_session.isActive()) {
         m_session.cancel();
         m_commandLine->appendHistory(tr("*Cancel*"));
@@ -226,6 +244,10 @@ void DraftingController::cancelCommand()
 {
     if (m_meshPrompt) {
         cancelMeshPrompt();
+        return;
+    }
+    if (m_exportPrompt) {
+        cancelExportPrompt();
         return;
     }
     if (m_session.isActive()) {
@@ -317,7 +339,7 @@ void DraftingController::setDynamicInput(bool on)
 
 bool DraftingController::dynamicKey(int key, const QString& text)
 {
-    if (!m_dynamicOn || m_meshPrompt) {
+    if (!m_dynamicOn || m_meshPrompt || m_exportPrompt) {
         return false;
     }
     if (key == Qt::Key_Return || key == Qt::Key_Enter || key == Qt::Key_Space) {
@@ -378,7 +400,8 @@ void DraftingController::updateDynamic()
     if (!m_viewport) {
         return;
     }
-    const bool shown = m_dynamicOn && !m_meshPrompt && (m_session.isActive() || !m_dynamic.empty());
+    const bool shown = m_dynamicOn && !m_meshPrompt && !m_exportPrompt &&
+                       (m_session.isActive() || !m_dynamic.empty());
     const std::optional<geom::Vec3> reference = m_session.referencePoint();
     const std::optional<geom::Vec3> at =
         m_cursor ? std::optional<geom::Vec3>(m_cursor->point) : reference;
@@ -461,6 +484,7 @@ void DraftingController::meshReplaced()
 void DraftingController::restore(const geom::Drawing& drawing, bool meshCurrent)
 {
     m_meshPrompt = false;
+    m_exportPrompt = false;
     if (m_session.isActive()) {
         m_session.cancel();
         // Its messages are of the drawing before.
@@ -487,6 +511,46 @@ void DraftingController::restore(const geom::Drawing& drawing, bool meshCurrent)
     }
     sync();
     emit drawingRestored();
+}
+
+void DraftingController::startExportPrompt()
+{
+    // REQ-020-21: the selection, or all of the drawing.
+    const bool selected = m_viewport && !m_viewport->drawingSelection().empty();
+    if (!selected) {
+        emit cadExportRequested(false);
+        return;
+    }
+    m_exportPrompt = true;
+    m_commandLine->setPrompt(promptText());
+    m_dynamic.reset(geom::InputKind::Text);
+    updateDynamic();
+}
+
+void DraftingController::cancelExportPrompt()
+{
+    m_exportPrompt = false;
+    m_commandLine->appendHistory(tr("*Cancel*"));
+    m_commandLine->setPrompt(promptText());
+    updateDynamic();
+}
+
+void DraftingController::enterExportChoice(const QString& text)
+{
+    const QString word = text.trimmed().toUpper();
+    bool selection = true;
+    if (word.isEmpty() || QStringLiteral("SELECTION").startsWith(word)) {
+        selection = true;
+    } else if (QStringLiteral("ALL").startsWith(word)) {
+        selection = false;
+    } else {
+        m_commandLine->appendHistory(tr("Type S for the selection or A for all."));
+        return;
+    }
+    m_exportPrompt = false;
+    m_commandLine->setPrompt(promptText());
+    updateDynamic();
+    emit cadExportRequested(selection);
 }
 
 void DraftingController::startMeshPrompt()
@@ -875,6 +939,9 @@ QString DraftingController::promptText() const
 {
     if (m_meshPrompt) {
         return meshPrompt();
+    }
+    if (m_exportPrompt) {
+        return tr("EXPORT [Selection/All] <Selection>:");
     }
     const geom::Prompt prompt = m_session.prompt();
     QString text = promptIdText(prompt.id);

@@ -7,6 +7,12 @@ set(FEMAPP_APP_SOURCES
     analysis_settings_dialog.hpp
     analysis_text.cpp
     analysis_text.hpp
+    cad_job.cpp
+    cad_job.hpp
+    cad_report_dialog.cpp
+    cad_report_dialog.hpp
+    cad_text.cpp
+    cad_text.hpp
     check_issues.cpp
     check_issues.hpp
     check_panel.cpp

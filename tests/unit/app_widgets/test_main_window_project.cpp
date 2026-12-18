@@ -106,6 +106,12 @@ public:
         ++m_answers.askedWhere;
         return m_answers.target;
     }
+    QString cadImportPath(QWidget* /*parent*/) override { return {}; }
+    QString cadExportPath(QWidget* /*parent*/, const QString& /*suggested*/) override { return {}; }
+    std::optional<bool> askExportSelection(QWidget* /*parent*/, int /*count*/) override
+    {
+        return std::nullopt;
+    }
 
 private:
     Answers& m_answers;
