@@ -86,6 +86,8 @@ qt_add_shaders(fem_render "fem_render_shaders"
         shaders/mesh_point.vert
         shaders/mesh_point.frag
         shaders/mesh_segment.vert
+        shaders/plane.vert
+        shaders/plane.frag
         shaders/region_fill.vert
         shaders/region_fill.frag
         shaders/result_line.vert

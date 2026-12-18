@@ -9,6 +9,7 @@
 #include <fem/render/mesh_scene.hpp>
 #include <fem/render/plane_scene.hpp>
 #include <fem/render/quality_display.hpp>
+#include <fem/render/region_edge_pick.hpp>
 #include <fem/render/result_display.hpp>
 #include <fem/render/result_picker.hpp>
 #include <fem/render/result_scene.hpp>
@@ -208,6 +209,11 @@ public:
     // REQ-024-10: the region edges to highlight (chosen as targets), each a
     // polyline in model coordinates; empty: none.
     void setRegionEdgeHighlight(std::vector<std::vector<Eigen::Vector3d>> polylines);
+    // REQ-024-10 (design §5.4): while on, a left click picks the region edge
+    // under the cursor (pickRegionEdge on the drawing shown) and emits
+    // regionEdgeClicked instead of selecting.
+    void setRegionEdgePickMode(bool on);
+    [[nodiscard]] bool regionEdgePickMode() const;
 
     // REQ-023-09, 10: the quality of the mesh shown, by element index of its
     // mesh (nothing: plain colors). Only the colors are sent again. setScene
@@ -273,6 +279,9 @@ signals:
     // REQ-012-18: a click on the result shown, and a click off it.
     void resultPicked(const fem::render::ResultPick& pick);
     void resultPickMissed();
+    // REQ-024-10: a click on a region edge in the region edge pick mode;
+    // `additive` with Shift or Ctrl.
+    void regionEdgeClicked(fem::render::RegionEdgePick edge, bool additive);
 
 protected:
     void initialize(QRhiCommandBuffer* commandBuffer) override;

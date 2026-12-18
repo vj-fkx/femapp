@@ -159,6 +159,8 @@ public:
     std::shared_ptr<const std::vector<float>> planeValues;
     std::uint64_t planeValueVersion = 0;
     std::vector<std::vector<Eigen::Vector3d>> regionEdgeHighlight;
+    std::uint64_t regionEdgeHighlightVersion = 0;
+    bool regionEdgePickMode = false; // REQ-024-10 (T11)
     bool sectionsShown = false;
 
     // Feature 023: the quality colors and the legend of the mesh.
@@ -738,7 +740,15 @@ void Viewport::render(QRhiCommandBuffer* commandBuffer)
                                          .scale = m_impl->frameScale},
                              .resultsShown = m_impl->resultsShown,
                              .diagram = m_impl->diagramFrame(),
-                             .sections = m_impl->sectionFrame()};
+                             .sections = m_impl->sectionFrame(),
+                             .plane = {.scene = m_impl->planeScene.get(),
+                                       .shown = m_impl->resultsShown,
+                                       .values = m_impl->planeValues.get(),
+                                       .valueVersion = m_impl->planeValueVersion,
+                                       .display = m_impl->resultDisplay,
+                                       .scale = m_impl->frameScale,
+                                       .highlight = &m_impl->regionEdgeHighlight,
+                                       .highlightVersion = m_impl->regionEdgeHighlightVersion}};
     if (!m_impl->renderer.render(commandBuffer, renderTarget(), params)) {
         tryNextBackend(m_impl->renderer.errorString());
         return;
@@ -849,6 +859,24 @@ void Viewport::mouseMoveEvent(QMouseEvent* event)
 
 void Viewport::mouseReleaseEvent(QMouseEvent* event)
 {
+    // REQ-024-10 (T11): a click picks a region edge; a click on nothing is
+    // ignored.
+    if (event->button() == Qt::LeftButton && m_impl->leftPressed && m_impl->regionEdgePickMode) {
+        m_impl->leftPressed = false;
+        m_impl->rectangle = false;
+        m_impl->overlay->hideRect();
+        if (m_impl->drawing) {
+            m_impl->camera.setViewportSize(width(), height());
+            if (const auto edge =
+                    pickRegionEdge(*m_impl->drawing, m_impl->camera, toVec2(event->position()))) {
+                const bool additive = event->modifiers().testFlag(Qt::ShiftModifier) ||
+                                      event->modifiers().testFlag(Qt::ControlModifier);
+                emit regionEdgeClicked(*edge, additive);
+            }
+        }
+        event->accept();
+        return;
+    }
     if (event->button() == Qt::LeftButton && m_impl->leftPressed &&
         m_impl->mouseMode == MouseMode::PickPoint) {
         // REQ-005-14: a click gives a point to the running command.
@@ -1366,14 +1394,32 @@ void Viewport::setPlaneValues(std::shared_ptr<const std::vector<float>> values)
     update();
 }
 
-std::optional<PlanePick> Viewport::pickPlaneAt(fem::render::Vec2 /*pixel*/) const
+std::optional<PlanePick> Viewport::pickPlaneAt(fem::render::Vec2 pixel) const
 {
-    return std::nullopt; // T10
+    // REQ-024-19: on the shape drawn this frame.
+    if (!m_impl->planeScene || !m_impl->resultsShown) {
+        return std::nullopt;
+    }
+    Camera camera = m_impl->camera;
+    camera.setViewportSize(width(), height());
+    const double scale = m_impl->resultDisplay.deformed ? m_impl->frameScale : 0.0;
+    return pickPlane(*m_impl->planeScene, scale, camera, pixel);
+}
+
+void Viewport::setRegionEdgePickMode(bool on)
+{
+    m_impl->regionEdgePickMode = on;
+}
+
+bool Viewport::regionEdgePickMode() const
+{
+    return m_impl->regionEdgePickMode;
 }
 
 void Viewport::setRegionEdgeHighlight(std::vector<std::vector<Eigen::Vector3d>> polylines)
 {
     m_impl->regionEdgeHighlight = std::move(polylines);
+    ++m_impl->regionEdgeHighlightVersion;
     update();
 }
 

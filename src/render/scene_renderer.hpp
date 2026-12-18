@@ -3,6 +3,7 @@
 #include "diagram_layer.hpp"
 #include "drawing_gpu.hpp"
 #include "mesh_gpu.hpp"
+#include "plane_layer.hpp"
 #include "result_layer.hpp"
 #include "section_layer.hpp"
 #include "symbol_layer.hpp"
@@ -45,6 +46,9 @@ struct FrameParams
     DiagramFrame diagram{};
     // REQ-013-07: the bars with their sections, if any.
     SectionFrame sections{};
+    // REQ-024-10, 17, 20: the 2D elements of the result and the highlighted
+    // region edges.
+    PlaneFrame plane{};
 };
 
 // Owns the GPU resources of the viewport and draws a frame into any render
@@ -87,6 +91,8 @@ public:
     {
         return m_sections.uploads();
     }
+    // REQ-024-17: the plane buffers sent so far.
+    [[nodiscard]] PlaneLayer::Uploads planeUploads() const noexcept { return m_plane.uploads(); }
 
 private:
     [[nodiscard]] bool createGrid(QRhiRenderPassDescriptor* renderPass, int sampleCount,
@@ -106,6 +112,7 @@ private:
     ResultLayer m_results;
     DiagramLayer m_diagram;
     SectionLayer m_sections;
+    PlaneLayer m_plane;
     QString m_error;
     // Uploads of static data recorded by initialize(), submitted with the
     // first frame. Owned by the QRhi until then.
