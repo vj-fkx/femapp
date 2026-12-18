@@ -15,6 +15,7 @@
 #include <catch2/generators/catch_generators.hpp>
 #include <nlohmann/json.hpp>
 
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <filesystem>
@@ -152,7 +153,7 @@ TEST_CASE("solids and their settings come back equal, in both formats", "[io][pr
     const ProjectFormat format = GENERATE(ProjectFormat::Binary, ProjectFormat::Text);
     const Project project = withSolids();
     const std::string file = fem::io::writeProject(project, "0.5.0", format);
-    CHECK(versionOf(file) == 5);
+    CHECK(versionOf(file) == fem::io::kProjectFormatVersion);
     const auto read = fem::io::readProject(file);
     REQUIRE(read.has_value());
     const geom::Drawing& back = read->drawing;
@@ -198,19 +199,19 @@ TEST_CASE("the version 4 examples open with no solids and the default settings",
     CHECK(regions == 2);
     CHECK(drawing.namedUcs().size() == 2);
     CHECK(drawing.keepRegionSources());
-    // Written back, a file of version 5.
+    // Written back, a file of the current version.
     const std::string again = fem::io::writeProject(*read, "0.5.0");
-    CHECK(versionOf(again) == 5);
+    CHECK(versionOf(again) == fem::io::kProjectFormatVersion);
     CHECK(fem::io::readProject(again).has_value());
 }
 
-TEST_CASE("version 6 is refused", "[io][project]")
+TEST_CASE("a version newer than 6 is refused", "[io][project]")
 {
     Json tree = treeOf(fem::io::writeProject(withSolids(), "0.5.0", ProjectFormat::Text));
-    tree["formatVersion"] = 6;
+    tree["formatVersion"] = fem::io::kProjectFormatVersion + 1;
     const ProjectError error = readError(detail::writeText(tree));
     CHECK(error.kind == ProjectError::Kind::NewerFormat);
-    CHECK(error.version == 6);
+    CHECK(error.version == fem::io::kProjectFormatVersion + 1);
 }
 
 TEST_CASE("a damaged solid or setting is refused with its pointer", "[io][project][solid]")
@@ -272,4 +273,143 @@ TEST_CASE("the solids of a drawing are written in the order of the record", "[io
     CHECK(solid.at("vertices").is_binary());
     CHECK(solid.at("surfaces").at(0).at("values").is_binary());
     CHECK(solid.at("surfaces").at(0).at("kind") == 0); // a plane
+}
+
+// --- Feature 021, T08 (REQ-021-25; design §5.12): the mesh options of the
+// regions in version 6.
+
+namespace {
+
+geom::RegionEntity square(const Vec3& at)
+{
+    const auto line = [](const Vec3& a, const Vec3& b) {
+        return geom::RegionEdge{.shape = geom::LineEntity{.start = a, .end = b}, .reversed = false};
+    };
+    const Vec3 a = at;
+    const Vec3 b = at + Vec3(2, 0, 0);
+    const Vec3 c = at + Vec3(2, 2, 0);
+    const Vec3 d = at + Vec3(0, 2, 0);
+    return {.normal = Vec3::UnitZ(),
+            .loops = {{line(a, b), line(b, c), line(c, d), line(d, a)}},
+            .mesh = {}};
+}
+
+// Three regions: default options, picked corners with divisions, Tri only.
+Project withRegionMesh(bool options = true)
+{
+    Project project;
+    geom::Drawing& drawing = project.drawing;
+    geom::RegionEntity plain = square(Vec3::Zero());
+    geom::RegionEntity picked = square(Vec3(5, 0, 0));
+    geom::RegionEntity tri = square(Vec3(10, 0, 0));
+    if (options) {
+        picked.mesh = {.corners = {Vec3(5, 0, 0), Vec3(7, 0, 0), Vec3(7, 2, 0), Vec3(5, 2, 0)},
+                       .divisions = std::array<int, 2>{3, 7},
+                       .element = geom::RegionElement::Quad};
+        tri.mesh.element = geom::RegionElement::Tri;
+    }
+    for (geom::RegionEntity* region : {&plain, &picked, &tri}) {
+        drawing.apply({.removed = {}, .added = {{.id = drawing.nextId(), .shape = *region}}});
+    }
+    return project;
+}
+
+const geom::RegionEntity& regionAt(const geom::Drawing& drawing, std::size_t i)
+{
+    return std::get<geom::RegionEntity>(drawing.entities()[i].shape);
+}
+
+} // namespace
+
+TEST_CASE("the mesh options of the regions come back equal, in both formats",
+          "[io][project][region]")
+{
+    const ProjectFormat format = GENERATE(ProjectFormat::Binary, ProjectFormat::Text);
+    const Project project = withRegionMesh();
+    const std::string file = fem::io::writeProject(project, "0.6.0", format);
+    CHECK(versionOf(file) == 6);
+    const auto read = fem::io::readProject(file);
+    REQUIRE(read.has_value());
+    REQUIRE(read->drawing.size() == 3);
+    for (std::size_t i = 0; i < 3; ++i) {
+        INFO("region " << i);
+        CHECK(regionAt(read->drawing, i).mesh == regionAt(project.drawing, i).mesh);
+    }
+    CHECK(fem::io::writeProject(*read, "0.6.0", format) == file);
+
+    // Only the options that are not the default are written.
+    const Json tree = treeOf(file);
+    const Json& entities = tree.at("drawing").at("entities");
+    CHECK_FALSE(entities.at(0).at("region").contains("mesh"));
+    const Json& picked = entities.at(1).at("region").at("mesh");
+    CHECK(picked.at("corners").size() == 4);
+    CHECK(picked.at("divisions") == Json::array({3, 7}));
+    CHECK_FALSE(picked.contains("element"));
+    const Json& tri = entities.at(2).at("region").at("mesh");
+    CHECK(tri.at("element") == "tri");
+    CHECK_FALSE(tri.contains("corners"));
+    CHECK_FALSE(tri.contains("divisions"));
+}
+
+TEST_CASE("a region of version 5 has the default mesh options", "[io][project][region]")
+{
+    // The tree of a project without options, written as version 5.
+    Json tree = treeOf(fem::io::writeProject(withRegionMesh(false), "0.5.0", ProjectFormat::Text));
+    tree["formatVersion"] = 5;
+    const auto read = fem::io::readProject(detail::writeText(tree));
+    REQUIRE(read.has_value());
+    for (std::size_t i = 0; i < 3; ++i) {
+        CHECK(regionAt(read->drawing, i).mesh == geom::RegionMeshOptions{});
+    }
+}
+
+TEST_CASE("a project without mesh options is written as before but for the version",
+          "[io][project][region]")
+{
+    // Version 5 had no "mesh": the tree differs only in "formatVersion".
+    Json tree = treeOf(fem::io::writeProject(withRegionMesh(false), "0.6.0", ProjectFormat::Text));
+    Json v5 = tree;
+    v5["formatVersion"] = 5;
+    const auto read = fem::io::readProject(detail::writeText(v5));
+    REQUIRE(read.has_value());
+    Json again = treeOf(fem::io::writeProject(*read, "0.6.0", ProjectFormat::Text));
+    CHECK(again == tree);
+    again.erase("formatVersion");
+    v5.erase("formatVersion");
+    CHECK(again == v5);
+}
+
+TEST_CASE("damaged mesh options are refused with their pointer", "[io][project][region]")
+{
+    const Json good = treeOf(fem::io::writeProject(withRegionMesh(), "0.6.0", ProjectFormat::Text));
+    using Kind = ProjectError::Kind;
+    struct Damage
+    {
+        const char* pointer;
+        Json value;
+        const char* where;
+        Kind kind = Kind::Inconsistent;
+    };
+    const std::vector<Damage> damages{
+        {.pointer = "/drawing/entities/1/region/mesh/corners",
+         .value = Json::array({Json::array({5, 0, 0}), Json::array({7, 0, 0})}),
+         .where = "/drawing/entities/1/region/mesh/corners"},
+        {.pointer = "/drawing/entities/1/region/mesh/divisions",
+         .value = Json::array({0, 2}),
+         .where = "/drawing/entities/1/region/mesh/divisions/0"},
+        {.pointer = "/drawing/entities/1/region/mesh/divisions",
+         .value = Json::array({2}),
+         .where = "/drawing/entities/1/region/mesh/divisions"},
+        {.pointer = "/drawing/entities/2/region/mesh/element",
+         .value = "hex",
+         .where = "/drawing/entities/2/region/mesh/element"},
+    };
+    for (const Damage& d : damages) {
+        INFO(d.pointer);
+        Json tree = good;
+        tree[Json::json_pointer(d.pointer)] = d.value;
+        const ProjectError error = readError(detail::writeText(tree));
+        CHECK(error.where == d.where);
+        CHECK(error.kind == d.kind);
+    }
 }

@@ -73,6 +73,12 @@ void fromVersion4(Json& tree)
     tree["drawing"]["solids"] = writeSolidSettings(geom::SolidSettings{});
 }
 
+// Feature 021 (design §5.12, REQ-021-25): a region without "mesh" has the
+// default mesh options, so the tree of version 5 is already one of
+// version 6. The step is kept for the chain.
+void fromVersion5(Json& /*tree*/)
+{}
+
 } // namespace
 
 void migrate(Json& tree, int from)
@@ -81,7 +87,7 @@ void migrate(Json& tree, int from)
     // One step per version, in order, each changing the tree in place. A
     // new version must add its step here, and the frame_v1 to frame_v4
     // files of the tests must keep opening.
-    static_assert(kProjectFormatVersion == 5, "add the step to the new version below");
+    static_assert(kProjectFormatVersion == 6, "add the step to the new version below");
     if (from < 2) {
         fromVersion1(tree);
     }
@@ -93,6 +99,9 @@ void migrate(Json& tree, int from)
     }
     if (from < 5) {
         fromVersion4(tree);
+    }
+    if (from < 6) {
+        fromVersion5(tree);
     }
 }
 

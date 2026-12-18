@@ -298,111 +298,137 @@ Json writeSolidRecord(const geom::SolidRecord& record)
             {"shells", writeBlob<std::int32_t>(record.shells)}};
 }
 
+// REQ-021-25 (design 021 §5.12): the mesh options of a region; each key
+// only when it is not the default.
+Json writeRegionMesh(const geom::RegionMeshOptions& mesh)
+{
+    Json object = Json::object();
+    if (!mesh.corners.empty()) {
+        Json corners = Json::array();
+        for (const geom::Vec3& corner : mesh.corners) {
+            corners.push_back(writeVector<3>(corner));
+        }
+        object["corners"] = std::move(corners);
+    }
+    if (mesh.divisions) {
+        object["divisions"] = Json::array({(*mesh.divisions)[0], (*mesh.divisions)[1]});
+    }
+    if (mesh.element == geom::RegionElement::Tri) {
+        object["element"] = "tri";
+    }
+    return object;
+}
+
 Json writeShape(const geom::EntityShape& shape)
 {
     return std::visit(
-        Overloaded{[](const geom::PointEntity& point) {
-                       return writeVariant("point", {{"position", writeVector<3>(point.position)}});
-                   },
-                   [](const geom::LineEntity& line) {
-                       return writeVariant("line", {{"start", writeVector<3>(line.start)},
-                                                    {"end", writeVector<3>(line.end)}});
-                   },
-                   [](const geom::PolylineEntity& polyline) {
-                       Json body{{"vertices", writeVectors<3>(polyline.vertices)},
-                                 {"closed", polyline.closed}};
-                       // Design 016 §5.9: only with an arc, so that a straight
-                       // polyline is written as in version 1.
-                       if (std::ranges::any_of(polyline.bulges,
-                                               [](double bulge) { return bulge != 0.0; })) {
-                           body["bulges"] = writeNumbers(polyline.bulges);
-                           body["normal"] = writeVector<3>(polyline.normal);
-                       }
-                       return writeVariant("polyline", std::move(body));
-                   },
-                   [](const geom::CircleEntity& circle) {
-                       return writeVariant("circle", {{"center", writeVector<3>(circle.center)},
-                                                      {"radius", writeNumber(circle.radius)},
-                                                      {"normal", writeVector<3>(circle.normal)}});
-                   },
-                   [](const geom::ArcEntity& arc) {
-                       return writeVariant("arc", {{"center", writeVector<3>(arc.center)},
-                                                   {"radius", writeNumber(arc.radius)},
-                                                   {"normal", writeVector<3>(arc.normal)},
-                                                   {"startAngle", writeNumber(arc.startAngle)},
-                                                   {"endAngle", writeNumber(arc.endAngle)}});
-                   },
-                   [](const geom::EllipseEntity& ellipse) {
-                       return writeVariant("ellipse",
-                                           {{"center", writeVector<3>(ellipse.center)},
-                                            {"majorAxis", writeVector<3>(ellipse.majorAxis)},
-                                            {"ratio", writeNumber(ellipse.ratio)},
-                                            {"normal", writeVector<3>(ellipse.normal)},
-                                            {"startParameter", writeNumber(ellipse.startParameter)},
-                                            {"endParameter", writeNumber(ellipse.endParameter)}});
-                   },
-                   [](const geom::SplineEntity& spline) {
-                       return writeVariant(
-                           "spline", {{"degree", spline.degree},
-                                      {"controlPoints", writeVectors<3>(spline.controlPoints)},
-                                      {"knots", writeNumbers(spline.knots)},
-                                      {"weights", writeNumbers(spline.weights)},
-                                      {"fitPoints", writeVectors<3>(spline.fitPoints)},
-                                      {"closed", spline.closed}});
-                   },
-                   [](const geom::DimensionEntity& d) {
-                       // Design 018 §5.9: everything but the graphics.
-                       Json anchors = Json::array();
-                       for (const auto& a : d.anchors) {
-                           if (!a) {
-                               anchors.push_back(nullptr);
-                               continue;
-                           }
-                           anchors.push_back({{"kind", writeEnum(a->kind)},
-                                              {"entity", static_cast<std::uint64_t>(a->entity)},
-                                              {"grip", writeEnum(a->grip)},
-                                              {"index", static_cast<std::uint64_t>(a->index)},
-                                              {"other", static_cast<std::uint64_t>(a->other)},
-                                              {"angle", writeNumber(a->angle)}});
-                       }
-                       return writeVariant(
-                           "dimension",
-                           {{"kind", writeEnum(d.kind)},
-                            {"normal", writeVector<3>(d.normal)},
-                            {"xAxis", writeVector<3>(d.xAxis)},
-                            {"origins", writeVectors<3>(d.origins)},
-                            {"line", writeVector<3>(d.line)},
-                            {"rotation", writeNumber(d.rotation)},
-                            {"textAt", d.textAt ? writeVector<3>(*d.textAt) : Json(nullptr)},
-                            {"textAngle", d.textAngle ? writeNumber(*d.textAngle) : Json(nullptr)},
-                            {"text", d.text},
-                            {"style", static_cast<std::uint32_t>(d.style)},
-                            {"anchors", std::move(anchors)}});
-                   },
-                   [](const geom::RegionEntity& region) {
-                       // Design 019 §5.9: each edge its shape, as the entity
-                       // of that kind, and whether it is walked reversed.
-                       Json loops = Json::array();
-                       for (const geom::RegionLoop& loop : region.loops) {
-                           Json edges = Json::array();
-                           for (const geom::RegionEdge& edge : loop) {
-                               Json object = writeShape(geom::edgeShape(edge));
-                               object["reversed"] = edge.reversed;
-                               edges.push_back(std::move(object));
-                           }
-                           loops.push_back(std::move(edges));
-                       }
-                       return writeVariant("region", {{"normal", writeVector<3>(region.normal)},
-                                                      {"loops", std::move(loops)}});
-                   },
-                   [](const geom::SolidEntity& solid) -> Json {
-                       const auto record = geom::solidRecord(solid);
-                       if (!record) {
-                           throw UnsavableSolid(
-                               "a solid holds a geometry the project format cannot keep");
-                       }
-                       return writeVariant("solid", writeSolidRecord(*record));
-                   }},
+        Overloaded{
+            [](const geom::PointEntity& point) {
+                return writeVariant("point", {{"position", writeVector<3>(point.position)}});
+            },
+            [](const geom::LineEntity& line) {
+                return writeVariant("line", {{"start", writeVector<3>(line.start)},
+                                             {"end", writeVector<3>(line.end)}});
+            },
+            [](const geom::PolylineEntity& polyline) {
+                Json body{{"vertices", writeVectors<3>(polyline.vertices)},
+                          {"closed", polyline.closed}};
+                // Design 016 §5.9: only with an arc, so that a straight
+                // polyline is written as in version 1.
+                if (std::ranges::any_of(polyline.bulges,
+                                        [](double bulge) { return bulge != 0.0; })) {
+                    body["bulges"] = writeNumbers(polyline.bulges);
+                    body["normal"] = writeVector<3>(polyline.normal);
+                }
+                return writeVariant("polyline", std::move(body));
+            },
+            [](const geom::CircleEntity& circle) {
+                return writeVariant("circle", {{"center", writeVector<3>(circle.center)},
+                                               {"radius", writeNumber(circle.radius)},
+                                               {"normal", writeVector<3>(circle.normal)}});
+            },
+            [](const geom::ArcEntity& arc) {
+                return writeVariant("arc", {{"center", writeVector<3>(arc.center)},
+                                            {"radius", writeNumber(arc.radius)},
+                                            {"normal", writeVector<3>(arc.normal)},
+                                            {"startAngle", writeNumber(arc.startAngle)},
+                                            {"endAngle", writeNumber(arc.endAngle)}});
+            },
+            [](const geom::EllipseEntity& ellipse) {
+                return writeVariant("ellipse",
+                                    {{"center", writeVector<3>(ellipse.center)},
+                                     {"majorAxis", writeVector<3>(ellipse.majorAxis)},
+                                     {"ratio", writeNumber(ellipse.ratio)},
+                                     {"normal", writeVector<3>(ellipse.normal)},
+                                     {"startParameter", writeNumber(ellipse.startParameter)},
+                                     {"endParameter", writeNumber(ellipse.endParameter)}});
+            },
+            [](const geom::SplineEntity& spline) {
+                return writeVariant("spline",
+                                    {{"degree", spline.degree},
+                                     {"controlPoints", writeVectors<3>(spline.controlPoints)},
+                                     {"knots", writeNumbers(spline.knots)},
+                                     {"weights", writeNumbers(spline.weights)},
+                                     {"fitPoints", writeVectors<3>(spline.fitPoints)},
+                                     {"closed", spline.closed}});
+            },
+            [](const geom::DimensionEntity& d) {
+                // Design 018 §5.9: everything but the graphics.
+                Json anchors = Json::array();
+                for (const auto& a : d.anchors) {
+                    if (!a) {
+                        anchors.push_back(nullptr);
+                        continue;
+                    }
+                    anchors.push_back({{"kind", writeEnum(a->kind)},
+                                       {"entity", static_cast<std::uint64_t>(a->entity)},
+                                       {"grip", writeEnum(a->grip)},
+                                       {"index", static_cast<std::uint64_t>(a->index)},
+                                       {"other", static_cast<std::uint64_t>(a->other)},
+                                       {"angle", writeNumber(a->angle)}});
+                }
+                return writeVariant(
+                    "dimension",
+                    {{"kind", writeEnum(d.kind)},
+                     {"normal", writeVector<3>(d.normal)},
+                     {"xAxis", writeVector<3>(d.xAxis)},
+                     {"origins", writeVectors<3>(d.origins)},
+                     {"line", writeVector<3>(d.line)},
+                     {"rotation", writeNumber(d.rotation)},
+                     {"textAt", d.textAt ? writeVector<3>(*d.textAt) : Json(nullptr)},
+                     {"textAngle", d.textAngle ? writeNumber(*d.textAngle) : Json(nullptr)},
+                     {"text", d.text},
+                     {"style", static_cast<std::uint32_t>(d.style)},
+                     {"anchors", std::move(anchors)}});
+            },
+            [](const geom::RegionEntity& region) {
+                // Design 019 §5.9: each edge its shape, as the entity
+                // of that kind, and whether it is walked reversed.
+                Json loops = Json::array();
+                for (const geom::RegionLoop& loop : region.loops) {
+                    Json edges = Json::array();
+                    for (const geom::RegionEdge& edge : loop) {
+                        Json object = writeShape(geom::edgeShape(edge));
+                        object["reversed"] = edge.reversed;
+                        edges.push_back(std::move(object));
+                    }
+                    loops.push_back(std::move(edges));
+                }
+                Json body{{"normal", writeVector<3>(region.normal)}, {"loops", std::move(loops)}};
+                // REQ-021-25 (design 021 §5.12): the mesh options, only
+                // when they are not the default ones.
+                if (region.mesh != geom::RegionMeshOptions{}) {
+                    body["mesh"] = writeRegionMesh(region.mesh);
+                }
+                return writeVariant("region", std::move(body));
+            },
+            [](const geom::SolidEntity& solid) -> Json {
+                const auto record = geom::solidRecord(solid);
+                if (!record) {
+                    throw UnsavableSolid("a solid holds a geometry the project format cannot keep");
+                }
+                return writeVariant("solid", writeSolidRecord(*record));
+            }},
         shape);
 }
 
@@ -699,6 +725,56 @@ Decoded<geom::RegionEdge> readEdge(const JsonReader& value)
     return tl::unexpected(value.error(Kind::WrongType, "expected a kind of curve"));
 }
 
+// REQ-021-25 (design 021 §5.12): the mesh options of a region: 0, 3 or 4
+// corners, divisions of at least 1, the element "quad" or "tri".
+Decoded<geom::RegionMeshOptions> readRegionMesh(const JsonReader& value)
+{
+    geom::RegionMeshOptions mesh;
+    if (value.has("corners")) {
+        FEM_IO_ASSIGN(cornersValue, value.at("corners"));
+        FEM_IO_ASSIGN(corners, readVectors<3>(cornersValue));
+        if (corners.size() != 0 && corners.size() != 3 && corners.size() != 4) {
+            return tl::unexpected(
+                cornersValue.error(Kind::Inconsistent, "a region has 3 or 4 corners"));
+        }
+        for (const geom::Vec3& corner : corners) {
+            if (!corner.allFinite()) {
+                return tl::unexpected(
+                    cornersValue.error(Kind::Inconsistent, "the corners must be finite"));
+            }
+        }
+        mesh.corners = std::move(corners);
+    }
+    if (value.has("divisions")) {
+        FEM_IO_ASSIGN(divisionsValue, value.at("divisions"));
+        FEM_IO_ASSIGN(items, divisionsValue.elements());
+        if (items.size() != 2) {
+            return tl::unexpected(
+                divisionsValue.error(Kind::Inconsistent, "expected two divisions"));
+        }
+        std::array<int, 2> divisions{};
+        for (std::size_t k = 0; k < 2; ++k) {
+            FEM_IO_ASSIGN(n, items[k].integer<int>());
+            if (n < 1) {
+                return tl::unexpected(
+                    items[k].error(Kind::Inconsistent, "the divisions must be at least 1"));
+            }
+            divisions.at(k) = n;
+        }
+        mesh.divisions = divisions;
+    }
+    if (value.has("element")) {
+        FEM_IO_ASSIGN(element, stringAt(value, "element"));
+        if (element == "tri") {
+            mesh.element = geom::RegionElement::Tri;
+        } else if (element != "quad") {
+            return tl::unexpected(
+                value.errorAt("element", Kind::Inconsistent, R"(expected "quad" or "tri")"));
+        }
+    }
+    return mesh;
+}
+
 Decoded<geom::EntityShape> readRegion(const JsonReader& body)
 {
     FEM_IO_ASSIGN(normal, normalAt(body));
@@ -721,6 +797,11 @@ Decoded<geom::EntityShape> readRegion(const JsonReader& body)
             loop.push_back(std::move(edge));
         }
         region.loops.push_back(std::move(loop));
+    }
+    if (body.has("mesh")) {
+        FEM_IO_ASSIGN(meshValue, body.at("mesh"));
+        FEM_IO_ASSIGN(mesh, readRegionMesh(meshValue));
+        region.mesh = std::move(mesh);
     }
     return region;
 }
