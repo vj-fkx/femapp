@@ -205,7 +205,7 @@ TEST_CASE("the version 4 examples open with no solids and the default settings",
     CHECK(fem::io::readProject(again).has_value());
 }
 
-TEST_CASE("a version newer than 6 is refused", "[io][project]")
+TEST_CASE("a version newer than the current one is refused", "[io][project]")
 {
     Json tree = treeOf(fem::io::writeProject(withSolids(), "0.5.0", ProjectFormat::Text));
     tree["formatVersion"] = fem::io::kProjectFormatVersion + 1;
@@ -294,7 +294,8 @@ geom::RegionEntity square(const Vec3& at)
             .mesh = {}};
 }
 
-// Three regions: default options, picked corners with divisions, Tri only.
+// Three regions: default options; picked corners with divisions,
+// structured (REQ-022-21); Tri with a size of its own.
 Project withRegionMesh(bool options = true)
 {
     Project project;
@@ -305,8 +306,11 @@ Project withRegionMesh(bool options = true)
     if (options) {
         picked.mesh = {.corners = {Vec3(5, 0, 0), Vec3(7, 0, 0), Vec3(7, 2, 0), Vec3(5, 2, 0)},
                        .divisions = std::array<int, 2>{3, 7},
-                       .element = geom::RegionElement::Quad};
+                       .element = geom::RegionElement::Quad,
+                       .method = geom::RegionMethod::Structured,
+                       .size = std::nullopt};
         tri.mesh.element = geom::RegionElement::Tri;
+        tri.mesh.size = 0.5;
     }
     for (geom::RegionEntity* region : {&plain, &picked, &tri}) {
         drawing.apply({.removed = {}, .added = {{.id = drawing.nextId(), .shape = *region}}});
@@ -327,7 +331,7 @@ TEST_CASE("the mesh options of the regions come back equal, in both formats",
     const ProjectFormat format = GENERATE(ProjectFormat::Binary, ProjectFormat::Text);
     const Project project = withRegionMesh();
     const std::string file = fem::io::writeProject(project, "0.6.0", format);
-    CHECK(versionOf(file) == 6);
+    CHECK(versionOf(file) == fem::io::kProjectFormatVersion);
     const auto read = fem::io::readProject(file);
     REQUIRE(read.has_value());
     REQUIRE(read->drawing.size() == 3);
@@ -345,12 +349,47 @@ TEST_CASE("the mesh options of the regions come back equal, in both formats",
     CHECK(picked.at("corners").size() == 4);
     CHECK(picked.at("divisions") == Json::array({3, 7}));
     CHECK_FALSE(picked.contains("element"));
+    CHECK(picked.at("method") == "structured");
+    CHECK_FALSE(picked.contains("size"));
     const Json& tri = entities.at(2).at("region").at("mesh");
     CHECK(tri.at("element") == "tri");
     CHECK_FALSE(tri.contains("corners"));
     CHECK_FALSE(tri.contains("divisions"));
+    // REQ-022-21: free is the default, not written; the size is.
+    CHECK_FALSE(tri.contains("method"));
+    CHECK(tri.at("size") == 0.5);
 }
 
+// REQ-022-21 (design 022 §5.10): the regions of a version 6 file were
+// meshed structured (021), and stay so; their other options are kept.
+TEST_CASE("the regions of version 6 open structured", "[io][project][region]")
+{
+    Json tree = treeOf(fem::io::writeProject(withRegionMesh(), "0.6.0", ProjectFormat::Text));
+    tree["formatVersion"] = 6;
+    Json& entities = tree.at("drawing").at("entities");
+    for (Json& entity : entities) {
+        if (entity.at("region").contains("mesh")) {
+            entity.at("region").at("mesh").erase("method");
+            entity.at("region").at("mesh").erase("size");
+        }
+    }
+    const auto read = fem::io::readProject(detail::writeText(tree));
+    REQUIRE(read.has_value());
+    REQUIRE(read->drawing.size() == 3);
+    for (std::size_t i = 0; i < 3; ++i) {
+        INFO("region " << i);
+        CHECK(regionAt(read->drawing, i).mesh.method == geom::RegionMethod::Structured);
+        CHECK_FALSE(regionAt(read->drawing, i).mesh.size.has_value());
+    }
+    CHECK(regionAt(read->drawing, 1).mesh.divisions == std::array<int, 2>{3, 7});
+    CHECK(regionAt(read->drawing, 2).mesh.element == geom::RegionElement::Tri);
+    // Written again at version 7, with the method.
+    const Json again = treeOf(fem::io::writeProject(*read, "0.7.0", ProjectFormat::Text));
+    CHECK(again.at("drawing").at("entities").at(0).at("region").at("mesh").at("method") ==
+          "structured");
+}
+
+// REQ-022-21: free, the default of 022, since version 5 meshed no region.
 TEST_CASE("a region of version 5 has the default mesh options", "[io][project][region]")
 {
     // The tree of a project without options, written as version 5.
@@ -360,6 +399,7 @@ TEST_CASE("a region of version 5 has the default mesh options", "[io][project][r
     REQUIRE(read.has_value());
     for (std::size_t i = 0; i < 3; ++i) {
         CHECK(regionAt(read->drawing, i).mesh == geom::RegionMeshOptions{});
+        CHECK(regionAt(read->drawing, i).mesh.method == geom::RegionMethod::Free);
     }
 }
 
@@ -403,6 +443,16 @@ TEST_CASE("damaged mesh options are refused with their pointer", "[io][project][
         {.pointer = "/drawing/entities/2/region/mesh/element",
          .value = "hex",
          .where = "/drawing/entities/2/region/mesh/element"},
+        // REQ-022-21: the method and the size.
+        {.pointer = "/drawing/entities/1/region/mesh/method",
+         .value = "delaunay",
+         .where = "/drawing/entities/1/region/mesh/method"},
+        {.pointer = "/drawing/entities/2/region/mesh/size",
+         .value = 0.0,
+         .where = "/drawing/entities/2/region/mesh/size"},
+        {.pointer = "/drawing/entities/2/region/mesh/size",
+         .value = -1.5,
+         .where = "/drawing/entities/2/region/mesh/size"},
     };
     for (const Damage& d : damages) {
         INFO(d.pointer);

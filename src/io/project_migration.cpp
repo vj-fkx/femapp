@@ -73,11 +73,51 @@ void fromVersion4(Json& tree)
     tree["drawing"]["solids"] = writeSolidSettings(geom::SolidSettings{});
 }
 
+// Calls `change` with the mesh options of every region body of the tree,
+// adding an empty "mesh" where there is none.
+template <typename Change>
+void forEachRegionMesh(Json& tree, Change change)
+{
+    if (!tree.is_object() || !tree.contains("drawing") || !tree["drawing"].is_object()) {
+        return;
+    }
+    Json& drawing = tree["drawing"];
+    if (!drawing.contains("entities") || !drawing["entities"].is_array()) {
+        return;
+    }
+    for (Json& entity : drawing["entities"]) {
+        if (!entity.is_object() || !entity.contains("region") || !entity["region"].is_object()) {
+            continue;
+        }
+        Json& body = entity["region"];
+        if (!body.contains("mesh")) {
+            body["mesh"] = Json::object();
+        }
+        if (body["mesh"].is_object()) {
+            change(body["mesh"]);
+        }
+    }
+}
+
 // Feature 021 (design §5.12, REQ-021-25): a region without "mesh" has the
-// default mesh options, so the tree of version 5 is already one of
-// version 6. The step is kept for the chain.
-void fromVersion5(Json& /*tree*/)
-{}
+// default mesh options. REQ-022-21 (design 022 §5.10): the regions of
+// version 5 and before had no mesh, so they become free (the default of
+// 022), before the step to 7 marks the regions of 021 structured.
+void fromVersion5(Json& tree)
+{
+    forEachRegionMesh(tree, [](Json& mesh) { mesh["method"] = "free"; });
+}
+
+// Feature 022 (design §5.10, REQ-022-21): the regions of version 6 were
+// meshed structured (021); they stay so.
+void fromVersion6(Json& tree)
+{
+    forEachRegionMesh(tree, [](Json& mesh) {
+        if (!mesh.contains("method")) {
+            mesh["method"] = "structured";
+        }
+    });
+}
 
 } // namespace
 
@@ -87,7 +127,7 @@ void migrate(Json& tree, int from)
     // One step per version, in order, each changing the tree in place. A
     // new version must add its step here, and the frame_v1 to frame_v4
     // files of the tests must keep opening.
-    static_assert(kProjectFormatVersion == 6, "add the step to the new version below");
+    static_assert(kProjectFormatVersion == 7, "add the step to the new version below");
     if (from < 2) {
         fromVersion1(tree);
     }
@@ -102,6 +142,9 @@ void migrate(Json& tree, int from)
     }
     if (from < 6) {
         fromVersion5(tree);
+    }
+    if (from < 7) {
+        fromVersion6(tree);
     }
 }
 

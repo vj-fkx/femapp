@@ -298,8 +298,8 @@ Json writeSolidRecord(const geom::SolidRecord& record)
             {"shells", writeBlob<std::int32_t>(record.shells)}};
 }
 
-// REQ-021-25 (design 021 §5.12): the mesh options of a region; each key
-// only when it is not the default.
+// REQ-021-25 (design 021 §5.12), REQ-022-21 (design 022 §5.10): the mesh
+// options of a region; each key only when it is not the default.
 Json writeRegionMesh(const geom::RegionMeshOptions& mesh)
 {
     Json object = Json::object();
@@ -315,6 +315,12 @@ Json writeRegionMesh(const geom::RegionMeshOptions& mesh)
     }
     if (mesh.element == geom::RegionElement::Tri) {
         object["element"] = "tri";
+    }
+    if (mesh.method == geom::RegionMethod::Structured) {
+        object["method"] = "structured";
+    }
+    if (mesh.size) {
+        object["size"] = *mesh.size;
     }
     return object;
 }
@@ -726,7 +732,8 @@ Decoded<geom::RegionEdge> readEdge(const JsonReader& value)
 }
 
 // REQ-021-25 (design 021 §5.12): the mesh options of a region: 0, 3 or 4
-// corners, divisions of at least 1, the element "quad" or "tri".
+// corners, divisions of at least 1, the element "quad" or "tri";
+// REQ-022-21: the method "free" or "structured", a finite size > 0.
 Decoded<geom::RegionMeshOptions> readRegionMesh(const JsonReader& value)
 {
     geom::RegionMeshOptions mesh;
@@ -771,6 +778,23 @@ Decoded<geom::RegionMeshOptions> readRegionMesh(const JsonReader& value)
             return tl::unexpected(
                 value.errorAt("element", Kind::Inconsistent, R"(expected "quad" or "tri")"));
         }
+    }
+    if (value.has("method")) {
+        FEM_IO_ASSIGN(method, stringAt(value, "method"));
+        if (method == "structured") {
+            mesh.method = geom::RegionMethod::Structured;
+        } else if (method != "free") {
+            return tl::unexpected(
+                value.errorAt("method", Kind::Inconsistent, R"(expected "free" or "structured")"));
+        }
+    }
+    if (value.has("size")) {
+        FEM_IO_ASSIGN(size, numberAt(value, "size"));
+        if (!std::isfinite(size) || size <= 0.0) {
+            return tl::unexpected(
+                value.errorAt("size", Kind::Inconsistent, "the size must be finite and > 0"));
+        }
+        mesh.size = size;
     }
     return mesh;
 }
