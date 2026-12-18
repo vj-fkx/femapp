@@ -216,8 +216,13 @@ struct RegionEdge
 // Closed: each edge ends where the next starts.
 using RegionLoop = std::vector<RegionEdge>;
 
-// REQ-021-14: the elements of the structured mesh of a region.
+// REQ-021-14: the elements of the structured mesh of a region; REQ-022-07,
+// 08: of the free mesh (Quad: all Quad4, by recombination and splitting).
 enum class RegionElement : std::uint8_t { Quad, Tri };
+
+// REQ-022-01 (ADR 0021): the free (Delaunay) mesh is the default; the
+// structured mesh of 021 is chosen per region.
+enum class RegionMethod : std::uint8_t { Free, Structured };
 
 // REQ-021-03, 07, 14 (ADR 0020): how a region is meshed. Data of the
 // region, followed by its transformations; the mesher reads it.
@@ -231,6 +236,10 @@ struct RegionMeshOptions
     std::optional<std::array<int, 2>> divisions = std::nullopt;
     // NOLINTEND(readability-redundant-member-init)
     RegionElement element = RegionElement::Quad;
+    RegionMethod method = RegionMethod::Free; // REQ-022-01
+    // REQ-022-02: the element size of the region (> 0); empty: the MESH
+    // size, else 1/20 of the diagonal of its box (free).
+    std::optional<double> size = std::nullopt;
 
     friend bool operator==(const RegionMeshOptions&, const RegionMeshOptions&) = default;
 };

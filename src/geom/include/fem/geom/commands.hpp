@@ -228,6 +228,11 @@ enum class PromptId : std::uint8_t {
     MeshDivisions1,
     MeshDivisions2,
     MeshElementType,
+    // REQ-022-15 (design 022 §5.11): the mesh method, "[Free/Structured]"
+    // (Enter keeps each region's); the element size, a number > 0 or
+    // "[Auto]" (Enter keeps each region's).
+    MeshMethod,
+    MeshSize,
 };
 
 // Options of a prompt, typed by their letter (REQ-005-16, 17).
@@ -324,6 +329,11 @@ enum class OptionId : std::uint8_t {
     Auto,
     Quad,
     Tri,
+    // REQ-022-15: MESHREGION Method (M, the OptionId of SPLINE) and Size
+    // (S); the methods Free (F) and Structured (S).
+    Size,
+    Free,
+    Structured,
 };
 
 // Messages for the history (REQ-005-08 and the results of the commands).
@@ -501,6 +511,8 @@ enum class MessageId : std::uint8_t {
     MeshOptionsSet,
     MeshRegionHoles,
     MeshCornersFound,
+    // REQ-022-15: the mesh size not a number greater than 0.
+    BadSize,
 };
 
 struct Prompt

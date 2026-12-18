@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstddef>
 #include <initializer_list>
 #include <optional>
@@ -16,7 +17,8 @@
 #include <vector>
 
 // Feature 021, T09 (design §5.10; REQ-021-20, 22, 23): MESHREGION through
-// the session.
+// the session; feature 022, T11 (design §5.11, REQ-022-15): its Method and
+// Size.
 
 namespace {
 
@@ -38,6 +40,7 @@ using fem::geom::RegionElement;
 using fem::geom::RegionEntity;
 using fem::geom::RegionLoop;
 using fem::geom::RegionMeshOptions;
+using fem::geom::RegionMethod;
 using fem::geom::Vec3;
 
 // A closed polygon of lines through `points`.
@@ -171,8 +174,9 @@ TEST_CASE("MESHREGION selects only regions", "[region][meshregion]")
         run.enter();
         CHECK(run.count(MessageId::NotRegionsSkipped) == 1);
         CHECK(run.prompt() == PromptId::MeshRegionOption);
-        CHECK(run.session.prompt().options ==
-              std::vector{OptionId::Corners, OptionId::Divisions, OptionId::ElementType});
+        CHECK(run.session.prompt().options == std::vector{OptionId::Corners, OptionId::Divisions,
+                                                          OptionId::ElementType, OptionId::Method,
+                                                          OptionId::Size});
         run.enter(); // <exit>
         CHECK_FALSE(run.session.isActive());
         CHECK(run.edits.empty());
@@ -464,4 +468,137 @@ TEST_CASE("MESHREGION corners follow a MOVE", "[region][meshregion]")
             corners[2].y());
     CHECK(near(corners[0], Vec3(1, 1, 0)));
     CHECK(near(corners[2], Vec3(5, 3, 0)));
+}
+
+// T11 (REQ-022-15): Method sets Free or Structured, one undo step each;
+// Enter keeps what each region has.
+TEST_CASE("MESHREGION Method sets the mesh method", "[region][meshregion]")
+{
+    Run run;
+    const EntityId region = run.add(rectangle());
+    const std::array ids = {region};
+    run.start(CommandName::MeshRegion, ids);
+    CHECK(run.mesh(region).method == RegionMethod::Free);
+
+    run.type({"M"});
+    CHECK(run.prompt() == PromptId::MeshMethod);
+    CHECK(run.session.prompt().options == std::vector{OptionId::Free, OptionId::Structured});
+    run.type({"S"});
+    CHECK(run.mesh(region).method == RegionMethod::Structured);
+    CHECK(run.prompt() == PromptId::MeshRegionOption);
+    CHECK(run.count(MessageId::MeshOptionsSet) == 1);
+    REQUIRE(run.edits.size() == 1);
+
+    SECTION("Enter keeps it")
+    {
+        run.type({"M"});
+        run.enter();
+        CHECK(run.prompt() == PromptId::MeshRegionOption);
+        CHECK(run.mesh(region).method == RegionMethod::Structured);
+        CHECK(run.edits.size() == 1);
+    }
+    SECTION("The same again changes nothing; Free does")
+    {
+        run.type({"M", "STRUCTURED"});
+        CHECK(run.edits.size() == 1);
+        run.type({"M", "F"});
+        CHECK(run.mesh(region).method == RegionMethod::Free);
+        REQUIRE(run.edits.size() == 2);
+        // Undone, one step each.
+        run.drawing.revert(run.edits[1]);
+        CHECK(run.mesh(region).method == RegionMethod::Structured);
+        run.drawing.revert(run.edits[0]);
+        CHECK(run.mesh(region).method == RegionMethod::Free);
+    }
+}
+
+// T11 (REQ-022-15): Size takes a length > 0; Auto clears it; anything else
+// is refused and asked again.
+TEST_CASE("MESHREGION Size sets the element size", "[region][meshregion]")
+{
+    Run run;
+    const EntityId region = run.add(rectangle());
+    const std::array ids = {region};
+    run.start(CommandName::MeshRegion, ids);
+
+    run.type({"S"});
+    CHECK(run.prompt() == PromptId::MeshSize);
+    CHECK(run.session.inputKind() == fem::geom::InputKind::Number);
+    CHECK(run.session.prompt().options == std::vector{OptionId::Auto});
+
+    SECTION("Refused, then set")
+    {
+        run.type({"0"});
+        CHECK(run.said(MessageId::BadSize));
+        CHECK(run.prompt() == PromptId::MeshSize);
+        run.messages.clear();
+        run.type({"-2"});
+        CHECK(run.said(MessageId::BadSize));
+        CHECK(run.edits.empty());
+        run.type({"0.25"});
+        REQUIRE(run.mesh(region).size.has_value());
+        CHECK(*run.mesh(region).size == 0.25);
+        CHECK(run.prompt() == PromptId::MeshRegionOption);
+        CHECK(run.edits.size() == 1);
+
+        // Auto takes it away, a step of its own.
+        run.type({"S", "A"});
+        CHECK_FALSE(run.mesh(region).size.has_value());
+        REQUIRE(run.edits.size() == 2);
+        run.drawing.revert(run.edits[1]);
+        CHECK(run.mesh(region).size == std::optional{0.25});
+    }
+    SECTION("Enter keeps it")
+    {
+        run.enter();
+        CHECK(run.prompt() == PromptId::MeshRegionOption);
+        CHECK_FALSE(run.mesh(region).size.has_value());
+        CHECK(run.edits.empty());
+    }
+}
+
+// T11 (REQ-022-15): the method and the size go to every region chosen,
+// one step for all.
+TEST_CASE("MESHREGION Method and Size apply to every region chosen", "[region][meshregion]")
+{
+    Run run;
+    const EntityId a = run.add(rectangle());
+    const EntityId b = run.add(rectangle(Vec3(10, 0, 0)));
+    const std::array ids = {a, b};
+    run.start(CommandName::MeshRegion, ids);
+    run.type({"M", "S", "S", "1.5"});
+    REQUIRE(run.edits.size() == 2);
+    CHECK(run.edits[0].added.size() == 2);
+    CHECK(run.edits[1].added.size() == 2);
+    for (const EntityId id : ids) {
+        CHECK(run.mesh(id).method == RegionMethod::Structured);
+        CHECK(run.mesh(id).size == std::optional{1.5});
+    }
+    CHECK(run.count(MessageId::MeshOptionsSet) == 2);
+}
+
+// T11 (REQ-022-02, 15): MOVE keeps the method and the size; SCALE scales the
+// size with the region.
+TEST_CASE("MESHREGION method and size follow MOVE and SCALE", "[region][meshregion]")
+{
+    Run run;
+    const EntityId region = run.add(rectangle());
+    const std::array ids = {region};
+    run.start(CommandName::MeshRegion, ids);
+    run.type({"M", "S", "S", "0.5"});
+    run.enter(); // <exit>
+    REQUIRE_FALSE(run.session.isActive());
+
+    run.start(CommandName::Move, ids);
+    run.point(Vec3(0, 0, 0));
+    run.point(Vec3(1, 1, 0));
+    CHECK(run.mesh(region).method == RegionMethod::Structured);
+    CHECK(run.mesh(region).size == std::optional{0.5});
+
+    run.start(CommandName::Scale, ids);
+    run.point(Vec3(1, 1, 0));
+    run.type({"3"});
+    REQUIRE(run.mesh(region).size.has_value());
+    CHECK(std::abs(*run.mesh(region).size - 1.5) <= 1e-12);
+    CHECK(run.mesh(region).method == RegionMethod::Structured);
 }

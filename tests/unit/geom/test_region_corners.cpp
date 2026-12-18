@@ -149,6 +149,16 @@ TEST_CASE("a region has the default mesh options", "[region][corners]")
     other = {};
     other.corners = {Vec3(0, 0, 0), Vec3(4, 0, 0), Vec3(4, 2, 0)};
     CHECK_FALSE(other == region.mesh);
+
+    // REQ-022-01, 02 (ADR 0021): free by default, with no size of its own.
+    CHECK(region.mesh.method == fem::geom::RegionMethod::Free);
+    CHECK_FALSE(region.mesh.size.has_value());
+    other = {};
+    other.method = fem::geom::RegionMethod::Structured;
+    CHECK_FALSE(other == region.mesh);
+    other = {};
+    other.size = 0.5;
+    CHECK_FALSE(other == region.mesh);
 }
 
 TEST_CASE("the picked corners go with the region", "[region][corners]")
@@ -157,6 +167,8 @@ TEST_CASE("the picked corners go with the region", "[region][corners]")
     region.mesh.corners = {Vec3(0, 0, 0), Vec3(4, 0, 0), Vec3(4, 2, 0), Vec3(0, 2, 0)};
     region.mesh.divisions = std::array{4, 2};
     region.mesh.element = RegionElement::Tri;
+    region.mesh.method = fem::geom::RegionMethod::Structured;
+    region.mesh.size = 0.4;
     const Entity entity = entityOf(region);
 
     // MOVE, and COPY (a copy is the entity moved with a new id).
@@ -192,6 +204,12 @@ TEST_CASE("the picked corners go with the region", "[region][corners]")
         fem::geom::transformed(entity, Similarity::scaling(Vec3::Zero(), 2.5), EntityId{5});
     const RegionEntity& s = regionIn(scaled);
     CHECK(near(s.mesh.corners[2], Vec3(10, 5, 0)));
+    // REQ-022-02: the size is a length; MOVE and ROTATE keep it, SCALE scales it.
+    CHECK(m.mesh.size == 0.4);
+    CHECK(m.mesh.method == fem::geom::RegionMethod::Structured);
+    CHECK(t.mesh.size == 0.4);
+    REQUIRE(s.mesh.size.has_value());
+    CHECK(std::abs(s.mesh.size.value_or(0.0) - 1.0) < 1e-12);
     CHECK(fem::geom::regionCorners(s, kTol).source == RegionCorners::Source::Picked);
 }
 

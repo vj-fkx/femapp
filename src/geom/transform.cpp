@@ -115,6 +115,10 @@ Entity transformed(const Entity& entity, const Similarity& s, EntityId id)
                 orientLoops(shape);
                 // REQ-021-23 (ADR 0020): the picked corners go with it.
                 map(shape.mesh.corners);
+                // REQ-022-02: a length, scaled with the region.
+                if (shape.mesh.size) {
+                    *shape.mesh.size *= s.scale;
+                }
             } else if constexpr (std::is_same_v<Shape, DimensionEntity>) {
                 // REQ-018-16 (design 018 §5.4): a mirror keeps the normal
                 // and turns the x axis back, so that the frame stays right

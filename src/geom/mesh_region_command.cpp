@@ -1,5 +1,6 @@
 // Feature 021, T09 (design §5.10; REQ-021-20, 22, 23): MESHREGION, the mesh
-// options of regions: the corners, the divisions and the element type.
+// options of regions: the corners, the divisions and the element type;
+// feature 022, T11 (design §5.11, REQ-022-15): the method and the size.
 
 #include "detail/draft_command.hpp"
 
@@ -117,7 +118,8 @@ public:
             return {.id = PromptId::SelectRegions, .options = {}};
         case Step::Option:
             return {.id = PromptId::MeshRegionOption,
-                    .options = {OptionId::Corners, OptionId::Divisions, OptionId::ElementType}};
+                    .options = {OptionId::Corners, OptionId::Divisions, OptionId::ElementType,
+                                OptionId::Method, OptionId::Size}};
         case Step::Corner: {
             static constexpr std::array<PromptId, 4> kCorners = {
                 PromptId::MeshCorner1, PromptId::MeshCorner2, PromptId::MeshCorner3,
@@ -131,6 +133,10 @@ public:
             return {.id = PromptId::MeshDivisions2, .options = {}};
         case Step::Type:
             return {.id = PromptId::MeshElementType, .options = {OptionId::Quad, OptionId::Tri}};
+        case Step::Method:
+            return {.id = PromptId::MeshMethod, .options = {OptionId::Free, OptionId::Structured}};
+        case Step::Size:
+            return {.id = PromptId::MeshSize, .options = {OptionId::Auto}};
         }
         return {.id = PromptId::MeshRegionOption, .options = {}};
     }
@@ -142,6 +148,7 @@ public:
             return InputKind::Point;
         case Step::Divisions1:
         case Step::Divisions2:
+        case Step::Size:
             return InputKind::Number;
         default:
             return InputKind::Text;
@@ -169,12 +176,19 @@ public:
             if (keyword == "T" || keyword == "TYPE") {
                 return OptionId::ElementType;
             }
+            if (keyword == "M" || keyword == "METHOD") {
+                return OptionId::Method;
+            }
+            if (keyword == "S" || keyword == "SIZE") {
+                return OptionId::Size;
+            }
             if (keyword == "X" || keyword == "EXIT") {
                 return OptionId::Exit;
             }
             break;
         case Step::Corner:
         case Step::Divisions1:
+        case Step::Size:
             if (keyword == "A" || keyword == "AUTO") {
                 return OptionId::Auto;
             }
@@ -185,6 +199,14 @@ public:
             }
             if (keyword == "T" || keyword == "TRI") {
                 return OptionId::Tri;
+            }
+            break;
+        case Step::Method:
+            if (keyword == "F" || keyword == "FREE") {
+                return OptionId::Free;
+            }
+            if (keyword == "S" || keyword == "STRUCTURED") {
+                return OptionId::Structured;
             }
             break;
         default:
@@ -211,12 +233,29 @@ public:
         case OptionId::ElementType:
             m_step = Step::Type;
             return Outcome::Continue;
+        case OptionId::Method:
+            m_step = Step::Method;
+            return Outcome::Continue;
+        case OptionId::Size:
+            m_step = Step::Size;
+            return Outcome::Continue;
+        case OptionId::Free:
+        case OptionId::Structured: {
+            // REQ-022-15: the method of the regions chosen.
+            const RegionMethod method =
+                option == OptionId::Free ? RegionMethod::Free : RegionMethod::Structured;
+            change([method](RegionMeshOptions& mesh) { mesh.method = method; }, context);
+            return Outcome::Continue;
+        }
         case OptionId::Exit:
             return Outcome::Finished;
         case OptionId::Auto:
             if (m_step == Step::Corner) {
                 // REQ-021-20: back to the automatic corners.
                 setCorners({}, context);
+            } else if (m_step == Step::Size) {
+                // REQ-022-15: back to the MESH size.
+                change([](RegionMeshOptions& mesh) { mesh.size.reset(); }, context);
             } else {
                 change([](RegionMeshOptions& mesh) { mesh.divisions.reset(); }, context);
             }
@@ -269,6 +308,15 @@ public:
 
     Outcome feedNumber(double value, Context& context) override
     {
+        if (m_step == Step::Size) {
+            // REQ-022-15: a length greater than 0; refused and asked again.
+            if (!std::isfinite(value) || value <= 0.0) {
+                context.message(MessageId::BadSize);
+                return Outcome::Continue;
+            }
+            change([value](RegionMeshOptions& mesh) { mesh.size = value; }, context);
+            return Outcome::Continue;
+        }
         if (m_step != Step::Divisions1 && m_step != Step::Divisions2) {
             context.message(MessageId::InvalidInput);
             return Outcome::Continue;
@@ -310,6 +358,9 @@ public:
             return Outcome::Continue;
         case Step::Divisions1:
         case Step::Divisions2:
+        case Step::Method:
+        case Step::Size:
+            // REQ-022-15: Enter keeps what each region has.
             m_step = Step::Option;
             return Outcome::Continue;
         }
@@ -353,7 +404,16 @@ public:
     }
 
 private:
-    enum class Step : std::uint8_t { Select, Option, Corner, Divisions1, Divisions2, Type };
+    enum class Step : std::uint8_t {
+        Select,
+        Option,
+        Corner,
+        Divisions1,
+        Divisions2,
+        Type,
+        Method,
+        Size
+    };
 
     // "Select regions": the editable regions of the selection, the others
     // left out with a message.
