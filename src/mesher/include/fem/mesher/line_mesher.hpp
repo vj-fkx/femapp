@@ -32,7 +32,8 @@ struct LineSizing
     bool quadratic = false; // REQ-009-07: Line3 instead of Line2
 };
 
-struct LineMeshOptions
+// The implicit move of the unordered_map may throw (MSVC).
+struct LineMeshOptions // NOLINT(bugprone-exception-escape)
 {
     LineSizing defaults{};
     // REQ-009-06: per entity, over the defaults (by the value of the id).

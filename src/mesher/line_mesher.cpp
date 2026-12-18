@@ -1,3 +1,6 @@
+#include "detail/line_anchors.hpp"
+#include "detail/node_merge.hpp"
+
 #include <fem/core/mesh_builder.hpp>
 #include <fem/geom/box_tree.hpp>
 #include <fem/geom/curve.hpp>
@@ -139,93 +142,13 @@ struct SplitEvent
     std::vector<std::size_t> cause; // the entity whose end or point splits them
 };
 
-// Union-find whose root is the smallest index: the first candidate in order
-// gives the node its position (design §5.4).
-class Merge
-{
-public:
-    explicit Merge(std::size_t count)
-        : m_parent(count)
-    {
-        for (std::size_t i = 0; i < count; ++i) {
-            m_parent[i] = static_cast<std::int32_t>(i);
-        }
-    }
+using detail::Merge;
 
-    std::int32_t root(std::int32_t i)
-    {
-        while (m_parent[static_cast<std::size_t>(i)] != i) {
-            auto& p = m_parent[static_cast<std::size_t>(i)];
-            p = m_parent[static_cast<std::size_t>(p)];
-            i = p;
-        }
-        return i;
-    }
-
-    void join(std::int32_t a, std::int32_t b)
-    {
-        a = root(a);
-        b = root(b);
-        if (a != b) {
-            m_parent[static_cast<std::size_t>(std::max(a, b))] = std::min(a, b);
-        }
-    }
-
-private:
-    std::vector<std::int32_t> m_parent;
-};
-
-struct CellHash
-{
-    std::size_t operator()(const std::array<std::int64_t, 3>& c) const noexcept
-    {
-        auto h = static_cast<std::uint64_t>(c[0]) * 0x9E3779B97F4A7C15ULL;
-        h ^= static_cast<std::uint64_t>(c[1]) * 0xC2B2AE3D27D4EB4FULL + (h << 6U) + (h >> 2U);
-        h ^= static_cast<std::uint64_t>(c[2]) * 0x165667B19E3779F9ULL + (h << 6U) + (h >> 2U);
-        return static_cast<std::size_t>(h);
-    }
-};
-
-// Joins the candidates closer than `tolerance`, through a hash grid of
-// cells of that size (design §5.4).
+// Joins the candidates closer than `tolerance` (design §5.4).
 void mergeCandidates(const std::vector<Candidate>& candidates, double tolerance, Merge& merge)
 {
-    if (candidates.empty()) {
-        return;
-    }
-    Vec3 origin = candidates.front().position;
-    for (const Candidate& c : candidates) {
-        origin = origin.cwiseMin(c.position);
-    }
-    const auto cellOf = [&](const Vec3& p) {
-        const Vec3 q = (p - origin) / tolerance;
-        return std::array<std::int64_t, 3>{static_cast<std::int64_t>(std::floor(q.x())),
-                                           static_cast<std::int64_t>(std::floor(q.y())),
-                                           static_cast<std::int64_t>(std::floor(q.z()))};
-    };
-    std::unordered_map<std::array<std::int64_t, 3>, std::vector<std::int32_t>, CellHash> grid;
-    grid.reserve(candidates.size());
-    for (std::size_t i = 0; i < candidates.size(); ++i) {
-        const Vec3& p = candidates[i].position;
-        const auto cell = cellOf(p);
-        for (std::int64_t dx = -1; dx <= 1; ++dx) {
-            for (std::int64_t dy = -1; dy <= 1; ++dy) {
-                for (std::int64_t dz = -1; dz <= 1; ++dz) {
-                    const auto found = grid.find({cell[0] + dx, cell[1] + dy, cell[2] + dz});
-                    if (found == grid.end()) {
-                        continue;
-                    }
-                    for (const std::int32_t j : found->second) {
-                        if ((candidates[static_cast<std::size_t>(j)].position - p).norm() <=
-                            tolerance) {
-                            merge.join(static_cast<std::int32_t>(i), j);
-                        }
-                    }
-                }
-            }
-        }
-        grid[cell].push_back(static_cast<std::int32_t>(i));
-    }
+    detail::mergeClose(
+        candidates.size(), [&](std::size_t i) { return candidates[i].position; }, tolerance, merge);
 }
 
 bool isPoint(const geom::Entity& entity)
@@ -390,6 +313,13 @@ std::string entityGroupName(geom::EntityId id)
 tl::expected<LineMeshResult, LineMeshError> meshLines(const geom::Drawing& drawing,
                                                       const LineMeshOptions& options)
 {
+    return detail::meshLinesAnchored(drawing, options, {});
+}
+
+tl::expected<LineMeshResult, LineMeshError>
+detail::meshLinesAnchored(const geom::Drawing& drawing, const LineMeshOptions& options,
+                          const LineAnchors& anchors)
+{
     auto entities = entitiesOf(drawing, options);
     if (!entities) {
         return tl::unexpected(std::move(entities.error()));
@@ -462,7 +392,7 @@ tl::expected<LineMeshResult, LineMeshError> meshLines(const geom::Drawing& drawi
             pieces.push_back(piece);
         }
     }
-    if (!anyPiece) {
+    if (!anyPiece && !anchors.allowNoPieces) {
         return tl::unexpected(
             LineMeshError{.kind = LineMeshError::Kind::NoLines, .overlaps = {}, .items = {}});
     }
@@ -478,6 +408,7 @@ tl::expected<LineMeshResult, LineMeshError> meshLines(const geom::Drawing& drawi
     // 2. Contacts (design §5.2, §5.3, 016 §5.8): where the pieces are
     // split, and by which node candidate.
     std::vector<std::vector<std::pair<double, std::int32_t>>> splitsOf(pieces.size());
+    std::vector<std::int32_t> anchorCandidate;
     std::vector<SplitEvent> events;
     LineMeshError overlaps{.kind = LineMeshError::Kind::Overlaps, .overlaps = {}, .items = {}};
     // A point where the pieces pi and pj meet.
@@ -586,6 +517,24 @@ tl::expected<LineMeshResult, LineMeshError> meshLines(const geom::Drawing& drawi
                 }
             }
         }
+        // REQ-021-11 (021 design §5.7): the anchors of the region borders
+        // split the pieces as points, without a split in the report.
+        anchorCandidate.reserve(anchors.nodes.size());
+        for (const Vec3& p : anchors.nodes) {
+            const auto c = static_cast<std::int32_t>(candidates.size());
+            candidates.push_back({.position = p, .entity = 0, .vertex = -1});
+            anchorCandidate.push_back(c);
+            if (live.empty()) {
+                continue;
+            }
+            bvh.query(segmentBox(p, p, tolerance), found);
+            for (const std::int32_t k : found) {
+                const std::size_t pk = live[static_cast<std::size_t>(k)];
+                if (const auto s = interiorParameter(p, shapeOf(pieces[pk]), tolerance)) {
+                    splitsOf[pk].emplace_back(*s, c);
+                }
+            }
+        }
     }
     if (!overlaps.overlaps.empty()) {
         return tl::unexpected(std::move(overlaps));
@@ -594,6 +543,20 @@ tl::expected<LineMeshResult, LineMeshError> meshLines(const geom::Drawing& drawi
     // 3. Merge (design §5.4).
     Merge merge(candidates.size());
     mergeCandidates(candidates, tolerance, merge);
+    // 021 design §5.7: the pairs of node roots whose stretch is one element.
+    std::vector<std::pair<std::int32_t, std::int32_t>> wholeRoots;
+    for (const auto& [a, b] : anchors.whole) {
+        const std::int32_t ra = merge.root(anchorCandidate[static_cast<std::size_t>(a)]);
+        const std::int32_t rb = merge.root(anchorCandidate[static_cast<std::size_t>(b)]);
+        if (ra != rb) {
+            wholeRoots.emplace_back(std::min(ra, rb), std::max(ra, rb));
+        }
+    }
+    std::ranges::sort(wholeRoots);
+    const auto isWhole = [&](std::int32_t a, std::int32_t b) {
+        return !wholeRoots.empty() &&
+               std::ranges::binary_search(wholeRoots, std::pair{std::min(a, b), std::max(a, b)});
+    };
 
     // 4. Numbering along the entities (design §5.5, §5.6, 016 §5.8): each
     // stretch between consecutive required nodes divided by the sizing of
@@ -613,6 +576,7 @@ tl::expected<LineMeshResult, LineMeshError> meshLines(const geom::Drawing& drawi
         std::int32_t end = 0;
         double length = 0.0;
         int count = 0;
+        bool whole = false; // REQ-021-11: between neighbouring anchors of a side
     };
     std::vector<Stretch> stretches;
     std::size_t next = 0;
@@ -656,13 +620,15 @@ tl::expected<LineMeshResult, LineMeshError> meshLines(const geom::Drawing& drawi
                             continue;
                         }
                     }
+                    const bool whole = isWhole(previous, root);
                     stretches.push_back({.piece = next,
                                          .from = previousT,
                                          .to = s,
                                          .start = previous,
                                          .end = root,
                                          .length = length,
-                                         .count = divisionsOf(sizing, length)});
+                                         .count = whole ? 1 : divisionsOf(sizing, length),
+                                         .whole = whole});
                 }
                 previous = root;
                 previousT = s;
@@ -679,14 +645,19 @@ tl::expected<LineMeshResult, LineMeshError> meshLines(const geom::Drawing& drawi
                 result.report.closedCurvesRaised.push_back((*entities)[e]->id);
             }
             for (; total < 3; ++total) {
-                std::size_t longest = 0;
-                for (std::size_t k = 1; k < stretches.size(); ++k) {
-                    if (stretches[k].length * stretches[longest].count >
-                        stretches[longest].length * stretches[k].count) {
+                // The stretches on a region border keep their one element.
+                std::optional<std::size_t> longest;
+                for (std::size_t k = 0; k < stretches.size(); ++k) {
+                    if (!stretches[k].whole &&
+                        (!longest || stretches[k].length * stretches[*longest].count >
+                                         stretches[*longest].length * stretches[k].count)) {
                         longest = k;
                     }
                 }
-                ++stretches[longest].count;
+                if (!longest) {
+                    break;
+                }
+                ++stretches[*longest].count;
             }
         }
         const auto type = sizing.quadratic ? core::ElementType::Line3 : core::ElementType::Line2;

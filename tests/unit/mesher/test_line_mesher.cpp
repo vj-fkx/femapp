@@ -1,3 +1,5 @@
+#include "detail/line_anchors.hpp"
+
 #include <fem/core/mesh_builder.hpp>
 #include <fem/core/model.hpp>
 #include <fem/core/static_analysis.hpp>
@@ -12,6 +14,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <iomanip>
 #include <limits>
@@ -1580,4 +1583,92 @@ TEST_CASE("the solids are not meshed", "[mesher][line][solid]")
     const auto named = meshLines(f.drawing, only);
     REQUIRE_FALSE(named.has_value());
     CHECK(named.error().kind == LineMeshError::Kind::NoLines);
+}
+
+// Feature 021, T05 (REQ-021-11, design §5.7): the nodes of a region border
+// split a bar as points do, without a split in the report, and a stretch
+// between neighbouring anchors is one element.
+TEST_CASE("anchors split a bar into whole stretches", "[mesher][line][anchor]")
+{
+    Drawing drawing;
+    addLine(drawing, Vec3(0, 0, 0), Vec3(6, 0, 0));
+    fem::mesher::LineMeshOptions options;
+    options.defaults.length = 1.0;
+    fem::mesher::detail::LineAnchors anchors;
+    // Two neighbouring anchors 3 apart, and one alone at 5.
+    anchors.nodes = {Vec3(1, 0, 0), Vec3(4, 0, 0), Vec3(5, 0, 0), Vec3(0, 7, 0)};
+    anchors.whole = {{0, 1}};
+    const auto result = fem::mesher::detail::meshLinesAnchored(drawing, options, anchors);
+    REQUIRE(result.has_value());
+    // 0-1: 1, 1-4: 1 (whole), 4-5: 1, 5-6: 1.
+    CHECK(result->mesh.elementCount() == 4);
+    CHECK(result->mesh.nodeCount() == 5);
+    CHECK(result->report.splits.empty());
+    std::vector<double> xs;
+    xs.reserve(static_cast<std::size_t>(result->mesh.nodeCount()));
+    for (int n = 0; n < result->mesh.nodeCount(); ++n) {
+        xs.push_back(result->mesh.nodeCoordinates(n).x());
+    }
+    std::ranges::sort(xs);
+    CHECK(xs == std::vector<double>{0, 1, 4, 5, 6});
+
+    SECTION("quadratic: the middle node of a whole stretch on the curve")
+    {
+        options.defaults.quadratic = true;
+        const auto quadratic = fem::mesher::detail::meshLinesAnchored(drawing, options, anchors);
+        REQUIRE(quadratic.has_value());
+        CHECK(quadratic->mesh.elementCount(ElementType::Line3) == 4);
+        CHECK(quadratic->mesh.nodeCount() == 9);
+    }
+}
+
+TEST_CASE("without anchors the bars are meshed as before", "[mesher][line][anchor]")
+{
+    Frame f;
+    drawFrame(f);
+    fem::mesher::LineMeshOptions options;
+    options.defaults.length = 0.7;
+    const auto plain = meshLines(f.drawing, options);
+    const auto anchored = fem::mesher::detail::meshLinesAnchored(f.drawing, options, {});
+    REQUIRE(plain.has_value());
+    REQUIRE(anchored.has_value());
+    REQUIRE(plain->mesh.nodeCount() == anchored->mesh.nodeCount());
+    REQUIRE(plain->mesh.elementCount() == anchored->mesh.elementCount());
+    for (int n = 0; n < plain->mesh.nodeCount(); ++n) {
+        CHECK(plain->mesh.nodeCoordinates(n) == anchored->mesh.nodeCoordinates(n));
+    }
+    for (int e = 0; e < plain->mesh.elementCount(); ++e) {
+        const auto a = plain->mesh.elementNodes(e);
+        const auto b = anchored->mesh.elementNodes(e);
+        CHECK(std::ranges::equal(a, b));
+    }
+    CHECK(plain->report.splits.size() == anchored->report.splits.size());
+}
+
+TEST_CASE("anchors keep a closed curve at its whole stretches", "[mesher][line][anchor]")
+{
+    Drawing drawing;
+    addPolyline(drawing, {Vec3(0, 0, 0), Vec3(1, 0, 0), Vec3(1, 1, 0), Vec3(0, 1, 0)}, true);
+    fem::mesher::detail::LineAnchors anchors;
+    anchors.nodes = {Vec3(0, 0, 0), Vec3(1, 0, 0), Vec3(1, 1, 0), Vec3(0, 1, 0)};
+    anchors.whole = {{0, 1}, {1, 2}, {2, 3}, {3, 0}};
+    const auto result = fem::mesher::detail::meshLinesAnchored(drawing, {}, anchors);
+    REQUIRE(result.has_value());
+    CHECK(result->mesh.elementCount() == 4);
+    CHECK(result->report.closedCurvesRaised.empty());
+}
+
+TEST_CASE("anchors allow a drawing of points only", "[mesher][line][anchor]")
+{
+    Drawing drawing;
+    addPoint(drawing, Vec3(1, 1, 0));
+    fem::mesher::detail::LineAnchors anchors;
+    anchors.allowNoPieces = true;
+    const auto result = fem::mesher::detail::meshLinesAnchored(drawing, {}, anchors);
+    REQUIRE(result.has_value());
+    CHECK(result->mesh.elementCount(ElementType::Point1) == 1);
+    anchors.allowNoPieces = false;
+    const auto refused = fem::mesher::detail::meshLinesAnchored(drawing, {}, anchors);
+    REQUIRE_FALSE(refused.has_value());
+    CHECK(refused.error().kind == LineMeshError::Kind::NoLines);
 }

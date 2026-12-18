@@ -1,6 +1,8 @@
 femapp_add_module(mesher
     SOURCES
+        drawing_mesher.cpp
         line_mesher.cpp
+        transfinite_mesher.cpp
     PUBLIC_DEPS
         fem::core
         fem::geom)
