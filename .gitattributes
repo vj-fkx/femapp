@@ -7,3 +7,7 @@
 # The project files of the tests are compared byte for byte
 *.femapp binary
 tests/data/project/*.json -text
+# The DXF of the tests keep their line ends (CR LF in some versions)
+tests/data/dxf/*.dxf -text
+# The STEP files written by hand are read as they are
+tests/data/cad/*.step -text

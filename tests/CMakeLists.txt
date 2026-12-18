@@ -134,7 +134,7 @@ target_include_directories(test_geom SYSTEM PRIVATE "${OpenCASCADE_INCLUDE_DIR}"
 target_link_libraries(test_geom PRIVATE TBB::tbb
     TKernel TKMath TKG3d TKGeomBase TKBRep TKTopAlgo TKPrim TKShHealing
     TKDE TKXSBase TKDESTEP TKDEIGES TKXCAF TKLCAF TKCAF TKCDF)
-# 020 (T04, design §8): the STEP and IGES files the import tests read, made
+# 020 (T04, design Â§8): the STEP and IGES files the import tests read, made
 # by OpenCASCADE directly at build time (not by the writer of geom).
 add_executable(make_cad_fixtures tools/make_cad_fixtures.cpp)
 target_compile_features(make_cad_fixtures PRIVATE cxx_std_20)
@@ -177,6 +177,8 @@ target_include_directories(test_setup PRIVATE "${PROJECT_SOURCE_DIR}/src/setup"
 femapp_add_test(io SOURCES
     test_binary_format.cpp
     test_crc32.cpp
+    test_dxf_read.cpp
+    test_dxf_write.cpp
     test_gmsh_cursor.cpp
     test_gmsh_reader.cpp
     test_json_codec.cpp
