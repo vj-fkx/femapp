@@ -52,6 +52,7 @@ enum class IssueKind : std::uint8_t {
     UnknownLoad,       // the selection is not a load case or a combination
     SettlementNotHeld, // a settlement on a dof that no support holds
     TrussBuckling,     // REQ-010-10: trusses do not buckle between their nodes
+    UnknownEdge,       // REQ-024-10: a region edge that its region no longer has
     Core               // an issue of core::validate (REQ-010-21)
 };
 

@@ -23,7 +23,11 @@ femapp_add_module(render
         mesh_picker.cpp
         pick_util.hpp
         mesh_scene.cpp
+        plane_layer.cpp
+        plane_layer.hpp
+        plane_scene.cpp
         quality_display.cpp
+        region_edge_pick.cpp
         result_display.cpp
         result_layer.cpp
         result_layer.hpp

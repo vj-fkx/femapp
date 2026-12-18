@@ -4,6 +4,8 @@
 #include <fem/core/expected.hpp>
 #include <fem/core/material.hpp>
 #include <fem/core/mesh.hpp>
+#include <fem/core/plane.hpp>
+#include <fem/core/plane_element.hpp>
 
 #include <Eigen/Core>
 #include <array>
@@ -34,7 +36,8 @@ struct NodeIds
     std::vector<ExternalId> ids;
 };
 
-// REQ-007-04: elements, as a group of dimension 1 or a list of ids.
+// REQ-007-04: elements, as a group (of dimension 1; of dimension 2 for the
+// targets of 2D elements, REQ-024-06) or a list of ids.
 using ElementTarget = std::variant<GroupRef, ElementIds>;
 // REQ-007-05: nodes, as the nodes of the groups with that name (of any
 // dimension) or a list of ids.
@@ -201,6 +204,64 @@ struct WarpingEnd
     double stiffness = 0.0; // Elastic: kw >= 0, bimoment per unit rate of twist
 };
 
+// Feature 024 (2D elasticity).
+
+// REQ-024-01, 02, 06: what 2D elements (Tri3, Quad4) are made of.
+struct PlaneAssignment
+{
+    ElementTarget elements; // groups of dimension 2
+    PlaneState state = PlaneState::PlaneStress;
+    std::string material;
+    double thickness = 1.0; // plane stress only
+    QuadFormulation quad = QuadFormulation::IncompatibleModes;
+};
+
+// ADR 0023: side `side` of a 2D element, from its vertex `side` to the next.
+struct ElementSide
+{
+    ExternalId element = 0;
+    int side = 0;
+
+    friend bool operator==(const ElementSide&, const ElementSide&) = default;
+};
+
+// REQ-024-11: a traction on sides of 2D elements, force per area, with its
+// value at the two ends of each side (in the side's direction). A pressure
+// p is the traction (-p, 0) in NormalTangent axes.
+struct EdgeLoad
+{
+    std::vector<ElementSide> sides;
+    EdgeAxes axes = EdgeAxes::Global;
+    std::vector<Eigen::Vector2d> start; // per side
+    std::vector<Eigen::Vector2d> end;   // per side
+};
+
+// REQ-024-14: a distributed spring on sides of 2D elements, force per
+// length per displacement.
+struct EdgeSpring
+{
+    std::vector<ElementSide> sides;
+    EdgeAxes axes = EdgeAxes::Global;
+    Eigen::Vector2d stiffness = Eigen::Vector2d::Zero();
+};
+
+// REQ-024-14: springs to the ground at nodes, in global axes; a rotational
+// one only where the node has the rotation (a beam).
+struct NodalSpring
+{
+    NodeTarget nodes;
+    Eigen::Vector3d translational = Eigen::Vector3d::Zero(); // kx, ky, kz
+    Eigen::Vector3d rotational = Eigen::Vector3d::Zero();    // k about x, y, z
+};
+
+// REQ-024-04: an initial strain of 2D elements (eps_x, eps_y, gamma_xy,
+// eps_theta).
+struct PlaneInitialStrain
+{
+    ElementTarget elements;
+    PlaneTensor strain;
+};
+
 // REQ-007-03: the document of an analysis. A value type: copies share the
 // immutable mesh. Materials and sections are referred to by name; nothing is
 // checked on edit (see validate() in static_analysis.hpp).
@@ -224,6 +285,15 @@ struct Model
     std::vector<TemperatureGradient> temperatureGradients;
     // Feature 008d: warping.
     std::vector<WarpingEnd> warpingEnds;
+    // Feature 024: 2D elasticity.
+    std::vector<PlaneAssignment> planeAssignments;
+    std::vector<EdgeLoad> edgeLoads;
+    std::vector<EdgeSpring> edgeSprings;
+    std::vector<NodalSpring> nodalSprings;
+    std::vector<PlaneInitialStrain> planeInitialStrains;
+    // REQ-024-10: elements that take no part in the analysis (the lines
+    // without a bar assignment on region borders): no assignment needed.
+    ElementIds inactive;
 
     // The first with that name, or null.
     [[nodiscard]] const Material* findMaterial(std::string_view name) const;
@@ -234,6 +304,9 @@ struct Model
 // resolve (missing group, unknown id).
 [[nodiscard]] Expected<std::vector<ElementIndex>> resolve(const Mesh& mesh,
                                                           const ElementTarget& target);
+// The same with the groups of dimension `dimension` (2 for 2D elements).
+[[nodiscard]] Expected<std::vector<ElementIndex>>
+resolve(const Mesh& mesh, const ElementTarget& target, int dimension);
 [[nodiscard]] Expected<std::vector<NodeIndex>> resolve(const Mesh& mesh, const NodeTarget& target);
 
 } // namespace fem::core

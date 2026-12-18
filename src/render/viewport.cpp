@@ -154,6 +154,11 @@ public:
     std::shared_ptr<const std::vector<float>> sectionValues;
     std::uint64_t sectionVersion = 0;
     std::uint64_t sectionValueVersion = 0;
+    // Feature 024 (T10 wires them to the renderer).
+    std::shared_ptr<const PlaneScene> planeScene;
+    std::shared_ptr<const std::vector<float>> planeValues;
+    std::uint64_t planeValueVersion = 0;
+    std::vector<std::vector<Eigen::Vector3d>> regionEdgeHighlight;
     bool sectionsShown = false;
 
     // Feature 023: the quality colors and the legend of the mesh.
@@ -1338,6 +1343,38 @@ void Viewport::setSectionScene(std::shared_ptr<const SectionScene> scene,
 const std::shared_ptr<const SectionScene>& Viewport::sectionScene() const
 {
     return m_impl->sectionScene;
+}
+
+void Viewport::setPlaneScene(std::shared_ptr<const PlaneScene> scene,
+                             std::shared_ptr<const std::vector<float>> values)
+{
+    m_impl->planeScene = std::move(scene);
+    m_impl->planeValues = std::move(values);
+    ++m_impl->planeValueVersion;
+    update();
+}
+
+const std::shared_ptr<const PlaneScene>& Viewport::planeScene() const
+{
+    return m_impl->planeScene;
+}
+
+void Viewport::setPlaneValues(std::shared_ptr<const std::vector<float>> values)
+{
+    m_impl->planeValues = std::move(values);
+    ++m_impl->planeValueVersion;
+    update();
+}
+
+std::optional<PlanePick> Viewport::pickPlaneAt(fem::render::Vec2 /*pixel*/) const
+{
+    return std::nullopt; // T10
+}
+
+void Viewport::setRegionEdgeHighlight(std::vector<std::vector<Eigen::Vector3d>> polylines)
+{
+    m_impl->regionEdgeHighlight = std::move(polylines);
+    update();
 }
 
 void Viewport::setSectionValues(std::shared_ptr<const std::vector<float>> values)

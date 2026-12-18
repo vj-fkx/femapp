@@ -33,6 +33,18 @@ struct GroupTarget
     friend bool operator==(const GroupTarget&, const GroupTarget&) = default;
 };
 
+// REQ-024-10: an edge of a region of the drawing: the edge `edge` of its
+// loop `loop` (0 the outer one, then the holes), in loop order. Kept by the
+// region's id, never by the mesh: resolved on the mesh of each analysis.
+struct RegionEdgeTarget
+{
+    geom::EntityId region{};
+    int loop = 0;
+    int edge = 0;
+
+    friend bool operator==(const RegionEdgeTarget&, const RegionEdgeTarget&) = default;
+};
+
 // REQ-010-11, 12: what an item acts on, never mesh numbers alone:
 // drawing entities, mesh groups, and elements and nodes picked in the mesh
 // of `meshGeneration` (REQ-010-13).
@@ -43,10 +55,12 @@ struct Targets
     std::vector<core::ExternalId> elements;
     std::vector<core::ExternalId> nodes;
     std::uint64_t meshGeneration = 0;
+    std::vector<RegionEdgeTarget> regionEdges; // REQ-024-10
 
     [[nodiscard]] bool empty() const noexcept
     {
-        return entities.empty() && groups.empty() && elements.empty() && nodes.empty();
+        return entities.empty() && groups.empty() && elements.empty() && nodes.empty() &&
+               regionEdges.empty();
     }
     friend bool operator==(const Targets&, const Targets&) = default;
 };
@@ -125,6 +139,43 @@ struct SupportItem
     std::array<bool, core::kDofTypeCount> held{};
 };
 
+// REQ-024-06: what 2D elements (regions, groups of dimension 2, picked
+// elements) are made of.
+struct PlaneAssignmentItem
+{
+    ItemId id{};
+    Targets targets;
+    core::PlaneAssignment data;
+};
+
+// REQ-024-14: springs to the ground, like a support (not in a load case):
+// on nodes (points, nodes, the nodes of entities), force per length and
+// moment per radian; on region edges, force per length per length, in
+// `axes`.
+struct SpringItem
+{
+    ItemId id{};
+    Targets targets;
+    core::EdgeAxes axes = core::EdgeAxes::Global; // edges only
+    Eigen::Vector3d translational = Eigen::Vector3d::Zero();
+    Eigen::Vector3d rotational = Eigen::Vector3d::Zero(); // nodes only
+};
+
+// REQ-024-11: a pressure (positive pushing into the region; start.x() is p)
+// or a traction (force per area, in `axes`) on region edges, uniform or
+// varying linearly from the start of each edge (in loop order) to its end.
+struct EdgeLoad
+{
+    enum class Kind : std::uint8_t { Pressure, Traction };
+    Kind kind = Kind::Pressure;
+    core::EdgeAxes axes = core::EdgeAxes::Global; // traction only
+    Eigen::Vector2d start = Eigen::Vector2d::Zero();
+    Eigen::Vector2d end = Eigen::Vector2d::Zero(); // used when linear
+    bool linear = false;
+
+    friend bool operator==(const EdgeLoad&, const EdgeLoad&) = default;
+};
+
 // REQ-010-16: the actions of a load case.
 struct Settlement
 {
@@ -139,7 +190,7 @@ struct SelfWeight
 
 using Action = std::variant<core::NodalForce, core::DistributedLoad, core::ConcentratedLoad,
                             SelfWeight, core::TemperatureChange, core::TemperatureGradient,
-                            core::InitialStrain, Settlement>;
+                            core::InitialStrain, Settlement, EdgeLoad, core::PlaneInitialStrain>;
 
 struct LoadCase
 {
@@ -167,9 +218,9 @@ struct Combination
     std::vector<std::pair<ItemId, double>> terms;
 };
 
-using Item =
-    std::variant<MaterialItem, SectionItem, BarAssignment, ConnectionItem, OffsetItem,
-                 FoundationItem, WarpingEndItem, SupportItem, LoadCase, LoadItem, Combination>;
+using Item = std::variant<MaterialItem, SectionItem, BarAssignment, ConnectionItem, OffsetItem,
+                          FoundationItem, WarpingEndItem, SupportItem, LoadCase, LoadItem,
+                          Combination, PlaneAssignmentItem, SpringItem>;
 
 [[nodiscard]] ItemId idOf(const Item& item);
 // The targets of an item, or null for items without (materials, sections,

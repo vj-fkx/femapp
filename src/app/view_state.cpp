@@ -59,6 +59,19 @@ constexpr std::array<std::pair<ResultQuantity, std::string_view>, core::kResultQ
         {ResultQuantity::T, "T"},
         {ResultQuantity::My, "My"},
         {ResultQuantity::Mz, "Mz"},
+        {ResultQuantity::Sxx, "Sxx"},
+        {ResultQuantity::Syy, "Syy"},
+        {ResultQuantity::Sxy, "Sxy"},
+        {ResultQuantity::Szz, "Szz"},
+        {ResultQuantity::S1, "S1"},
+        {ResultQuantity::S2, "S2"},
+        {ResultQuantity::S3, "S3"},
+        {ResultQuantity::VonMises, "VonMises"},
+        {ResultQuantity::Tresca, "Tresca"},
+        {ResultQuantity::Exx, "Exx"},
+        {ResultQuantity::Eyy, "Eyy"},
+        {ResultQuantity::Gxy, "Gxy"},
+        {ResultQuantity::Ezz, "Ezz"},
     }};
 
 template <typename E>

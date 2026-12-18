@@ -7,6 +7,7 @@
 #include <fem/render/diagram_scene.hpp>
 #include <fem/render/display_options.hpp>
 #include <fem/render/mesh_scene.hpp>
+#include <fem/render/plane_scene.hpp>
 #include <fem/render/quality_display.hpp>
 #include <fem/render/result_display.hpp>
 #include <fem/render/result_picker.hpp>
@@ -193,6 +194,20 @@ public:
     // REQ-013-07: hidden, the buffers stay on the GPU.
     void setSectionsShown(bool shown);
     [[nodiscard]] bool sectionsShown() const;
+
+    // REQ-024-17, 20: the 2D elements of the result shown (nullptr: none) and
+    // their values per corner (render::planeValues); drawn with the result
+    // while resultsShown(), with its deformed shape and colors.
+    void setPlaneScene(std::shared_ptr<const PlaneScene> scene,
+                       std::shared_ptr<const std::vector<float>> values);
+    [[nodiscard]] const std::shared_ptr<const PlaneScene>& planeScene() const;
+    // REQ-024-17, 18: the values of another quantity or averaging.
+    void setPlaneValues(std::shared_ptr<const std::vector<float>> values);
+    // REQ-024-19: the 2D element under `pixel` on the shape drawn.
+    [[nodiscard]] std::optional<PlanePick> pickPlaneAt(fem::render::Vec2 pixel) const;
+    // REQ-024-10: the region edges to highlight (chosen as targets), each a
+    // polyline in model coordinates; empty: none.
+    void setRegionEdgeHighlight(std::vector<std::vector<Eigen::Vector3d>> polylines);
 
     // REQ-023-09, 10: the quality of the mesh shown, by element index of its
     // mesh (nothing: plain colors). Only the colors are sent again. setScene

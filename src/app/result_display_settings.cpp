@@ -19,7 +19,8 @@ namespace {
 using core::ResultQuantity;
 
 constexpr std::array<const char*, core::kResultQuantityCount> kNames = {
-    "u", "v", "w", "|u|", "θx", "θy", "θz", "N", "Vy", "Vz", "T", "My", "Mz"};
+    "u", "v", "w", "|u|", "θx", "θy", "θz", "N", "Vy", "Vz", "T", "My", "Mz",
+    "σx", "σy", "τxy", "σz", "σ1", "σ2", "σ3", "von Mises", "Tresca", "εx", "εy", "γxy", "εz"};
 
 QString tr(const char* text)
 {

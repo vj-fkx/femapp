@@ -31,22 +31,12 @@ struct DrawingMeshOptions // NOLINT(bugprone-exception-escape)
     int threads = 0; // 0: all cores
 };
 
-// REQ-021-16, REQ-022-19: a region border a node lies on.
-struct BorderOrigin
-{
-    geom::EntityId region{};
-    int side = -1; // structured: 0..3, from the first corner of the region; free: -1
-    int loop = 0;  // free: the loop (0 the outer one)
-    int edge = -1; // free: the edge of the loop; structured: -1
-};
-
 // The 009 map (elements: a region's are {region, 0}; nodes: the entities
-// through each node, the regions and their border edges included), so that
-// the app's users of LineMeshMap (010) take it as it is, and the borders.
+// through each node, the regions and their border edges included) with the
+// borders (LineMeshMap::borders, feature 024 moved them there so that the
+// app, the setup and the project files keep one map type).
 struct DrawingMeshMap : LineMeshMap
 {
-    // Per node; empty off the region borders.
-    std::vector<std::vector<BorderOrigin>> borders{}; // NOLINT(readability-redundant-member-init)
 };
 
 struct DrawingMeshReport

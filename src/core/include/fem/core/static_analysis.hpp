@@ -4,9 +4,11 @@
 #include <fem/core/expected.hpp>
 #include <fem/core/mesh.hpp>
 #include <fem/core/model.hpp>
+#include <fem/core/plane_element.hpp>
 #include <fem/core/run_control.hpp>
 
 #include <Eigen/Core>
+#include <cstdint>
 #include <memory>
 #include <optional>
 #include <string>
@@ -49,6 +51,16 @@ struct StaticResult
     // summed over the u, v, w dofs, settlements apart), which the reactions
     // balance; zero for a buckling mode.
     Eigen::Vector3d appliedForce = Eigen::Vector3d::Zero();
+    // Feature 024: per element, the stresses of the 2D elements (empty for
+    // the others); per node, the forces and moments on the springs (nodal
+    // and of the sides, REQ-024-14); the state of the 2D elements, if any.
+    std::vector<PlaneResult> planes;
+    std::vector<Eigen::Vector3d> springForces;
+    std::vector<Eigen::Vector3d> springMoments;
+    std::optional<PlaneState> planeState;
+    // REQ-024-18: per element, the index of its PlaneAssignment (-1 for the
+    // others): nodal averages do not mix assignments.
+    std::vector<std::int32_t> planeGroup;
 };
 
 struct StaticOptions

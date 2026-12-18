@@ -1242,6 +1242,12 @@ Json writeAction(const setup::Action& action)
             [](const setup::Settlement& a) {
                 return writeVariant("settlement",
                                     {{"dof", writeEnum(a.dof)}, {"value", writeNumber(a.value)}});
+            },
+            [](const setup::EdgeLoad& /*a*/) -> Json {
+                return writeVariant("edgeLoad", Json::object()); // T09
+            },
+            [](const core::PlaneInitialStrain& /*a*/) -> Json {
+                return writeVariant("planeInitialStrain", Json::object()); // T09
             }},
         action);
 }
@@ -1417,6 +1423,12 @@ Json writeItemBody(const setup::Item& item)
                                      {"factor", writeNumber(factor)}});
                 }
                 return writeVariant("combination", {{"name", i.name}, {"terms", terms}});
+            },
+            [](const setup::PlaneAssignmentItem& i) -> Json {
+                return writeVariant("planeAssignment", {{"targets", writeTargets(i.targets)}}); // T09
+            },
+            [](const setup::SpringItem& i) -> Json {
+                return writeVariant("spring", {{"targets", writeTargets(i.targets)}}); // T09
             }},
         item);
 }

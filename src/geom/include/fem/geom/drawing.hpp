@@ -446,6 +446,9 @@ struct Derivation
         Piece,  // `entity` is a new piece of `from[0]`, which was split (and keeps its id)
         Joined, // `from` were absorbed into `entity` (JOIN) and are gone
         Bridge, // `entity` joins `from[0]` and `from[1]` (FILLET, CHAMFER)
+        // REQ-024-10: the loops of the region `entity` were reversed (MIRROR):
+        // edge i of a loop of n edges is now edge n - 1 - i.
+        Reversed,
     };
     Kind kind = Kind::Piece;
     EntityId entity{};

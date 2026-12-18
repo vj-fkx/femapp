@@ -63,10 +63,24 @@ struct NodeOrigin
     std::optional<std::pair<geom::EntityId, int>> vertex;
 };
 
+// REQ-021-16, REQ-022-19, REQ-024-10: a region border a node lies on.
+struct BorderOrigin
+{
+    geom::EntityId region{};
+    int side = -1; // structured: 0..3, from the first corner of the region; free: -1
+    int loop = 0;  // the loop (0 the outer one)
+    int edge = -1; // the edge of the loop (024: also in the structured mesh)
+
+    friend bool operator==(const BorderOrigin&, const BorderOrigin&) = default;
+};
+
 struct LineMeshMap
 {
     std::vector<ElementOrigin> elements; // per element (internal index)
     std::vector<NodeOrigin> nodes;       // per node (internal index)
+    // Per node; empty off the region borders and for a mesh of lines only
+    // (the borders of feature 021/022, saved since project version 8).
+    std::vector<std::vector<BorderOrigin>> borders;
 };
 
 // REQ-009-11

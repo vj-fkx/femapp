@@ -48,6 +48,12 @@ femapp_add_test(core SOURCES
     test_mesh_measure.cpp
     test_mesh_surface.cpp
     test_model.cpp
+    test_plane_analysis.cpp
+    test_plane_element.cpp
+    test_plane_fields.cpp
+    test_plane_patch.cpp
+    test_plane_tensor.cpp
+    test_elasticity_2d_benchmarks.cpp
     test_poisson.cpp
     test_quadrature.cpp
     test_result_sampling.cpp
@@ -172,6 +178,7 @@ femapp_add_test(mesher SOURCES
 target_include_directories(test_mesher PRIVATE "${PROJECT_SOURCE_DIR}/src/mesher")
 # Feature 010: the model document.
 femapp_add_test(setup SOURCES
+    test_build_plane.cpp
     test_actions.cpp
     test_analysis.cpp
     test_build.cpp
@@ -186,6 +193,7 @@ femapp_add_test(setup SOURCES
 target_include_directories(test_setup PRIVATE "${PROJECT_SOURCE_DIR}/src/setup"
                                               "${PROJECT_SOURCE_DIR}/tests/unit/core")
 femapp_add_test(io SOURCES
+    test_project_plane.cpp
     test_binary_format.cpp
     test_crc32.cpp
     test_dxf_read.cpp
@@ -209,6 +217,8 @@ target_include_directories(test_io PRIVATE "${PROJECT_SOURCE_DIR}/src/io"
 # REQ-003-26: sample .msh files live in tests/data.
 target_compile_definitions(test_io PRIVATE FEMAPP_TEST_DATA_DIR="${PROJECT_SOURCE_DIR}/tests/data")
 femapp_add_test(render SOURCES
+    test_plane_scene.cpp
+    test_region_edge_pick.cpp
     test_axis_gizmo_mesh.cpp
     test_backend.cpp
     test_camera.cpp
@@ -460,6 +470,8 @@ femapp_set_warnings(bench_run_control)
 # REQ-004-03: command line parsing of the application, built on its own.
 # Feature 009: also the mesh job of the MESH command, with a QCoreApplication.
 add_executable(test_app
+    unit/app/test_plane_text.cpp
+    unit/app/test_plane_results.cpp
     unit/app/test_analysis_job.cpp
     unit/app/test_analysis_text.cpp
     unit/app/test_check_issues.cpp
@@ -506,6 +518,8 @@ add_executable(test_app
     "${PROJECT_SOURCE_DIR}/src/app/project_messages.cpp"
     "${PROJECT_SOURCE_DIR}/src/app/project_session.cpp"
     "${PROJECT_SOURCE_DIR}/src/app/project_session.hpp"
+    "${PROJECT_SOURCE_DIR}/src/app/plane_text.cpp"
+    "${PROJECT_SOURCE_DIR}/src/app/plane_text.hpp"
     "${PROJECT_SOURCE_DIR}/src/app/quality_text.cpp"
     "${PROJECT_SOURCE_DIR}/src/app/quality_text.hpp"
     "${PROJECT_SOURCE_DIR}/src/app/recent_files.cpp"
@@ -532,6 +546,7 @@ catch_discover_tests(test_app DISCOVERY_MODE PRE_TEST)
 # up to the main window (T20): built with every source of the app.
 get_property(FEMAPP_APP_SOURCES GLOBAL PROPERTY FEMAPP_APP_SOURCES)
 add_executable(test_app_widgets
+    unit/app_widgets/test_plane_ui.cpp
     unit/app_widgets/test_cad_import.cpp
     unit/app_widgets/test_drafting_commands.cpp
     unit/app_widgets/test_drafting_edit.cpp

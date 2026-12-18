@@ -30,6 +30,9 @@ femapp_add_module(core
         mesh_surface.cpp
         model.cpp
         model_validation.cpp
+        plane.cpp
+        plane_element.cpp
+        plane_fields.cpp
         quadrature.cpp
         result_sampling.cpp
         section.cpp

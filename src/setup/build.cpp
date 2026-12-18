@@ -360,6 +360,8 @@ BuildResult buildModel(const Document& document, const geom::Drawing& drawing,
                                 held->second += f * a.value;
                                 settledBy.try_emplace(key, l->id);
                             }
+                        } else if constexpr (std::is_same_v<A, EdgeLoad>) {
+                            // T08: edge loads go to the sides of the 2D elements.
                         } else {
                             auto ids = resolve.elements(l->targets, l->id);
                             if (ids.empty()) {
@@ -387,6 +389,12 @@ BuildResult buildModel(const Document& document, const geom::Drawing& drawing,
                             } else if constexpr (std::is_same_v<A, core::InitialStrain>) {
                                 e.strain *= f;
                                 model.initialStrains.push_back(std::move(e));
+                            } else if constexpr (std::is_same_v<A, core::PlaneInitialStrain>) {
+                                e.strain.xx *= f;
+                                e.strain.yy *= f;
+                                e.strain.xy *= f;
+                                e.strain.zz *= f;
+                                model.planeInitialStrains.push_back(std::move(e));
                             }
                         }
                     },

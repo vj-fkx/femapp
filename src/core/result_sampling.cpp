@@ -372,7 +372,12 @@ Eigen::Matrix3d chordAxes(const Eigen::Vector3d& a, const Eigen::Vector3d& b)
 
 bool isForce(ResultQuantity quantity) noexcept
 {
-    return quantity >= ResultQuantity::N;
+    return quantity >= ResultQuantity::N && quantity <= ResultQuantity::Mz;
+}
+
+bool isPlaneQuantity(ResultQuantity quantity) noexcept
+{
+    return quantity >= ResultQuantity::Sxx;
 }
 
 DiagramAxis diagramAxis(ResultQuantity force) noexcept

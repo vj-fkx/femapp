@@ -34,10 +34,27 @@ enum class ResultQuantity : std::uint8_t {
     T,
     My,
     Mz, // internal forces, principal local axes (REQ-008-21)
+    // REQ-024-17: stresses and strains of 2D elements (axisymmetric: x = r,
+    // y = z axial, zz = theta); NaN on bars.
+    Sxx,
+    Syy,
+    Sxy,
+    Szz,
+    S1,
+    S2,
+    S3,
+    VonMises,
+    Tresca,
+    Exx,
+    Eyy,
+    Gxy,
+    Ezz,
 };
-inline constexpr int kResultQuantityCount = 13;
+inline constexpr int kResultQuantityCount = 26;
 // N, Vy, Vz, T, My, Mz.
 [[nodiscard]] bool isForce(ResultQuantity quantity) noexcept;
+// Sxx to Ezz: the quantities of 2D elements only.
+[[nodiscard]] bool isPlaneQuantity(ResultQuantity quantity) noexcept;
 
 // REQ-013-02: the principal local axis (1: y, 2: z) the diagram of a force
 // is drawn along, and its sign: Vy, N, T: +y; Vz: +z; Mz: -y and My: +z,
