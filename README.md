@@ -163,7 +163,7 @@ AutoCAD:
 | `ISOLINES` | — | Número de isolinhas por direção nas faces curvas dos sólidos, de 0 a 2047 |
 | `UNDO` / `REDO` | Ctrl+Z / Ctrl+Y | Desfaz e refaz um comando inteiro |
 | `MESH` | `ME` | Gera a malha de barras e de regiões do desenho (features 009 e 021) |
-| `MESHREGION` | `MR` | Opções de malha das regiões: cantos (`C`, ou `A` para os automáticos), divisões (`D`) e elemento (`T`: `Q`uad ou `T`ri) |
+| `MESHREGION` | `MR` | Opções de malha das regiões: método (`M`: `F`ree ou `S`tructured), tamanho (`S`, ou `A`uto), cantos (`C`, ou `A` para os automáticos), divisões (`D`) e elemento (`T`: `Q`uad ou `T`ri) |
 
 Pontos digitados: `x,y` ou `x,y,z` (absoluto), `@dx,dy[,dz]` (relativo ao
 último ponto), `d<ângulo` e `@d<ângulo` (polar, ângulo em graus a partir de
@@ -282,6 +282,16 @@ relatório lista cada região, as que ficaram de fora e por quê; o Esc
 cancela uma geração em andamento. Os projetos passam à versão 6 do formato.
 O `bench_transfinite` mede 1 milhão de `Quad4`:
 `build/release/bin/bench_transfinite`.
+
+Desde a feature 022 a malha padrão de uma região é a livre: triângulos de
+Delaunay refinados (ângulo mínimo de 20°), ou só quadriláteros com `Quad`,
+para qualquer forma, com furos e lados curvos. O tamanho vem do `MESH`, do
+`MESHREGION` (opção `S`, ou `Auto`) ou do painel, e afina sozinho perto de
+furos, curvas e partes estreitas. O método `Structured` (opção `M`) mantém a
+malha da 021; uma região que não cabe nela cai para a livre, com o motivo no
+relatório. Barras e pontos dentro de uma região viram arestas e nós da malha.
+Os projetos passam à versão 7 do formato (os da 021 abrem como estruturados).
+O `bench_delaunay` mede a malha livre: `build/release/bin/bench_delaunay`.
 
 ### O modelo (menu Model)
 

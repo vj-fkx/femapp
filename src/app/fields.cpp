@@ -1128,8 +1128,12 @@ std::vector<EntityField> entityFieldsOf(const geom::Drawing& drawing,
         std::vector<QString> corners;
         std::vector<QString> divisions;
         std::vector<geom::RegionElement> elements;
+        std::vector<geom::RegionMethod> methods;
+        std::vector<QString> sizes;
         for (const geom::Entity* entity : entities) {
             const auto& r = std::get<geom::RegionEntity>(entity->shape);
+            methods.push_back(r.mesh.method);
+            sizes.push_back(r.mesh.size ? formatNumber(*r.mesh.size) : FieldText::tr("Auto"));
             corners.push_back(regionCornersText(r, drawing.tolerance()));
             divisions.push_back(r.mesh.divisions ? QStringLiteral("%1 \u00D7 %2")
                                                        .arg((*r.mesh.divisions)[0])
@@ -1137,11 +1141,26 @@ std::vector<EntityField> entityFieldsOf(const geom::Drawing& drawing,
                                                  : FieldText::tr("Auto"));
             elements.push_back(r.mesh.element);
         }
+        // REQ-022-16: the method and the size; the corners and the
+        // divisions, of the structured mesh, only shown while a region is free.
+        EntityField method{.label = FieldText::tr("Mesh method"),
+                           .role = EntityFieldRole::MeshMethod};
+        method.choices = {FieldText::tr("Free"), FieldText::tr("Structured")};
+        const auto sharedMethod = common(methods);
+        if (sharedMethod) {
+            method.current = *sharedMethod == geom::RegionMethod::Free ? 0 : 1;
+        }
+        fields.push_back(std::move(method));
+        fields.push_back({.label = FieldText::tr("Mesh size"),
+                          .role = EntityFieldRole::MeshSize,
+                          .quantity = q::kLength,
+                          .text = common(sizes).value_or(QString())});
+        const bool anyFree = std::ranges::find(methods, geom::RegionMethod::Free) != methods.end();
         fields.push_back({.label = FieldText::tr("Mesh corners"),
                           .role = EntityFieldRole::Data,
                           .text = common(corners).value_or(QString())});
         fields.push_back({.label = FieldText::tr("Mesh divisions"),
-                          .role = EntityFieldRole::MeshDivisions,
+                          .role = anyFree ? EntityFieldRole::Data : EntityFieldRole::MeshDivisions,
                           .text = common(divisions).value_or(QString())});
         EntityField element{.label = FieldText::tr("Mesh element"),
                             .role = EntityFieldRole::MeshElement};
@@ -1181,6 +1200,28 @@ geom::DrawingEdit changedRegions(const geom::Drawing& drawing, std::span<const g
 }
 
 } // namespace
+
+std::optional<geom::DrawingEdit> regionSizeEdit(const geom::Drawing& drawing,
+                                                std::span<const geom::EntityId> ids,
+                                                const QString& text)
+{
+    const QString typed = text.trimmed();
+    if (typed.isEmpty()) {
+        return geom::DrawingEdit{};
+    }
+    std::optional<double> size;
+    if (typed.compare(QStringLiteral("auto"), Qt::CaseInsensitive) != 0 &&
+        typed.compare(FieldText::tr("Auto"), Qt::CaseInsensitive) != 0) {
+        bool ok = false;
+        const double value = QLocale::c().toDouble(typed, &ok);
+        if (!ok || !std::isfinite(value) || value <= 0.0) {
+            return std::nullopt;
+        }
+        size = value;
+    }
+    return changedRegions(drawing, ids,
+                          [&](geom::RegionMeshOptions& options) { options.size = size; });
+}
 
 std::optional<geom::DrawingEdit> regionDivisionsEdit(const geom::Drawing& drawing,
                                                      std::span<const geom::EntityId> ids,
@@ -1237,6 +1278,13 @@ std::optional<geom::DrawingEdit> entityChoiceEdit(const geom::Drawing& drawing,
         return geom::assignDimStyle(drawing, ids, field.styles[at]);
     }
     // REQ-021-21: Quad (0) or Tri (1).
+    // REQ-022-16: Free (0) or Structured (1).
+    if (field.role == EntityFieldRole::MeshMethod && at < 2) {
+        const geom::RegionMethod method =
+            at == 0 ? geom::RegionMethod::Free : geom::RegionMethod::Structured;
+        return changedRegions(
+            drawing, ids, [method](geom::RegionMeshOptions& options) { options.method = method; });
+    }
     if (field.role == EntityFieldRole::MeshElement && at < 2) {
         const geom::RegionElement element =
             at == 0 ? geom::RegionElement::Quad : geom::RegionElement::Tri;

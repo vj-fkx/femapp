@@ -501,8 +501,8 @@ mensagens saem como IDs e são traduzidos no `app`. O desenho não usa o OCCT
 |---------|-----------|
 | `LineMesher` | Divisão uniforme ou graduada de curvas |
 | `TransfiniteMesher` | Interpolação transfinita (quad/tri estruturado) |
-| `DelaunayMesher2D` | Delaunay restrito + refinamento de Ruppert/Chew; predicados exatos |
-| `QuadRecombiner` | Recombinação de triângulos em quadriláteros |
+| `DelaunayMesher2D` | Delaunay restrito + refinamento de Ruppert/Chew; predicados exatos (`freeRegionMesh`, 022) |
+| `QuadRecombiner` | Recombinação de triângulos em quadriláteros e divisão em quadriláteros (022) |
 | `SurfaceMesher` | Delaunay no espaço paramétrico de superfícies curvas (faces de sólidos e CAD importado) |
 | `SweepMesher` | Extrusão/revolução de malha 2D → Hex8/Wedge6 |
 | `DelaunayMesher3D` | Delaunay restrito 3D com recuperação de fronteira e refinamento |
@@ -577,6 +577,31 @@ na própria região (`RegionEntity::mesh`: cantos escolhidos, divisões e
 
 O `bench_transfinite` gera 1 milhão de `Quad4` em 0,85 s (uma região
 1000 × 1000) e 0,67 s (1000 regiões 32 × 32 com lados comuns).
+
+**Malha livre (feature 022, ADR 0021):** o método padrão de uma região é o
+livre (`RegionMethod::Free`; o `Structured` é o da 021), com um tamanho
+próprio opcional (`RegionMeshOptions::size`; projeto na versão 7).
+
+- `detail/predicates`: `orient2d` e `incircle` exatos (Shewchuk), compilados
+  sem contração de ponto flutuante.
+- `detail/cdt`: Delaunay restrito (Bowyer–Watson em ordem de Hilbert,
+  recuperação de restrições por flips, dentro/fora por paridade só das
+  arestas dos loops) e o refinamento de Ruppert/Chew (razão R/ℓ ≤ √2, tamanho
+  R ≤ 1,15·h/√3, segmentos invadidos divididos no meio do parâmetro da curva,
+  cascas concêntricas em cantos < 60°; trechos congelados não ganham pontos).
+- `detail/size_field`: h(x) = min(h_r, min_s(h_s + 0,3·|x − s|)), com
+  limites de curvatura (R·π/8) e de proximidade (metade da distância).
+- `detail/quad_split`: pares de triângulos viram quadriláteros (qualidade
+  ≥ 0,3) e tudo é dividido em quadriláteros (borda já dividida em número par);
+  suavização de Laplace que nunca piora um elemento.
+- `freeRegionMesh` (`free_mesher.hpp`) faz a malha de uma região a partir da
+  borda dividida; `meshDrawing` junta regiões livres e estruturadas: as
+  bordas comuns são divididas uma vez e congeladas, barras dentro da região
+  viram restrições, uma estruturada inviável cai para a livre (com o motivo)
+  e regiões sobrepostas são recusadas.
+
+O `bench_delaunay` mede 1 milhão de `Tri3`, 1 milhão de `Quad4` e 1000
+regiões com lados comuns (`build/release/bin/bench_delaunay`).
 
 Erros: `std::expected`-like (`tl::expected` enquanto C++23 não for o piso) para
 falhas esperadas (arquivo inválido, modelo singular); exceções apenas para bugs.

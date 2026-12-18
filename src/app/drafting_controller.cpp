@@ -1400,6 +1400,12 @@ QString DraftingController::promptIdText(geom::PromptId id)
     case geom::PromptId::MeshElementType:
         text = tr("Choose the element <Quad>");
         break;
+    case geom::PromptId::MeshMethod:
+        text = tr("Choose the mesh method (Enter keeps it)");
+        break;
+    case geom::PromptId::MeshSize:
+        text = tr("Enter the element size (Enter keeps it)");
+        break;
     }
     return text;
 }
@@ -1667,6 +1673,8 @@ QString DraftingController::messageText(const geom::Message& message, const Meas
         return tr("The point is not on the outer boundary of the region.");
     case geom::MessageId::BadDivisions:
         return tr("Requires a whole number of 1 or more.");
+    case geom::MessageId::BadSize:
+        return tr("Requires a number greater than 0.");
     case geom::MessageId::MeshOptionsSet:
         return tr("Mesh options of %n region(s) set.", nullptr, message.count);
     case geom::MessageId::MeshRegionHoles:
@@ -1851,6 +1859,12 @@ QString DraftingController::optionText(geom::OptionId option)
         return tr("Quad (Q)");
     case geom::OptionId::Tri:
         return tr("Tri (T)");
+    case geom::OptionId::Size:
+        return tr("Size (S)");
+    case geom::OptionId::Free:
+        return tr("Free (F)");
+    case geom::OptionId::Structured:
+        return tr("Structured (S)");
     }
     return {};
 }

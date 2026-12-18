@@ -205,6 +205,10 @@ QString leftOutText(mesher::RegionLeftOut reason)
         return LineMeshText::tr("more than four corners: pick them with MESHREGION");
     case mesher::RegionLeftOut::Inverted:
         return LineMeshText::tr("elements would be inverted: pick other corners");
+    case mesher::RegionLeftOut::Degenerate:
+        return LineMeshText::tr("its border has no area or crosses itself");
+    case mesher::RegionLeftOut::TooManyPoints:
+        return LineMeshText::tr("too many elements: raise the mesh size");
     }
     return {};
 }
@@ -238,6 +242,14 @@ QStringList meshReportLines(const mesher::DrawingMeshReport& report, int maxRegi
     const auto meshed = static_cast<int>(r.meshed.size());
     for (int i = 0; i < meshed && i < maxRegions; ++i) {
         const mesher::RegionMeshSummary& m = r.meshed[static_cast<std::size_t>(i)];
+        // REQ-022-17: a free region, its elements and least angle.
+        if (m.method == geom::RegionMethod::Free) {
+            lines.append(LineMeshText::tr("  Region %1: free, %2 elements, least angle %3°.")
+                             .arg(id(m.region))
+                             .arg(m.elements)
+                             .arg(m.minAngle, 0, 'f', 1));
+            continue;
+        }
         QString line =
             (m.pickedCorners ? LineMeshText::tr("  Region %1: %2 x %3, picked corners.")
                              : LineMeshText::tr("  Region %1: %2 x %3, automatic corners."))
@@ -256,6 +268,11 @@ QStringList meshReportLines(const mesher::DrawingMeshReport& report, int maxRegi
     }
     if (meshed > maxRegions) {
         lines.append(LineMeshText::tr("  ... and %n more.", nullptr, meshed - maxRegions));
+    }
+    // REQ-022-03: structured regions meshed free instead.
+    for (const auto& [region, reason] : r.fellBack) {
+        lines.append(
+            LineMeshText::tr("Region %1 meshed free: %2.").arg(id(region), leftOutText(reason)));
     }
     for (const auto& [region, reason] : r.leftOut) {
         lines.append(
@@ -310,6 +327,13 @@ QStringList meshErrorLines(const mesher::DrawingMeshError& error)
         break;
     case Kind::Cancelled:
         lines.append(LineMeshText::tr("The mesh was cancelled; the mesh shown is unchanged."));
+        break;
+    case Kind::Overlap:
+        for (const mesher::DivisionConflict& c : error.conflicts) {
+            lines.append(LineMeshText::tr("Could not mesh the drawing: regions %1 and %2 overlap "
+                                          "at %3.")
+                             .arg(id(c.first), id(c.second), point(c.at)));
+        }
         break;
     }
     return lines;

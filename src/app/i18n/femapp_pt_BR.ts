@@ -962,6 +962,30 @@
         <source>Tri (T)</source>
         <translation>Tri (T)</translation>
     </message>
+    <message>
+        <source>Choose the mesh method (Enter keeps it)</source>
+        <translation>Escolha o método da malha (Enter mantém)</translation>
+    </message>
+    <message>
+        <source>Enter the element size (Enter keeps it)</source>
+        <translation>Informe o tamanho do elemento (Enter mantém)</translation>
+    </message>
+    <message>
+        <source>Requires a number greater than 0.</source>
+        <translation>Requer um número maior que 0.</translation>
+    </message>
+    <message>
+        <source>Size (S)</source>
+        <translation>Tamanho (S)</translation>
+    </message>
+    <message>
+        <source>Free (F)</source>
+        <translation>Livre (F)</translation>
+    </message>
+    <message>
+        <source>Structured (S)</source>
+        <translation>Estruturada (S)</translation>
+    </message>
 </context>
 <context>
     <name>fem::app::LayerModel</name>
@@ -1396,6 +1420,26 @@
         <translation>os elementos ficariam invertidos: escolha outros cantos</translation>
     </message>
     <message>
+        <source>its border has no area or crosses itself</source>
+        <translation>a borda não tem área ou cruza a si mesma</translation>
+    </message>
+    <message>
+        <source>too many elements: raise the mesh size</source>
+        <translation>elementos demais: aumente o tamanho da malha</translation>
+    </message>
+    <message>
+        <source>  Region %1: free, %2 elements, least angle %3°.</source>
+        <translation>  Região %1: livre, %2 elementos, menor ângulo %3°.</translation>
+    </message>
+    <message>
+        <source>Region %1 meshed free: %2.</source>
+        <translation>Região %1 com malha livre: %2.</translation>
+    </message>
+    <message>
+        <source>Could not mesh the drawing: regions %1 and %2 overlap at %3.</source>
+        <translation>Não foi possível gerar a malha: as regiões %1 e %2 se sobrepõem em %3.</translation>
+    </message>
+    <message>
         <source>Elements: %1.</source>
         <translation>Elementos: %1.</translation>
     </message>
@@ -1496,6 +1540,22 @@
     <message>
         <source>Tri</source>
         <translation>Tri</translation>
+    </message>
+    <message>
+        <source>Mesh method</source>
+        <translation>Método da malha</translation>
+    </message>
+    <message>
+        <source>Free</source>
+        <translation>Livre</translation>
+    </message>
+    <message>
+        <source>Structured</source>
+        <translation>Estruturada</translation>
+    </message>
+    <message>
+        <source>Mesh size</source>
+        <translation>Tamanho da malha</translation>
     </message>
 </context>
 </TS>

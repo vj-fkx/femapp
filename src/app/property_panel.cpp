@@ -274,6 +274,24 @@ void PropertyPanel::addEntityField(QFormLayout* form, const EntityField& field)
         form->addRow(field.label, line);
         return;
     }
+    // REQ-022-16: the mesh size of regions, "Auto" or a length.
+    if (field.role == EntityFieldRole::MeshSize) {
+        auto* line = new QLineEdit(field.text, m_body);
+        line->setPlaceholderText(tr("Auto or a length"));
+        // NOLINTNEXTLINE(bugprone-exception-escape): only allocation failures can escape.
+        connect(line, &QLineEdit::editingFinished, this, [this, line] {
+            if (m_drawing == nullptr) {
+                return;
+            }
+            if (auto edit = regionSizeEdit(*m_drawing, m_entities, line->text())) {
+                pushEntityEdit(std::move(*edit));
+            } else {
+                QTimer::singleShot(0, this, &PropertyPanel::rebuild);
+            }
+        });
+        form->addRow(field.label, line);
+        return;
+    }
     auto* combo = new QComboBox(m_body);
     combo->addItems(field.choices);
     // -1 (blank) when the entities differ.

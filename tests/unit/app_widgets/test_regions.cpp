@@ -367,7 +367,8 @@ TEST_CASE("the properties of a region", "[app][region][properties]")
                                 QStringLiteral("Color"), QStringLiteral("Area"),
                                 QStringLiteral("Perimeter"), QStringLiteral("Holes"),
                                 QStringLiteral("Centroid"),
-                                // REQ-021-21: the mesh options.
+                                // REQ-021-21, REQ-022-16: the mesh options.
+                                QStringLiteral("Mesh method"), QStringLiteral("Mesh size"),
                                 QStringLiteral("Mesh corners"), QStringLiteral("Mesh divisions"),
                                 QStringLiteral("Mesh element")});
     CHECK(fieldOf(fields, QStringLiteral("Type"))->text == QStringLiteral("Region"));

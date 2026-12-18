@@ -146,6 +146,9 @@ TEST_CASE("MESH meshes the regions with the bars", "[app][region][mesh]")
     const Window w;
     w.type({"RECTANG", "0,0", "4,2"});
     const EntityId region = w.region({w.last()});
+    // REQ-022-15: the structured method of 021.
+    w.viewport->setDrawingSelection(std::vector{region});
+    w.type({"MR", "M", "S", ""});
     w.type({"LINE", "0,2", "4,2", ""});
     w.type({"MESH", "1"});
     REQUIRE(Window::waitUntil([&] { return w.elements >= 0; }));
@@ -159,8 +162,9 @@ TEST_CASE("MESH meshes the regions with the bars", "[app][region][mesh]")
     CHECK_FALSE(history.contains(fem::app::regionsIgnored(1)));
 }
 
-// T10 (REQ-021-18): a region with a hole alone: nothing to mesh, and why.
-TEST_CASE("MESH tells why a region is not meshed", "[app][region][mesh]")
+// T10 (REQ-021-18, REQ-022-03): a structured region with a hole is meshed
+// free instead, and the report tells why.
+TEST_CASE("MESH tells why a region is meshed free", "[app][region][mesh]")
 {
     const Window w;
     geom::Drawing start;
@@ -181,17 +185,17 @@ TEST_CASE("MESH tells why a region is not meshed", "[app][region][mesh]")
                                 .shape = geom::CircleEntity{.center = Vec3(2, 1, 0), .radius = 0.5},
                                 .reversed = true}}}}}}});
     w.drafting->restore(start, false);
-    w.type({"MESH", ""});
-    const fem::mesher::DrawingMeshError nothing{
-        .kind = fem::mesher::DrawingMeshError::Kind::Nothing,
-        .lines = {},
-        .conflicts = {},
-        .leftOut = {{id, fem::mesher::RegionLeftOut::Holes}}};
-    const QStringList expected = fem::app::meshErrorLines(nothing);
-    REQUIRE(expected.size() == 2);
-    REQUIRE(Window::waitUntil([&] { return w.history().contains(expected[1]); }));
-    CHECK(w.history().contains(expected[0]));
-    CHECK(w.elements == -1);
+    w.viewport->setDrawingSelection(std::vector{id});
+    w.type({"MR", "M", "S", ""});
+    w.type({"MESH", "0.5"});
+    REQUIRE(Window::waitUntil([&] { return w.elements >= 0; }));
+    CHECK(w.elements > 0);
+    const QString history = w.history();
+    CHECK(history.contains(
+        QStringLiteral("Region %1 meshed free: it has holes (a structured mesh needs one loop).")
+            .arg(static_cast<std::uint64_t>(id))));
+    CHECK(
+        history.contains(QStringLiteral("Region %1: free, ").arg(static_cast<std::uint64_t>(id))));
 }
 
 // T10 (REQ-G-05): Esc stops a MESH that runs; the mesh shown stays.
@@ -260,6 +264,36 @@ TEST_CASE("the mesh fields of a region", "[app][region][properties]")
     const std::vector one{a};
 
     auto fields = fem::app::entityFieldsOf(drawing, one);
+    // REQ-022-16: free by default, the size Auto; the divisions only shown.
+    const fem::app::EntityField* method = fieldOf(fields, QStringLiteral("Mesh method"));
+    REQUIRE(method != nullptr);
+    CHECK(method->current == 0);
+    CHECK(fieldOf(fields, QStringLiteral("Mesh size"))->text == QStringLiteral("Auto"));
+    CHECK(fieldOf(fields, QStringLiteral("Mesh divisions"))->role ==
+          fem::app::EntityFieldRole::Data);
+    auto* undo = w.drafting->undoStack();
+    const int start = undo->count();
+    auto structured = fem::app::entityChoiceEdit(drawing, one, *method, 1);
+    REQUIRE(structured);
+    w.push(std::move(structured).value_or(geom::DrawingEdit{}));
+    CHECK(undo->count() == start + 1);
+    CHECK(std::get<geom::RegionEntity>(drawing.find(a)->shape).mesh.method ==
+          geom::RegionMethod::Structured);
+    // The size: invalid refused, a length, then Auto.
+    CHECK_FALSE(fem::app::regionSizeEdit(drawing, one, QStringLiteral("0")));
+    CHECK_FALSE(fem::app::regionSizeEdit(drawing, one, QStringLiteral("big")));
+    auto size = fem::app::regionSizeEdit(drawing, one, QStringLiteral("0.25"));
+    REQUIRE(size);
+    w.push(std::move(size).value_or(geom::DrawingEdit{}));
+    CHECK(std::get<geom::RegionEntity>(drawing.find(a)->shape).mesh.size == 0.25);
+    fields = fem::app::entityFieldsOf(drawing, one);
+    CHECK(fieldOf(fields, QStringLiteral("Mesh size"))->text == QStringLiteral("0.25"));
+    auto automatic = fem::app::regionSizeEdit(drawing, one, QStringLiteral("Auto"));
+    REQUIRE(automatic);
+    w.push(std::move(automatic).value_or(geom::DrawingEdit{}));
+    CHECK_FALSE(std::get<geom::RegionEntity>(drawing.find(a)->shape).mesh.size.has_value());
+
+    fields = fem::app::entityFieldsOf(drawing, one);
     REQUIRE(fieldOf(fields, QStringLiteral("Mesh corners")) != nullptr);
     CHECK(fieldOf(fields, QStringLiteral("Mesh corners"))->text == QStringLiteral("Auto (4)"));
     CHECK(fieldOf(fields, QStringLiteral("Mesh divisions"))->text == QStringLiteral("Auto"));
@@ -274,7 +308,6 @@ TEST_CASE("the mesh fields of a region", "[app][region][properties]")
     CHECK_FALSE(fem::app::regionDivisionsEdit(drawing, one, QStringLiteral("0 x 2")));
     CHECK_FALSE(fem::app::regionDivisionsEdit(drawing, one, QStringLiteral("many")));
     CHECK_FALSE(fem::app::regionDivisionsEdit(drawing, one, QStringLiteral("3")));
-    auto* undo = w.drafting->undoStack();
     const int steps = undo->count();
     auto divisions = fem::app::regionDivisionsEdit(drawing, one, QStringLiteral("3 x 2"));
     REQUIRE(divisions);
@@ -307,9 +340,9 @@ TEST_CASE("the mesh fields of a region", "[app][region][properties]")
     fields = fem::app::entityFieldsOf(drawing, both);
     CHECK(fieldOf(fields, QStringLiteral("Mesh divisions"))->text.isEmpty());
     CHECK(fieldOf(fields, QStringLiteral("Mesh element"))->current == 0);
-    auto automatic = fem::app::regionDivisionsEdit(drawing, both, QStringLiteral("Auto"));
-    REQUIRE(automatic);
-    w.push(std::move(automatic).value_or(geom::DrawingEdit{}));
+    auto bothAuto = fem::app::regionDivisionsEdit(drawing, both, QStringLiteral("Auto"));
+    REQUIRE(bothAuto);
+    w.push(std::move(bothAuto).value_or(geom::DrawingEdit{}));
     fields = fem::app::entityFieldsOf(drawing, both);
     CHECK(fieldOf(fields, QStringLiteral("Mesh divisions"))->text == QStringLiteral("Auto"));
 }
@@ -334,8 +367,11 @@ TEST_CASE("the texts of the region mesh are translated", "[app][region][i18n]")
         if (context.endsWith(QStringLiteral("LineMeshText"))) {
             CHECK(body.contains(QStringLiteral("Cancelling the mesh...")));
             CHECK(body.contains(QStringLiteral("Elements: %1.")));
+            // 022.
+            CHECK(body.contains(QStringLiteral("Region %1 meshed free: %2.")));
         } else {
             CHECK(body.contains(QStringLiteral("Mesh divisions")));
+            CHECK(body.contains(QStringLiteral("Mesh method")));
         }
     }
     // The MESHREGION texts of the DraftingController.
@@ -344,7 +380,8 @@ TEST_CASE("the texts of the region mesh are translated", "[app][region][i18n]")
     const QString body = ts.mid(start, ts.indexOf(QStringLiteral("</context>"), start) - start);
     for (const QString& source :
          {QStringLiteral("Select regions"), QStringLiteral("Pick corner 4 &lt;three corners&gt;"),
-          QStringLiteral("Corners (C)"), QStringLiteral("Requires a whole number of 1 or more.")}) {
+          QStringLiteral("Corners (C)"), QStringLiteral("Requires a whole number of 1 or more."),
+          QStringLiteral("Structured (S)"), QStringLiteral("Requires a number greater than 0.")}) {
         CHECK(body.contains(QStringLiteral("<source>") + source + QStringLiteral("</source>")));
     }
 }

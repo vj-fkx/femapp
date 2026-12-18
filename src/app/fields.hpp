@@ -110,7 +110,9 @@ enum class EntityFieldRole : std::uint8_t {
     DimStyle,
     DimText,
     MeshElement,
-    MeshDivisions
+    MeshDivisions,
+    MeshMethod, // REQ-022-16: Free or Structured
+    MeshSize    // REQ-022-16: a length or "Auto"
 };
 
 struct EntityField
@@ -154,6 +156,12 @@ struct EntityField
 // REQ-021-21: the edit of typing `text` in the mesh divisions of the
 // regions among `ids`: "Auto", or two integers >= 1 ("4 x 6", "4,6" or
 // "4 6"); nullopt when `text` is none of these. Empty text: no change.
+// REQ-022-16: the edit of typing `text` in the mesh size of the regions
+// among `ids`: "Auto", or a number > 0 (the decimal point); nullopt when it
+// is neither. Empty text: no change.
+[[nodiscard]] std::optional<geom::DrawingEdit> regionSizeEdit(const geom::Drawing& drawing,
+                                                              std::span<const geom::EntityId> ids,
+                                                              const QString& text);
 [[nodiscard]] std::optional<geom::DrawingEdit>
 regionDivisionsEdit(const geom::Drawing& drawing, std::span<const geom::EntityId> ids,
                     const QString& text);

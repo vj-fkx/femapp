@@ -144,8 +144,10 @@ compilada com `-ffp-contract=off` (GCC/Clang) e `/fp:precise` (MSVC). Um
 ### 5.2 A triangulação de Delaunay restrita (`detail/cdt`)
 
 - **Dados**: os pontos em `Vec2` (coordenadas no `PlaneFrame` da região,
-  transladadas para a origem da caixa, para os predicados não perderem
-  bits); triângulos em vetores paralelos `v[3]`, `n[3]` (vizinho oposto a
+  em torno de um ponto do plano; os predicados são exatos, e uma
+  translação para a origem da caixa arredondaria os pontos novos na volta,
+  quebrando o Delaunay perto de cantos de 1° — nota da implementação, T03);
+  triângulos em vetores paralelos `v[3]`, `n[3]` (vizinho oposto a
   cada vértice) e um byte de bandeiras por aresta (`constrained`,
   `border`); um índice de segmento por aresta restrita (para a curva e a
   barra). Um triângulo envolvente de três pontos distantes (10⁴ × a caixa)

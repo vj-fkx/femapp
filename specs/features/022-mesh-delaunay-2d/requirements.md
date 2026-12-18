@@ -99,25 +99,25 @@ elasticidade 2D e as atribuições às regiões, da 024.
 
 ## 5. Critérios de aceite
 
-- [ ] **AC-1** (REQ-022-04, 05, 07, NFR-022-02, 04) Testes: um quadrado, uma
+- [x] **AC-1** (REQ-022-04, 05, 07, NFR-022-02, 04) Testes: um quadrado, uma
   chapa com três furos, um disco, uma peça com spline e um contorno com
   canto de 10°, em `Tri3`, com a conformidade, a propriedade de Delaunay
   restrita e o ângulo mínimo; os polígonos aleatórios.
-- [ ] **AC-2** (REQ-022-06) Testes: o tamanho perto de um furo pequeno e de
+- [x] **AC-2** (REQ-022-06) Testes: o tamanho perto de um furo pequeno e de
   uma parte estreita, e a razão entre vizinhos ≤ 1,3.
-- [ ] **AC-3** (REQ-022-08, 09, 10) Testes: as mesmas regiões todas de
+- [x] **AC-3** (REQ-022-08, 09, 10) Testes: as mesmas regiões todas de
   `Quad4`, com os ângulos no limite e os nós das bordas sobre as curvas.
-- [ ] **AC-4** (REQ-022-01, 02, 03, 11, 12, 13, 14) Testes: regiões Livres e
+- [x] **AC-4** (REQ-022-01, 02, 03, 11, 12, 13, 14) Testes: regiões Livres e
   Estruturadas lado a lado com os nós comuns; uma Estruturada que cai para
   Livre; uma viga na borda e um enrijecedor dentro de uma chapa; um ponto
   dentro; a sobreposição recusada.
-- [ ] **AC-5** (REQ-022-17, 18, 19) Testes: o relatório, o mapa, 1 e várias
+- [x] **AC-5** (REQ-022-17, 18, 19) Testes: o relatório, o mapa, 1 e várias
   threads iguais, o cancelamento.
-- [ ] **AC-6** (REQ-022-15, 16, 20) Testes do `app`: o MESHREGION com o
+- [x] **AC-6** (REQ-022-15, 16, 20) Testes do `app`: o MESHREGION com o
   método e o tamanho, desfazer e refazer; o painel; os textos traduzidos.
-- [ ] **AC-7** (REQ-022-21) Testes de `io`: ida e volta; uma região da
+- [x] **AC-7** (REQ-022-21) Testes de `io`: ida e volta; uma região da
   versão 6 abre Estruturada, uma da versão 5 abre Livre.
-- [ ] **AC-8** (NFR-022-01) Benchmark dentro do limite, com o número em
+- [x] **AC-8** (NFR-022-01) Benchmark dentro do limite, com o número em
   `tasks.md`.
 - [ ] **AC-9** (REQ-022-01 a 17) Roteiro manual: uma chapa com furos e um
   enrijecedor, em triângulos e em quadriláteros; uma região estruturada
