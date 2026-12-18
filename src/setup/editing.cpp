@@ -22,7 +22,8 @@ bool hasUnits(const Item& item)
             return std::is_same_v<T, MaterialItem> || std::is_same_v<T, SectionItem> ||
                    std::is_same_v<T, ConnectionItem> || std::is_same_v<T, OffsetItem> ||
                    std::is_same_v<T, FoundationItem> || std::is_same_v<T, WarpingEndItem> ||
-                   std::is_same_v<T, LoadItem>;
+                   std::is_same_v<T, LoadItem> || std::is_same_v<T, PlaneAssignmentItem> ||
+                   std::is_same_v<T, SpringItem>;
         },
         item);
 }
@@ -86,7 +87,9 @@ bool assignable(const Item& item)
            std::holds_alternative<OffsetItem>(item) ||
            std::holds_alternative<FoundationItem>(item) ||
            std::holds_alternative<WarpingEndItem>(item) ||
-           std::holds_alternative<SupportItem>(item);
+           std::holds_alternative<SupportItem>(item) ||
+           std::holds_alternative<PlaneAssignmentItem>(item) ||
+           std::holds_alternative<SpringItem>(item);
 }
 
 // Whether `existing` competes with `fresh` for the same targets: the same
@@ -122,6 +125,7 @@ public:
         }
         m_elements.insert(t.elements.begin(), t.elements.end());
         m_nodes.insert(t.nodes.begin(), t.nodes.end());
+        m_edges = t.regionEdges;
     }
 
     // `t` without these targets; picked elements and nodes only from the
@@ -151,6 +155,12 @@ public:
                 out.nodes.push_back(n);
             }
         }
+        // REQ-024-14: region edges are kept by the region, never stale.
+        for (const RegionEdgeTarget& e : t.regionEdges) {
+            if (std::ranges::find(m_edges, e) == m_edges.end()) {
+                out.regionEdges.push_back(e);
+            }
+        }
         return out;
     }
 
@@ -159,6 +169,7 @@ private:
     std::unordered_set<std::string> m_groups;
     std::unordered_set<core::ExternalId> m_elements;
     std::unordered_set<core::ExternalId> m_nodes;
+    std::vector<RegionEdgeTarget> m_edges;
     std::uint64_t m_generation = 0;
 };
 
@@ -254,6 +265,15 @@ EditResult changeItem(const Document& document, const Item& item)
     const bool section = std::holds_alternative<SectionItem>(item);
     if ((material || section) && before != after) {
         for (const Item& other : document.items()) {
+            // REQ-024-06: the 2D assignments name a material too.
+            if (const auto* plane = std::get_if<PlaneAssignmentItem>(&other);
+                plane != nullptr && material && plane->data.material == before) {
+                PlaneAssignmentItem renamed = *plane;
+                renamed.data.material = after;
+                edit.removed.push_back(other);
+                edit.added.emplace_back(std::move(renamed));
+                continue;
+            }
             const auto* bars = std::get_if<BarAssignment>(&other);
             if (bars == nullptr ||
                 (material ? bars->data.material : bars->data.section) != before) {
@@ -281,6 +301,10 @@ EditResult removeItem(const Document& document, ItemId id)
             if ((std::holds_alternative<MaterialItem>(*item) && bars->data.material == name) ||
                 (std::holds_alternative<SectionItem>(*item) && bars->data.section == name)) {
                 uses.push_back(bars->id);
+            }
+        } else if (const auto* plane = std::get_if<PlaneAssignmentItem>(&other)) {
+            if (std::holds_alternative<MaterialItem>(*item) && plane->data.material == name) {
+                uses.push_back(plane->id);
             }
         } else if (const auto* combination = std::get_if<Combination>(&other)) {
             if (std::holds_alternative<LoadCase>(*item) &&

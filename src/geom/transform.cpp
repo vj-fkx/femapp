@@ -196,4 +196,15 @@ Entity transformed(const Entity& entity, const Similarity& s, EntityId id)
     return result;
 }
 
+void noteReversed(DrawingEdit& edit, const Entity& entity, const Similarity& s)
+{
+    // A reflection turns the sense of every loop about its (reflected)
+    // normal, so that orientLoops reverses all of them: edge i of n is now
+    // n - 1 - i (design 024 §5.4).
+    if (s.reflects() && std::holds_alternative<RegionEntity>(entity.shape)) {
+        edit.derived.push_back(
+            {.kind = Derivation::Kind::Reversed, .entity = entity.id, .from = {entity.id}});
+    }
+}
+
 } // namespace fem::geom

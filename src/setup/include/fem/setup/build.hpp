@@ -85,7 +85,14 @@ struct BuildResult
                                                  const MeshContext& mesh, LoadSelection load);
 
 // REQ-010-13, 14: the state of the targets of an item, for the tree.
-enum class TargetState : std::uint8_t { Valid, MissingEntity, StaleSelection, MissingGroup };
+// REQ-024-10: UnknownEdge, a region edge its region no longer has.
+enum class TargetState : std::uint8_t {
+    Valid,
+    MissingEntity,
+    StaleSelection,
+    MissingGroup,
+    UnknownEdge
+};
 
 [[nodiscard]] TargetState targetState(const Targets& targets, const geom::Drawing& drawing,
                                       const MeshContext& mesh);

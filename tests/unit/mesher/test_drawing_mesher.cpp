@@ -721,3 +721,81 @@ TEST_CASE("free regions are meshed alike with 1 and 8 threads", "[mesher][drawin
         CHECK(std::ranges::equal(a->mesh.elementNodes(e), b->mesh.elementNodes(e)));
     }
 }
+
+// Feature 024, T07 (REQ-024-10, design §5.4): the border nodes of a
+// structured mesh carry the edges of the outer loop they lie on, besides
+// their side; a node at a vertex of the loop carries both edges.
+TEST_CASE("the structured mesh tags its border nodes with the loop edges",
+          "[plane][mesher][drawing]")
+{
+    // The edges of the outer loop through (x, y) of [0, 4] x [0, 2], the
+    // bottom split at (2, 0) when `split` (edges 0 and 1), in loop order.
+    const auto expected = [](const Vec3& p, bool split) {
+        std::vector<int> out;
+        const double eps = 1e-9;
+        const int shift = split ? 1 : 0;
+        if (std::abs(p.y()) < eps) {
+            if (!split) {
+                out.push_back(0);
+            } else {
+                if (p.x() <= 2 + eps) {
+                    out.push_back(0);
+                }
+                if (p.x() >= 2 - eps) {
+                    out.push_back(1);
+                }
+            }
+        }
+        if (std::abs(p.x() - 4) < eps) {
+            out.push_back(1 + shift);
+        }
+        if (std::abs(p.y() - 2) < eps) {
+            out.push_back(2 + shift);
+        }
+        if (std::abs(p.x()) < eps) {
+            out.push_back(3 + shift);
+        }
+        std::ranges::sort(out);
+        return out;
+    };
+    for (const bool split : {false, true}) {
+        CAPTURE(split);
+        Drawing drawing;
+        EntityId region{};
+        if (split) {
+            RegionEntity five;
+            five.loops.push_back(loopOf(
+                {Vec3(0, 0, 0), Vec3(2, 0, 0), Vec3(4, 0, 0), Vec3(4, 2, 0), Vec3(0, 2, 0)}));
+            five.mesh.method = RegionMethod::Structured;
+            region = add(drawing, std::move(five));
+        } else {
+            region = addRectangle(drawing, 0, 0, 4, 2);
+        }
+        const auto result = meshDrawing(drawing, sized(0.5));
+        REQUIRE(result.has_value());
+        REQUIRE(result->report.regions.meshed.size() == 1);
+        REQUIRE(result->report.regions.meshed.front().method == RegionMethod::Structured);
+        const fem::core::Mesh& mesh = result->mesh;
+        const auto& borders = result->map.borders;
+        REQUIRE(borders.size() == static_cast<std::size_t>(mesh.nodeCount()));
+        int tagged = 0;
+        for (int n = 0; n < mesh.nodeCount(); ++n) {
+            const Vec3 p = mesh.nodeCoordinates(n);
+            std::vector<int> edges;
+            for (const auto& b : borders[static_cast<std::size_t>(n)]) {
+                CHECK(b.region == region);
+                CHECK(b.loop == 0);
+                CHECK(b.side >= 0);
+                CHECK(b.edge >= 0);
+                edges.push_back(b.edge);
+            }
+            std::ranges::sort(edges);
+            const auto [first, last] = std::ranges::unique(edges);
+            edges.erase(first, last);
+            CAPTURE(p.x(), p.y());
+            CHECK(edges == expected(p, split));
+            tagged += edges.empty() ? 0 : 1;
+        }
+        CHECK(tagged == 2 * (8 + 4));
+    }
+}

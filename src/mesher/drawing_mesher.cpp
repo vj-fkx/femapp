@@ -304,6 +304,67 @@ struct Meshed
     int loopRuns = 0; // the runs of the border (the others are bars)
 };
 
+// REQ-024-10: the curves of the edges of the outer loop of a region, to
+// find the edges a border node of a structured mesh lies on.
+struct OuterEdges
+{
+    std::vector<std::unique_ptr<geom::Curve>> curves; // per edge (null: none)
+    double tolerance = 0.0;
+
+    // The edges whose curves pass within the tolerance of `p` and run along
+    // `side` next to it (an edge that only ends at `p`, on the next side, is
+    // left out), in loop order.
+    [[nodiscard]] std::vector<int> along(const Vec3& p, const SideGeometry& side) const
+    {
+        std::vector<int> out;
+        for (std::size_t e = 0; e < curves.size(); ++e) {
+            if (curves[e] == nullptr) {
+                continue;
+            }
+            const geom::Curve& curve = *curves[e];
+            const geom::CurveProjection at = geom::closestPoint(curve, p, tolerance);
+            if (at.distance > tolerance) {
+                continue;
+            }
+            const geom::Interval d = curve.domain();
+            const double h = 1e-3 * (d.t1 - d.t0);
+            for (const double t : {at.t - h, at.t + h}) {
+                if (t >= d.t0 && t <= d.t1 &&
+                    distanceToSide(side, curve.point(t), tolerance) <= tolerance) {
+                    out.push_back(static_cast<int>(e));
+                    break;
+                }
+            }
+        }
+        return out;
+    }
+};
+
+// The outer edges of the region `id`, within 1e-9 of its size (and at
+// least the tolerance of the drawing); none when it is not a region.
+std::optional<OuterEdges> outerEdgesOf(const geom::Drawing& drawing, EntityId id, double tolerance)
+{
+    const geom::Entity* entity = drawing.find(id);
+    const auto* region =
+        entity != nullptr ? std::get_if<geom::RegionEntity>(&entity->shape) : nullptr;
+    if (region == nullptr || region->loops.empty()) {
+        return std::nullopt;
+    }
+    OuterEdges out;
+    Vec3 low = Vec3::Constant(std::numeric_limits<double>::infinity());
+    Vec3 high = -low;
+    for (const Vec3& p : geom::loopPoints(region->loops.front())) {
+        low = low.cwiseMin(p);
+        high = high.cwiseMax(p);
+    }
+    const double size = (high - low).allFinite() ? (high - low).norm() : 0.0;
+    out.tolerance = std::max(1e-9 * size, tolerance);
+    for (const geom::RegionEdge& edge : region->loops.front()) {
+        out.curves.push_back(geom::curveOf(geom::Entity{.id = {}, .shape = geom::edgeShape(edge)}));
+    }
+    return out;
+}
+
 } // namespace
 
 tl::expected<DrawingMeshResult, DrawingMeshError> meshDrawing(const geom::Drawing& drawing,
@@ -1055,6 +1116,37 @@ tl::expected<DrawingMeshResult, DrawingMeshError> meshDrawing(const geom::Drawin
             list.push_back(b);
         }
     };
+    // REQ-024-10 (design §5.4): a border node of a structured side also
+    // takes the edges of the outer loop that run along that side through it
+    // (both at a vertex of the loop), so that region edge targets resolve on
+    // any mesh; the side alone (edge -1) when none is found.
+    std::vector<std::optional<OuterEdges>> outerOf(meshed.size());
+    std::vector<bool> outerDone(meshed.size(), false);
+    const auto addSide = [&](std::size_t node, std::size_t m, int k) {
+        const Meshed& region = meshed[m];
+        BorderOrigin b{.region = region.id, .side = k, .loop = 0, .edge = -1};
+        bool any = false;
+        if (region.plan < plan.regions.size() && k >= 0 &&
+            static_cast<std::size_t>(k) < plan.regions[region.plan].sides.size()) {
+            if (!outerDone[m]) {
+                outerOf[m] = outerEdgesOf(drawing, region.id, tolerance);
+                outerDone[m] = true;
+            }
+            if (outerOf[m]) {
+                const std::size_t side =
+                    plan.regions[region.plan].sides[static_cast<std::size_t>(k)].first;
+                for (const int e : outerOf[m]->along(positions[node], sides[side])) {
+                    b.edge = e;
+                    addBorder(node, b);
+                    any = true;
+                }
+            }
+        }
+        if (!any) {
+            b.edge = -1;
+            addBorder(node, b);
+        }
+    };
     std::vector<int> sideList;
     for (std::size_t m = 0; m < meshed.size(); ++m) {
         const Meshed& region = meshed[m];
@@ -1072,8 +1164,7 @@ tl::expected<DrawingMeshResult, DrawingMeshError> meshDrawing(const geom::Drawin
                         static_cast<std::size_t>(i) +
                         (static_cast<std::size_t>(j) * static_cast<std::size_t>(grid.n1 + 1));
                     for (const int s : sideList) {
-                        addBorder(static_cast<std::size_t>(nodeOf[m][l]),
-                                  {.region = region.id, .side = s, .loop = 0, .edge = -1});
+                        addSide(static_cast<std::size_t>(nodeOf[m][l]), m, s);
                     }
                 }
             }
@@ -1085,6 +1176,14 @@ tl::expected<DrawingMeshResult, DrawingMeshError> meshDrawing(const geom::Drawin
                 continue;
             }
             const BorderPlace& place = region.mesh.places[static_cast<std::size_t>(run.run)];
+            if (place.edge < 0 && place.side >= 0) {
+                // A structured region meshed free on its sides (REQ-022-03).
+                addSide(static_cast<std::size_t>(nodeOf[m][static_cast<std::size_t>(run.a)]), m,
+                        place.side);
+                addSide(static_cast<std::size_t>(nodeOf[m][static_cast<std::size_t>(run.b)]), m,
+                        place.side);
+                continue;
+            }
             const BorderOrigin b{
                 .region = region.id, .side = place.side, .loop = place.loop, .edge = place.edge};
             addBorder(static_cast<std::size_t>(nodeOf[m][static_cast<std::size_t>(run.a)]), b);

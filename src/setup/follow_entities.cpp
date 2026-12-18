@@ -68,6 +68,32 @@ struct Working
         }
     }
 
+    // REQ-024-10: the loops of `region` were reversed: edge i of n is now
+    // n - 1 - i in every region edge target on it.
+    void reverse(geom::EntityId region, const geom::Drawing& drawing)
+    {
+        const geom::Entity* entity = drawing.find(region);
+        const auto* shape =
+            entity != nullptr ? std::get_if<geom::RegionEntity>(&entity->shape) : nullptr;
+        if (shape == nullptr) {
+            return;
+        }
+        for (std::size_t i = 0; i < items.size(); ++i) {
+            for (RegionEdgeTarget& t : targetsOf(items[i])->regionEdges) {
+                if (t.region != region || t.loop < 0 ||
+                    static_cast<std::size_t>(t.loop) >= shape->loops.size()) {
+                    continue;
+                }
+                const auto n =
+                    static_cast<int>(shape->loops[static_cast<std::size_t>(t.loop)].size());
+                if (t.edge >= 0 && t.edge < n) {
+                    t.edge = n - 1 - t.edge;
+                    changed[i] = true;
+                }
+            }
+        }
+    }
+
     void erase(std::size_t i, geom::EntityId id)
     {
         Targets& t = *targetsOf(items[i]);
@@ -79,11 +105,18 @@ struct Working
 
 } // namespace
 
-Followed followEntities(const Document& document, std::span<const geom::Derivation> derived)
+Followed followEntities(const Document& document, std::span<const geom::Derivation> derived,
+                        const geom::Drawing* drawing)
 {
     Working w(document);
     Followed out;
     for (const geom::Derivation& d : derived) {
+        if (d.kind == geom::Derivation::Kind::Reversed) {
+            if (drawing != nullptr) {
+                w.reverse(d.entity, *drawing);
+            }
+            continue;
+        }
         if (d.from.empty()) {
             continue;
         }
@@ -110,6 +143,8 @@ Followed followEntities(const Document& document, std::span<const geom::Derivati
             }
             break;
         }
+        case geom::Derivation::Kind::Reversed:
+            break;
         case geom::Derivation::Kind::Bridge:
             if (d.from.size() < 2) {
                 break;

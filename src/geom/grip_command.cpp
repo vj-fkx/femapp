@@ -329,6 +329,7 @@ private:
             } else {
                 edit.removed.push_back(entity);
                 edit.added.push_back(transformed(entity, *s, entity.id));
+                noteReversed(edit, entity, *s);
             }
         }
         return done(edit, context);

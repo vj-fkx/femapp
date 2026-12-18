@@ -161,8 +161,13 @@ void convertAction(Action& action, const Converter& c)
             } else if constexpr (std::is_same_v<T, core::TemperatureGradient>) {
                 c(a.alongY, q::kGradient);
                 c(a.alongZ, q::kGradient);
-            } else if constexpr (std::is_same_v<T, core::InitialStrain>) {
+            } else if constexpr (std::is_same_v<T, core::InitialStrain> ||
+                                 std::is_same_v<T, core::PlaneInitialStrain>) {
                 // A strain has no unit.
+            } else if constexpr (std::is_same_v<T, EdgeLoad>) {
+                // REQ-024-11: a pressure or a traction, force per area.
+                c(a.start, q::kStress);
+                c(a.end, q::kStress);
             } else if constexpr (std::is_same_v<T, Settlement>) {
                 switch (a.dof) {
                 case core::DofType::U:
@@ -226,6 +231,13 @@ void convertItem(Item& item, UnitSystem from, UnitSystem to)
                 c(i.data.stiffness, kWarpingSpring);
             } else if constexpr (std::is_same_v<T, LoadItem>) {
                 convertAction(i.action, c);
+            } else if constexpr (std::is_same_v<T, PlaneAssignmentItem>) {
+                // REQ-024-06: the thickness (plane stress).
+                c(i.data.thickness, q::kLength);
+            } else if constexpr (std::is_same_v<T, SpringItem>) {
+                // REQ-024-14: on edges F / L / L; on nodes F / L and F L / rad.
+                c(i.translational, onEdges(i) ? q::kSpringPerLength : q::kForcePerLength);
+                c(i.rotational, q::kRotationalSpring);
             }
             // BarAssignment (a direction and an angle), SupportItem, LoadCase
             // and Combination have nothing with a unit.

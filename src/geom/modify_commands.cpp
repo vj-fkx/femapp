@@ -339,6 +339,7 @@ private:
             if (inPlace) {
                 edit.removed.push_back(entity);
                 edit.added.push_back(transformed(entity, s, entity.id));
+                noteReversed(edit, entity, s);
             } else {
                 // REQ-018-23: the copies are told, for the dimensions.
                 edit.added.push_back(transformed(entity, s, drawing.nextId()));

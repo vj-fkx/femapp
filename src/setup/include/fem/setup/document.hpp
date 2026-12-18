@@ -161,6 +161,15 @@ struct SpringItem
     Eigen::Vector3d rotational = Eigen::Vector3d::Zero(); // nodes only
 };
 
+// REQ-024-14: a spring with region edges among its targets is a spring on
+// edges (translational x, y in `axes`, force/length^2; its other targets
+// and `rotational` are not used); otherwise one on the nodes of its targets
+// (force/length, moment/radian, global axes).
+[[nodiscard]] inline bool onEdges(const SpringItem& spring) noexcept
+{
+    return !spring.targets.regionEdges.empty();
+}
+
 // REQ-024-11: a pressure (positive pushing into the region; start.x() is p)
 // or a traction (force per area, in `axes`) on region edges, uniform or
 // varying linearly from the start of each edge (in loop order) to its end.

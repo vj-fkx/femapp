@@ -39,9 +39,13 @@ struct Followed
 //    that names the entity split;
 //  - Joined: the absorbed entities leave every target;
 //  - Bridge: the new entity goes into the items that name both.
+//  - Reversed (REQ-024-10): edge i of a loop of n edges of the region, in
+//    the region edge targets, becomes n - 1 - i, n read in `drawing` (the
+//    drawing after the edit; without it, nothing is remapped).
 // Each item changed is one removed and added again, in the order of the
 // document. Each id is reported once, in the order met.
 [[nodiscard]] Followed followEntities(const Document& document,
-                                      std::span<const geom::Derivation> derived);
+                                      std::span<const geom::Derivation> derived,
+                                      const geom::Drawing* drawing = nullptr);
 
 } // namespace fem::setup

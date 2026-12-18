@@ -55,6 +55,12 @@ struct Similarity
 // original.
 [[nodiscard]] Entity transformed(const Entity& entity, const Similarity& s, EntityId id);
 
+// REQ-024-10: a region transformed in place (same id) by a reflection has
+// its loops reversed (orientLoops): `edit` is told, Derivation::Reversed,
+// so that the targets on its edges follow. Nothing for other entities or
+// transformations.
+void noteReversed(DrawingEdit& edit, const Entity& entity, const Similarity& s);
+
 // REQ-017-17, 29 (design §5.2): the part of `entity` from the parameter a
 // to b of curveOf(entity), as a shape of the same kind: a circle gives an
 // arc, a closed polyline an open one starting at a, and a spline an open

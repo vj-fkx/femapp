@@ -1,15 +1,24 @@
 #include "detail/check.hpp"
 
+#include <fem/core/element_type.hpp>
 #include <fem/core/static_analysis.hpp>
+#include <fem/geom/curve.hpp>
+#include <fem/geom/curve_algorithms.hpp>
+#include <fem/geom/region.hpp>
 #include <fem/setup/build.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <map>
+#include <memory>
+#include <optional>
 #include <set>
 #include <string>
+#include <tuple>
 #include <type_traits>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 #include <variant>
 
@@ -21,6 +30,90 @@ std::string idText(geom::EntityId id)
 {
     return std::to_string(static_cast<std::uint64_t>(id));
 }
+
+// REQ-024-10: "region/loop/edge", the detail of an issue on a region edge.
+std::string edgeText(const RegionEdgeTarget& t)
+{
+    return idText(t.region) + '/' + std::to_string(t.loop) + '/' + std::to_string(t.edge);
+}
+
+using EdgeKey = std::tuple<std::uint64_t, int, int>;
+
+EdgeKey keyOf(const RegionEdgeTarget& t)
+{
+    return {static_cast<std::uint64_t>(t.region), t.loop, t.edge};
+}
+
+// REQ-024-10: the edge `t` of its region in `drawing`; null when the region
+// has no such loop or edge (or is not a region).
+const geom::RegionEdge* regionEdgeOf(const geom::Drawing& drawing, const RegionEdgeTarget& t)
+{
+    const geom::Entity* entity = drawing.find(t.region);
+    const auto* region =
+        entity != nullptr ? std::get_if<geom::RegionEntity>(&entity->shape) : nullptr;
+    if (region == nullptr || t.loop < 0 ||
+        static_cast<std::size_t>(t.loop) >= region->loops.size()) {
+        return nullptr;
+    }
+    const geom::RegionLoop& loop = region->loops[static_cast<std::size_t>(t.loop)];
+    if (t.edge < 0 || static_cast<std::size_t>(t.edge) >= loop.size()) {
+        return nullptr;
+    }
+    return &loop[static_cast<std::size_t>(t.edge)];
+}
+
+// A side of a 2D element on the border of its region: side `side` runs
+// from the vertex a to b (design §5.4).
+struct BorderSide
+{
+    core::ElementIndex element = 0;
+    int side = 0;
+    core::NodeIndex a = 0;
+    core::NodeIndex b = 0;
+};
+
+// REQ-024-10: a region edge resolved on the mesh: its nodes, and the sides
+// of the region's 2D elements with both vertices on it.
+struct ResolvedEdge
+{
+    const geom::RegionEdge* edge = nullptr;
+    const std::vector<core::NodeIndex>* nodes = nullptr;
+    std::vector<BorderSide> sides;
+};
+
+// REQ-024-11 (design §5.4): the fraction s in [0, 1] of the arc length of
+// the edge at the projection of a point, from the start of the edge in loop
+// order.
+class EdgeFractions
+{
+public:
+    EdgeFractions(const geom::RegionEdge& edge, double tolerance)
+        : m_curve(geom::curveOf(geom::Entity{.id = {}, .shape = geom::edgeShape(edge)}))
+        , m_reversed(edge.reversed)
+        , m_tolerance(tolerance)
+    {
+        if (m_curve != nullptr) {
+            m_length = geom::length(*m_curve);
+        }
+    }
+
+    [[nodiscard]] double at(const geom::Vec3& p) const
+    {
+        if (m_curve == nullptr || !(m_length > 0.0)) {
+            return 0.0;
+        }
+        const geom::CurveProjection on = geom::closestPoint(*m_curve, p, m_tolerance);
+        const double s =
+            std::clamp(geom::length(*m_curve, m_curve->domain().t0, on.t) / m_length, 0.0, 1.0);
+        return m_reversed ? 1.0 - s : s;
+    }
+
+private:
+    std::unique_ptr<geom::Curve> m_curve;
+    bool m_reversed = false;
+    double m_tolerance = 0.0;
+    double m_length = 0.0;
+};
 
 // The mesh read through the map of 009 (design §5.4, step 2): the
 // elements and the nodes of each entity, by external id, made once.
@@ -44,6 +137,19 @@ public:
                         mesh.nodeId(static_cast<core::NodeIndex>(n)));
                 }
             }
+            // REQ-024-10: the nodes of each region edge.
+            const auto& borders = context.map->borders;
+            for (std::size_t n = 0; n < borders.size(); ++n) {
+                for (const mesher::BorderOrigin& b : borders[n]) {
+                    if (b.edge >= 0) {
+                        auto& list =
+                            m_edgeNodes[{static_cast<std::uint64_t>(b.region), b.loop, b.edge}];
+                        if (list.empty() || list.back() != static_cast<core::NodeIndex>(n)) {
+                            list.push_back(static_cast<core::NodeIndex>(n));
+                        }
+                    }
+                }
+            }
         }
     }
 
@@ -63,8 +169,63 @@ public:
         return it == m_nodes.end() ? nullptr : &it->second;
     }
 
+    // REQ-024-10: the nodes (indices, ascending) of a region edge, or null.
+    [[nodiscard]] const std::vector<core::NodeIndex>* nodesOf(const RegionEdgeTarget& t) const
+    {
+        const auto it = m_edgeNodes.find(keyOf(t));
+        return it == m_edgeNodes.end() ? nullptr : &it->second;
+    }
+
+    // Whether node n lies on a region border.
+    [[nodiscard]] bool onBorder(core::NodeIndex n) const
+    {
+        if (!m_context.map) {
+            return false;
+        }
+        const auto& borders = m_context.map->borders;
+        return static_cast<std::size_t>(n) < borders.size() &&
+               !borders[static_cast<std::size_t>(n)].empty();
+    }
+
+    // REQ-024-10: the sides of the 2D elements of `region` that no other of
+    // its elements shares (its border), made once per region.
+    [[nodiscard]] const std::vector<BorderSide>& borderSides(geom::EntityId region) const
+    {
+        const auto key = static_cast<std::uint64_t>(region);
+        if (const auto it = m_borderSides.find(key); it != m_borderSides.end()) {
+            return it->second;
+        }
+        std::vector<BorderSide> sides;
+        std::map<std::pair<core::NodeIndex, core::NodeIndex>, int> uses;
+        const core::Mesh& mesh = *m_context.mesh;
+        if (const auto* ids = elementsOf(region)) {
+            for (const core::ExternalId id : *ids) {
+                const auto e = mesh.findElement(id);
+                if (!e) {
+                    continue;
+                }
+                const core::ElementTypeInfo& info = core::elementTypeInfo(mesh.elementType(*e));
+                if (info.dimension != 2) {
+                    continue;
+                }
+                const auto nodes = mesh.elementNodes(*e);
+                const int n = info.vertexCount;
+                for (int k = 0; k < n; ++k) {
+                    const core::NodeIndex a = nodes[static_cast<std::size_t>(k)];
+                    const core::NodeIndex b = nodes[static_cast<std::size_t>((k + 1) % n)];
+                    sides.push_back({.element = *e, .side = k, .a = a, .b = b});
+                    ++uses[std::minmax(a, b)];
+                }
+            }
+        }
+        std::erase_if(sides, [&](const BorderSide& s) { return uses[std::minmax(s.a, s.b)] != 1; });
+        return m_borderSides.emplace(key, std::move(sides)).first->second;
+    }
+
 private:
     const MeshContext& m_context;
+    std::map<EdgeKey, std::vector<core::NodeIndex>> m_edgeNodes;
+    mutable std::unordered_map<std::uint64_t, std::vector<BorderSide>> m_borderSides;
     std::unordered_map<std::uint64_t, std::vector<core::ExternalId>> m_elements;
     std::unordered_map<std::uint64_t, std::vector<core::ExternalId>> m_nodes;
 };
@@ -145,8 +306,64 @@ public:
                 }
             }
         }
+        // REQ-024-10: the nodes of region edges.
+        for (const RegionEdgeTarget& t : targets.regionEdges) {
+            if (const auto* nodes = edgeNodes(t, item)) {
+                for (const core::NodeIndex n : *nodes) {
+                    out.insert(mesh.nodeId(n));
+                }
+            }
+        }
         return {out.begin(), out.end()};
     }
+
+    // REQ-024-10 (design §5.4): the nodes of a region edge on this mesh;
+    // null with an issue (MissingEntity, UnknownEdge, EntityNotMeshed).
+    [[nodiscard]] const std::vector<core::NodeIndex>* edgeNodes(const RegionEdgeTarget& t,
+                                                                ItemId item) const
+    {
+        if (m_drawing.find(t.region) == nullptr) {
+            issue(IssueKind::MissingEntity, item, idText(t.region));
+            return nullptr;
+        }
+        if (regionEdgeOf(m_drawing, t) == nullptr) {
+            issue(IssueKind::UnknownEdge, item, edgeText(t));
+            return nullptr;
+        }
+        const auto* nodes = m_index.hasMap() ? m_index.nodesOf(t) : nullptr;
+        if (nodes == nullptr || nodes->empty()) {
+            issue(IssueKind::EntityNotMeshed, item, edgeText(t));
+            return nullptr;
+        }
+        return nodes;
+    }
+
+    // REQ-024-10: the edge with the border sides of the region's elements
+    // whose two vertices are on it; none (with an issue) when it cannot be.
+    [[nodiscard]] std::optional<ResolvedEdge> edgeSides(const RegionEdgeTarget& t,
+                                                        ItemId item) const
+    {
+        const auto* nodes = edgeNodes(t, item);
+        if (nodes == nullptr) {
+            return std::nullopt;
+        }
+        ResolvedEdge out{.edge = regionEdgeOf(m_drawing, t), .nodes = nodes, .sides = {}};
+        const auto on = [nodes](core::NodeIndex n) {
+            return std::ranges::binary_search(*nodes, n);
+        };
+        for (const BorderSide& s : m_index.borderSides(t.region)) {
+            if (on(s.a) && on(s.b)) {
+                out.sides.push_back(s);
+            }
+        }
+        if (out.sides.empty()) {
+            issue(IssueKind::EntityNotMeshed, item, edgeText(t));
+            return std::nullopt;
+        }
+        return out;
+    }
+
+    [[nodiscard]] double tolerance() const { return m_drawing.tolerance(); }
 
     void issue(IssueKind kind, std::optional<ItemId> item, std::string detail,
                Severity severity = Severity::Error) const
@@ -260,6 +477,46 @@ BuildResult buildModel(const Document& document, const geom::Drawing& drawing,
     // Supports held, by (node, dof); settlements add to them (step 4).
     std::map<std::pair<core::ExternalId, core::DofType>, double> restrained;
     std::map<std::pair<core::ExternalId, core::DofType>, ItemId> settledBy;
+    // The elements of the bar assignments (REQ-024-10: the others on region
+    // borders are inactive).
+    std::unordered_set<core::ExternalId> barElements;
+
+    // REQ-024-10, 11, 14 (design §5.4): the sides of the region edges of
+    // `targets`, each once, and the fractions s along its edge of their two
+    // vertices (from the start of the edge in loop order) when `along`.
+    struct SideAlong
+    {
+        core::ElementSide side;
+        double s0 = 0.0;
+        double s1 = 0.0;
+    };
+    const auto sidesOf = [&](const Targets& targets, ItemId item, bool along) {
+        std::vector<SideAlong> out;
+        std::set<std::pair<core::ExternalId, int>> seen;
+        for (const RegionEdgeTarget& t : targets.regionEdges) {
+            const auto resolved = resolve.edgeSides(t, item);
+            if (!resolved) {
+                continue;
+            }
+            std::optional<EdgeFractions> fractions;
+            if (along) {
+                fractions.emplace(*resolved->edge, resolve.tolerance());
+            }
+            for (const BorderSide& b : resolved->sides) {
+                const core::ExternalId id = mesh.mesh->elementId(b.element);
+                if (!seen.insert({id, b.side}).second) {
+                    continue;
+                }
+                SideAlong side{.side = {.element = id, .side = b.side}};
+                if (fractions) {
+                    side.s0 = fractions->at(mesh.mesh->nodeCoordinates(b.a));
+                    side.s1 = fractions->at(mesh.mesh->nodeCoordinates(b.b));
+                }
+                out.push_back(side);
+            }
+        }
+        return out;
+    };
 
     for (const Item& item : document.items()) {
         std::visit(
@@ -276,6 +533,7 @@ BuildResult buildModel(const Document& document, const geom::Drawing& drawing,
                         known = false;
                     }
                     auto ids = resolve.elements(i.targets, i.id);
+                    barElements.insert(ids.begin(), ids.end());
                     if (known && !ids.empty()) {
                         core::Assignment a = i.data;
                         a.elements = elementIds(std::move(ids));
@@ -304,6 +562,39 @@ BuildResult buildModel(const Document& document, const geom::Drawing& drawing,
                         model.foundations.push_back(std::move(data));
                     } else {
                         model.warpingEnds.push_back(std::move(data));
+                    }
+                } else if constexpr (std::is_same_v<T, PlaneAssignmentItem>) {
+                    // REQ-024-06: regions (their 2D elements), groups of
+                    // dimension 2 and picked elements.
+                    const bool known = materials.contains(i.data.material);
+                    if (!known) {
+                        resolve.issue(IssueKind::UnknownMaterial, i.id, i.data.material);
+                    }
+                    auto ids = resolve.elements(i.targets, i.id);
+                    if (known && !ids.empty()) {
+                        core::PlaneAssignment a = i.data;
+                        a.elements = elementIds(std::move(ids));
+                        model.planeAssignments.push_back(std::move(a));
+                    }
+                } else if constexpr (std::is_same_v<T, SpringItem>) {
+                    // REQ-024-14: on region edges, or on nodes (onEdges()).
+                    if (onEdges(i)) {
+                        core::EdgeSpring spring{.sides = {},
+                                                .axes = i.axes,
+                                                .stiffness = i.translational.template head<2>()};
+                        for (const SideAlong& side : sidesOf(i.targets, i.id, false)) {
+                            spring.sides.push_back(side.side);
+                        }
+                        if (!spring.sides.empty()) {
+                            model.edgeSprings.push_back(std::move(spring));
+                        }
+                    } else {
+                        auto ids = resolve.nodes(i.targets, i.id);
+                        if (!ids.empty()) {
+                            model.nodalSprings.push_back({.nodes = nodeIds(std::move(ids)),
+                                                          .translational = i.translational,
+                                                          .rotational = i.rotational});
+                        }
                     }
                 } else if constexpr (std::is_same_v<T, SupportItem>) {
                     for (const core::ExternalId node : resolve.nodes(i.targets, i.id)) {
@@ -361,7 +652,25 @@ BuildResult buildModel(const Document& document, const geom::Drawing& drawing,
                                 settledBy.try_emplace(key, l->id);
                             }
                         } else if constexpr (std::is_same_v<A, EdgeLoad>) {
-                            // T08: edge loads go to the sides of the 2D elements.
+                            // REQ-024-11 (design §5.4): to the sides of the 2D
+                            // elements on the region edges; a pressure is the
+                            // traction (-p, 0) in NormalTangent axes.
+                            const bool pressure = a.kind == EdgeLoad::Kind::Pressure;
+                            const auto traction = [&](const Eigen::Vector2d& v) {
+                                return pressure ? Eigen::Vector2d(-v.x(), 0.0) : v;
+                            };
+                            const Eigen::Vector2d v0 = f * traction(a.start);
+                            const Eigen::Vector2d v1 = a.linear ? f * traction(a.end) : v0;
+                            core::EdgeLoad e;
+                            e.axes = pressure ? core::EdgeAxes::NormalTangent : a.axes;
+                            for (const SideAlong& side : sidesOf(l->targets, l->id, a.linear)) {
+                                e.sides.push_back(side.side);
+                                e.start.emplace_back(v0 + (side.s0 * (v1 - v0)));
+                                e.end.emplace_back(v0 + (side.s1 * (v1 - v0)));
+                            }
+                            if (!e.sides.empty()) {
+                                model.edgeLoads.push_back(std::move(e));
+                            }
                         } else {
                             auto ids = resolve.elements(l->targets, l->id);
                             if (ids.empty()) {
@@ -403,6 +712,23 @@ BuildResult buildModel(const Document& document, const geom::Drawing& drawing,
         }
         if (weighted) {
             model.gravity = gravity;
+        }
+    }
+
+    // REQ-024-10: the line elements without a bar assignment whose nodes
+    // are all on region borders take no part (no stiffness, no error).
+    if (mesh.map) {
+        const core::Mesh& m = *mesh.mesh;
+        for (core::ElementIndex e = 0; e < m.elementCount(); ++e) {
+            if (core::elementTypeInfo(m.elementType(e)).dimension != 1 ||
+                barElements.contains(m.elementId(e))) {
+                continue;
+            }
+            const auto nodes = m.elementNodes(e);
+            if (!nodes.empty() &&
+                std::ranges::all_of(nodes, [&](core::NodeIndex n) { return index.onBorder(n); })) {
+                model.inactive.ids.push_back(m.elementId(e));
+            }
         }
     }
 
@@ -459,6 +785,15 @@ TargetState targetState(const Targets& targets, const geom::Drawing& drawing,
     for (const GroupTarget& g : targets.groups) {
         if (!mesh.mesh || mesh.mesh->findGroup(g.name, g.dimension) == nullptr) {
             return TargetState::MissingGroup;
+        }
+    }
+    // REQ-024-10: the region of an edge gone, or the edge.
+    for (const RegionEdgeTarget& t : targets.regionEdges) {
+        if (drawing.find(t.region) == nullptr) {
+            return TargetState::MissingEntity;
+        }
+        if (regionEdgeOf(drawing, t) == nullptr) {
+            return TargetState::UnknownEdge;
         }
     }
     return TargetState::Valid;

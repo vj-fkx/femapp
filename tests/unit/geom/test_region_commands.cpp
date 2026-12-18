@@ -622,3 +622,81 @@ TEST_CASE("the cutting commands leave the regions out", "[region_commands]")
         unchanged();
     }
 }
+
+// Feature 024, T07 (REQ-024-10, design §5.4): a region mirrored in place has
+// its loops reversed, and the edit says so (Derivation::Reversed), so that
+// the targets on its edges follow: edge i of n is now n - 1 - i.
+TEST_CASE("MIRROR of a region in place reports its loops reversed", "[plane][region_commands]")
+{
+    Run run;
+    const EntityId id = holedRegion(run);
+    const std::vector<EntityId> one{id};
+    const RegionEntity before = std::get<RegionEntity>(run.drawing.find(id)->shape);
+    run.edits.clear();
+    const auto reversedIn = [&](const DrawingEdit& edit) {
+        return std::ranges::count_if(edit.derived, [&](const fem::geom::Derivation& d) {
+            return d.kind == fem::geom::Derivation::Kind::Reversed && d.entity == id;
+        });
+    };
+
+    SECTION("MIRROR, the source erased")
+    {
+        run.start(CommandName::Mirror, one);
+        run.point(Vec3(0, 0, 0));
+        run.point(Vec3(0, 1, 0));
+        run.text("Y");
+        REQUIRE(run.edits.size() == 1);
+        CHECK(reversedIn(run.edits.front()) == 1);
+        const auto& after = std::get<RegionEntity>(run.drawing.find(id)->shape);
+        REQUIRE(after.loops.size() == before.loops.size());
+        // Each edge i is the image of edge n - 1 - i, walked the other way
+        // (the outer loop; the hole is one circle).
+        const auto image = [](const Vec3& p) { return Vec3(-p.x(), p.y(), p.z()); };
+        CHECK(after.loops[1].size() == 1);
+        for (std::size_t l = 0; l < 1; ++l) {
+            const std::size_t n = after.loops[l].size();
+            REQUIRE(before.loops[l].size() == n);
+            for (std::size_t i = 0; i < n; ++i) {
+                const fem::geom::RegionEdge& was = before.loops[l][n - 1 - i];
+                const fem::geom::RegionEdge& now = after.loops[l][i];
+                CHECK((fem::geom::edgeStart(now) - image(fem::geom::edgeEnd(was))).norm() < 1e-9);
+                CHECK((fem::geom::edgeEnd(now) - image(fem::geom::edgeStart(was))).norm() < 1e-9);
+            }
+        }
+    }
+    SECTION("MIRROR with copies: the copy is a new region, nothing reversed")
+    {
+        run.start(CommandName::Mirror, one);
+        run.point(Vec3(0, 0, 0));
+        run.point(Vec3(0, 1, 0));
+        run.text("N");
+        REQUIRE(run.edits.size() == 1);
+        CHECK(run.edits.front().derived.empty());
+    }
+    SECTION("MOVE and ROTATE keep the edges")
+    {
+        run.start(CommandName::Move, one);
+        run.point(Vec3(0, 0, 0));
+        run.point(Vec3(10, 5, 0));
+        run.start(CommandName::Rotate, one);
+        run.point(Vec3(0, 0, 0));
+        run.text("90");
+        REQUIRE(run.edits.size() == 2);
+        CHECK(run.edits[0].derived.empty());
+        CHECK(run.edits[1].derived.empty());
+    }
+    SECTION("the mirror grip")
+    {
+        const Vec3 c = fem::geom::regionCentroid(before);
+        run.session.startGrip(one, c);
+        run.drain();
+        REQUIRE(run.session.gripActive());
+        for (int i = 0; i < 5 && run.prompt() != PromptId::GripMirror; ++i) {
+            run.text("");
+        }
+        REQUIRE(run.prompt() == PromptId::GripMirror);
+        run.point(c + Vec3(0, 1, 0));
+        REQUIRE(run.edits.size() == 1);
+        CHECK(reversedIn(run.edits.front()) == 1);
+    }
+}
