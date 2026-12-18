@@ -9,8 +9,10 @@
 #include <cmath>
 #include <cstddef>
 #include <iterator>
+#include <optional>
 #include <utility>
 #include <variant>
+#include <vector>
 
 namespace fem::app {
 
@@ -19,24 +21,77 @@ namespace {
 using core::ResultQuantity;
 
 constexpr std::array<const char*, core::kResultQuantityCount> kNames = {
-    "u", "v", "w", "|u|", "θx", "θy", "θz", "N", "Vy", "Vz", "T", "My", "Mz",
-    "σx", "σy", "τxy", "σz", "σ1", "σ2", "σ3", "von Mises", "Tresca", "εx", "εy", "γxy", "εz"};
+    "u",
+    "v",
+    "w",
+    "|u|",
+    "θx",
+    "θy",
+    "θz",
+    "N",
+    "Vy",
+    "Vz",
+    "T",
+    "My",
+    "Mz",
+    QT_TRANSLATE_NOOP("fem::app::ResultDisplay", "σx"),
+    QT_TRANSLATE_NOOP("fem::app::ResultDisplay", "σy"),
+    QT_TRANSLATE_NOOP("fem::app::ResultDisplay", "τxy"),
+    QT_TRANSLATE_NOOP("fem::app::ResultDisplay", "σz"),
+    QT_TRANSLATE_NOOP("fem::app::ResultDisplay", "σ1"),
+    QT_TRANSLATE_NOOP("fem::app::ResultDisplay", "σ2"),
+    QT_TRANSLATE_NOOP("fem::app::ResultDisplay", "σ3"),
+    QT_TRANSLATE_NOOP("fem::app::ResultDisplay", "von Mises"),
+    QT_TRANSLATE_NOOP("fem::app::ResultDisplay", "Tresca"),
+    QT_TRANSLATE_NOOP("fem::app::ResultDisplay", "εx"),
+    QT_TRANSLATE_NOOP("fem::app::ResultDisplay", "εy"),
+    QT_TRANSLATE_NOOP("fem::app::ResultDisplay", "γxy"),
+    QT_TRANSLATE_NOOP("fem::app::ResultDisplay", "εz")};
+
+// REQ-024-17, 23: the axisymmetric names of Sxx..Ezz (x = r, y = z,
+// zz = theta); the derived ones keep theirs.
+constexpr std::array<const char*, 13> kAxisymmetricNames = {
+    QT_TRANSLATE_NOOP("fem::app::ResultDisplay", "σr"),
+    QT_TRANSLATE_NOOP("fem::app::ResultDisplay", "σz"),
+    QT_TRANSLATE_NOOP("fem::app::ResultDisplay", "τrz"),
+    QT_TRANSLATE_NOOP("fem::app::ResultDisplay", "σθ"),
+    QT_TRANSLATE_NOOP("fem::app::ResultDisplay", "σ1"),
+    QT_TRANSLATE_NOOP("fem::app::ResultDisplay", "σ2"),
+    QT_TRANSLATE_NOOP("fem::app::ResultDisplay", "σ3"),
+    QT_TRANSLATE_NOOP("fem::app::ResultDisplay", "von Mises"),
+    QT_TRANSLATE_NOOP("fem::app::ResultDisplay", "Tresca"),
+    QT_TRANSLATE_NOOP("fem::app::ResultDisplay", "εr"),
+    QT_TRANSLATE_NOOP("fem::app::ResultDisplay", "εz"),
+    QT_TRANSLATE_NOOP("fem::app::ResultDisplay", "γrz"),
+    QT_TRANSLATE_NOOP("fem::app::ResultDisplay", "εθ")};
 
 QString tr(const char* text)
 {
     return QCoreApplication::translate("fem::app::ResultDisplay", text);
 }
 
-// The unit after a value: " kN·m", " rad", or nothing in a buckling mode.
-QString unitText(ResultQuantity quantity, setup::UnitSystem units, bool buckling)
+// REQ-024-23: the strains have no unit.
+bool isStrain(ResultQuantity quantity)
 {
-    if (buckling) {
+    return quantity >= ResultQuantity::Exx && quantity <= ResultQuantity::Ezz;
+}
+
+// The label of the unit of a quantity: "kN·m", "rad", or none (strains).
+QString unitLabelOf(ResultQuantity quantity, setup::UnitSystem units)
+{
+    if (isStrain(quantity)) {
         return {};
     }
     const setup::Quantity unit = quantityUnit(quantity);
-    return QStringLiteral(" ") + (unit == setup::quantity::kNone
-                                      ? QStringLiteral("rad")
-                                      : QString::fromStdString(setup::unitLabel(units, unit)));
+    return unit == setup::quantity::kNone ? QStringLiteral("rad")
+                                          : QString::fromStdString(setup::unitLabel(units, unit));
+}
+
+// The unit after a value: " kN·m", " rad", or nothing in a buckling mode.
+QString unitText(ResultQuantity quantity, setup::UnitSystem units, bool buckling)
+{
+    const QString label = buckling ? QString() : unitLabelOf(quantity, units);
+    return label.isEmpty() ? QString() : QStringLiteral(" ") + label;
 }
 
 QString lengthText(setup::UnitSystem units)
@@ -69,6 +124,141 @@ core::ElementIndex elementOf(const core::ShapeSamples& shape, std::uint32_t samp
     return after == shape.bars.begin() ? -1 : std::prev(after)->element;
 }
 
+// A label of the extremes: its value, where it is and what it says there.
+struct ExtremeAt
+{
+    double value = 0.0;
+    Eigen::Vector3d at = Eigen::Vector3d::Zero();
+    Eigen::Vector3d displacement = Eigen::Vector3d::Zero();
+    QString where;
+};
+
+// The position of `element` among the 2D elements of `corners`, or none.
+std::optional<std::size_t> planeIndex(const core::PlaneCorners& corners, core::ElementIndex element)
+{
+    const auto found = std::ranges::lower_bound(corners.elements, element);
+    if (found == corners.elements.end() || *found != element ||
+        corners.offsets.size() != corners.elements.size() + 1) {
+        return std::nullopt;
+    }
+    return static_cast<std::size_t>(std::distance(corners.elements.begin(), found));
+}
+
+// The displacement of a node, zero without one.
+Eigen::Vector3d displacementOf(const core::StaticResult& solved, core::NodeIndex node)
+{
+    const auto n = static_cast<std::size_t>(node);
+    return node >= 0 && n < solved.displacements.size() ? solved.displacements[n]
+                                                        : Eigen::Vector3d::Zero();
+}
+
+// REQ-024-17: an extreme of the field of the 2D elements, at its corner.
+std::optional<ExtremeAt> planeExtreme(const core::Mesh& mesh, const core::StaticResult& solved,
+                                      const core::PlaneCorners& corners,
+                                      const core::PlaneExtreme& extreme)
+{
+    if (extreme.corner >= corners.nodes.size() || corners.offsets.empty()) {
+        return std::nullopt;
+    }
+    const auto after = std::ranges::upper_bound(corners.offsets, extreme.corner);
+    const auto k = static_cast<std::size_t>(std::distance(corners.offsets.begin(), after)) - 1;
+    if (after == corners.offsets.begin() || k >= corners.elements.size()) {
+        return std::nullopt;
+    }
+    const core::NodeIndex node = corners.nodes[extreme.corner];
+    return ExtremeAt{.value = extreme.value,
+                     .at = mesh.nodeCoordinates(node),
+                     .displacement = displacementOf(solved, node),
+                     .where = tr("element %1, node %2")
+                                  .arg(mesh.elementId(corners.elements[k]))
+                                  .arg(mesh.nodeId(node))};
+}
+
+// REQ-024-19: the query of a point of a 2D element: the element, the node
+// nearest, the quantity there (nodal average and the element's own,
+// interpolated from the corners) and the displacement.
+struct PlaneQueryInput
+{
+    const core::Mesh* mesh = nullptr;
+    const core::StaticResult* solved = nullptr;
+    const core::PlaneCorners* corners = nullptr;
+    const core::PlaneField* field = nullptr; // of `quantity`, or nullptr
+    ResultQuantity quantity = ResultQuantity::UMagnitude;
+    QString name;
+    QString unit;
+    bool colored = true;
+    setup::UnitSystem units = setup::UnitSystem::NewtonMetre;
+};
+
+std::optional<render::ResultLabel> planeQueryLabel(const PlaneQueryInput& in,
+                                                   const render::PlanePick& pick)
+{
+    const core::Mesh& mesh = *in.mesh;
+    const core::PlaneCorners& corners = *in.corners;
+    const std::optional<std::size_t> k = planeIndex(corners, pick.element);
+    if (!k) {
+        return std::nullopt;
+    }
+    const std::uint32_t first = corners.offsets[*k];
+    const std::uint32_t count = corners.offsets[*k + 1] - first;
+    if (count == 0 || first + count > corners.nodes.size()) {
+        return std::nullopt;
+    }
+    const core::ElementType type = mesh.elementType(pick.element);
+    const auto interpolate = [&](const std::vector<double>& values) {
+        return core::interpolateCorners(type, values, pick.xi);
+    };
+    const bool fieldFits = in.field != nullptr && in.field->values.size() == corners.count();
+    std::vector<double> averaged(count);
+    std::vector<double> own(count);
+    std::array<std::vector<double>, 3> u{std::vector<double>(count), std::vector<double>(count),
+                                         std::vector<double>(count)};
+    std::array<std::vector<double>, 3> x = u;
+    for (std::uint32_t c = 0; c < count; ++c) {
+        const core::NodeIndex node = corners.nodes[first + c];
+        own[c] = core::cornerValue(*in.solved, pick.element, static_cast<int>(c), in.quantity);
+        averaged[c] = fieldFits ? static_cast<double>(in.field->values[first + c]) : own[c];
+        const Eigen::Vector3d d = displacementOf(*in.solved, node);
+        const Eigen::Vector3d p = mesh.nodeCoordinates(node);
+        for (std::size_t i = 0; i < 3; ++i) {
+            u.at(i)[c] = d(static_cast<Eigen::Index>(i));
+            x.at(i)[c] = p(static_cast<Eigen::Index>(i));
+        }
+    }
+    const Eigen::Vector3d displacement(interpolate(u[0]), interpolate(u[1]), interpolate(u[2]));
+    const Eigen::Vector3d position(interpolate(x[0]), interpolate(x[1]), interpolate(x[2]));
+    const core::NodeIndex node =
+        pick.node >= 0
+            ? pick.node
+            : corners.nodes[first + std::min<std::uint32_t>(static_cast<std::uint32_t>(pick.corner),
+                                                            count - 1)];
+    QStringList lines;
+    lines.append(
+        tr("element %1, node %2").arg(mesh.elementId(pick.element)).arg(mesh.nodeId(node)));
+    if (in.colored) {
+        const double value = interpolate(averaged);
+        if (core::isPlaneQuantity(in.quantity)) {
+            const bool nodal = fieldFits && in.field->averaging == core::Averaging::Nodal;
+            if (nodal && std::isfinite(value)) {
+                lines.append(
+                    tr("%1 = %2%3 (nodal average)").arg(in.name, formatResult(value), in.unit));
+            }
+            if (const double element = interpolate(own); std::isfinite(element)) {
+                lines.append(
+                    tr("%1 = %2%3 (element)").arg(in.name, formatResult(element), in.unit));
+            }
+        } else if (std::isfinite(value)) {
+            lines.append(QStringLiteral("%1 = %2%3").arg(in.name, formatResult(value), in.unit));
+        }
+    }
+    lines.append(QStringLiteral("u = %1 %2").arg(vectorText(displacement), lengthText(in.units)));
+    return render::ResultLabel{.kind = render::ResultLabel::Kind::Query,
+                               .at = position,
+                               .displacement = displacement,
+                               .text = lines.join(QLatin1Char('\n')),
+                               .bar = {}};
+}
+
 } // namespace
 
 bool isBuckling(const setup::AnalysisResult& result)
@@ -76,12 +266,28 @@ bool isBuckling(const setup::AnalysisResult& result)
     return result.settings.type == setup::AnalysisType::Buckling;
 }
 
+bool hasPlanes(const setup::AnalysisResult& result)
+{
+    const core::StaticResult* solved = staticOf(result);
+    return solved != nullptr && std::ranges::any_of(solved->planes, [](const core::PlaneResult& p) {
+               return p.corners > 0;
+           });
+}
+
+bool isAxisymmetric(const setup::AnalysisResult& result)
+{
+    const core::StaticResult* solved = staticOf(result);
+    return solved != nullptr && solved->planeState == core::PlaneState::Axisymmetric;
+}
+
 std::vector<ResultQuantity> quantitiesOf(const setup::AnalysisResult& result)
 {
+    const bool buckling = isBuckling(result);
+    const bool planes = !buckling && hasPlanes(result);
     std::vector<ResultQuantity> out;
     for (int q = 0; q < core::kResultQuantityCount; ++q) {
         const auto quantity = static_cast<ResultQuantity>(q);
-        if (!isBuckling(result) || !core::isForce(quantity)) {
+        if (core::isPlaneQuantity(quantity) ? planes : !buckling || !core::isForce(quantity)) {
             out.push_back(quantity);
         }
     }
@@ -90,11 +296,25 @@ std::vector<ResultQuantity> quantitiesOf(const setup::AnalysisResult& result)
 
 ResultQuantity shownQuantity(const setup::AnalysisResult& result, ResultQuantity wanted)
 {
-    return isBuckling(result) && core::isForce(wanted) ? ResultQuantity::UMagnitude : wanted;
+    if (isBuckling(result) && core::isForce(wanted)) {
+        return ResultQuantity::UMagnitude;
+    }
+    // REQ-024-17: a stress without 2D elements.
+    if (core::isPlaneQuantity(wanted) && (isBuckling(result) || !hasPlanes(result))) {
+        return ResultQuantity::UMagnitude;
+    }
+    return wanted;
 }
 
-QString quantityName(ResultQuantity quantity)
+QString quantityName(ResultQuantity quantity, bool axisymmetric)
 {
+    if (core::isPlaneQuantity(quantity)) {
+        // REQ-024-23: the names of the 2D quantities through tr().
+        const auto at =
+            static_cast<std::size_t>(quantity) - static_cast<std::size_t>(ResultQuantity::Sxx);
+        return tr(axisymmetric ? kAxisymmetricNames.at(at)
+                               : kNames.at(static_cast<std::size_t>(quantity)));
+    }
     return QString::fromUtf8(kNames.at(static_cast<std::size_t>(quantity)));
 }
 
@@ -114,22 +334,30 @@ setup::Quantity quantityUnit(ResultQuantity quantity)
     case ResultQuantity::My:
     case ResultQuantity::Mz:
         return setup::quantity::kMoment;
+    case ResultQuantity::Sxx:
+    case ResultQuantity::Syy:
+    case ResultQuantity::Sxy:
+    case ResultQuantity::Szz:
+    case ResultQuantity::S1:
+    case ResultQuantity::S2:
+    case ResultQuantity::S3:
+    case ResultQuantity::VonMises:
+    case ResultQuantity::Tresca:
+        return setup::quantity::kStress; // REQ-024-23
     default:
         return setup::quantity::kNone; // rotations, in rad
     }
 }
 
-QString quantityTitle(ResultQuantity quantity, setup::UnitSystem units, bool buckling)
+QString quantityTitle(ResultQuantity quantity, setup::UnitSystem units, bool buckling,
+                      bool axisymmetric)
 {
-    const QString name = quantityName(quantity);
+    const QString name = quantityName(quantity, axisymmetric);
     if (buckling) {
         return tr("%1 (normalized)").arg(name);
     }
-    const setup::Quantity unit = quantityUnit(quantity);
-    const QString label = unit == setup::quantity::kNone
-                              ? QStringLiteral("rad")
-                              : QString::fromStdString(setup::unitLabel(units, unit));
-    return QStringLiteral("%1 [%2]").arg(name, label);
+    const QString label = unitLabelOf(quantity, units);
+    return label.isEmpty() ? name : QStringLiteral("%1 [%2]").arg(name, label);
 }
 
 QString formatResult(double value)
@@ -147,7 +375,8 @@ QString cellText(const QVariant& value)
 }
 
 render::ResultDisplay displayFor(const ResultDisplaySettings& settings,
-                                 const core::FieldSamples& field, double autoScale, bool buckling)
+                                 const core::FieldSamples& field, double autoScale, bool buckling,
+                                 const core::PlaneField* plane)
 {
     render::ResultDisplay display;
     switch (settings.scaleMode) {
@@ -166,6 +395,17 @@ render::ResultDisplay displayFor(const ResultDisplaySettings& settings,
     display.colored = settings.colored;
     double min = settings.rangeFixed ? settings.rangeMin : field.min.value;
     double max = settings.rangeFixed ? settings.rangeMax : field.max.value;
+    // REQ-024-17: the union of the finite values of the bars and of the 2D
+    // elements.
+    const bool planeValues =
+        plane != nullptr && plane->quantity == field.quantity &&
+        std::ranges::any_of(plane->values, [](float v) { return std::isfinite(v); });
+    if (!settings.rangeFixed && planeValues) {
+        const bool barValues =
+            std::ranges::any_of(field.values, [](double v) { return std::isfinite(v); });
+        min = barValues ? std::min(min, plane->min.value) : plane->min.value;
+        max = barValues ? std::max(max, plane->max.value) : plane->max.value;
+    }
     if (!(max > min)) {
         // REQ-012-11 (design §7): one value: a range around it.
         const double value = min;
@@ -291,12 +531,21 @@ render::ResultAnnotations annotationsFor(const AnnotationInput& in)
     const bool buckling = isBuckling(result);
     const ResultQuantity quantity = in.field->quantity;
     const QString unit = unitText(quantity, in.units, buckling);
-    const QString name = quantityName(quantity);
+    const bool axisymmetric = isAxisymmetric(result);
+    const QString name = quantityName(quantity, axisymmetric);
+    const core::StaticResult* solved = staticOf(result);
+    // REQ-024-17: the field of the 2D elements, when it is of the quantity.
+    const core::PlaneField* plane = in.planeField != nullptr && in.planeCorners != nullptr &&
+                                            solved != nullptr &&
+                                            in.planeField->quantity == quantity &&
+                                            in.planeField->values.size() == in.planeCorners->count()
+                                        ? in.planeField
+                                        : nullptr;
 
     // REQ-012-11: the legend.
     if (in.settings.colored) {
         render::ResultLegend legend;
-        legend.title = quantityTitle(quantity, in.units, buckling);
+        legend.title = quantityTitle(quantity, in.units, buckling, axisymmetric);
         legend.min = in.display.min;
         legend.max = in.display.max;
         legend.bands = in.display.bands;
@@ -349,32 +598,72 @@ render::ResultAnnotations annotationsFor(const AnnotationInput& in)
                               .text = lines.join(QLatin1Char('\n')),
                               .bar = {}});
     }
+    // REQ-024-19: the query of a 2D element.
+    if (in.planeQuery && in.planeCorners != nullptr && solved != nullptr) {
+        const PlaneQueryInput query{.mesh = &mesh,
+                                    .solved = solved,
+                                    .corners = in.planeCorners,
+                                    .field = plane,
+                                    .quantity = quantity,
+                                    .name = name,
+                                    .unit = unit,
+                                    .colored = in.settings.colored,
+                                    .units = in.units};
+        if (std::optional<render::ResultLabel> label = planeQueryLabel(query, *in.planeQuery)) {
+            out.labels.push_back(std::move(*label));
+        }
+    }
 
-    // REQ-012-17: the extremes of the quantity colored.
+    // REQ-012-17: the extremes of the quantity colored; REQ-024-19: among
+    // the bars and the corners of the 2D elements.
     const bool anyValue =
         std::ranges::any_of(in.field->values, [](double v) { return std::isfinite(v); });
-    if (in.settings.extremes && in.settings.colored && anyValue) {
-        for (const auto& [label, extreme] :
-             {std::pair{tr("max"), in.field->max}, std::pair{tr("min"), in.field->min}}) {
+    const bool anyPlaneValue = plane != nullptr && std::ranges::any_of(plane->values, [](float v) {
+                                   return std::isfinite(v);
+                               });
+    if (in.settings.extremes && in.settings.colored && (anyValue || anyPlaneValue)) {
+        const auto barExtreme = [&](const core::Extreme& extreme) -> std::optional<ExtremeAt> {
             const std::uint32_t sample = extreme.sample;
-            if (sample >= in.shape->stations.size()) {
-                continue;
+            if (!anyValue || sample >= in.shape->stations.size()) {
+                return std::nullopt;
             }
             const core::Station& station = in.shape->stations[sample];
             const core::ElementIndex element = elementOf(*in.shape, sample);
+            return ExtremeAt{.value = extreme.value,
+                             .at = in.shape->positions[sample],
+                             .displacement = in.shape->displacements[sample],
+                             .where = whereText(mesh, element, station, station.node, in.units)};
+        };
+        const auto cornerExtreme = [&](const core::PlaneExtreme& extreme) {
+            return anyPlaneValue ? planeExtreme(mesh, *solved, *in.planeCorners, extreme)
+                                 : std::nullopt;
+        };
+        const std::optional<ExtremeAt> barMax = barExtreme(in.field->max);
+        const std::optional<ExtremeAt> barMin = barExtreme(in.field->min);
+        const std::optional<ExtremeAt> planeMax =
+            anyPlaneValue ? cornerExtreme(plane->max) : std::nullopt;
+        const std::optional<ExtremeAt> planeMin =
+            anyPlaneValue ? cornerExtreme(plane->min) : std::nullopt;
+        const std::optional<ExtremeAt> largest =
+            !planeMax || (barMax && barMax->value >= planeMax->value) ? barMax : planeMax;
+        const std::optional<ExtremeAt> smallest =
+            !planeMin || (barMin && barMin->value <= planeMin->value) ? barMin : planeMin;
+        for (const auto& [label, extreme] :
+             {std::pair{tr("max"), largest}, std::pair{tr("min"), smallest}}) {
+            if (!extreme) {
+                continue;
+            }
             out.labels.push_back(
                 {.kind = render::ResultLabel::Kind::Extreme,
-                 .at = in.shape->positions[sample],
-                 .displacement = in.shape->displacements[sample],
+                 .at = extreme->at,
+                 .displacement = extreme->displacement,
                  .text = QStringLiteral("%1 %2 = %3%4\n%5")
-                             .arg(label, name, formatResult(extreme.value), unit,
-                                  whereText(mesh, element, station, station.node, in.units)),
+                             .arg(label, name, formatResult(extreme->value), unit, extreme->where),
                  .bar = {}});
         }
     }
 
     // REQ-012-16: the reactions of the supported nodes.
-    const core::StaticResult* solved = staticOf(result);
     if (in.settings.reactions && solved != nullptr) {
         double largestForce = 0.0;
         double largestMoment = 0.0;
@@ -425,6 +714,48 @@ render::ResultAnnotations annotationsFor(const AnnotationInput& in)
                                                       ? solved->displacements[n]
                                                       : Eigen::Vector3d::Zero(),
                                   .text = lines.join(QLatin1Char('\n')),
+                                  .bar = {}});
+        }
+        // REQ-024-20: the forces of the springs, with the reactions.
+        double largestSpring = 0.0;
+        for (const Eigen::Vector3d& f : solved->springForces) {
+            largestSpring = std::max(largestSpring, f.cwiseAbs().maxCoeff());
+        }
+        double largestSpringMoment = 0.0;
+        for (const Eigen::Vector3d& m : solved->springMoments) {
+            largestSpringMoment = std::max(largestSpringMoment, m.cwiseAbs().maxCoeff());
+        }
+        const std::size_t springNodes =
+            std::max(solved->springForces.size(), solved->springMoments.size());
+        for (std::size_t n = 0; n < springNodes && n < static_cast<std::size_t>(mesh.nodeCount());
+             ++n) {
+            QStringList lines;
+            const auto add = [&](const std::vector<Eigen::Vector3d>& values,
+                                 const std::array<const char*, 3>& names, double largest,
+                                 const QString& unitLabel) {
+                if (n >= values.size() || !(largest > 0.0)) {
+                    return;
+                }
+                for (int k = 0; k < 3; ++k) {
+                    const double v = values[n](k);
+                    if (std::abs(v) > kNegligible * largest) {
+                        lines.append(
+                            QStringLiteral("%1 = %2 %3")
+                                .arg(QString::fromUtf8(names.at(static_cast<std::size_t>(k))),
+                                     formatResult(v), unitLabel));
+                    }
+                }
+            };
+            add(solved->springForces, kForces, largestSpring, force);
+            add(solved->springMoments, kMoments, largestSpringMoment, moment);
+            if (lines.isEmpty()) {
+                continue;
+            }
+            const auto node = static_cast<core::NodeIndex>(n);
+            out.labels.push_back({.kind = render::ResultLabel::Kind::Reaction,
+                                  .at = mesh.nodeCoordinates(node),
+                                  .displacement = displacementOf(*solved, node),
+                                  .text = tr("Spring: %1").arg(lines.join(QStringLiteral(", "))),
                                   .bar = {}});
         }
     }

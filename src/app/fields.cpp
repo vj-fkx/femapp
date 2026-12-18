@@ -1,5 +1,7 @@
 #include "fields.hpp"
 
+#include "plane_text.hpp"
+
 #include <fem/geom/curve.hpp>
 #include <fem/geom/curve_algorithms.hpp>
 #include <fem/geom/dim_style.hpp>
@@ -74,7 +76,9 @@ T& part(setup::Item& item)
                   std::is_same_v<T, setup::FoundationItem> ||
                   std::is_same_v<T, setup::WarpingEndItem> ||
                   std::is_same_v<T, setup::SupportItem> || std::is_same_v<T, setup::LoadCase> ||
-                  std::is_same_v<T, setup::Combination>) {
+                  std::is_same_v<T, setup::Combination> ||
+                  std::is_same_v<T, setup::PlaneAssignmentItem> ||
+                  std::is_same_v<T, setup::SpringItem>) {
         return std::get<T>(item);
     } else {
         return std::get<T>(std::get<setup::LoadItem>(item).action);
@@ -323,6 +327,10 @@ setup::Action newAction(LoadKind kind, setup::UnitSystem units)
         return core::InitialStrain{};
     case LoadKind::Settlement:
         return setup::Settlement{.dof = core::DofType::V, .value = 0.0};
+    case LoadKind::EdgeLoad:
+        return newEdgeLoad(setup::EdgeLoad::Kind::Pressure);
+    case LoadKind::PlaneInitialStrain:
+        return core::PlaneInitialStrain{};
     }
     return core::NodalForce{};
 }
@@ -330,6 +338,38 @@ setup::Action newAction(LoadKind kind, setup::UnitSystem units)
 bool loadOnNodes(LoadKind kind)
 {
     return kind == LoadKind::Nodal || kind == LoadKind::Settlement;
+}
+
+bool loadOnEdges(LoadKind kind)
+{
+    return kind == LoadKind::EdgeLoad;
+}
+
+int loadGroupDimension(LoadKind kind)
+{
+    if (loadOnNodes(kind)) {
+        return 0;
+    }
+    return kind == LoadKind::PlaneInitialStrain ? 2 : 1;
+}
+
+setup::Action newEdgeLoad(setup::EdgeLoad::Kind kind)
+{
+    setup::EdgeLoad load;
+    load.kind = kind;
+    return load;
+}
+
+setup::PlaneAssignmentItem newPlaneAssignment(const setup::Document& document)
+{
+    setup::PlaneAssignmentItem item{.id = {}, .targets = {}, .data = {}};
+    for (const setup::Item& i : document.items()) {
+        if (const auto* m = std::get_if<setup::MaterialItem>(&i)) {
+            item.data.material = m->data.name;
+            break;
+        }
+    }
+    return item;
 }
 
 std::optional<std::vector<std::pair<setup::ItemId, double>>>
@@ -635,6 +675,46 @@ void loadCaseFields(std::vector<Field>& out, const setup::LoadCase& item)
     });
 }
 
+// REQ-024-11: the kind, the axes of a traction, uniform or linear, and the
+// values (force per area) at the start and, linear, at the end.
+void edgeLoadFields(Fields<setup::EdgeLoad>& f, const setup::EdgeLoad& load)
+{
+    f.choice(
+        FieldText::tr("Kind"), edgeLoadKindNames(), [](const auto& a) { return indexOf(a.kind); },
+        [](auto& a, int i) { a.kind = fromIndex<setup::EdgeLoad::Kind>(i); });
+    const bool pressure = load.kind == setup::EdgeLoad::Kind::Pressure;
+    if (!pressure) {
+        f.choice(
+            FieldText::tr("Axes"), edgeAxesNames(), [](const auto& a) { return indexOf(a.axes); },
+            [](auto& a, int i) { a.axes = fromIndex<core::EdgeAxes>(i); });
+    }
+    f.flag(FieldText::tr("Linear"), [](auto& a) -> bool& { return a.linear; });
+    const bool global = load.axes == core::EdgeAxes::Global;
+    const QString first =
+        pressure ? FieldText::tr("p") : (global ? FieldText::tr("tx") : FieldText::tr("tn"));
+    const QString second = global ? FieldText::tr("ty") : FieldText::tr("tt");
+    const auto label = [&load](const QString& name, bool end) {
+        if (!load.linear) {
+            return name;
+        }
+        return end ? FieldText::tr("%1 at end").arg(name) : FieldText::tr("%1 at start").arg(name);
+    };
+    f.number(label(first, false), q::kStress, Range::Any,
+             [](auto& a) -> double& { return a.start.x(); });
+    if (!pressure) {
+        f.number(label(second, false), q::kStress, Range::Any,
+                 [](auto& a) -> double& { return a.start.y(); });
+    }
+    if (load.linear) {
+        f.number(label(first, true), q::kStress, Range::Any,
+                 [](auto& a) -> double& { return a.end.x(); });
+        if (!pressure) {
+            f.number(label(second, true), q::kStress, Range::Any,
+                     [](auto& a) -> double& { return a.end.y(); });
+        }
+    }
+}
+
 void loadFields(std::vector<Field>& out, const setup::LoadItem& item)
 {
     std::visit(
@@ -727,9 +807,70 @@ void loadFields(std::vector<Field>& out, const setup::LoadItem& item)
                 }
                 f.number(FieldText::tr("Value"), quantity, Range::Any,
                          [](auto& a) -> double& { return a.value; });
+            } else if constexpr (std::is_same_v<A, setup::EdgeLoad>) {
+                edgeLoadFields(f, action);
+            } else if constexpr (std::is_same_v<A, core::PlaneInitialStrain>) {
+                // REQ-024-12: eps_x, eps_y, gamma_xy and eps_theta.
+                f.number(FieldText::tr("εx"), q::kNone, Range::Any,
+                         [](auto& a) -> double& { return a.strain.xx; });
+                f.number(FieldText::tr("εy"), q::kNone, Range::Any,
+                         [](auto& a) -> double& { return a.strain.yy; });
+                f.number(FieldText::tr("γxy"), q::kNone, Range::Any,
+                         [](auto& a) -> double& { return a.strain.xy; });
+                f.number(FieldText::tr("εθ (axisymmetric)"), q::kNone, Range::Any,
+                         [](auto& a) -> double& { return a.strain.zz; });
             }
         },
         item.action);
+}
+
+// REQ-024-06, 07: material, state, thickness (plane stress only) and the
+// formulation of the Quad4.
+void planeFields(std::vector<Field>& out, const setup::PlaneAssignmentItem& item,
+                 const setup::Document& document)
+{
+    Fields<setup::PlaneAssignmentItem> f(out);
+    nameChoice<setup::PlaneAssignmentItem>(
+        f, FieldText::tr("Material"), namesOf(document, true),
+        [](auto& p) -> std::string& { return p.data.material; }, item.data.material);
+    f.choice(
+        FieldText::tr("State"), planeStateNames(),
+        [](const auto& p) { return indexOf(p.data.state); },
+        [](auto& p, int i) { p.data.state = fromIndex<core::PlaneState>(i); });
+    if (item.data.state == core::PlaneState::PlaneStress) {
+        f.number(FieldText::tr("Thickness"), q::kLength, Range::Positive,
+                 [](auto& p) -> double& { return p.data.thickness; });
+    }
+    f.choice(
+        FieldText::tr("Quad formulation"), quadFormulationNames(),
+        [](const auto& p) { return indexOf(p.data.quad); },
+        [](auto& p, int i) { p.data.quad = fromIndex<core::QuadFormulation>(i); });
+}
+
+// REQ-024-14: on region edges, a stiffness per length per length in the
+// axes chosen; on nodes, kx, ky, kz and the rotational ones.
+void springFields(std::vector<Field>& out, const setup::SpringItem& item)
+{
+    Fields<setup::SpringItem> f(out);
+    if (setup::onEdges(item)) {
+        f.choice(
+            FieldText::tr("Axes"), edgeAxesNames(), [](const auto& s) { return indexOf(s.axes); },
+            [](auto& s, int i) { s.axes = fromIndex<core::EdgeAxes>(i); });
+        const bool global = item.axes == core::EdgeAxes::Global;
+        f.number(global ? FieldText::tr("kx") : FieldText::tr("kn"), q::kSpringPerLength,
+                 Range::NonNegative, [](auto& s) -> double& { return s.translational.x(); });
+        f.number(global ? FieldText::tr("ky") : FieldText::tr("kt"), q::kSpringPerLength,
+                 Range::NonNegative, [](auto& s) -> double& { return s.translational.y(); });
+        return;
+    }
+    f.number(FieldText::tr("kx"), q::kForcePerLength, Range::NonNegative,
+             [](auto& s) -> double& { return s.translational.x(); });
+    f.number(FieldText::tr("ky"), q::kForcePerLength, Range::NonNegative,
+             [](auto& s) -> double& { return s.translational.y(); });
+    f.number(FieldText::tr("kz"), q::kForcePerLength, Range::NonNegative,
+             [](auto& s) -> double& { return s.translational.z(); });
+    f.vector(FieldText::tr("Rotational"), q::kRotationalSpring,
+             [](auto& s) -> Eigen::Vector3d& { return s.rotational; });
 }
 
 } // namespace
@@ -752,6 +893,10 @@ std::vector<Field> fieldsOf(const setup::Item& item, const setup::Document& docu
                 loadCaseFields(out, i);
             } else if constexpr (std::is_same_v<T, setup::LoadItem>) {
                 loadFields(out, i);
+            } else if constexpr (std::is_same_v<T, setup::PlaneAssignmentItem>) {
+                planeFields(out, i, document);
+            } else if constexpr (std::is_same_v<T, setup::SpringItem>) {
+                springFields(out, i);
             } else if constexpr (std::is_same_v<T, setup::Combination>) {
                 Fields<setup::Combination> f(out);
                 f.name(FieldText::tr("Name"), [](auto& c) -> std::string& { return c.name; });

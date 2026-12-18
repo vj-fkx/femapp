@@ -33,6 +33,10 @@ QString tableName(ResultsModel::Table table)
         return ResultsPanel::tr("Bar forces");
     case ResultsModel::Table::Buckling:
         return ResultsPanel::tr("Buckling modes");
+    case ResultsModel::Table::PlaneStresses:
+        return ResultsPanel::tr("Plane stresses"); // REQ-024-17
+    case ResultsModel::Table::SpringForces:
+        return ResultsPanel::tr("Spring forces"); // REQ-024-20
     }
     return {};
 }

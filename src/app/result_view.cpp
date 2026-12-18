@@ -11,6 +11,8 @@
 #include <QUndoStack>
 
 #include <algorithm>
+#include <cmath>
+#include <cstddef>
 #include <utility>
 #include <variant>
 
@@ -98,12 +100,63 @@ void makeSections(PreparedResult& out, const SectionSource* source)
     out.sectionValues = render::sectionValues(*out.sections, out.field);
 }
 
+// REQ-024-17, 18: the field of `quantity` on the 2D elements, if any.
+void makePlaneValues(PreparedResult& out, core::ResultQuantity quantity, core::Averaging averaging)
+{
+    const core::StaticResult* solved = staticOf(*out.result);
+    if (!out.planeScene || solved == nullptr) {
+        out.planeField = {};
+        out.planeValues.reset();
+        return;
+    }
+    out.planeField = core::planeField(*solved, out.planeScene->corners(), quantity, averaging);
+    out.planeValues = render::planeValues(out.planeField);
+}
+
+// REQ-024-17, 20: the scene of the 2D elements of a static result, and the
+// factor of the deformed shape over the bars and them together.
+void makePlanes(PreparedResult& out, core::ResultQuantity quantity, core::Averaging averaging)
+{
+    out.planeScene.reset();
+    const core::StaticResult* solved = staticOf(*out.result);
+    if (solved != nullptr && hasPlanes(*out.result)) {
+        std::shared_ptr<const render::PlaneScene> scene = render::buildPlaneScene(*solved);
+        if (scene && !scene->empty()) {
+            out.planeScene = std::move(scene);
+        }
+    }
+    makePlaneValues(out, quantity, averaging);
+    if (!out.planeScene || !solved->mesh) {
+        return;
+    }
+    // As core::autoScale, over the bar samples and the corners together.
+    core::BoundingBox bounds = out.shape->bounds;
+    double largest = 0.0;
+    for (const Eigen::Vector3d& d : out.shape->displacements) {
+        if (std::isfinite(d.norm())) {
+            largest = std::max(largest, d.norm());
+        }
+    }
+    for (const core::NodeIndex node : out.planeScene->corners().nodes) {
+        const Eigen::Vector3d p = solved->mesh->nodeCoordinates(node);
+        bounds.min = bounds.empty ? p : Eigen::Vector3d(bounds.min.cwiseMin(p));
+        bounds.max = bounds.empty ? p : Eigen::Vector3d(bounds.max.cwiseMax(p));
+        bounds.empty = false;
+        const auto n = static_cast<std::size_t>(node);
+        if (n < solved->displacements.size() && std::isfinite(solved->displacements[n].norm())) {
+            largest = std::max(largest, solved->displacements[n].norm());
+        }
+    }
+    const double side = bounds.empty ? 0.0 : (bounds.max - bounds.min).maxCoeff();
+    out.autoScale = largest > 0.0 && side > 0.0 ? core::kAutoScaleFraction * side / largest : 1.0;
+}
+
 } // namespace
 
 std::shared_ptr<const PreparedResult>
 prepareResult(std::shared_ptr<const setup::AnalysisResult> result, int mode,
               core::ResultQuantity quantity, std::optional<core::ResultQuantity> diagram,
-              const SectionSource* sections, setup::UnitSystem units)
+              const SectionSource* sections, setup::UnitSystem units, core::Averaging averaging)
 {
     auto out = std::make_shared<PreparedResult>();
     out->result = std::move(result);
@@ -120,15 +173,19 @@ prepareResult(std::shared_ptr<const setup::AnalysisResult> result, int mode,
     out->shape = std::move(shape);
     makeDiagram(*out, diagram, units);
     makeSections(*out, sections);
+    makePlanes(*out, quantity, averaging);
     return out;
 }
 
 std::shared_ptr<const PreparedResult> revalueResult(const PreparedResult& prepared,
-                                                    core::ResultQuantity quantity)
+                                                    core::ResultQuantity quantity,
+                                                    core::Averaging averaging)
 {
     auto out = std::make_shared<PreparedResult>(prepared);
     out->field = core::sampleField(out->fields, *out->shape, quantity);
     out->values = render::segmentValues(*out->scene, out->field);
+    // REQ-024-18: the same scene of the 2D elements, other values.
+    makePlaneValues(*out, quantity, averaging);
     // REQ-013-09: the sections take the colors of the new quantity.
     if (out->sections) {
         out->sectionValues = render::sectionValues(*out->sections, out->field);
@@ -199,7 +256,13 @@ ResultView::Job ResultView::missing() const
     }
     const setup::AnalysisResult& result = *m_prepared->result;
     Job job = kNone;
-    if (quantityFor(result) != m_prepared->field.quantity) {
+    const core::ResultQuantity quantity = quantityFor(result);
+    if (quantity != m_prepared->field.quantity) {
+        job |= kValues;
+    }
+    // REQ-024-18: another averaging of a stress or strain: the values only.
+    if (m_prepared->planeScene && core::isPlaneQuantity(quantity) &&
+        m_prepared->planeField.averaging != m_settings.averaging) {
         job |= kValues;
     }
     const std::optional<core::ResultQuantity> diagram = diagramFor(result);
@@ -324,6 +387,7 @@ void ResultView::showResult(setup::ItemId item, int mode)
     m_item = item;
     m_mode = mode;
     m_query.reset();
+    m_planeQuery.reset();
     updateAvailability();
     if (m_shown) {
         request(kWhole);
@@ -352,6 +416,16 @@ void ResultView::setSettings(const ResultDisplaySettings& settings)
 void ResultView::setQuery(std::optional<render::ResultPick> query)
 {
     m_query = query;
+    m_planeQuery.reset();
+    if (m_shown) {
+        apply();
+    }
+}
+
+void ResultView::setPlaneQuery(std::optional<render::PlanePick> query)
+{
+    m_planeQuery = query;
+    m_query.reset();
     if (m_shown) {
         apply();
     }
@@ -370,6 +444,7 @@ void ResultView::resultsChanged()
                       m_prepared->result->settings == result->settings;
     if (!same) {
         m_query.reset();
+        m_planeQuery.reset();
         request(kWhole);
     }
 }
@@ -422,6 +497,7 @@ void ResultView::start(Job job)
         sections = std::move(source);
     }
     const setup::UnitSystem units = m_controller->document().units();
+    const core::Averaging averaging = m_settings.averaging;
     QThread* thread = nullptr;
     if ((job & kWhole) != 0) {
         ++m_sceneBuilds;
@@ -430,8 +506,8 @@ void ResultView::start(Job job)
         const std::shared_ptr<const setup::AnalysisResult> copy =
             m_controller->results().share(result->item);
         const int mode = m_mode;
-        thread = QThread::create([out, copy, mode, quantity, diagram, sections, units] {
-            *out = prepareResult(copy, mode, quantity, diagram, sections.get(), units);
+        thread = QThread::create([out, copy, mode, quantity, diagram, sections, units, averaging] {
+            *out = prepareResult(copy, mode, quantity, diagram, sections.get(), units, averaging);
         });
     } else {
         const bool values = (job & kValues) != 0;
@@ -441,10 +517,10 @@ void ResultView::start(Job job)
         m_sectionBuilds += sections ? 1 : 0;
         const std::shared_ptr<const PreparedResult> prepared = m_prepared;
         thread = QThread::create(
-            [out, prepared, quantity, diagram, sections, values, newDiagram, units] {
+            [out, prepared, quantity, diagram, sections, values, newDiagram, units, averaging] {
                 std::shared_ptr<const PreparedResult> next = prepared;
                 if (values) {
-                    next = revalueResult(*next, quantity);
+                    next = revalueResult(*next, quantity, averaging);
                 }
                 if (newDiagram) {
                     next = rediagramResult(*next, diagram, units);
@@ -474,10 +550,16 @@ void ResultView::finished(std::uint64_t id, Job job, std::shared_ptr<const Prepa
             std::exchange(m_prepared, std::move(prepared));
         if (job == kWhole) {
             m_sink->setResultScene(m_prepared->scene, m_prepared->values);
+            // REQ-024-17: the 2D elements, or none.
+            m_sink->setPlaneScene(m_prepared->planeScene,
+                                  m_prepared->planeScene ? m_prepared->planeValues : nullptr);
             m_sectionsSent = nullptr;
             updateSymbols();
         } else if ((job & kValues) != 0) {
             m_sink->setResultValues(m_prepared->values);
+            if (m_prepared->planeScene) {
+                m_sink->setPlaneValues(m_prepared->planeValues); // REQ-024-18
+            }
             // REQ-013-09: the same sections, other values.
             if (m_sectionsSent != nullptr && m_sectionsSent == m_prepared->sections.get() &&
                 (before == nullptr || before->sectionValues != m_prepared->sectionValues)) {
@@ -507,8 +589,9 @@ void ResultView::apply()
     }
     const setup::AnalysisResult& result = *m_prepared->result;
     const bool buckling = isBuckling(result);
+    const core::PlaneField* plane = m_prepared->planeScene ? &m_prepared->planeField : nullptr;
     const render::ResultDisplay display =
-        displayFor(m_settings, m_prepared->field, m_prepared->autoScale, buckling);
+        displayFor(m_settings, m_prepared->field, m_prepared->autoScale, buckling, plane);
     m_sink->setResultDisplay(display);
     AnnotationInput in;
     in.result = &result;
@@ -523,6 +606,11 @@ void ResultView::apply()
                                     analysisTypeName(result.settings.type));
     in.current = setup::ResultSet::isCurrent(result, m_controller->state());
     in.query = m_query;
+    if (m_prepared->planeScene) {
+        in.planeCorners = &m_prepared->planeScene->corners();
+        in.planeField = plane;
+        in.planeQuery = m_planeQuery;
+    }
     render::ResultAnnotations annotations = annotationsFor(in);
     // REQ-013-04, 05: the factor and the labels of the diagram.
     const render::DiagramDisplay diagram =
@@ -546,6 +634,29 @@ void ResultView::updateSymbols()
         ReactionSymbols reactions = reactionSymbols(*m_prepared->result);
         options.reactionForces = std::move(reactions.forces);
         options.reactionMoments = std::move(reactions.moments);
+        // REQ-024-20: the forces of the springs, as arrows like the
+        // reactions.
+        if (const core::StaticResult* solved = staticOf(*m_prepared->result);
+            solved != nullptr && m_prepared->result->mesh) {
+            const core::Mesh& mesh = *m_prepared->result->mesh;
+            double largest = 0.0;
+            for (const Eigen::Vector3d& f : solved->springForces) {
+                largest = std::max(largest, f.cwiseAbs().maxCoeff());
+            }
+            constexpr double kNegligible = 1e-9;
+            const auto nodes =
+                std::min(solved->springForces.size(), static_cast<std::size_t>(mesh.nodeCount()));
+            for (std::size_t n = 0; n < nodes && largest > 0.0; ++n) {
+                const auto node = static_cast<core::NodeIndex>(n);
+                for (int k = 0; k < 3; ++k) {
+                    const double v = solved->springForces[n](k);
+                    if (std::abs(v) > kNegligible * largest) {
+                        options.reactionForces.push_back({.at = mesh.nodeCoordinates(node),
+                                                          .vector = v * Eigen::Vector3d::Unit(k)});
+                    }
+                }
+            }
+        }
     }
     m_controller->setSymbolOptions(std::move(options));
 }

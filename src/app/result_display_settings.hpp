@@ -5,7 +5,9 @@
 // frame options that follow from them. No widgets: tested without a
 // window.
 
+#include <fem/core/plane_fields.hpp>
 #include <fem/core/result_sampling.hpp>
+#include <fem/render/plane_scene.hpp>
 #include <fem/render/result_display.hpp>
 #include <fem/render/result_picker.hpp>
 #include <fem/setup/analysis.hpp>
@@ -47,23 +49,33 @@ struct ResultDisplaySettings
     ScaleMode diagramScaleMode = ScaleMode::Automatic;
     double diagramUserScale = 1.0;
     bool diagramLabels = true;
+    // REQ-024-18: the stresses and strains of the 2D elements averaged at
+    // the nodes or per element.
+    core::Averaging averaging = core::Averaging::Nodal;
 };
 
 // REQ-012-09: the quantities a result offers (a buckling mode: the
-// displacements and rotations only), and the one shown when `wanted` is
-// not among them (|u|).
+// displacements and rotations only; REQ-024-17: the stresses and strains
+// of the 2D elements only with 2D elements), and the one shown when
+// `wanted` is not among them (|u|).
 [[nodiscard]] bool isBuckling(const setup::AnalysisResult& result);
+// REQ-024-17: a static result with 2D elements, and whether they are
+// axisymmetric (the names of their quantities: r, z, theta).
+[[nodiscard]] bool hasPlanes(const setup::AnalysisResult& result);
+[[nodiscard]] bool isAxisymmetric(const setup::AnalysisResult& result);
 [[nodiscard]] std::vector<core::ResultQuantity> quantitiesOf(const setup::AnalysisResult& result);
 [[nodiscard]] core::ResultQuantity shownQuantity(const setup::AnalysisResult& result,
                                                  core::ResultQuantity wanted);
 
 // REQ-012-11, 19 (design §5.7): "u", "|u|", "θz", "Mz"...; the quantity of
-// its unit (rotations: none, in rad); "Mz [kN·m]", "θz [rad]", or
-// "u (normalized)" in a buckling mode.
-[[nodiscard]] QString quantityName(core::ResultQuantity quantity);
+// its unit (rotations: none, in rad; REQ-024-23: stresses force/length²,
+// strains none and no unit); "Mz [kN·m]", "θz [rad]", "εx", or
+// "u (normalized)" in a buckling mode. REQ-024-17: `axisymmetric`, the
+// names σr, σz, τrz, σθ, εr, εz, γrz, εθ.
+[[nodiscard]] QString quantityName(core::ResultQuantity quantity, bool axisymmetric = false);
 [[nodiscard]] setup::Quantity quantityUnit(core::ResultQuantity quantity);
 [[nodiscard]] QString quantityTitle(core::ResultQuantity quantity, setup::UnitSystem units,
-                                    bool buckling);
+                                    bool buckling, bool axisymmetric = false);
 
 // REQ-012-19: one number format for the tables and the viewport.
 [[nodiscard]] QString formatResult(double value);
@@ -73,10 +85,12 @@ struct ResultDisplaySettings
 // REQ-012-06, 07, 09, 11, 12, 15: the options of the frames: the factor
 // (automatic, the user's or 1), the range (the extremes of `field`, or the
 // user's; an empty one widened), the bands and the animation (Mode for a
-// buckling mode, Static otherwise).
+// buckling mode, Static otherwise). REQ-024-17: with the field of the 2D
+// elements, the range spans the finite values of both.
 [[nodiscard]] render::ResultDisplay displayFor(const ResultDisplaySettings& settings,
                                                const core::FieldSamples& field, double autoScale,
-                                               bool buckling);
+                                               bool buckling,
+                                               const core::PlaneField* plane = nullptr);
 
 // REQ-012-02, 11, 14, 16, 17, 18 (design §5.6): what the texts are made
 // from.
@@ -93,11 +107,19 @@ struct AnnotationInput
     QString caseName;
     bool current = true; // REQ-012-02
     std::optional<render::ResultPick> query;
+    // Feature 024 (REQ-024-17, 19, 20): the 2D elements: their corners, the
+    // field shown on them, and the point clicked on one of them.
+    const core::PlaneCorners* planeCorners = nullptr;
+    const core::PlaneField* planeField = nullptr;
+    std::optional<render::PlanePick> planeQuery;
 };
 
 // The legend (with colors), the headline (the case, the factor, the mode
 // and its factor, the warning), and the labels: the query, the extremes
-// and the reactions of the supported nodes, each as the user chose.
+// and the reactions of the supported nodes, each as the user chose;
+// REQ-024-19, 20: the query of a 2D element, the extremes among the bars
+// and the corners of the 2D elements, and the forces of the springs (with
+// the reactions).
 [[nodiscard]] render::ResultAnnotations annotationsFor(const AnnotationInput& in);
 
 // REQ-013-01: the force whose diagram is drawn: the one chosen, if it is a

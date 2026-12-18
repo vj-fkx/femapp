@@ -1,5 +1,6 @@
 #include "results_model.hpp"
 
+#include <fem/core/plane.hpp>
 #include <fem/core/stability_analysis.hpp>
 
 #include <algorithm>
@@ -15,7 +16,8 @@ namespace {
 constexpr int kNodeColumns = 7; // id, three displacements, three rotations
 constexpr int kBarColumns = 8;  // id, end, six forces
 constexpr int kEnds = 2;
-constexpr int kForce = 3; // the columns of a group of three
+constexpr int kForce = 3;        // the columns of a group of three
+constexpr int kPlaneColumns = 6; // id, σx, σy, τxy, σz, von Mises
 
 bool anyNonZero(const std::vector<double>& values)
 {
@@ -51,7 +53,22 @@ void ResultsModel::setResult(const setup::AnalysisResult* result, setup::UnitSys
     m_result = result;
     m_units = units;
     m_bars.clear();
+    m_planes.clear();
+    m_springs.clear();
     if (const core::StaticResult* r = staticResult()) {
+        for (std::size_t e = 0; e < r->planes.size(); ++e) {
+            if (r->planes[e].corners > 0) {
+                m_planes.push_back(static_cast<core::ElementIndex>(e));
+            }
+        }
+        const std::size_t nodes = std::max(r->springForces.size(), r->springMoments.size());
+        for (std::size_t n = 0; n < nodes; ++n) {
+            const bool force = n < r->springForces.size() && !r->springForces[n].isZero();
+            const bool moment = n < r->springMoments.size() && !r->springMoments[n].isZero();
+            if (force || moment) {
+                m_springs.push_back(static_cast<core::NodeIndex>(n));
+            }
+        }
         const auto elements =
             static_cast<core::ElementIndex>(std::max(r->beams.size(), r->axialForce.size()));
         for (core::ElementIndex e = 0; e < elements; ++e) {
@@ -76,7 +93,14 @@ std::vector<ResultsModel::Table> ResultsModel::tables() const
     if (std::holds_alternative<core::BucklingResult>(m_result->data)) {
         return {Table::Buckling};
     }
-    return {Table::Displacements, Table::Reactions, Table::BarForces};
+    std::vector<Table> out{Table::Displacements, Table::Reactions, Table::BarForces};
+    if (!m_planes.empty()) {
+        out.push_back(Table::PlaneStresses);
+    }
+    if (!m_springs.empty()) {
+        out.push_back(Table::SpringForces);
+    }
+    return out;
 }
 
 void ResultsModel::setTable(Table table)
@@ -117,6 +141,11 @@ double ResultsModel::factor(int mode) const
     return std::get<core::BucklingResult>(m_result->data)
         .modes[static_cast<std::size_t>(mode)]
         .factor;
+}
+
+bool ResultsModel::byElement() const noexcept
+{
+    return m_table == Table::BarForces || m_table == Table::PlaneStresses;
 }
 
 const core::StaticResult* ResultsModel::staticResult() const
@@ -181,6 +210,10 @@ int ResultsModel::rowCount(const QModelIndex& parent) const
         return staticResult() != nullptr ? static_cast<int>(m_result->supported.size()) : 0;
     case Table::BarForces:
         return kEnds * static_cast<int>(m_bars.size());
+    case Table::PlaneStresses:
+        return staticResult() != nullptr ? static_cast<int>(m_planes.size()) : 0;
+    case Table::SpringForces:
+        return staticResult() != nullptr ? static_cast<int>(m_springs.size()) : 0;
     case Table::Buckling:
         return bucklingMode() != nullptr ? static_cast<int>(bucklingMode()->displacements.size())
                                          : 0;
@@ -207,6 +240,12 @@ void ResultsModel::updateColumns()
     case Table::BarForces:
         m_columns = kBarColumns;
         break;
+    case Table::PlaneStresses:
+        m_columns = kPlaneColumns;
+        break;
+    case Table::SpringForces:
+        m_columns = kNodeColumns;
+        break;
     }
 }
 
@@ -217,6 +256,10 @@ int ResultsModel::itemOf(int row) const
         return m_result->supported[static_cast<std::size_t>(row)];
     case Table::BarForces:
         return m_bars[static_cast<std::size_t>(row / kEnds)];
+    case Table::PlaneStresses:
+        return m_planes[static_cast<std::size_t>(row)];
+    case Table::SpringForces:
+        return m_springs[static_cast<std::size_t>(row)];
     case Table::Displacements:
     case Table::Buckling:
         break;
@@ -230,8 +273,8 @@ QVariant ResultsModel::value(int row, int column) const
     const auto at = static_cast<std::size_t>(item);
     if (column == 0) {
         const core::Mesh* m = mesh();
-        return QVariant::fromValue(static_cast<qlonglong>(
-            m_table == Table::BarForces ? m->elementId(item) : m->nodeId(item)));
+        return QVariant::fromValue(
+            static_cast<qlonglong>(byElement() ? m->elementId(item) : m->nodeId(item)));
     }
     const core::StaticResult* r = staticResult();
     switch (m_table) {
@@ -265,6 +308,18 @@ QVariant ResultsModel::value(int row, int column) const
         // A truss: N alone, the same at both ends.
         return column == 2 ? QVariant(r->axialForce[at]) : QVariant();
     }
+    case Table::PlaneStresses: {
+        const core::PlaneTensor& t = r->planes[at].centroidStress;
+        const std::array<double, kPlaneColumns - 1> values{t.xx, t.yy, t.xy, t.zz,
+                                                           core::vonMises(t)};
+        return values.at(static_cast<std::size_t>(column - 1));
+    }
+    case Table::SpringForces:
+        if (column <= kForce) {
+            return at < r->springForces.size() ? component(r->springForces[at], column - 1) : 0.0;
+        }
+        return at < r->springMoments.size() ? component(r->springMoments[at], column - 1 - kForce)
+                                            : 0.0;
     case Table::Buckling: {
         const core::BucklingMode* mode = bucklingMode();
         if (column <= kForce) {
@@ -309,6 +364,8 @@ QVariant ResultsModel::headerData(int section, Qt::Orientation orientation, int 
                                                                         "θx", "θy", "θz", "θ'"};
     static constexpr std::array<const char*, kNodeColumns + 1> kReactions{"",   "Rx", "Ry", "Rz",
                                                                           "Mx", "My", "Mz", "B"};
+    static constexpr std::array<const char*, kNodeColumns> kSprings{"",   "Fx", "Fy", "Fz",
+                                                                    "Mx", "My", "Mz"};
     static constexpr std::array<const char*, kBarColumns> kForces{"",   "",  "N",  "Vy",
                                                                   "Vz", "T", "My", "Mz"};
     const auto at = static_cast<std::size_t>(section);
@@ -336,6 +393,28 @@ QVariant ResultsModel::headerData(int section, Qt::Orientation orientation, int 
             return tr("End");
         }
         return withUnit(kForces.at(at), section < 2 + kForce ? force : moment);
+    case Table::PlaneStresses: {
+        if (section == 0) {
+            return tr("Element");
+        }
+        // REQ-024-17, 23: the names of the state (x = r, y = z, z = θ).
+        const core::StaticResult* r = staticResult();
+        const bool axisymmetric = r != nullptr && r->planeState == core::PlaneState::Axisymmetric;
+        static constexpr std::array<const char*, kPlaneColumns> kPlane{"",    "σx", "σy",
+                                                                       "τxy", "σz", ""};
+        static constexpr std::array<const char*, kPlaneColumns> kAxisymmetric{"",    "σr", "σz",
+                                                                              "τrz", "σθ", ""};
+        const QString stress = unit(m_units, setup::quantity::kStress);
+        if (section == kPlaneColumns - 1) {
+            return QStringLiteral("%1 [%2]").arg(tr("von Mises"), stress);
+        }
+        return withUnit(axisymmetric ? kAxisymmetric.at(at) : kPlane.at(at), stress);
+    }
+    case Table::SpringForces:
+        if (section == 0) {
+            return tr("Node");
+        }
+        return withUnit(kSprings.at(at), section <= kForce ? force : moment);
     case Table::Buckling:
         // Normalized as in the core: no units.
         return section == 0 ? tr("Node") : QString::fromUtf8(kMotions.at(at));
@@ -356,7 +435,7 @@ NamedIds ResultsModel::idsOf(const QModelIndexList& rows) const
             continue;
         }
         const int item = itemOf(index.row());
-        if (m_table == Table::BarForces) {
+        if (byElement()) {
             ids.elements.push_back(m->elementId(item));
         } else {
             ids.nodes.push_back(m->nodeId(item));

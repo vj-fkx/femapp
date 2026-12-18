@@ -34,8 +34,10 @@ public:
     void setSettings(const ResultDisplaySettings& settings);
     [[nodiscard]] const ResultDisplaySettings& settings() const noexcept { return m_settings; }
     // REQ-012-09: the quantities of the result shown; the one chosen stays
-    // chosen when it is among them.
-    void setQuantities(const std::vector<core::ResultQuantity>& quantities);
+    // chosen when it is among them. REQ-024-17: named as axisymmetric ones
+    // (σr, σz...) when `axisymmetric`.
+    void setQuantities(const std::vector<core::ResultQuantity>& quantities,
+                       bool axisymmetric = false);
     // REQ-012-01: whether the display is on, and whether there is a result.
     void setShownState(bool shown);
     void setAvailable(bool available);
@@ -69,6 +71,8 @@ private:
     QComboBox* m_diagramScaleMode = nullptr;
     QDoubleSpinBox* m_diagramUserScale = nullptr;
     QCheckBox* m_diagramLabels = nullptr;
+    // REQ-024-18: nodal averages or per element, for the 2D quantities.
+    QComboBox* m_averaging = nullptr;
     bool m_diagramAvailable = true;
 };
 

@@ -64,6 +64,8 @@ signals:
 private:
     void rebuild();
     void addField(QFormLayout* form, const Field& field, const setup::Item& item);
+    // REQ-024-07: the 2D assignment of the regions shown, edited as its item.
+    void addPlaneFields(QFormLayout* form);
     // REQ-016-26: the fields of the entities shown.
     void addEntityFields(QFormLayout* form);
     void addEntityField(QFormLayout* form, const EntityField& field);
@@ -76,6 +78,7 @@ private:
     // A value typed or picked: written into a copy of the item and pushed,
     // or `editor` is marked invalid.
     void edit(const Field& field, const FieldValue& value, QWidget* editor);
+    void editItem(setup::ItemId id, const Field& field, const FieldValue& value, QWidget* editor);
 
     ModelController* m_controller = nullptr;
     std::optional<setup::ItemId> m_item;

@@ -3,6 +3,7 @@
 #include "field_editor.hpp"
 #include "fields.hpp"
 #include "model_controller.hpp"
+#include "plane_text.hpp"
 #include "property_panel.hpp"
 
 #include <fem/setup/editing.hpp>
@@ -61,7 +62,15 @@ QListWidget* addTargets(QDialog& dialog, QVBoxLayout* layout, const setup::Targe
 {
     if (!targets.empty()) {
         QString what;
-        if (!targets.entities.empty()) {
+        if (!targets.regionEdges.empty()) {
+            // REQ-024-10: the region edges chosen.
+            what = Text::tr("%1 chosen")
+                       .arg(regionEdgesText(static_cast<int>(targets.regionEdges.size())));
+            if (!targets.entities.empty()) {
+                what += QStringLiteral(", ") + Text::tr("%n drawing object(s) selected", nullptr,
+                                                        static_cast<int>(targets.entities.size()));
+            }
+        } else if (!targets.entities.empty()) {
             what = Text::tr("%n drawing object(s) selected", nullptr,
                             static_cast<int>(targets.entities.size()));
         } else {

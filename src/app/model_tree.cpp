@@ -2,6 +2,7 @@
 
 #include "analysis_text.hpp"
 #include "model_controller.hpp"
+#include "plane_text.hpp"
 
 #include <fem/setup/build.hpp>
 #include <fem/setup/editing.hpp>
@@ -19,9 +20,10 @@ namespace {
 
 using Group = ModelTree::Group;
 
-constexpr std::array<Group, 9> kGroups{Group::Units,     Group::Materials,    Group::Sections,
-                                       Group::Bars,      Group::Details,      Group::Supports,
-                                       Group::LoadCases, Group::Combinations, Group::Mesh};
+constexpr std::array<Group, 11> kGroups{Group::Units,        Group::Materials, Group::Sections,
+                                        Group::Bars,         Group::Planes,    Group::Details,
+                                        Group::Supports,     Group::Springs,   Group::LoadCases,
+                                        Group::Combinations, Group::Mesh};
 
 // The group of the tree an item goes in.
 Group groupOf(const setup::Item& item)
@@ -37,6 +39,10 @@ Group groupOf(const setup::Item& item)
                 return Group::Bars;
             } else if constexpr (std::is_same_v<T, setup::SupportItem>) {
                 return Group::Supports;
+            } else if constexpr (std::is_same_v<T, setup::PlaneAssignmentItem>) {
+                return Group::Planes;
+            } else if constexpr (std::is_same_v<T, setup::SpringItem>) {
+                return Group::Springs;
             } else if constexpr (std::is_same_v<T, setup::LoadCase> ||
                                  std::is_same_v<T, setup::LoadItem>) {
                 return Group::LoadCases;
@@ -57,7 +63,7 @@ QString text(const std::string& s)
 int targetCount(const setup::Targets& t)
 {
     return static_cast<int>(t.entities.size() + t.groups.size() + t.elements.size() +
-                            t.nodes.size());
+                            t.nodes.size() + t.regionEdges.size());
 }
 
 } // namespace
@@ -233,6 +239,10 @@ QString ModelTree::groupName(Group group) const
         return tr("Sections");
     case Group::Bars:
         return tr("Bars");
+    case Group::Planes:
+        return planeRegionsGroupText();
+    case Group::Springs:
+        return springsGroupText();
     case Group::Details:
         return tr("Beam details");
     case Group::Supports:
@@ -321,6 +331,18 @@ QString ModelTree::label(const setup::Item& item) const
                     }
                 }
                 return tr("Support %1 (%2)").arg(held.join(QLatin1Char(' ')), targets(i.targets));
+            } else if constexpr (std::is_same_v<T, setup::PlaneAssignmentItem>) {
+                // REQ-024-07: the state, the material and the thickness.
+                QString what = planeStateName(i.data.state);
+                if (i.data.state == core::PlaneState::PlaneStress) {
+                    what += tr(", t = %1").arg(QString::number(i.data.thickness, 'g', 6));
+                }
+                return tr("%1: %2%3 (%4)")
+                    .arg(planeAssignmentText(), text(i.data.material), QStringLiteral(", ") + what,
+                         targets(i.targets));
+            } else if constexpr (std::is_same_v<T, setup::SpringItem>) {
+                return tr("%1 (%2)").arg(!setup::onEdges(i) ? nodalSpringText() : edgeSpringText(),
+                                         targets(i.targets));
             } else if constexpr (std::is_same_v<T, setup::LoadCase>) {
                 if (i.standard.empty()) {
                     return text(i.name) + resultText(i.id);
@@ -345,6 +367,11 @@ QString ModelTree::label(const setup::Item& item) const
                             return tr("Temperature gradient");
                         } else if constexpr (std::is_same_v<A, core::InitialStrain>) {
                             return tr("Initial strain");
+                        } else if constexpr (std::is_same_v<A, setup::EdgeLoad>) {
+                            return a.kind == setup::EdgeLoad::Kind::Pressure ? edgePressureText()
+                                                                             : edgeTractionText();
+                        } else if constexpr (std::is_same_v<A, core::PlaneInitialStrain>) {
+                            return planeInitialStrainText();
                         } else {
                             return tr("Settlement");
                         }
@@ -401,6 +428,8 @@ QVariant ModelTree::data(const QModelIndex& index, int role) const
             return tr("It was picked in another mesh: assign it again.");
         case setup::TargetState::MissingGroup:
             return tr("A group of its targets is not in the mesh.");
+        case setup::TargetState::UnknownEdge:
+            return tr("A region edge of its targets is not in its region any more.");
         }
         return {};
     case Qt::DecorationRole:

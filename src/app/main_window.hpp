@@ -9,6 +9,7 @@
 #include <fem/geom/cad_exchange.hpp>
 #include <fem/io/project.hpp>
 #include <fem/render/display_options.hpp>
+#include <fem/render/region_edge_pick.hpp>
 #include <fem/setup/analysis.hpp>
 #include <fem/setup/document.hpp>
 
@@ -250,8 +251,26 @@ private:
     // REQ-010-08, 15: a beam detail or a support, from `item` as the
     // dialog starts it, on the selection or the groups of `dimension`.
     void assignDetail(const QString& title, setup::Item item, int dimension, const QString& undo);
-    // REQ-010-16: a load in the active load case.
-    void addLoad(LoadKind kind, const QString& title);
+    // REQ-010-16: a load in the active load case. REQ-024-11: `start` the
+    // action the dialog starts with (none: newAction(kind)).
+    void addLoad(LoadKind kind, const QString& title,
+                 std::optional<setup::Action> start = std::nullopt);
+    // Feature 024 (REQ-024-06, 10, 13, 14): the 2D assignment of the regions
+    // selected (or of 2D groups), the springs, and the region edges picked
+    // in the viewport as targets.
+    void assignPlaneRegions();
+    void assignSprings(bool onEdges);
+    // An assignment of `item` (its targets already set, or else the groups
+    // of `dimension` checked in the dialog) as one step of the undo.
+    void assignItem(const QString& title, setup::Item item, int dimension, const QString& undo);
+    // REQ-024-10: the pick of region edges: clicks choose them (Shift or
+    // Ctrl adds), Enter confirms and runs `then` (if any), Esc cancels.
+    void startRegionEdgePick(std::function<void()> then = {});
+    void finishRegionEdgePick(bool confirmed);
+    void regionEdgeClicked(const render::RegionEdgePick& edge, bool additive);
+    void showChosenEdges();
+    // Runs `command` on the region edges chosen, or picks them first.
+    void onRegionEdges(const std::function<void()>& command);
     // REQ-010-09: the local axes shown, of the selection or of all.
     void createResultDisplay();
     void showLocalAxes(AxesShown shown);
@@ -264,7 +283,10 @@ private:
     // The new item selected in the tree, for its properties.
     void selectItem(setup::ItemId id);
     // REQ-010-12: the targets of the viewport selection.
-    [[nodiscard]] setup::Targets selectedTargets() const;
+    // REQ-024-06, 12: `withRegions` keeps the regions of the selection.
+    [[nodiscard]] setup::Targets selectedTargets(bool withRegions = false) const;
+    // REQ-024-10: the region edges chosen, as targets.
+    [[nodiscard]] setup::Targets edgeTargets() const;
     void showUnits();
     void showModelMenu(const QPoint& position);
     void activateItem(const QModelIndex& index);
@@ -434,6 +456,11 @@ private:
     std::function<void()> m_afterBackgroundJob;
     // The copy being recovered (REQ-014-14).
     std::optional<Recovery::Orphan> m_recovering;
+    // REQ-024-10: the region edges chosen, the pick running and what runs
+    // when it is confirmed.
+    std::vector<setup::RegionEdgeTarget> m_chosenEdges;
+    bool m_pickingEdges = false;
+    std::function<void()> m_afterEdgePick;
 };
 
 } // namespace fem::app

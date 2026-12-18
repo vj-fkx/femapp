@@ -3,6 +3,7 @@
 #include "drawing_undo_command.hpp"
 #include "field_editor.hpp"
 #include "model_controller.hpp"
+#include "plane_text.hpp"
 #include "quality_text.hpp"
 #include "section_view.hpp"
 #include "thin_walled_table.hpp"
@@ -20,6 +21,7 @@
 #include <QUndoStack>
 #include <QVBoxLayout>
 
+#include <algorithm>
 #include <numbers>
 #include <utility>
 
@@ -105,6 +107,7 @@ void PropertyPanel::rebuild()
     if (item == nullptr && m_drawing != nullptr && !m_entities.empty() &&
         !entityFieldsOf(*m_drawing, m_entities).empty()) {
         addEntityFields(form);
+        addPlaneFields(form);
         return;
     }
     if (item == nullptr && m_elementQuality) {
@@ -229,12 +232,56 @@ void PropertyPanel::addField(QFormLayout* form, const Field& field, const setup:
                    });
 }
 
-void PropertyPanel::edit(const Field& field, const FieldValue& value, QWidget* editor)
+void PropertyPanel::addPlaneFields(QFormLayout* form)
 {
-    if (!m_item || !field.set) {
+    // The 2D assignment that has one of the entities shown (a region) as a
+    // target; the first one.
+    const setup::PlaneAssignmentItem* plane = nullptr;
+    for (const setup::Item& item : m_controller->document().items()) {
+        const auto* p = std::get_if<setup::PlaneAssignmentItem>(&item);
+        if (p != nullptr && std::ranges::any_of(m_entities, [p](geom::EntityId id) {
+                return std::ranges::find(p->targets.entities, id) != p->targets.entities.end();
+            })) {
+            plane = p;
+            break;
+        }
+    }
+    if (plane == nullptr) {
         return;
     }
-    const setup::Item* current = m_controller->document().find(*m_item);
+    // NOLINTBEGIN(cppcoreguidelines-owning-memory): owned by the body.
+    auto* heading = new QLabel(planeAssignmentText(), m_body);
+    QFont bold = heading->font();
+    bold.setBold(true);
+    heading->setFont(bold);
+    form->addRow(heading);
+    // NOLINTEND(cppcoreguidelines-owning-memory)
+    const setup::ItemId id = plane->id;
+    const setup::Item item = *plane;
+    const setup::UnitSystem units = m_controller->document().units();
+    for (const Field& field : fieldsOf(item, m_controller->document())) {
+        addFieldEditor(form, m_body, field, field.get(item),
+                       QString::fromStdString(setup::unitLabel(units, field.quantity)),
+                       [this, id](const Field& f, const FieldValue& value, QWidget* editor) {
+                           editItem(id, f, value, editor);
+                       });
+    }
+}
+
+void PropertyPanel::edit(const Field& field, const FieldValue& value, QWidget* editor)
+{
+    if (m_item) {
+        editItem(*m_item, field, value, editor);
+    }
+}
+
+void PropertyPanel::editItem(setup::ItemId id, const Field& field, const FieldValue& value,
+                             QWidget* editor)
+{
+    if (!field.set) {
+        return;
+    }
+    const setup::Item* current = m_controller->document().find(id);
     if (current == nullptr) {
         return;
     }

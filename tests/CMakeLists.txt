@@ -295,6 +295,7 @@ femapp_set_warnings(bench_mesh_scene)
 add_executable(bench_project_file perf/bench_project_file.cpp
     "${PROJECT_SOURCE_DIR}/src/app/analysis_text.cpp"
     "${PROJECT_SOURCE_DIR}/src/app/check_issues.cpp"
+    "${PROJECT_SOURCE_DIR}/src/app/plane_text.cpp"
     "${PROJECT_SOURCE_DIR}/src/app/model_controller.cpp"
     "${PROJECT_SOURCE_DIR}/src/app/model_controller.hpp"
     "${PROJECT_SOURCE_DIR}/src/app/project_job.cpp"
@@ -394,6 +395,11 @@ target_include_directories(bench_kernel PRIVATE unit/core)
 target_link_libraries(bench_kernel PRIVATE fem::core fem::io)
 femapp_set_warnings(bench_kernel)
 
+# NFR-024-01: 2D elasticity benchmark (100k Quad4), run by hand on a Release build.
+add_executable(bench_elasticity_2d perf/bench_elasticity_2d.cpp)
+target_link_libraries(bench_elasticity_2d PRIVATE fem::core)
+femapp_set_warnings(bench_elasticity_2d)
+
 # NFR-007-02: truss analysis benchmark, run by hand on a Release build.
 add_executable(bench_truss perf/bench_truss.cpp)
 target_link_libraries(bench_truss PRIVATE fem::core)
@@ -429,6 +435,7 @@ femapp_set_warnings(bench_analysis_job)
 add_executable(bench_result_view perf/bench_result_view.cpp
     "${PROJECT_SOURCE_DIR}/src/app/analysis_text.cpp"
     "${PROJECT_SOURCE_DIR}/src/app/check_issues.cpp"
+    "${PROJECT_SOURCE_DIR}/src/app/plane_text.cpp"
     "${PROJECT_SOURCE_DIR}/src/app/model_controller.cpp"
     "${PROJECT_SOURCE_DIR}/src/app/model_controller.hpp"
     "${PROJECT_SOURCE_DIR}/src/app/result_display_settings.cpp"
@@ -447,6 +454,7 @@ femapp_set_warnings(bench_result_view)
 add_executable(bench_diagrams perf/bench_diagrams.cpp
     "${PROJECT_SOURCE_DIR}/src/app/analysis_text.cpp"
     "${PROJECT_SOURCE_DIR}/src/app/check_issues.cpp"
+    "${PROJECT_SOURCE_DIR}/src/app/plane_text.cpp"
     "${PROJECT_SOURCE_DIR}/src/app/model_controller.cpp"
     "${PROJECT_SOURCE_DIR}/src/app/model_controller.hpp"
     "${PROJECT_SOURCE_DIR}/src/app/model_section_view.cpp"

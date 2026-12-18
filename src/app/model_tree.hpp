@@ -28,8 +28,10 @@ public:
         Materials,
         Sections,
         Bars,
+        Planes, // REQ-024-07: the 2D assignments
         Details,
         Supports,
+        Springs, // REQ-024-14
         LoadCases,
         Combinations,
         Mesh

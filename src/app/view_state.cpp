@@ -44,6 +44,11 @@ constexpr std::array<std::pair<ScaleMode, std::string_view>, 3> kScaleModes{{
     {ScaleMode::User, "User"},
     {ScaleMode::Real, "Real"},
 }};
+// REQ-024-18.
+constexpr std::array<std::pair<core::Averaging, std::string_view>, 2> kAveragings{{
+    {core::Averaging::Nodal, "Nodal"},
+    {core::Averaging::Element, "Element"},
+}};
 constexpr std::array<std::pair<ResultQuantity, std::string_view>, core::kResultQuantityCount>
     kQuantities{{
         {ResultQuantity::Ux, "Ux"},
@@ -168,6 +173,7 @@ Json settingsJson(const ResultDisplaySettings& s)
         {"diagramScaleMode", nameOf<ScaleMode>(kScaleModes, s.diagramScaleMode)},
         {"diagramUserScale", s.diagramUserScale},
         {"diagramLabels", s.diagramLabels},
+        {"averaging", nameOf<core::Averaging>(kAveragings, s.averaging)},
     };
 }
 
@@ -200,6 +206,7 @@ ResultDisplaySettings settingsFrom(const Json& json)
     read(member(json, "diagramScaleMode"), kScaleModes, s.diagramScaleMode);
     read(member(json, "diagramUserScale"), s.diagramUserScale);
     read(member(json, "diagramLabels"), s.diagramLabels);
+    read(member(json, "averaging"), kAveragings, s.averaging);
     return s;
 }
 

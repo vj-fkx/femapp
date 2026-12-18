@@ -75,11 +75,16 @@ enum class LoadKind : std::uint8_t {
     Temperature,
     Gradient,
     InitialStrain,
-    Settlement
+    Settlement,
+    EdgeLoad,          // REQ-024-11: a pressure or a traction on region edges
+    PlaneInitialStrain // REQ-024-12: of 2D elements
 };
-inline constexpr std::array<LoadKind, 8> kLoadKinds{
-    LoadKind::Nodal,       LoadKind::Distributed, LoadKind::Concentrated,  LoadKind::SelfWeight,
-    LoadKind::Temperature, LoadKind::Gradient,    LoadKind::InitialStrain, LoadKind::Settlement};
+inline constexpr std::array<LoadKind, 10> kLoadKinds{
+    LoadKind::Nodal,         LoadKind::Distributed,
+    LoadKind::Concentrated,  LoadKind::SelfWeight,
+    LoadKind::Temperature,   LoadKind::Gradient,
+    LoadKind::InitialStrain, LoadKind::Settlement,
+    LoadKind::EdgeLoad,      LoadKind::PlaneInitialStrain};
 
 // A new action of `kind`: zero, but the self-weight, which is the gravity
 // along -Y (vertical in the plane of the drawing) in `units`, a distributed
@@ -87,6 +92,16 @@ inline constexpr std::array<LoadKind, 8> kLoadKinds{
 [[nodiscard]] setup::Action newAction(LoadKind kind, setup::UnitSystem units);
 // Whether the action acts on nodes (its targets are nodes) or on bars.
 [[nodiscard]] bool loadOnNodes(LoadKind kind);
+// REQ-024-11: whether the action acts on region edges.
+[[nodiscard]] bool loadOnEdges(LoadKind kind);
+// The dimension of the mesh groups the action can target: 0 (nodes), 1
+// (bars) or 2 (2D elements).
+[[nodiscard]] int loadGroupDimension(LoadKind kind);
+// REQ-024-11: a new edge load of `kind`, zero and uniform.
+[[nodiscard]] setup::Action newEdgeLoad(setup::EdgeLoad::Kind kind);
+// REQ-024-06: a new 2D assignment: plane stress, thickness 1 and
+// incompatible modes, with the first material of `document` (none: empty).
+[[nodiscard]] setup::PlaneAssignmentItem newPlaneAssignment(const setup::Document& document);
 
 // REQ-010-17: the terms of a combination from the factors typed per load
 // case: an empty or zero factor leaves the case out; none when a factor is

@@ -28,7 +28,12 @@ public:
         Displacements, // per node: u, v, w, θx, θy, θz (and the warping)
         Reactions,     // per supported node: Rx, Ry, Rz, Mx, My, Mz (and B)
         BarForces,     // per bar, two rows (start, end): N, Vy, Vz, T, My, Mz
-        Buckling       // per node, the displacement of the chosen mode
+        Buckling,      // per node, the displacement of the chosen mode
+        // Feature 024 (REQ-024-17, 20): per 2D element, its stresses at the
+        // centroid (σx, σy, τxy, σz, von Mises; axisymmetric: σr, σz, τrz,
+        // σθ); per node with a spring, its forces and moments.
+        PlaneStresses,
+        SpringForces
     };
 
     explicit ResultsModel(QObject* parent = nullptr);
@@ -38,7 +43,8 @@ public:
     // does on every resultsChanged of the controller.
     void setResult(const setup::AnalysisResult* result, setup::UnitSystem units);
     [[nodiscard]] const setup::AnalysisResult* result() const noexcept { return m_result; }
-    // The tables a result has: the static ones, or the buckling one.
+    // The tables a result has: the static ones (with the plane stresses and
+    // the spring forces when it has them), or the buckling one.
     [[nodiscard]] std::vector<Table> tables() const;
     void setTable(Table table);
     [[nodiscard]] Table table() const noexcept { return m_table; }
@@ -60,6 +66,8 @@ public:
 
 private:
     [[nodiscard]] const core::StaticResult* staticResult() const;
+    // The rows of the table are elements (not nodes).
+    [[nodiscard]] bool byElement() const noexcept;
     [[nodiscard]] const core::BucklingMode* bucklingMode() const;
     [[nodiscard]] const core::Mesh* mesh() const;
     [[nodiscard]] bool hasWarping() const;
@@ -75,7 +83,9 @@ private:
     setup::UnitSystem m_units{};
     Table m_table = Table::Displacements;
     int m_mode = 0;
-    std::vector<core::ElementIndex> m_bars; // the elements with forces
+    std::vector<core::ElementIndex> m_bars;   // the elements with forces
+    std::vector<core::ElementIndex> m_planes; // the 2D elements
+    std::vector<core::NodeIndex> m_springs;   // the nodes with spring forces
     int m_columns = 0;
 };
 

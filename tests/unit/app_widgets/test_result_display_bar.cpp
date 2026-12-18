@@ -193,3 +193,30 @@ TEST_CASE("the diagram options of the result display", "[app][widgets][result][d
     bar.setDiagramAvailable(true);
     CHECK(diagram->isEnabled());
 }
+
+// REQ-024-17, 18: the 2D quantities named by state, and the averaging,
+// enabled for them only.
+TEST_CASE("the averaging of the 2D quantities", "[app][widgets][result][plane]")
+{
+    ensureApplication();
+    ResultDisplayBar bar;
+    auto* quantity = child<QComboBox>(bar, "quantity");
+    auto* averaging = child<QComboBox>(bar, "averaging");
+    CHECK(averaging->count() == 2);
+    bar.setQuantities({ResultQuantity::UMagnitude, ResultQuantity::Sxx, ResultQuantity::Szz}, true);
+    CHECK(quantity->itemText(2) == QStringLiteral("σr"));
+    CHECK(quantity->itemText(3) == QStringLiteral("σθ"));
+    CHECK_FALSE(averaging->isEnabled()); // |u|
+
+    std::optional<ResultDisplaySettings> emitted;
+    QObject::connect(&bar, &ResultDisplayBar::settingsChanged,
+                     [&emitted](const ResultDisplaySettings& s) { emitted = s; });
+    quantity->setCurrentIndex(2);
+    CHECK(averaging->isEnabled());
+    averaging->setCurrentIndex(1);
+    REQUIRE(emitted.has_value());
+    // NOLINTBEGIN(bugprone-unchecked-optional-access): required just above.
+    CHECK(emitted->quantity == ResultQuantity::Sxx);
+    CHECK(emitted->averaging == fem::core::Averaging::Element);
+    // NOLINTEND(bugprone-unchecked-optional-access)
+}

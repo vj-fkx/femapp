@@ -57,6 +57,8 @@ ResultDisplayBar::ResultDisplayBar(QWidget* parent)
     m_diagramLabels = new QCheckBox(tr("Values"), this);
     auto* diagramLabel = new QLabel(tr("Diagram"), this);
     auto* diagramScaleLabel = new QLabel(tr("Scale"), this);
+    m_averaging = new QComboBox(this);
+    auto* averagingLabel = new QLabel(tr("Averaging"), this);
     // NOLINTEND(cppcoreguidelines-owning-memory)
     rows->setContentsMargins(0, 0, 0, 0);
 
@@ -78,6 +80,10 @@ ResultDisplayBar::ResultDisplayBar(QWidget* parent)
     m_diagramScaleMode->setObjectName(QStringLiteral("diagramScaleMode"));
     m_diagramUserScale->setObjectName(QStringLiteral("diagramUserScale"));
     m_diagramLabels->setObjectName(QStringLiteral("diagramLabels"));
+    m_averaging->setObjectName(QStringLiteral("averaging"));
+    // REQ-024-18.
+    m_averaging->addItem(tr("Nodal"), static_cast<int>(core::Averaging::Nodal));
+    m_averaging->addItem(tr("Element"), static_cast<int>(core::Averaging::Element));
 
     m_scaleMode->addItem(tr("Auto"), static_cast<int>(ScaleMode::Automatic));
     m_scaleMode->addItem(tr("User"), static_cast<int>(ScaleMode::User));
@@ -133,6 +139,8 @@ ResultDisplayBar::ResultDisplayBar(QWidget* parent)
     third->addWidget(m_diagramScaleMode);
     third->addWidget(m_diagramUserScale);
     third->addWidget(m_diagramLabels);
+    third->addWidget(averagingLabel);
+    third->addWidget(m_averaging);
     third->addStretch(1);
     rows->addLayout(first);
     rows->addLayout(second);
@@ -163,6 +171,7 @@ ResultDisplayBar::ResultDisplayBar(QWidget* parent)
     connect(m_diagramScaleMode, &QComboBox::currentIndexChanged, this, &ResultDisplayBar::edited);
     connect(m_diagramUserScale, &QDoubleSpinBox::editingFinished, this, &ResultDisplayBar::edited);
     connect(m_diagramLabels, &QCheckBox::toggled, this, &ResultDisplayBar::edited);
+    connect(m_averaging, &QComboBox::currentIndexChanged, this, &ResultDisplayBar::edited);
 }
 
 void ResultDisplayBar::setSettings(const ResultDisplaySettings& settings)
@@ -171,13 +180,14 @@ void ResultDisplayBar::setSettings(const ResultDisplaySettings& settings)
     showSettings();
 }
 
-void ResultDisplayBar::setQuantities(const std::vector<core::ResultQuantity>& quantities)
+void ResultDisplayBar::setQuantities(const std::vector<core::ResultQuantity>& quantities,
+                                     bool axisymmetric)
 {
     const QSignalBlocker block(m_quantity);
     m_quantity->clear();
     m_quantity->addItem(tr("None"), kNoQuantity);
     for (const core::ResultQuantity q : quantities) {
-        m_quantity->addItem(quantityName(q), static_cast<int>(q));
+        m_quantity->addItem(quantityName(q, axisymmetric), static_cast<int>(q));
     }
     showSettings();
 }
@@ -202,23 +212,11 @@ void ResultDisplayBar::setDiagramAvailable(bool available)
 void ResultDisplayBar::showSettings()
 {
     // No signals while the controls take the settings.
-    const std::array<QWidget*, 17> boxes = {m_quantity,
-                                            m_scaleMode,
-                                            m_userScale,
-                                            m_deformed,
-                                            m_original,
-                                            m_bands,
-                                            m_fixed,
-                                            m_min,
-                                            m_max,
-                                            m_reactions,
-                                            m_extremes,
-                                            m_play,
-                                            m_period,
-                                            m_diagramScaleMode,
-                                            m_diagramUserScale,
-                                            m_diagramLabels,
-                                            m_diagram};
+    const std::array<QWidget*, 18> boxes = {
+        m_averaging,        m_quantity,      m_scaleMode, m_userScale, m_deformed,
+        m_original,         m_bands,         m_fixed,     m_min,       m_max,
+        m_reactions,        m_extremes,      m_play,      m_period,    m_diagramScaleMode,
+        m_diagramUserScale, m_diagramLabels, m_diagram};
     std::vector<std::pair<QWidget*, bool>> blocked;
     blocked.reserve(boxes.size());
     for (QWidget* box : boxes) {
@@ -259,6 +257,12 @@ void ResultDisplayBar::showSettings()
     m_diagramScaleMode->setEnabled(drawn);
     m_diagramUserScale->setEnabled(drawn && s.diagramScaleMode == ScaleMode::User);
     m_diagramLabels->setEnabled(drawn);
+    // REQ-024-18: for the stresses and strains of the 2D elements only.
+    m_averaging->setCurrentIndex(m_averaging->findData(static_cast<int>(s.averaging)));
+    const int shownQuantity = m_quantity->currentData().toInt();
+    m_averaging->setEnabled(
+        shownQuantity != kNoQuantity &&
+        core::isPlaneQuantity(static_cast<core::ResultQuantity>(shownQuantity)));
     for (const auto& [box, was] : blocked) {
         box->blockSignals(was);
     }
@@ -296,6 +300,7 @@ void ResultDisplayBar::edited()
     s.diagramScaleMode = static_cast<ScaleMode>(m_diagramScaleMode->currentData().toInt());
     s.diagramUserScale = m_diagramUserScale->value();
     s.diagramLabels = m_diagramLabels->isChecked();
+    s.averaging = static_cast<core::Averaging>(m_averaging->currentData().toInt());
     m_settings = s;
     showSettings();
     emit settingsChanged(m_settings);

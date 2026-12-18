@@ -82,6 +82,23 @@ struct Sink : fem::app::ResultSink
         ++sectionValueSets;
         sectionValues = std::move(v);
     }
+    // Feature 024.
+    int planeScenes = 0;
+    int planeValueSets = 0;
+    std::shared_ptr<const fem::render::PlaneScene> planeScene;
+    std::shared_ptr<const std::vector<float>> planeValues;
+    void setPlaneScene(std::shared_ptr<const fem::render::PlaneScene> s,
+                       std::shared_ptr<const std::vector<float>> v) override
+    {
+        ++planeScenes;
+        planeScene = std::move(s);
+        planeValues = std::move(v);
+    }
+    void setPlaneValues(std::shared_ptr<const std::vector<float>> v) override
+    {
+        ++planeValueSets;
+        planeValues = std::move(v);
+    }
 };
 
 const fem::render::ResultDisplay& displayOf(const Sink& sink)

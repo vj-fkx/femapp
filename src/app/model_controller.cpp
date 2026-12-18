@@ -113,7 +113,7 @@ void ModelController::push(setup::DocumentEdit edit, const QString& text)
 setup::FollowReport ModelController::followEntities(std::span<const geom::Derivation> derived,
                                                     QUndoCommand* parent)
 {
-    setup::Followed followed = setup::followEntities(m_document, derived);
+    setup::Followed followed = setup::followEntities(m_document, derived, &m_drawing);
     if (!followed.edit.empty()) {
         // NOLINTNEXTLINE(cppcoreguidelines-owning-memory): owned by its parent.
         new DocumentUndoCommand(*this, std::move(followed.edit), tr("targets"), parent);
@@ -122,7 +122,8 @@ setup::FollowReport ModelController::followEntities(std::span<const geom::Deriva
 }
 
 setup::Targets ModelController::targetsFrom(std::span<const geom::EntityId> entities,
-                                            const render::SelectionItems& picked) const
+                                            const render::SelectionItems& picked,
+                                            bool withRegions) const
 {
     setup::Targets targets;
     if (!entities.empty()) {
@@ -130,8 +131,9 @@ setup::Targets ModelController::targetsFrom(std::span<const geom::EntityId> enti
         // and the solids of the selection are left out.
         for (const geom::EntityId id : entities) {
             const geom::Entity* entity = m_drawing.find(id);
-            if (entity == nullptr || (!geom::isDimension(*entity) && !geom::isRegion(*entity) &&
-                                      !geom::isSolid(*entity))) {
+            if (entity == nullptr ||
+                (!geom::isDimension(*entity) && (withRegions || !geom::isRegion(*entity)) &&
+                 !geom::isSolid(*entity))) {
                 targets.entities.push_back(id);
             }
         }

@@ -75,8 +75,11 @@ public:
     // in the mesh (indices of the current mesh), by their external ids.
     // REQ-018-18, REQ-019-28: the dimensions and the regions among the
     // entities are left out.
+    // REQ-024-06, 12: `withRegions` keeps the regions (the targets of 2D
+    // assignments and of their loads).
     [[nodiscard]] setup::Targets targetsFrom(std::span<const geom::EntityId> entities,
-                                             const render::SelectionItems& picked) const;
+                                             const render::SelectionItems& picked,
+                                             bool withRegions = false) const;
     // REQ-019-15: whether an item of the model has the entity as a target.
     [[nodiscard]] bool hasAssignment(geom::EntityId entity) const;
     // The groups of dimension `dimension` of the current mesh.

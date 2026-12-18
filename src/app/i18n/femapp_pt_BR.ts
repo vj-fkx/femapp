@@ -723,6 +723,54 @@
         <source>&amp;Panel</source>
         <translation>&amp;Painel</translation>
     </message>
+    <message>
+        <source>%1 chosen</source>
+        <translation>%1 escolhida(s)</translation>
+    </message>
+    <message>
+        <source>&amp;Edge Spring...</source>
+        <translation>Mola de &amp;borda...</translation>
+    </message>
+    <message>
+        <source>&amp;Nodal Spring...</source>
+        <translation>Mola &amp;nodal...</translation>
+    </message>
+    <message>
+        <source>Assign &amp;Plane Regions...</source>
+        <translation>Atribuir regiões &amp;planas...</translation>
+    </message>
+    <message>
+        <source>Assign plane regions</source>
+        <translation>Atribuir regiões planas</translation>
+    </message>
+    <message>
+        <source>Edge &amp;Pressure...</source>
+        <translation>&amp;Pressão na borda...</translation>
+    </message>
+    <message>
+        <source>Edge T&amp;raction...</source>
+        <translation>T&amp;ração na borda...</translation>
+    </message>
+    <message>
+        <source>Pick Region &amp;Edges</source>
+        <translation>Escolher &amp;bordas de região</translation>
+    </message>
+    <message>
+        <source>Plane Initial St&amp;rain...</source>
+        <translation>Defo&amp;rmação inicial plana...</translation>
+    </message>
+    <message>
+        <source>S&amp;prings</source>
+        <translation>&amp;Molas</translation>
+    </message>
+    <message>
+        <source>assign plane regions</source>
+        <translation>atribuir regiões planas</translation>
+    </message>
+    <message>
+        <source>assign springs</source>
+        <translation>atribuir molas</translation>
+    </message>
 </context>
 <context>
     <name>fem::render::Viewport</name>
@@ -1581,6 +1629,86 @@
         <source>Mesh size</source>
         <translation>Tamanho da malha</translation>
     </message>
+    <message>
+        <source>%1 at end</source>
+        <translation>%1 no fim</translation>
+    </message>
+    <message>
+        <source>%1 at start</source>
+        <translation>%1 no início</translation>
+    </message>
+    <message>
+        <source>Quad formulation</source>
+        <translation>Formulação do quadrilátero</translation>
+    </message>
+    <message>
+        <source>Rotational</source>
+        <translation>Rotacional</translation>
+    </message>
+    <message>
+        <source>State</source>
+        <translation>Estado</translation>
+    </message>
+    <message>
+        <source>Thickness</source>
+        <translation>Espessura</translation>
+    </message>
+    <message>
+        <source>kn</source>
+        <translation>kn</translation>
+    </message>
+    <message>
+        <source>kt</source>
+        <translation>kt</translation>
+    </message>
+    <message>
+        <source>kx</source>
+        <translation>kx</translation>
+    </message>
+    <message>
+        <source>ky</source>
+        <translation>ky</translation>
+    </message>
+    <message>
+        <source>kz</source>
+        <translation>kz</translation>
+    </message>
+    <message>
+        <source>p</source>
+        <translation>p</translation>
+    </message>
+    <message>
+        <source>tn</source>
+        <translation>tn</translation>
+    </message>
+    <message>
+        <source>tt</source>
+        <translation>tt</translation>
+    </message>
+    <message>
+        <source>tx</source>
+        <translation>tx</translation>
+    </message>
+    <message>
+        <source>ty</source>
+        <translation>ty</translation>
+    </message>
+    <message>
+        <source>γxy</source>
+        <translation>γxy</translation>
+    </message>
+    <message>
+        <source>εx</source>
+        <translation>εx</translation>
+    </message>
+    <message>
+        <source>εy</source>
+        <translation>εy</translation>
+    </message>
+    <message>
+        <source>εθ (axisymmetric)</source>
+        <translation>εθ (axissimétrico)</translation>
+    </message>
 </context>
 <context>
     <name>fem::app::QualityText</name>
@@ -1679,6 +1807,318 @@ Ruins: %4, invertidos: %5</translation>
     <message>
         <source>Type:</source>
         <translation>Tipo:</translation>
+    </message>
+</context>
+<context>
+    <name>ModelDialogs</name>
+    <message>
+        <source>%1 chosen</source>
+        <translation>%1 escolhida(s)</translation>
+    </message>
+</context>
+<context>
+    <name>fem::app::ResultDisplay</name>
+    <message>
+        <source>%1 = %2%3 (element)</source>
+        <translation>%1 = %2%3 (elemento)</translation>
+    </message>
+    <message>
+        <source>%1 = %2%3 (nodal average)</source>
+        <translation>%1 = %2%3 (média nos nós)</translation>
+    </message>
+    <message>
+        <source>element %1, node %2</source>
+        <translation>elemento %1, nó %2</translation>
+    </message>
+    <message>
+        <source>Spring: %1</source>
+        <translation>Mola: %1</translation>
+    </message>
+    <message>
+        <source>von Mises</source>
+        <translation>von Mises</translation>
+    </message>
+    <message>
+        <source>σx</source>
+        <translation>σx</translation>
+    </message>
+    <message>
+        <source>σy</source>
+        <translation>σy</translation>
+    </message>
+    <message>
+        <source>τxy</source>
+        <translation>τxy</translation>
+    </message>
+    <message>
+        <source>σz</source>
+        <translation>σz</translation>
+    </message>
+    <message>
+        <source>σ1</source>
+        <translation>σ1</translation>
+    </message>
+    <message>
+        <source>σ2</source>
+        <translation>σ2</translation>
+    </message>
+    <message>
+        <source>σ3</source>
+        <translation>σ3</translation>
+    </message>
+    <message>
+        <source>σr</source>
+        <translation>σr</translation>
+    </message>
+    <message>
+        <source>σθ</source>
+        <translation>σθ</translation>
+    </message>
+    <message>
+        <source>τrz</source>
+        <translation>τrz</translation>
+    </message>
+    <message>
+        <source>εx</source>
+        <translation>εx</translation>
+    </message>
+    <message>
+        <source>εy</source>
+        <translation>εy</translation>
+    </message>
+    <message>
+        <source>εz</source>
+        <translation>εz</translation>
+    </message>
+    <message>
+        <source>εr</source>
+        <translation>εr</translation>
+    </message>
+    <message>
+        <source>εθ</source>
+        <translation>εθ</translation>
+    </message>
+    <message>
+        <source>γxy</source>
+        <translation>γxy</translation>
+    </message>
+    <message>
+        <source>γrz</source>
+        <translation>γrz</translation>
+    </message>
+    <message>
+        <source>Tresca</source>
+        <translation>Tresca</translation>
+    </message>
+</context>
+<context>
+    <name>fem::app::ModelTree</name>
+    <message>
+        <source>%1: %2%3 (%4)</source>
+        <translation>%1: %2%3 (%4)</translation>
+    </message>
+    <message>
+        <source>, t = %1</source>
+        <translation>, t = %1</translation>
+    </message>
+    <message>
+        <source>A region edge of its targets is not in its region any more.</source>
+        <translation>Uma borda de região dos seus alvos não está mais na sua região.</translation>
+    </message>
+</context>
+<context>
+    <name>fem::app::PlaneText</name>
+    <message>
+        <source>2D elements</source>
+        <translation>Elementos 2D</translation>
+    </message>
+    <message>
+        <source>Axisymmetric</source>
+        <translation>Axissimétrico</translation>
+    </message>
+    <message>
+        <source>Click region edges (Shift or Ctrl adds to them); Enter to confirm, Esc to cancel.</source>
+        <translation>Clique nas bordas de região (Shift ou Ctrl acrescenta); Enter confirma, Esc cancela.</translation>
+    </message>
+    <message>
+        <source>Edge pressure</source>
+        <translation>Pressão na borda</translation>
+    </message>
+    <message>
+        <source>Edge spring</source>
+        <translation>Mola de borda</translation>
+    </message>
+    <message>
+        <source>Edge traction</source>
+        <translation>Tração na borda</translation>
+    </message>
+    <message>
+        <source>Global (x, y)</source>
+        <translation>Global (x, y)</translation>
+    </message>
+    <message>
+        <source>Incompatible modes</source>
+        <translation>Modos incompatíveis</translation>
+    </message>
+    <message>
+        <source>Nodal spring</source>
+        <translation>Mola nodal</translation>
+    </message>
+    <message>
+        <source>Normal and tangent</source>
+        <translation>Normal e tangente</translation>
+    </message>
+    <message>
+        <source>Plane initial strain</source>
+        <translation>Deformação inicial plana</translation>
+    </message>
+    <message>
+        <source>Plane regions</source>
+        <translation>Regiões planas</translation>
+    </message>
+    <message>
+        <source>Plane strain</source>
+        <translation>Estado plano de deformação</translation>
+    </message>
+    <message>
+        <source>Plane stress</source>
+        <translation>Estado plano de tensão</translation>
+    </message>
+    <message>
+        <source>Pressure</source>
+        <translation>Pressão</translation>
+    </message>
+    <message>
+        <source>Springs</source>
+        <translation>Molas</translation>
+    </message>
+    <message>
+        <source>Standard</source>
+        <translation>Padrão</translation>
+    </message>
+    <message>
+        <source>The region edge %1 is not in its region any more: choose it again.</source>
+        <translation>A borda de região %1 não está mais na sua região: escolha-a de novo.</translation>
+    </message>
+    <message>
+        <source>Traction</source>
+        <translation>Tração</translation>
+    </message>
+    <message>
+        <source>von Mises</source>
+        <translation>von Mises</translation>
+    </message>
+    <message>
+        <source>σx</source>
+        <translation>σx</translation>
+    </message>
+    <message>
+        <source>σy</source>
+        <translation>σy</translation>
+    </message>
+    <message>
+        <source>τxy</source>
+        <translation>τxy</translation>
+    </message>
+    <message>
+        <source>σz</source>
+        <translation>σz</translation>
+    </message>
+    <message>
+        <source>σ1</source>
+        <translation>σ1</translation>
+    </message>
+    <message>
+        <source>σ2</source>
+        <translation>σ2</translation>
+    </message>
+    <message>
+        <source>σ3</source>
+        <translation>σ3</translation>
+    </message>
+    <message>
+        <source>σr</source>
+        <translation>σr</translation>
+    </message>
+    <message>
+        <source>σθ</source>
+        <translation>σθ</translation>
+    </message>
+    <message>
+        <source>τrz</source>
+        <translation>τrz</translation>
+    </message>
+    <message>
+        <source>εx</source>
+        <translation>εx</translation>
+    </message>
+    <message>
+        <source>εy</source>
+        <translation>εy</translation>
+    </message>
+    <message>
+        <source>εz</source>
+        <translation>εz</translation>
+    </message>
+    <message>
+        <source>εr</source>
+        <translation>εr</translation>
+    </message>
+    <message>
+        <source>εθ</source>
+        <translation>εθ</translation>
+    </message>
+    <message>
+        <source>γxy</source>
+        <translation>γxy</translation>
+    </message>
+    <message>
+        <source>γrz</source>
+        <translation>γrz</translation>
+    </message>
+    <message>
+        <source>Tresca</source>
+        <translation>Tresca</translation>
+    </message>
+    <message numerus="yes">
+        <source>%n region edge(s)</source>
+        <translation>
+            <numerusform>%n borda de região</numerusform>
+            <numerusform>%n bordas de região</numerusform>
+        </translation>
+    </message>
+</context>
+<context>
+    <name>fem::app::ResultDisplayBar</name>
+    <message>
+        <source>Averaging</source>
+        <translation>Média</translation>
+    </message>
+    <message>
+        <source>Element</source>
+        <translation>Elemento</translation>
+    </message>
+    <message>
+        <source>Nodal</source>
+        <translation>Nos nós</translation>
+    </message>
+</context>
+<context>
+    <name>fem::app::ResultsModel</name>
+    <message>
+        <source>von Mises</source>
+        <translation>von Mises</translation>
+    </message>
+</context>
+<context>
+    <name>fem::app::ResultsPanel</name>
+    <message>
+        <source>Plane stresses</source>
+        <translation>Tensões planas</translation>
+    </message>
+    <message>
+        <source>Spring forces</source>
+        <translation>Forças nas molas</translation>
     </message>
 </context>
 </TS>

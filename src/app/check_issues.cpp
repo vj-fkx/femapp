@@ -1,5 +1,7 @@
 #include "check_issues.hpp"
 
+#include "plane_text.hpp"
+
 #include <QCoreApplication>
 
 #include <algorithm>
@@ -79,6 +81,8 @@ QString issueText(const setup::BuildIssue& issue)
     case K::TrussBuckling:
         return CheckText::tr("Truss bars do not buckle between their nodes in the second order "
                              "or the buckling analysis: model them as beams for that.");
+    case K::UnknownEdge:
+        return unknownEdgeText(detail); // REQ-024-10
     case K::Core:
         return detail;
     }

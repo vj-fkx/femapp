@@ -9,9 +9,11 @@
 
 #include "result_display_settings.hpp"
 
+#include <fem/core/plane_fields.hpp>
 #include <fem/core/result_sampling.hpp>
 #include <fem/geom/drawing.hpp>
 #include <fem/render/diagram_scene.hpp>
+#include <fem/render/plane_scene.hpp>
 #include <fem/render/result_display.hpp>
 #include <fem/render/result_picker.hpp>
 #include <fem/render/result_scene.hpp>
@@ -56,6 +58,11 @@ public:
     virtual void setSectionScene(std::shared_ptr<const render::SectionScene> scene,
                                  std::shared_ptr<const std::vector<float>> values) = 0;
     virtual void setSectionValues(std::shared_ptr<const std::vector<float>> values) = 0;
+    // Feature 024 (REQ-024-17, 18): the 2D elements of the result (nullptr:
+    // none) and their values per corner.
+    virtual void setPlaneScene(std::shared_ptr<const render::PlaneScene> scene,
+                               std::shared_ptr<const std::vector<float>> values) = 0;
+    virtual void setPlaneValues(std::shared_ptr<const std::vector<float>> values) = 0;
 };
 
 // Feature 013 (design §5.7): where the outlines of the bars come from: the
@@ -91,20 +98,29 @@ struct PreparedResult
     setup::UnitSystem diagramUnits = setup::UnitSystem::NewtonMetre;
     std::shared_ptr<const render::SectionScene> sections;
     std::shared_ptr<const std::vector<float>> sectionValues;
+    // Feature 024 (REQ-024-17, 18): the 2D elements (a static result with
+    // them; nullptr otherwise) and the field of the quantity on them, with
+    // the averaging chosen; the scene made only with the whole result.
+    std::shared_ptr<const render::PlaneScene> planeScene;
+    core::PlaneField planeField;
+    std::shared_ptr<const std::vector<float>> planeValues;
 };
 
 // The work of the worker thread, without Qt: the whole result (with the
 // diagram of `diagram`, its labels in `units`, and the sections of
-// `sections`, if given), the values of another quantity on the samples
-// already made, another diagram, or the sections. The last two need the
-// frames of the samples (hasFrames).
+// `sections`, if given), the values of another quantity (or averaging, on
+// the 2D elements) on the samples and the 2D elements already made,
+// another diagram, or the sections. The last two need the frames of the
+// samples (hasFrames).
 [[nodiscard]] std::shared_ptr<const PreparedResult>
 prepareResult(std::shared_ptr<const setup::AnalysisResult> result, int mode,
               core::ResultQuantity quantity, std::optional<core::ResultQuantity> diagram = {},
               const SectionSource* sections = nullptr,
-              setup::UnitSystem units = setup::UnitSystem::NewtonMetre);
-[[nodiscard]] std::shared_ptr<const PreparedResult> revalueResult(const PreparedResult& prepared,
-                                                                  core::ResultQuantity quantity);
+              setup::UnitSystem units = setup::UnitSystem::NewtonMetre,
+              core::Averaging averaging = core::Averaging::Nodal);
+[[nodiscard]] std::shared_ptr<const PreparedResult>
+revalueResult(const PreparedResult& prepared, core::ResultQuantity quantity,
+              core::Averaging averaging = core::Averaging::Nodal);
 [[nodiscard]] std::shared_ptr<const PreparedResult>
 rediagramResult(const PreparedResult& prepared, std::optional<core::ResultQuantity> diagram,
                 setup::UnitSystem units = setup::UnitSystem::NewtonMetre);
@@ -136,6 +152,9 @@ public:
 
     // REQ-012-18: the point clicked, or none.
     void setQuery(std::optional<render::ResultPick> query);
+    // REQ-024-19: the point clicked on a 2D element (clears the query of a
+    // bar, as that one clears this).
+    void setPlaneQuery(std::optional<render::PlanePick> query);
 
     // REQ-013-07, 09: the sections drawn with the result (View > Show
     // Sections); made only while asked for, and only when the result is on
@@ -196,6 +215,7 @@ private:
     int m_mode = 0;
     std::shared_ptr<const PreparedResult> m_prepared;
     std::optional<render::ResultPick> m_query;
+    std::optional<render::PlanePick> m_planeQuery;
     std::uint64_t m_requestId = 0; // the last request: older jobs are dropped
     Job m_pending = kNone;
     int m_sceneBuilds = 0;

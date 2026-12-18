@@ -73,6 +73,10 @@ struct Sink : fem::app::ResultSink, fem::app::SectionSink
         sections = std::move(scene);
     }
     void setSectionValues(std::shared_ptr<const std::vector<float>> /*values*/) override {}
+    void setPlaneScene(std::shared_ptr<const fem::render::PlaneScene> /*scene*/,
+                       std::shared_ptr<const std::vector<float>> /*values*/) override
+    {}
+    void setPlaneValues(std::shared_ptr<const std::vector<float>> /*values*/) override {}
 };
 
 struct Timed

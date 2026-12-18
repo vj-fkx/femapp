@@ -5,13 +5,17 @@
 #include <fem/core/beam_element.hpp>
 #include <fem/core/dof_map.hpp>
 #include <fem/core/element_type.hpp>
+#include <fem/geom/region.hpp>
+#include <fem/render/region_edge_pick.hpp>
 
+#include <Eigen/Geometry>
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <map>
 #include <set>
 #include <unordered_map>
+#include <utility>
 
 namespace fem::app {
 
@@ -382,13 +386,111 @@ render::SymbolSet onDrawing(const setup::Document& document, const geom::Drawing
     return out.finish();
 }
 
+// ---- REQ-024-11: the loads on region edges, from the drawing always. ----
+
+// The points of a region edge in loop order, and the normal of its region;
+// empty when the edge is not there.
+std::pair<std::vector<Vector3d>, Vector3d> edgePath(const geom::Drawing& drawing,
+                                                    const setup::RegionEdgeTarget& target)
+{
+    const geom::Entity* entity = drawing.find(target.region);
+    const auto* region =
+        entity != nullptr ? std::get_if<geom::RegionEntity>(&entity->shape) : nullptr;
+    if (region == nullptr || target.loop < 0 ||
+        static_cast<std::size_t>(target.loop) >= region->loops.size()) {
+        return {};
+    }
+    const auto& loop = region->loops[static_cast<std::size_t>(target.loop)];
+    if (target.edge < 0 || static_cast<std::size_t>(target.edge) >= loop.size()) {
+        return {};
+    }
+    std::vector<Vector3d> points = render::regionEdgePoints(
+        drawing, {.region = target.region, .loop = target.loop, .edge = target.edge});
+    if (loop[static_cast<std::size_t>(target.edge)].reversed) {
+        std::ranges::reverse(points);
+    }
+    return {std::move(points), region->normal.normalized()};
+}
+
+// The arrows of an edge load along each chord of the edge: the region on
+// the left of the loop order (outer loop counterclockwise, holes
+// clockwise), so the inward normal is normal x tangent.
+void edgeLoadSymbols(const setup::EdgeLoad& load, const geom::Drawing& drawing,
+                     const setup::RegionEdgeTarget& target, double factor,
+                     std::vector<render::DistributedSymbol>& out)
+{
+    const auto path = edgePath(drawing, target);
+    const std::vector<Vector3d>& points = path.first;
+    const Vector3d normal = path.second;
+    if (points.size() < 2) {
+        return;
+    }
+    double total = 0.0;
+    std::vector<double> at{0.0};
+    for (std::size_t k = 1; k < points.size(); ++k) {
+        total += (points[k] - points[k - 1]).norm();
+        at.push_back(total);
+    }
+    if (total <= 0.0) {
+        return;
+    }
+    const auto valueAt = [&](double s) -> Eigen::Vector2d {
+        return load.linear ? Eigen::Vector2d((1.0 - s) * load.start + s * load.end) : load.start;
+    };
+    for (std::size_t k = 1; k < points.size(); ++k) {
+        const Vector3d chord = points[k] - points[k - 1];
+        if (chord.norm() <= 0.0) {
+            continue;
+        }
+        const Vector3d tangent = chord.normalized();
+        const Vector3d inward = normal.cross(tangent).normalized();
+        const auto vectorOf = [&](const Eigen::Vector2d& v) -> Vector3d {
+            if (load.kind == setup::EdgeLoad::Kind::Pressure) {
+                return factor * v.x() * inward; // positive pushes into the region
+            }
+            if (load.axes == core::EdgeAxes::Global) {
+                return factor * Vector3d(v.x(), v.y(), 0.0);
+            }
+            return factor * (-v.x() * inward + v.y() * tangent); // normal outward
+        };
+        out.push_back({.from = points[k - 1],
+                       .to = points[k],
+                       .startValue = vectorOf(valueAt(at[k - 1] / total)),
+                       .endValue = vectorOf(valueAt(at[k] / total))});
+    }
+}
+
+std::vector<render::DistributedSymbol> edgeLoads(const setup::Document& document,
+                                                 const geom::Drawing& drawing)
+{
+    std::vector<render::DistributedSymbol> out;
+    for (const auto& [loadCase, factor] : activeTerms(document)) {
+        for (const setup::Item& item : document.items()) {
+            const auto* load = std::get_if<setup::LoadItem>(&item);
+            const auto* edge =
+                load != nullptr ? std::get_if<setup::EdgeLoad>(&load->action) : nullptr;
+            if (edge == nullptr || load->loadCase != loadCase) {
+                continue;
+            }
+            for (const setup::RegionEdgeTarget& target : load->targets.regionEdges) {
+                edgeLoadSymbols(*edge, drawing, target, factor, out);
+            }
+        }
+    }
+    return out;
+}
+
 } // namespace
 
 render::SymbolSet buildSymbols(const setup::Document& document, const geom::Drawing& drawing,
                                const setup::MeshContext& mesh, const SymbolOptions& options)
 {
-    const render::SymbolSet base = mesh.mesh ? onMesh(document, drawing, mesh, options)
-                                             : onDrawing(document, drawing, options);
+    render::SymbolSet base = mesh.mesh ? onMesh(document, drawing, mesh, options)
+                                       : onDrawing(document, drawing, options);
+    // REQ-024-11: the edge loads follow the region edges, mesh or not.
+    for (render::DistributedSymbol const& d : edgeLoads(document, drawing)) {
+        base.distributed.push_back(d);
+    }
     return withResults(base, options);
 }
 

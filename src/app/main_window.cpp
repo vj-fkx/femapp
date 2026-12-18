@@ -22,6 +22,7 @@
 #include "model_dialogs.hpp"
 #include "model_section_view.hpp"
 #include "model_tree.hpp"
+#include "plane_text.hpp"
 #include "project_job.hpp"
 #include "project_session.hpp"
 #include "property_panel.hpp"
@@ -68,6 +69,7 @@
 #include <QMenuBar>
 #include <QMessageBox>
 #include <QMimeData>
+#include <QMouseEvent>
 #include <QPointer>
 #include <QProgressBar>
 #include <QProgressDialog>
@@ -736,6 +738,11 @@ void MainWindow::createModelMenu()
     menu->addAction(tr("New &section..."), this, &MainWindow::newSection);
     menu->addSeparator();
     menu->addAction(tr("Assign &bars..."), this, &MainWindow::assignBars);
+    // REQ-024-06: the 2D elements of the regions selected.
+    menu->addAction(tr("Assign &Plane Regions..."), this, &MainWindow::assignPlaneRegions);
+    // REQ-024-10: the region edges, the targets of edge loads, springs and
+    // supports.
+    menu->addAction(tr("Pick Region &Edges"), this, [this] { startRegionEdgePick(); });
     // REQ-010-08: the beam details, on bars.
     QMenu* details = menu->addMenu(tr("Beam &details"));
     details->addAction(tr("End &connections..."), this, [this] {
@@ -768,6 +775,11 @@ void MainWindow::createModelMenu()
     support(tr("&Pinned..."), SupportPreset::Pinned);
     support(tr("&Roller..."), SupportPreset::Roller);
     support(tr("&Custom..."), SupportPreset::Custom);
+    // REQ-024-14: springs to the ground at nodes and along region edges.
+    QMenu* springs = menu->addMenu(tr("S&prings"));
+    springs->addAction(tr("&Nodal Spring..."), this, [this] { assignSprings(false); });
+    springs->addAction(tr("&Edge Spring..."), this,
+                       [this] { onRegionEdges([this] { assignSprings(true); }); });
 
     // REQ-010-16, 17, 26: load cases, loads and combinations.
     menu->addSeparator();
@@ -788,6 +800,21 @@ void MainWindow::createModelMenu()
             addLoad(kind, QString(name).remove(QLatin1Char('&')).remove(QStringLiteral("...")));
         });
     }
+    // REQ-024-11, 12: on region edges, and on 2D elements.
+    loads->addSeparator();
+    for (const auto& [name, edgeKind] : std::array<std::pair<QString, setup::EdgeLoad::Kind>, 2>{
+             {{tr("Edge &Pressure..."), setup::EdgeLoad::Kind::Pressure},
+              {tr("Edge T&raction..."), setup::EdgeLoad::Kind::Traction}}}) {
+        loads->addAction(name, this, [this, name, edgeKind] {
+            onRegionEdges([this, name, edgeKind] {
+                addLoad(LoadKind::EdgeLoad,
+                        QString(name).remove(QLatin1Char('&')).remove(QStringLiteral("...")),
+                        newEdgeLoad(edgeKind));
+            });
+        });
+    }
+    loads->addAction(tr("Plane Initial St&rain..."), this,
+                     [this] { addLoad(LoadKind::PlaneInitialStrain, planeInitialStrainText()); });
     menu->addAction(tr("New c&ombination..."), this, [this] { editCombination(std::nullopt); });
 
     // REQ-010-21
@@ -830,6 +857,8 @@ void MainWindow::createModelMenu()
     };
     connect(m_viewport, &render::Viewport::selectionChanged, this, selectionMoved);
     connect(m_viewport, &render::Viewport::drawingSelectionChanged, this, selectionMoved);
+    // REQ-024-10: the region edges clicked while they are picked.
+    connect(m_viewport, &render::Viewport::regionEdgeClicked, this, &MainWindow::regionEdgeClicked);
     m_model->rebuildSymbols();
 }
 
@@ -1134,6 +1163,20 @@ void MainWindow::createResultDisplay()
                 m_viewport->setSectionValues(std::move(values));
             }
         }
+        // REQ-024-17, 18: the 2D elements of the result.
+        void setPlaneScene(std::shared_ptr<const render::PlaneScene> scene,
+                           std::shared_ptr<const std::vector<float>> values) override
+        {
+            if (m_viewport) {
+                m_viewport->setPlaneScene(std::move(scene), std::move(values));
+            }
+        }
+        void setPlaneValues(std::shared_ptr<const std::vector<float>> values) override
+        {
+            if (m_viewport) {
+                m_viewport->setPlaneValues(std::move(values));
+            }
+        }
 
     private:
         QPointer<render::Viewport> m_viewport;
@@ -1185,7 +1228,7 @@ void MainWindow::createResultDisplay()
     connect(m_results, &ResultsPanel::resultChosen, this, [this](quint64 id, int mode) {
         const auto item = static_cast<setup::ItemId>(id);
         if (const setup::AnalysisResult* result = m_model->results().find(item)) {
-            m_resultBar->setQuantities(quantitiesOf(*result));
+            m_resultBar->setQuantities(quantitiesOf(*result), isAxisymmetric(*result));
             m_resultBar->setDiagramAvailable(!isBuckling(*result)); // REQ-013-01
         }
         m_resultView->showResult(item, mode);
@@ -1193,8 +1236,40 @@ void MainWindow::createResultDisplay()
     // REQ-012-18: the point clicked on the result.
     connect(m_viewport, &render::Viewport::resultPicked, this,
             [this](const render::ResultPick& pick) { m_resultView->setQuery(pick); });
-    connect(m_viewport, &render::Viewport::resultPickMissed, this,
-            [this] { m_resultView->setQuery(std::nullopt); });
+    // REQ-024-19: a click off the bars may be on a 2D element: the point of
+    // the last release of the left button, kept by a filter of the viewport.
+    class ReleaseTracker : public QObject
+    {
+    public:
+        using QObject::QObject;
+        render::Vec2 last = render::Vec2::Zero();
+
+    protected:
+        bool eventFilter(QObject* watched, QEvent* event) override
+        {
+            if (event->type() == QEvent::MouseButtonRelease) {
+                const QPointF at = static_cast<QMouseEvent*>(event)->position();
+                last = render::Vec2(at.x(), at.y());
+            }
+            return QObject::eventFilter(watched, event);
+        }
+    };
+    ReleaseTracker* tracker = nullptr;
+    if (m_viewport != nullptr) {
+        tracker = new ReleaseTracker(m_viewport); // NOLINT(cppcoreguidelines-owning-memory)
+        m_viewport->installEventFilter(tracker);
+    }
+    connect(m_viewport, &render::Viewport::resultPickMissed, this, [this, tracker] {
+        std::optional<render::PlanePick> plane;
+        if (m_viewport != nullptr && tracker != nullptr) {
+            plane = m_viewport->pickPlaneAt(tracker->last);
+        }
+        if (plane) {
+            m_resultView->setPlaneQuery(plane);
+        } else {
+            m_resultView->setQuery(std::nullopt);
+        }
+    });
 }
 
 ViewState MainWindow::viewState() const
@@ -1274,7 +1349,7 @@ void MainWindow::showLocalAxes(AxesShown shown)
     m_model->setSymbolOptions(std::move(options));
 }
 
-void MainWindow::addLoad(LoadKind kind, const QString& title)
+void MainWindow::addLoad(LoadKind kind, const QString& title, std::optional<setup::Action> start)
 {
     // The active load case; the first one is made when there is none.
     const setup::Document& document = m_model->document();
@@ -1297,12 +1372,24 @@ void MainWindow::addLoad(LoadKind kind, const QString& title)
         return;
     }
     const setup::ItemId loadCase = *chosen;
-    const bool onNodes = loadOnNodes(kind);
     const bool needsTargets = kind != LoadKind::SelfWeight;
-    const setup::Targets targets = needsTargets ? selectedTargets() : setup::Targets{};
-    const std::vector<setup::GroupTarget> groups = m_model->meshGroups(onNodes ? 0 : 1);
-    const setup::Item item = setup::LoadItem{
-        .id = {}, .loadCase = loadCase, .targets = {}, .action = newAction(kind, document.units())};
+    // REQ-024-11, 12: the region edges chosen; the regions for a temperature
+    // or a plane initial strain.
+    const bool withRegions = kind == LoadKind::Temperature || kind == LoadKind::PlaneInitialStrain;
+    setup::Targets targets;
+    if (loadOnEdges(kind)) {
+        targets = edgeTargets();
+    } else if (needsTargets) {
+        targets = selectedTargets(withRegions);
+    }
+    const std::vector<setup::GroupTarget> groups =
+        loadOnEdges(kind) ? std::vector<setup::GroupTarget>{}
+                          : m_model->meshGroups(loadGroupDimension(kind));
+    const setup::Item item =
+        setup::LoadItem{.id = {},
+                        .loadCase = loadCase,
+                        .targets = {},
+                        .action = start ? std::move(*start) : newAction(kind, document.units())};
     const QString caseName =
         QString::fromStdString(setup::nameOf(*m_model->document().find(loadCase)));
     auto choice = chooseDetail(this, tr("%1 in %2").arg(title, caseName), item, m_model->document(),
@@ -1315,7 +1402,11 @@ void MainWindow::addLoad(LoadKind kind, const QString& title)
     if (load.targets.empty()) {
         load.targets.groups = std::move(choice->groups);
     }
-    m_model->add(std::move(choice->item), tr("add load"));
+    if (m_model->add(std::move(choice->item), tr("add load")) && loadOnEdges(kind)) {
+        // The edges went to the load: a new pick for the next one.
+        m_chosenEdges.clear();
+        showChosenEdges();
+    }
 }
 
 void MainWindow::editCombination(std::optional<setup::ItemId> id)
@@ -1346,7 +1437,28 @@ void MainWindow::editCombination(std::optional<setup::ItemId> id)
 void MainWindow::assignDetail(const QString& title, setup::Item item, int dimension,
                               const QString& undo)
 {
-    const setup::Targets targets = selectedTargets();
+    setup::Targets* targets = setup::targetsOf(item);
+    if (targets == nullptr) {
+        return;
+    }
+    // REQ-024-13: a support on the region edges chosen, if any.
+    const bool onEdges = std::holds_alternative<setup::SupportItem>(item) && !m_chosenEdges.empty();
+    *targets = onEdges ? edgeTargets() : selectedTargets();
+    assignItem(title, std::move(item), dimension, undo);
+    if (onEdges) {
+        m_chosenEdges.clear();
+        showChosenEdges();
+    }
+}
+
+void MainWindow::assignItem(const QString& title, setup::Item item, int dimension,
+                            const QString& undo)
+{
+    const setup::Targets* given = setup::targetsOf(item);
+    if (given == nullptr) {
+        return;
+    }
+    const setup::Targets targets = *given;
     const std::vector<setup::GroupTarget> groups = m_model->meshGroups(dimension);
     auto choice = chooseDetail(this, title, std::move(item), m_model->document(), targets, groups);
     if (!choice) {
@@ -1360,7 +1472,124 @@ void MainWindow::assignDetail(const QString& title, setup::Item item, int dimens
     if (chosen->empty()) {
         chosen->groups = std::move(choice->groups);
     }
-    m_model->push(setup::assign(m_model->documentForIds(), std::move(choice->item)), undo);
+    const setup::EditResult edit = setup::assign(m_model->documentForIds(), choice->item);
+    if (!edit && edit.error().kind == setup::EditRefusal::Kind::Unsupported) {
+        // A kind assign() does not take over from others: added as it is.
+        m_model->add(std::move(choice->item), undo);
+        return;
+    }
+    m_model->push(edit, undo);
+}
+
+void MainWindow::assignPlaneRegions()
+{
+    // REQ-024-06: the regions selected (or the 2D elements picked), else
+    // the 2D groups checked.
+    setup::PlaneAssignmentItem item = newPlaneAssignment(m_model->document());
+    item.targets = selectedTargets(true);
+    assignItem(tr("Assign plane regions"), std::move(item), 2, tr("assign plane regions"));
+}
+
+void MainWindow::assignSprings(bool onEdges)
+{
+    // REQ-024-14: on points and nodes, or on the region edges chosen.
+    setup::SpringItem item{.id = {}, .targets = onEdges ? edgeTargets() : selectedTargets()};
+    assignItem(onEdges ? edgeSpringText() : nodalSpringText(), std::move(item), 0,
+               tr("assign springs"));
+    if (onEdges) {
+        m_chosenEdges.clear();
+        showChosenEdges();
+    }
+}
+
+void MainWindow::onRegionEdges(const std::function<void()>& command)
+{
+    if (!m_chosenEdges.empty() && !m_pickingEdges) {
+        command();
+        return;
+    }
+    startRegionEdgePick(command);
+}
+
+void MainWindow::startRegionEdgePick(std::function<void()> then)
+{
+    if (m_viewport.isNull()) {
+        return;
+    }
+    m_afterEdgePick = std::move(then);
+    m_pickingEdges = true;
+    m_viewport->setRegionEdgePickMode(true);
+    m_viewport->setFocus();
+    showChosenEdges();
+}
+
+void MainWindow::finishRegionEdgePick(bool confirmed)
+{
+    if (!m_pickingEdges) {
+        return;
+    }
+    m_pickingEdges = false;
+    if (!m_viewport.isNull()) {
+        m_viewport->setRegionEdgePickMode(false);
+    }
+    std::function<void()> const then = std::move(m_afterEdgePick);
+    m_afterEdgePick = {};
+    if (!confirmed) {
+        m_chosenEdges.clear();
+    }
+    showChosenEdges();
+    if (confirmed && then && !m_chosenEdges.empty()) {
+        then();
+    }
+}
+
+void MainWindow::regionEdgeClicked(const render::RegionEdgePick& edge, bool additive)
+{
+    if (!m_pickingEdges) {
+        return;
+    }
+    const setup::RegionEdgeTarget target{
+        .region = edge.region, .loop = edge.loop, .edge = edge.edge};
+    const auto found = std::ranges::find(m_chosenEdges, target);
+    if (!additive) {
+        m_chosenEdges = {target};
+    } else if (found != m_chosenEdges.end()) {
+        m_chosenEdges.erase(found);
+    } else {
+        m_chosenEdges.push_back(target);
+    }
+    showChosenEdges();
+}
+
+void MainWindow::showChosenEdges()
+{
+    if (m_viewport.isNull()) {
+        return;
+    }
+    std::vector<std::vector<Eigen::Vector3d>> polylines;
+    polylines.reserve(m_chosenEdges.size());
+    for (const setup::RegionEdgeTarget& e : m_chosenEdges) {
+        polylines.push_back(render::regionEdgePoints(
+            m_drafting->drawing(), {.region = e.region, .loop = e.loop, .edge = e.edge}));
+    }
+    m_viewport->setRegionEdgeHighlight(std::move(polylines));
+    if (m_pickingEdges) {
+        statusBar()->showMessage(pickRegionEdgesPrompt() + QStringLiteral(" (") +
+                                 regionEdgesText(static_cast<int>(m_chosenEdges.size())) +
+                                 QLatin1Char(')'));
+    } else if (!m_chosenEdges.empty()) {
+        statusBar()->showMessage(
+            tr("%1 chosen").arg(regionEdgesText(static_cast<int>(m_chosenEdges.size()))), 5000);
+    } else {
+        statusBar()->clearMessage();
+    }
+}
+
+setup::Targets MainWindow::edgeTargets() const
+{
+    setup::Targets targets;
+    targets.regionEdges = m_chosenEdges;
+    return targets;
 }
 
 void MainWindow::selectItem(setup::ItemId id)
@@ -1372,7 +1601,7 @@ void MainWindow::selectItem(setup::ItemId id)
     }
 }
 
-setup::Targets MainWindow::selectedTargets() const
+setup::Targets MainWindow::selectedTargets(bool withRegions) const
 {
     if (m_viewport.isNull()) {
         return {};
@@ -1388,7 +1617,7 @@ setup::Targets MainWindow::selectedTargets() const
             }));
         };
         QStringList warnings;
-        if (const int regions = count(&geom::isRegion); regions > 0) {
+        if (const int regions = count(&geom::isRegion); regions > 0 && !withRegions) {
             warnings.append(regionsIgnored(regions));
         }
         if (const int solids = count(&geom::isSolid); solids > 0) {
@@ -1397,7 +1626,7 @@ setup::Targets MainWindow::selectedTargets() const
         if (!warnings.isEmpty()) {
             statusBar()->showMessage(warnings.join(QLatin1Char(' ')), 5000);
         }
-        return m_model->targetsFrom(selection, {});
+        return m_model->targetsFrom(selection, {}, withRegions);
     }
     // Picked in the mesh shown, only if it is the model's.
     const auto& scene = m_viewport->scene();
@@ -2663,6 +2892,21 @@ void MainWindow::closeEvent(QCloseEvent* event)
 
 bool MainWindow::eventFilter(QObject* watched, QEvent* event)
 {
+    // REQ-024-10: Enter confirms the region edges picked, Esc cancels.
+    if (watched == m_viewport && m_pickingEdges &&
+        (event->type() == QEvent::KeyPress || event->type() == QEvent::ShortcutOverride)) {
+        const auto* key = static_cast<QKeyEvent*>(event);
+        const bool enter = key->key() == Qt::Key_Return || key->key() == Qt::Key_Enter;
+        const bool escape = key->key() == Qt::Key_Escape;
+        if (enter || escape) {
+            if (event->type() == QEvent::ShortcutOverride) {
+                event->accept();
+                return true;
+            }
+            finishRegionEdgePick(enter);
+            return true;
+        }
+    }
     // Text typed with the viewport focused goes to the command line, or to
     // the dynamic input when it is on; Enter and Space send it (REQ-005-04,
     // 06; REQ-016-20).

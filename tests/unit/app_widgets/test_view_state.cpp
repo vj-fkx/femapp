@@ -66,6 +66,7 @@ ViewState changedState()
     s.settings.diagramScaleMode = ScaleMode::Real;
     s.settings.diagramUserScale = 0.7;
     s.settings.diagramLabels = false;
+    s.settings.averaging = fem::core::Averaging::Element; // REQ-024-18
     return s;
 }
 
@@ -107,6 +108,7 @@ void checkSame(const ViewState& a, const ViewState& b)
     CHECK(s.diagramScaleMode == t.diagramScaleMode);
     CHECK(s.diagramUserScale == t.diagramUserScale);
     CHECK(s.diagramLabels == t.diagramLabels);
+    CHECK(s.averaging == t.averaging);
 }
 
 } // namespace
