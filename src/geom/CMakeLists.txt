@@ -65,6 +65,7 @@ femapp_add_module(geom
         layers.cpp
         measure.cpp
         measure_commands.cpp
+        mesh_region_command.cpp
         modify_commands.cpp
         nurbs_curve.cpp
         offset.cpp
@@ -74,6 +75,7 @@ femapp_add_module(geom
         point_resolver.cpp
         region.cpp
         region_commands.cpp
+        region_corners.cpp
         segment_contact.cpp
         solid.cpp
         solid_commands.cpp

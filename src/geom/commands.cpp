@@ -234,6 +234,8 @@ public:
         m_session.m_planRequest = ucs;
     }
 
+    void endStep() override { m_session.endStep(); }
+
 private:
     CommandSession& m_session;
 };
@@ -471,17 +473,23 @@ void CommandSession::settle(bool finished)
     }
 }
 
-void CommandSession::finish()
+void CommandSession::endStep()
 {
-    SessionContext context(*this);
-    m_running->finish(context);
-    // REQ-011-12: the command is one revision step.
+    // REQ-011-12: the command is one revision step (REQ-021-20: or each
+    // step of it).
     m_drawing.foldApplies(m_applies, m_edit.empty());
     m_applies = 0;
     if (!m_edit.empty()) {
         m_finished.push_back(std::move(m_edit));
     }
     m_edit = {};
+}
+
+void CommandSession::finish()
+{
+    SessionContext context(*this);
+    m_running->finish(context);
+    endStep();
     m_running.reset();
     m_command.reset();
     m_grip = false;

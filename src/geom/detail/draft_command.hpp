@@ -52,6 +52,10 @@ public:
     virtual void requestPlan(const Ucs& ucs) = 0;
     // REQ-019-15: whether the entity has an assignment of the model.
     [[nodiscard]] virtual bool keepEntity(EntityId id) const = 0;
+    // REQ-021-20 (design 021 §5.10): what the running command applied so
+    // far becomes an undo step of its own, as if the command had finished
+    // there; what it applies next goes to the next step.
+    virtual void endStep() = 0;
 };
 
 // Whether the command goes on after an input.
@@ -148,6 +152,8 @@ makeGripCommand(const Drawing& drawing, std::span<const EntityId> selection, con
 [[nodiscard]] std::unique_ptr<DraftCommand> makeRegionCommand(CommandName name);
 // The solid commands of feature 019b (solid_commands.cpp; design §5.4).
 [[nodiscard]] std::unique_ptr<DraftCommand> makeSolidCommand(CommandName name);
+// MESHREGION (mesh_region_command.cpp; REQ-021-20, 22, 23).
+[[nodiscard]] std::unique_ptr<DraftCommand> makeMeshRegionCommand();
 // The point of `entity` under the click `ray` (its own position for a
 // point entity).
 [[nodiscard]] Vec3 pickedPoint(const Entity& entity, const Ray& ray, double tol);

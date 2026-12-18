@@ -216,6 +216,25 @@ struct RegionEdge
 // Closed: each edge ends where the next starts.
 using RegionLoop = std::vector<RegionEdge>;
 
+// REQ-021-14: the elements of the structured mesh of a region.
+enum class RegionElement : std::uint8_t { Quad, Tri };
+
+// REQ-021-03, 07, 14 (ADR 0020): how a region is meshed. Data of the
+// region, followed by its transformations; the mesher reads it.
+struct RegionMeshOptions
+{
+    // NOLINTBEGIN(readability-redundant-member-init): designated initializers.
+    // Empty: the automatic corners (REQ-021-02); else 3 or 4 points on the
+    // outer loop, in the order picked.
+    std::vector<Vec3> corners{};
+    // Per direction (>= 1); empty: from the MESH size (REQ-021-06).
+    std::optional<std::array<int, 2>> divisions = std::nullopt;
+    // NOLINTEND(readability-redundant-member-init)
+    RegionElement element = RegionElement::Quad;
+
+    friend bool operator==(const RegionMeshOptions&, const RegionMeshOptions&) = default;
+};
+
 // REQ-019-12: a planar face bounded by loops, as the DXF REGION.
 struct RegionEntity
 {
@@ -223,6 +242,7 @@ struct RegionEntity
     // loops[0]: the outer one, counterclockwise about the normal; the rest
     // holes, clockwise (design 019 §5.4).
     std::vector<RegionLoop> loops{}; // NOLINT(readability-redundant-member-init)
+    RegionMeshOptions mesh{};        // NOLINT(readability-redundant-member-init): ADR 0020
 
     friend bool operator==(const RegionEntity&, const RegionEntity&) = default;
 };

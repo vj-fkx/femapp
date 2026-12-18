@@ -113,6 +113,8 @@ Entity transformed(const Entity& entity, const Similarity& s, EntityId id)
                 }
                 shape.normal = (s.q * shape.normal).normalized();
                 orientLoops(shape);
+                // REQ-021-23 (ADR 0020): the picked corners go with it.
+                map(shape.mesh.corners);
             } else if constexpr (std::is_same_v<Shape, DimensionEntity>) {
                 // REQ-018-16 (design 018 §5.4): a mirror keeps the normal
                 // and turns the x axis back, so that the frame stays right

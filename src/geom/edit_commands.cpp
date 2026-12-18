@@ -373,6 +373,8 @@ std::unique_ptr<DraftCommand> makeCommand(CommandName name)
     case CommandName::ChamferEdge:
     case CommandName::Isolines:
         return makeSolidCommand(name);
+    case CommandName::MeshRegion:
+        return makeMeshRegionCommand();
     case CommandName::Undo:
     case CommandName::Redo:
     case CommandName::Layer:

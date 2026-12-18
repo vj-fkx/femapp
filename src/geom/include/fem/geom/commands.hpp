@@ -214,6 +214,20 @@ enum class PromptId : std::uint8_t {
     SelectEdgeChain,
     // ISOLINES (REQ-019b-30): the number per direction (Enter keeps it).
     Isolines,
+    // MESHREGION (REQ-021-20, 22; design 021 §5.10): "Select regions"; the
+    // options "[Corners/Divisions/Type] <exit>"; "Corner 1 or [Auto]" to
+    // "Corner 3 or [Auto]", and "Corner 4 or [Auto] <three corners>"; the
+    // divisions along direction 1 (option Auto) and along direction 2; the
+    // element type, "[Quad/Tri] <Quad>".
+    SelectRegions,
+    MeshRegionOption,
+    MeshCorner1,
+    MeshCorner2,
+    MeshCorner3,
+    MeshCorner4,
+    MeshDivisions1,
+    MeshDivisions2,
+    MeshElementType,
 };
 
 // Options of a prompt, typed by their letter (REQ-005-16, 17).
@@ -302,6 +316,14 @@ enum class OptionId : std::uint8_t {
     // REQ-019b-14, 15: FILLETEDGE and CHAMFEREDGE Chain (C); back to one
     // Edge (E); their Radius is R and Distance D.
     Chain,
+    // REQ-021-20: MESHREGION Corners (C), Divisions (D) and Type (T); Auto
+    // (A) at the corners and the divisions; the types Quad (Q) and Tri (T).
+    Corners,
+    Divisions,
+    ElementType,
+    Auto,
+    Quad,
+    Tri,
 };
 
 // Messages for the history (REQ-005-08 and the results of the commands).
@@ -468,6 +490,17 @@ enum class MessageId : std::uint8_t {
     // 2047; `count` isolines per direction set.
     BadIsolines,
     IsolinesSet,
+    // REQ-021-20, 22, 23 (design 021 §5.10): MESHREGION. Corners with more
+    // than one region chosen; a corner picked off the outer loop; the
+    // divisions not a whole number of 1 or more; `count` regions changed;
+    // `count` regions with holes (not meshed structured); a region whose
+    // corners are not 3 or 4, `values` {corners found}.
+    MeshCornersOneRegion,
+    MeshCornerOffBoundary,
+    BadDivisions,
+    MeshOptionsSet,
+    MeshRegionHoles,
+    MeshCornersFound,
 };
 
 struct Prompt
@@ -608,6 +641,8 @@ private:
     class SessionContext;
 
     void finish();
+    // What the running command applied so far becomes one undo step.
+    void endStep();
     void settle(bool finished);
 
     Drawing& m_drawing;
