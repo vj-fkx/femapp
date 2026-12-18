@@ -14,6 +14,7 @@
 #include <array>
 #include <cstddef>
 #include <span>
+#include <stop_token>
 #include <utility>
 #include <vector>
 
@@ -62,9 +63,12 @@ struct FreeBorders
 // {free region, structured region, point}); the others are divided by the
 // size fields of their regions (even with a Quad owner). The bars (`bars`:
 // lines, curves and points of `drawing`) inside a free region are its
-// constraints; its points inside, its nodes.
+// constraints; its points inside, its nodes. The size fields are built on
+// `threads` threads (0: all cores). REQ-023-20: on `stop`, an empty result
+// (the caller checks the token).
 [[nodiscard]] tl::expected<FreeBorders, std::vector<DivisionConflict>>
 freeBorders(const geom::Drawing& drawing, std::span<const BorderRegion> regions,
-            std::span<const geom::EntityId> bars, TransfinitePlan& plan, double tolerance);
+            std::span<const geom::EntityId> bars, TransfinitePlan& plan, double tolerance,
+            int threads = 1, const std::stop_token& stop = {});
 
 } // namespace fem::mesher::detail

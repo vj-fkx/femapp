@@ -2,12 +2,14 @@ femapp_add_module(mesher
     SOURCES
         detail/cdt.cpp
         detail/predicates.cpp
+        detail/quality_kernels.cpp
         detail/quad_split.cpp
         detail/region_border.cpp
         detail/size_field.cpp
         drawing_mesher.cpp
         free_mesher.cpp
         line_mesher.cpp
+        mesh_quality.cpp
         transfinite_mesher.cpp
     PUBLIC_DEPS
         fem::core

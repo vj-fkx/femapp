@@ -164,6 +164,7 @@ femapp_add_test(mesher SOURCES
     test_drawing_mesher.cpp
     test_free_mesher.cpp
     test_line_mesher.cpp
+    test_mesh_quality.cpp
     test_predicates.cpp
     test_size_field.cpp
     test_transfinite.cpp)
@@ -218,6 +219,7 @@ femapp_add_test(render SOURCES
     test_grid_spacing.cpp
     test_mesh_picker.cpp
     test_mesh_scene.cpp
+    test_quality_display.cpp
     test_result_overlay.cpp
     test_result_scene.cpp
     test_scene_renderer.cpp
@@ -346,6 +348,12 @@ add_executable(bench_delaunay perf/bench_delaunay.cpp)
 target_link_libraries(bench_delaunay PRIVATE fem::geom fem::mesher)
 femapp_set_warnings(bench_delaunay)
 
+# NFR-023-01, 02, 03: the quality of 1 million elements, run by hand on a
+# Release build.
+add_executable(bench_quality perf/bench_quality.cpp)
+target_link_libraries(bench_quality PRIVATE fem::core fem::mesher fem::render)
+femapp_set_warnings(bench_quality)
+
 # Feature 020 (T27, NFR-020-02): libFuzzer over the DXF reader, with ASan;
 # clang only. The reader's sources are built into it, instrumented.
 option(FEMAPP_FUZZ "Build the fuzzers (clang)" OFF)
@@ -458,8 +466,9 @@ add_executable(test_app
     unit/app/test_cli_options.cpp
     unit/app/test_fields.cpp
     unit/app/test_layer_model.cpp
-    unit/app/test_line_mesh_job.cpp
+    unit/app/test_mesh_runner.cpp
     unit/app/test_line_mesh_text.cpp
+    unit/app/test_quality_text.cpp
     unit/app/test_model_controller.cpp
     unit/app/test_model_section_view.cpp
     unit/app/test_model_tree.cpp
@@ -483,8 +492,8 @@ add_executable(test_app
     "${PROJECT_SOURCE_DIR}/src/app/fields.cpp"
     "${PROJECT_SOURCE_DIR}/src/app/layer_model.cpp"
     "${PROJECT_SOURCE_DIR}/src/app/layer_model.hpp"
-    "${PROJECT_SOURCE_DIR}/src/app/line_mesh_job.cpp"
-    "${PROJECT_SOURCE_DIR}/src/app/line_mesh_job.hpp"
+    "${PROJECT_SOURCE_DIR}/src/app/mesh_runner.cpp"
+    "${PROJECT_SOURCE_DIR}/src/app/mesh_runner.hpp"
     "${PROJECT_SOURCE_DIR}/src/app/line_mesh_text.cpp"
     "${PROJECT_SOURCE_DIR}/src/app/model_controller.cpp"
     "${PROJECT_SOURCE_DIR}/src/app/model_controller.hpp"
@@ -497,6 +506,8 @@ add_executable(test_app
     "${PROJECT_SOURCE_DIR}/src/app/project_messages.cpp"
     "${PROJECT_SOURCE_DIR}/src/app/project_session.cpp"
     "${PROJECT_SOURCE_DIR}/src/app/project_session.hpp"
+    "${PROJECT_SOURCE_DIR}/src/app/quality_text.cpp"
+    "${PROJECT_SOURCE_DIR}/src/app/quality_text.hpp"
     "${PROJECT_SOURCE_DIR}/src/app/recent_files.cpp"
     "${PROJECT_SOURCE_DIR}/src/app/recovery.cpp"
     "${PROJECT_SOURCE_DIR}/src/app/recovery.hpp"
@@ -526,6 +537,7 @@ add_executable(test_app_widgets
     unit/app_widgets/test_drafting_edit.cpp
     unit/app_widgets/test_dimensions.cpp
     unit/app_widgets/test_main_window_project.cpp
+    unit/app_widgets/test_mesh_quality_ui.cpp
     unit/app_widgets/test_region_mesh.cpp
     unit/app_widgets/test_regions.cpp
     unit/app_widgets/test_result_display_bar.cpp

@@ -34,7 +34,8 @@ using EdgeMiddle = std::function<Vec2(const RunEdge& edge, std::int32_t& inputPo
 // not get worse and none turns inverted.
 void smooth(PlanarMesh& mesh, const std::vector<bool>& fixed, int passes = 5);
 
-// The least interior angle in degrees over the elements.
+// The least interior angle in degrees over the elements, as the MinAngle
+// quality metric (REQ-023-06).
 [[nodiscard]] double minAngle(const PlanarMesh& mesh);
 
 // REQ-022-10: an element with signed area <= 1e-12 times the mean.

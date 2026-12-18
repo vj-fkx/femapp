@@ -22,6 +22,7 @@
 #include <cstdint>
 #include <limits>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <span>
 #include <stdexcept>
@@ -165,6 +166,14 @@ void report(const MeshProgress& progress, double fraction)
 {
     if (progress.report) {
         progress.report(fraction);
+    }
+}
+
+// REQ-023-19: the stage, for the status bar.
+void stage(const MeshProgress& progress, MeshStage at, int done, int total)
+{
+    if (progress.stage) {
+        progress.stage(at, done, total);
     }
 }
 
@@ -531,7 +540,8 @@ tl::expected<DrawingMeshResult, DrawingMeshError> meshDrawing(const geom::Drawin
     }
 
     // 5. The border runs of the free regions (design §5.4, §5.5).
-    auto borders = detail::freeBorders(drawing, regions, barIds, plan, tolerance);
+    auto borders = detail::freeBorders(drawing, regions, barIds, plan, tolerance, options.threads,
+                                       progress.stop);
     if (!borders) {
         DrawingMeshError e = errorOf(DrawingMeshError::Kind::PartialContact);
         e.conflicts = std::move(borders.error());
@@ -609,6 +619,21 @@ tl::expected<DrawingMeshResult, DrawingMeshError> meshDrawing(const geom::Drawin
                 out.why = leftOutOf(free.error());
             }
         };
+        // REQ-023-19: regions done of the total, and the fraction from 0.25
+        // to 0.85 with them; under a lock, so that both only grow.
+        const int total = static_cast<int>(jobs.size());
+        int finished = 0;
+        std::mutex reporting;
+        if (total > 0) {
+            stage(progress, MeshStage::Regions, 0, total);
+        }
+        const auto runAndCount = [&](std::size_t k) {
+            runJob(k);
+            const std::scoped_lock lock(reporting);
+            ++finished;
+            stage(progress, MeshStage::Regions, finished, total);
+            report(progress, 0.25 + (0.6 * finished / total));
+        };
         const auto count = static_cast<std::size_t>(threadCount(options.threads));
         const std::size_t blocks = std::min(count, jobs.size());
         std::vector<std::jthread> workers;
@@ -618,7 +643,7 @@ tl::expected<DrawingMeshResult, DrawingMeshError> meshDrawing(const geom::Drawin
             const std::size_t to = jobs.size() * (b + 1) / blocks;
             workers.emplace_back([&, from, to] {
                 for (std::size_t k = from; k < to && !stopped(progress); ++k) {
-                    runJob(k);
+                    runAndCount(k);
                 }
             });
         }
@@ -669,6 +694,11 @@ tl::expected<DrawingMeshResult, DrawingMeshError> meshDrawing(const geom::Drawin
     std::ranges::stable_sort(regionReport.fellBack, {},
                              [&](const auto& item) { return orderOf(item.first); });
     report(progress, 0.85);
+
+    // REQ-023-19: the bars are next.
+    if (!barIds.empty()) {
+        stage(progress, MeshStage::Bars, 0, 0);
+    }
 
     // 8. The bars, with the nodes of the region borders and of the bars
     // inside the free regions as anchors (021 design §5.7, design §5.5).

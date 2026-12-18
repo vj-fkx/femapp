@@ -1,5 +1,7 @@
 #include "detail/quad_split.hpp"
 
+#include "detail/quality_kernels.hpp"
+
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -7,6 +9,7 @@
 #include <cstdint>
 #include <limits>
 #include <numbers>
+#include <span>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -378,18 +381,22 @@ void smooth(PlanarMesh& mesh, const std::vector<bool>& fixed, int passes)
 
 double minAngle(const PlanarMesh& mesh)
 {
+    // REQ-023-06: the same angles as the MinAngle quality metric.
     double least = 180.0;
+    const QVec3 up = QVec3::UnitZ();
+    std::array<QVec3, 4> corners;
     for (const auto& element : mesh.elements) {
         const int n = cornerCount(element);
         for (int k = 0; k < n; ++k) {
-            const Vec2& prev = mesh.points[static_cast<std::size_t>(
-                element[static_cast<std::size_t>((k + n - 1) % n)])];
-            const Vec2& here =
+            const Vec2& p =
                 mesh.points[static_cast<std::size_t>(element[static_cast<std::size_t>(k)])];
-            const Vec2& next = mesh.points[static_cast<std::size_t>(
-                element[static_cast<std::size_t>((k + 1) % n)])];
-            least = std::min(least, angleAt(prev, here, next));
+            corners.at(static_cast<std::size_t>(k)) = QVec3(p.x(), p.y(), 0.0);
         }
+        double elementLeast = 0.0;
+        double elementMost = 0.0;
+        polygonAngles(std::span<const QVec3>(corners.data(), static_cast<std::size_t>(n)), up,
+                      elementLeast, elementMost);
+        least = std::min(least, elementLeast);
     }
     return least;
 }

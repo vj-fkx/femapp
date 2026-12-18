@@ -14,6 +14,7 @@
 #include <Eigen/Geometry>
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -22,6 +23,8 @@
 #include <memory>
 #include <numeric>
 #include <optional>
+#include <stop_token>
+#include <thread>
 #include <unordered_map>
 #include <utility>
 #include <variant>
@@ -523,7 +526,8 @@ std::vector<std::array<Vec3, 3>> evenSidesOf(std::span<const BorderRegion> regio
 
 tl::expected<FreeBorders, std::vector<DivisionConflict>>
 freeBorders(const geom::Drawing& drawing, std::span<const BorderRegion> regions,
-            std::span<const EntityId> bars, TransfinitePlan& plan, double tolerance)
+            std::span<const EntityId> bars, TransfinitePlan& plan, double tolerance, int threads,
+            const std::stop_token& stop)
 {
     FreeBorders result;
     std::vector<std::size_t> freeOf; // index in `regions` of each free region
@@ -742,9 +746,31 @@ freeBorders(const geom::Drawing& drawing, std::span<const BorderRegion> regions,
             for (const std::size_t k : pointsInside[f]) {
                 inside[f].push_back({points[k]});
             }
-            fields[f] = std::make_shared<const SizeField>(regionSizeField(
-                *regions[freeOf[f]].region, regions[freeOf[f]].size, inside[f], tolerance));
         }
+        // Each field reads only its region: built in parallel, the stop
+        // checked between regions (REQ-023-20).
+        std::atomic<std::size_t> next{0};
+        const auto build = [&] {
+            for (std::size_t f = next++; f < freeCount && !stop.stop_requested(); f = next++) {
+                fields[f] = std::make_shared<const SizeField>(regionSizeField(
+                    *regions[freeOf[f]].region, regions[freeOf[f]].size, inside[f], tolerance));
+            }
+        };
+        const auto hardware = static_cast<std::size_t>(
+            threads > 0 ? threads : std::max(1U, std::thread::hardware_concurrency()));
+        const std::size_t count = std::min(hardware, freeCount);
+        if (count <= 1) {
+            build();
+        } else {
+            std::vector<std::jthread> workers;
+            workers.reserve(count);
+            for (std::size_t w = 0; w < count; ++w) {
+                workers.emplace_back(build);
+            }
+        }
+    }
+    if (stop.stop_requested()) {
+        return FreeBorders{};
     }
 
     // Design §5.4, items 1 and 2: the cuts of the free edges and the runs.

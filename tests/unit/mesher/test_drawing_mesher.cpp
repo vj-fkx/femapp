@@ -324,6 +324,62 @@ TEST_CASE("a drawing mesh reports progress and can be cancelled", "[mesher][draw
     CHECK(cancelled.error().kind == DrawingMeshError::Kind::Cancelled);
 }
 
+// 023 T03 (REQ-023-19): the stages: regions k of n as each one ends, then
+// the bars; the fraction only grows, on 1 and 8 threads.
+TEST_CASE("a drawing mesh reports its stages", "[mesher][drawing]")
+{
+    Drawing drawing;
+    for (int k = 0; k < 6; ++k) {
+        addFree(drawing, 2.0 * k, 0, 2.0 * (k + 1), 2);
+    }
+    addRectangle(drawing, 12, 0, 14, 2);
+    addLine(drawing, Vec3(0, 3, 0), Vec3(14, 3, 0));
+    for (const int threads : {1, 8}) {
+        INFO("threads " << threads);
+        struct Step
+        {
+            fem::mesher::MeshStage stage;
+            int done;
+            int total;
+        };
+        std::vector<Step> stages;
+        std::vector<double> fractions;
+        fem::mesher::MeshProgress progress;
+        progress.report = [&](double f) { fractions.push_back(f); };
+        progress.stage = [&](fem::mesher::MeshStage s, int done, int total) {
+            stages.push_back({.stage = s, .done = done, .total = total});
+        };
+        DrawingMeshOptions options = sized(0.5);
+        options.threads = threads;
+        const auto result = meshDrawing(drawing, options, progress);
+        REQUIRE(result.has_value());
+        CHECK(std::ranges::is_sorted(fractions));
+        CHECK(fractions.back() == 1.0);
+        // Regions 0 of 7, ..., 7 of 7, then the bars.
+        REQUIRE(stages.size() == 9);
+        for (int k = 0; k <= 7; ++k) {
+            const Step& step = stages[static_cast<std::size_t>(k)];
+            CHECK(step.stage == fem::mesher::MeshStage::Regions);
+            CHECK(step.done == k);
+            CHECK(step.total == 7);
+        }
+        CHECK(stages.back().stage == fem::mesher::MeshStage::Bars);
+        // The fraction moves with the regions, from 0.25 to 0.85.
+        const auto inRegions = std::ranges::count_if(
+            fractions, [](double f) { return f > 0.25 && f <= 0.85 + 1e-12; });
+        CHECK(inRegions >= 7);
+    }
+
+    // Bars only: no region stage.
+    Drawing bars;
+    addLine(bars, Vec3(0, 0, 0), Vec3(1, 0, 0));
+    std::vector<fem::mesher::MeshStage> seen;
+    fem::mesher::MeshProgress progress;
+    progress.stage = [&](fem::mesher::MeshStage s, int, int) { seen.push_back(s); };
+    REQUIRE(meshDrawing(bars, sized(0.5), progress).has_value());
+    CHECK(seen == std::vector<fem::mesher::MeshStage>{fem::mesher::MeshStage::Bars});
+}
+
 // T06: nothing to mesh.
 TEST_CASE("a drawing with nothing to mesh", "[mesher][drawing]")
 {
