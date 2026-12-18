@@ -1,5 +1,7 @@
 #include "detail/line_anchors.hpp"
 #include "detail/node_merge.hpp"
+#include "detail/region_border.hpp"
+#include "detail/size_field.hpp"
 
 #include <fem/core/element_type.hpp>
 #include <fem/core/mesh_builder.hpp>
@@ -8,7 +10,9 @@
 #include <fem/geom/curve_algorithms.hpp>
 #include <fem/geom/plane_frame.hpp>
 #include <fem/geom/region.hpp>
+#include <fem/geom/region_corners.hpp>
 #include <fem/mesher/drawing_mesher.hpp>
+#include <fem/mesher/free_mesher.hpp>
 
 #include <Eigen/Core>
 #include <algorithm>
@@ -199,6 +203,98 @@ void sidesOfGridNode(int i, int j, int n1, int n2, int sideCount, std::vector<in
     std::ranges::sort(out);
 }
 
+RegionLeftOut leftOutOf(geom::RegionCorners::Problem problem)
+{
+    switch (problem) {
+    case geom::RegionCorners::Problem::Holes:
+        return RegionLeftOut::Holes;
+    case geom::RegionCorners::Problem::TooMany:
+        return RegionLeftOut::TooManyCorners;
+    case geom::RegionCorners::Problem::TooFew:
+    case geom::RegionCorners::Problem::None:
+        break;
+    }
+    return RegionLeftOut::TooFewCorners;
+}
+
+RegionLeftOut leftOutOf(FreeFailure failure)
+{
+    switch (failure) {
+    case FreeFailure::Inverted:
+        return RegionLeftOut::Inverted;
+    case FreeFailure::TooManyPoints:
+        return RegionLeftOut::TooManyPoints;
+    case FreeFailure::Degenerate:
+    case FreeFailure::Cancelled:
+        break;
+    }
+    return RegionLeftOut::Degenerate;
+}
+
+// REQ-022-03: a planned structured region whose grid is inverted, meshed
+// free inside the nodes of its sides (frozen: its neighbours have them).
+FreeInput fallbackInput(const TransfinitePlan& plan, const PlannedRegion& region, double size,
+                        double tolerance)
+{
+    FreeInput input;
+    input.frame = geom::planeFrame(region.region->normal);
+    input.tolerance = tolerance;
+    input.size = std::make_shared<const detail::SizeField>(
+        detail::regionSizeField(*region.region, size, {}, tolerance));
+    input.element = region.element;
+    input.loops.resize(1);
+    std::optional<std::int32_t> first;
+    for (std::size_t k = 0; k < region.sides.size(); ++k) {
+        const auto& [index, reversed] = region.sides[k];
+        const CanonicalSide& side = plan.sides[index];
+        // A Quad region takes the odd nodes as the middles: every side even.
+        if ((side.nodes.size() - 1) % 2 != 0) {
+            input.element = geom::RegionElement::Tri;
+        }
+        const auto place = static_cast<std::int32_t>(input.places.size());
+        input.places.push_back({.loop = 0,
+                                .edge = -1,
+                                .side = static_cast<int>(k),
+                                .bar = false,
+                                .run = static_cast<std::int32_t>(k)});
+        BorderRun run;
+        run.frozen = true;
+        run.place = place;
+        const std::size_t n = side.nodes.size();
+        for (std::size_t i = 0; i < n; ++i) {
+            const std::size_t from = reversed ? n - 1 - i : i;
+            if (i == 0 && k > 0) {
+                run.nodes.push_back(input.loops[0].back().nodes.back());
+                continue;
+            }
+            if (i + 1 == n && k + 1 == region.sides.size() && first) {
+                run.nodes.push_back(*first);
+                continue;
+            }
+            input.nodes.push_back({.point = side.nodes[from], .place = place});
+            run.nodes.push_back(static_cast<std::int32_t>(input.nodes.size() - 1));
+            if (!first) {
+                first = run.nodes.back();
+            }
+        }
+        input.loops[0].push_back(std::move(run));
+    }
+    if (!input.nodes.empty()) {
+        input.origin = input.nodes.front().point;
+    }
+    return input;
+}
+
+// A region meshed (design §5.9, step 7).
+struct Meshed
+{
+    EntityId id{};
+    RegionMesh mesh;
+    RegionMeshSummary summary;
+    std::size_t plan = std::numeric_limits<std::size_t>::max(); // the planned region, if any
+    int loopRuns = 0; // the runs of the border (the others are bars)
+};
+
 } // namespace
 
 tl::expected<DrawingMeshResult, DrawingMeshError> meshDrawing(const geom::Drawing& drawing,
@@ -251,27 +347,91 @@ tl::expected<DrawingMeshResult, DrawingMeshError> meshDrawing(const geom::Drawin
     const auto orderOf = [&](EntityId id) {
         return drawingOrder.at(static_cast<std::uint64_t>(id));
     };
+    DrawingMeshResult result;
+    RegionMeshReport& regionReport = result.report.regions;
 
-    // 1. The plan of the regions (design §5.1 to §5.5).
-    TransfinitePlan plan;
-    if (!regionIds.empty()) {
-        auto planned = planRegions(drawing, regionIds,
-                                   {.size = options.lines.defaults.length,
-                                    .tolerance = tolerance,
-                                    .threads = options.threads});
-        if (!planned) {
-            DrawingMeshError e = errorOf(DrawingMeshError::Kind::DivisionConflict);
-            e.conflicts = std::move(planned.error());
+    // 1. The method of each region (REQ-022-01 to 03): a structured region
+    // without good corners falls back to the free mesh.
+    std::vector<detail::BorderRegion> regions;
+    regions.reserve(regionIds.size());
+    for (const EntityId id : regionIds) {
+        const auto& region = std::get<geom::RegionEntity>(drawing.find(id)->shape);
+        bool free = region.mesh.method == geom::RegionMethod::Free;
+        if (!free) {
+            const geom::RegionCorners corners = geom::regionCorners(region, tolerance);
+            if (corners.problem != geom::RegionCorners::Problem::None) {
+                free = true;
+                regionReport.fellBack.emplace_back(id, leftOutOf(corners.problem));
+            }
+        }
+        // REQ-022-02: the size of the region, of the MESH, or 1/20 of its box.
+        double size = 0.0;
+        if (region.mesh.size && *region.mesh.size > 0.0) {
+            size = *region.mesh.size;
+        } else if (options.lines.defaults.length && *options.lines.defaults.length > 0.0) {
+            size = *options.lines.defaults.length;
+        } else {
+            size = detail::defaultRegionSize(region);
+        }
+        regions.push_back({.id = id, .region = &region, .free = free, .size = size});
+    }
+    report(progress, 0.05);
+
+    // 2. REQ-022-14: the regions that overlap.
+    {
+        std::vector<DivisionConflict> overlaps =
+            detail::findOverlaps(regions, tolerance, options.threads);
+        if (!overlaps.empty()) {
+            DrawingMeshError e = errorOf(DrawingMeshError::Kind::Overlap);
+            e.conflicts = std::move(overlaps);
             return tl::unexpected(std::move(e));
         }
-        plan = std::move(*planned);
     }
     if (stopped(progress)) {
         return tl::unexpected(errorOf(DrawingMeshError::Kind::Cancelled));
     }
     report(progress, 0.1);
 
-    // The sides with their curves, and the regions seen from the bars.
+    // 4. The plan of the structured regions (021 design §5.1 to §5.5), their
+    // sides shared with a free Quad region even (design §5.7.4).
+    TransfinitePlan plan;
+    {
+        std::vector<EntityId> structured;
+        for (const detail::BorderRegion& r : regions) {
+            if (!r.free) {
+                structured.push_back(r.id);
+            }
+        }
+        if (!structured.empty()) {
+            auto planned = planRegions(drawing, structured,
+                                       {.size = options.lines.defaults.length,
+                                        .tolerance = tolerance,
+                                        .threads = options.threads,
+                                        .evenSides = detail::evenSidesOf(regions, tolerance)});
+            if (!planned) {
+                DrawingMeshError e = errorOf(DrawingMeshError::Kind::DivisionConflict);
+                e.conflicts = std::move(planned.error());
+                return tl::unexpected(std::move(e));
+            }
+            plan = std::move(*planned);
+        }
+        // A region the plan left out is meshed free.
+        for (const auto& [id, why] : plan.leftOut) {
+            for (detail::BorderRegion& r : regions) {
+                if (r.id == id) {
+                    r.free = true;
+                    regionReport.fellBack.emplace_back(id, why);
+                }
+            }
+        }
+    }
+    if (stopped(progress)) {
+        return tl::unexpected(errorOf(DrawingMeshError::Kind::Cancelled));
+    }
+    report(progress, 0.15);
+
+    // The sides with their curves, and the structured regions seen from the
+    // bars.
     std::vector<SideGeometry> sides(plan.sides.size());
     for (std::size_t s = 0; s < plan.sides.size(); ++s) {
         SideGeometry& g = sides[s];
@@ -310,10 +470,8 @@ tl::expected<DrawingMeshResult, DrawingMeshError> meshDrawing(const geom::Drawin
     }
     const geom::BoxTree sideTree(sideBoxes);
 
-    // 2. The bars pull the nodes of the sides (design §5.5, REQ-021-11),
-    // then are meshed with the nodes of the sides as anchors (§5.7).
-    DrawingMeshResult result;
-    RegionMeshReport& regionReport = result.report.regions;
+    // 6. The bars pull the nodes of the structured sides (021 design §5.5,
+    // REQ-021-11).
     std::vector<std::int32_t> found;
     for (const EntityId id : barIds) {
         if (sides.empty()) {
@@ -372,109 +530,208 @@ tl::expected<DrawingMeshResult, DrawingMeshError> meshDrawing(const geom::Drawin
         }
     }
 
+    // 5. The border runs of the free regions (design §5.4, §5.5).
+    auto borders = detail::freeBorders(drawing, regions, barIds, plan, tolerance);
+    if (!borders) {
+        DrawingMeshError e = errorOf(DrawingMeshError::Kind::PartialContact);
+        e.conflicts = std::move(borders.error());
+        return tl::unexpected(std::move(e));
+    }
+    if (stopped(progress)) {
+        return tl::unexpected(errorOf(DrawingMeshError::Kind::Cancelled));
+    }
+    report(progress, 0.25);
+
+    // 7. The meshes of the regions, in parallel by blocks, joined in drawing
+    // order (design §5.9): the grids of the structured ones (free when
+    // inverted), the free ones.
+    struct Job
+    {
+        EntityId id{};
+        std::size_t plan = std::numeric_limits<std::size_t>::max();
+        std::size_t free = std::numeric_limits<std::size_t>::max(); // in borders->inputs
+    };
+    std::vector<Job> jobs;
+    jobs.reserve(plan.regions.size() + borders->inputs.size());
+    for (std::size_t r = 0; r < plan.regions.size(); ++r) {
+        jobs.push_back({.id = plan.regions[r].id, .plan = r});
+    }
+    for (std::size_t f = 0; f < borders->inputs.size(); ++f) {
+        jobs.push_back({.id = regions[borders->region[f]].id, .free = f});
+    }
+    std::ranges::stable_sort(jobs, {}, [&](const Job& j) { return orderOf(j.id); });
+    std::unordered_map<std::uint64_t, double> sizeOf;
+    for (const detail::BorderRegion& r : regions) {
+        sizeOf.emplace(static_cast<std::uint64_t>(r.id), r.size);
+    }
+    struct Outcome
+    {
+        bool done = false;
+        bool cancelled = false;
+        std::optional<RegionMesh> mesh;
+        RegionLeftOut why = RegionLeftOut::Degenerate;
+        bool fellBack = false; // a structured grid inverted, meshed free
+        std::optional<RegionGrid> grid;
+    };
+    std::vector<Outcome> outcomes(jobs.size());
+    {
+        const auto runJob = [&](std::size_t k) {
+            const Job& job = jobs[k];
+            Outcome& out = outcomes[k];
+            out.done = true;
+            if (job.plan != std::numeric_limits<std::size_t>::max()) {
+                const PlannedRegion& region = plan.regions[job.plan];
+                auto grid = regionGrid(plan, region);
+                if (grid) {
+                    out.mesh = meshOfGrid(region, *grid);
+                    out.grid = std::move(*grid);
+                    return;
+                }
+                out.fellBack = true;
+                out.why = grid.error();
+                auto free = freeRegionMesh(
+                    fallbackInput(plan, region, sizeOf.at(static_cast<std::uint64_t>(job.id)),
+                                  tolerance),
+                    progress.stop);
+                if (free) {
+                    out.mesh = std::move(*free);
+                } else {
+                    out.cancelled = free.error() == FreeFailure::Cancelled;
+                    out.why = leftOutOf(free.error());
+                }
+                return;
+            }
+            auto free = freeRegionMesh(borders->inputs[job.free], progress.stop);
+            if (free) {
+                out.mesh = std::move(*free);
+            } else {
+                out.cancelled = free.error() == FreeFailure::Cancelled;
+                out.why = leftOutOf(free.error());
+            }
+        };
+        const auto count = static_cast<std::size_t>(threadCount(options.threads));
+        const std::size_t blocks = std::min(count, jobs.size());
+        std::vector<std::jthread> workers;
+        workers.reserve(blocks);
+        for (std::size_t b = 0; b < blocks; ++b) {
+            const std::size_t from = jobs.size() * b / blocks;
+            const std::size_t to = jobs.size() * (b + 1) / blocks;
+            workers.emplace_back([&, from, to] {
+                for (std::size_t k = from; k < to && !stopped(progress); ++k) {
+                    runJob(k);
+                }
+            });
+        }
+    }
+    if (stopped(progress) || std::ranges::any_of(outcomes, &Outcome::cancelled)) {
+        return tl::unexpected(errorOf(DrawingMeshError::Kind::Cancelled));
+    }
+    std::vector<Meshed> meshed;
+    std::vector<std::optional<RegionGrid>> gridOf; // per meshed: the structured grid
+    for (std::size_t k = 0; k < jobs.size(); ++k) {
+        Outcome& out = outcomes[k];
+        const Job& job = jobs[k];
+        if (!out.done) {
+            throw std::logic_error("drawing mesher: a region was not meshed");
+        }
+        if (out.fellBack) {
+            regionReport.fellBack.emplace_back(job.id, out.why);
+        }
+        if (!out.mesh) {
+            regionReport.leftOut.emplace_back(job.id, out.why);
+            continue;
+        }
+        Meshed m;
+        m.id = job.id;
+        m.plan = job.plan;
+        if (job.plan != std::numeric_limits<std::size_t>::max()) {
+            m.summary = plan.regions[job.plan].summary;
+            m.loopRuns = static_cast<int>(out.mesh->places.size());
+        } else {
+            m.summary.region = job.id;
+            m.summary.sides = 0;
+            m.loopRuns = borders->loopRuns[job.free];
+        }
+        if (out.fellBack || job.plan == std::numeric_limits<std::size_t>::max()) {
+            m.summary.method = geom::RegionMethod::Free;
+            m.summary.divisions = {};
+        }
+        m.mesh = std::move(*out.mesh);
+        m.summary.elements = static_cast<int>(m.mesh.elements.size());
+        m.summary.minAngle = m.mesh.minAngle;
+        regionReport.meshed.push_back(m.summary);
+        meshed.push_back(std::move(m));
+        gridOf.push_back(out.fellBack ? std::nullopt : std::move(out.grid));
+    }
+    outcomes.clear();
+    std::ranges::stable_sort(regionReport.leftOut, {},
+                             [&](const auto& item) { return orderOf(item.first); });
+    std::ranges::stable_sort(regionReport.fellBack, {},
+                             [&](const auto& item) { return orderOf(item.first); });
+    report(progress, 0.85);
+
+    // 8. The bars, with the nodes of the region borders and of the bars
+    // inside the free regions as anchors (021 design §5.7, design §5.5).
     LineMeshResult lines;
     bool haveLines = false;
     if (!barIds.empty()) {
         detail::LineAnchors anchors;
-        anchors.allowNoPieces = !plan.regions.empty();
-        for (const CanonicalSide& side : plan.sides) {
-            const auto first = static_cast<std::int32_t>(anchors.nodes.size());
-            for (const Vec3& p : side.nodes) {
-                anchors.nodes.push_back(p);
-            }
-            for (std::size_t k = 1; k < side.nodes.size(); ++k) {
-                anchors.whole.emplace_back(first + static_cast<std::int32_t>(k - 1),
-                                           first + static_cast<std::int32_t>(k));
+        anchors.allowNoPieces = !meshed.empty();
+        for (const Meshed& m : meshed) {
+            for (const RegionMesh::RunEdge& edge : m.mesh.runEdges) {
+                const auto first = static_cast<std::int32_t>(anchors.nodes.size());
+                anchors.nodes.push_back(m.mesh.nodes[static_cast<std::size_t>(edge.a)]);
+                anchors.nodes.push_back(m.mesh.nodes[static_cast<std::size_t>(edge.b)]);
+                anchors.whole.emplace_back(first, first + 1);
             }
         }
         LineMeshOptions lineOptions = options.lines;
         lineOptions.entities = barIds;
         lineOptions.threads = options.threads;
-        auto meshed = detail::meshLinesAnchored(drawing, lineOptions, anchors);
-        if (!meshed) {
-            if (meshed.error().kind != LineMeshError::Kind::NoLines || !plan.regions.empty()) {
+        auto lineMesh = detail::meshLinesAnchored(drawing, lineOptions, anchors);
+        if (!lineMesh) {
+            // Points only, or nothing, with no region: the Nothing below.
+            if (lineMesh.error().kind != LineMeshError::Kind::NoLines || !meshed.empty()) {
                 DrawingMeshError e = errorOf(DrawingMeshError::Kind::Lines);
-                e.lines = std::move(meshed.error());
+                e.lines = std::move(lineMesh.error());
                 return tl::unexpected(std::move(e));
             }
         } else {
-            lines = std::move(*meshed);
+            lines = std::move(*lineMesh);
             haveLines = true;
         }
     }
     if (stopped(progress)) {
         return tl::unexpected(errorOf(DrawingMeshError::Kind::Cancelled));
     }
-    report(progress, 0.3);
-
-    // 3. The grids of the regions, in parallel by blocks, joined in order
-    // (design §5.6, REQ-021-16).
-    std::vector<std::optional<tl::expected<RegionGrid, RegionLeftOut>>> grids(plan.regions.size());
-    {
-        const auto count = static_cast<std::size_t>(threadCount(options.threads));
-        const std::size_t blocks = std::min(count, plan.regions.size());
-        std::vector<std::jthread> workers;
-        workers.reserve(blocks);
-        for (std::size_t b = 0; b < blocks; ++b) {
-            const std::size_t from = plan.regions.size() * b / blocks;
-            const std::size_t to = plan.regions.size() * (b + 1) / blocks;
-            workers.emplace_back([&, from, to] {
-                for (std::size_t r = from; r < to && !stopped(progress); ++r) {
-                    grids[r] = regionGrid(plan, plan.regions[r]);
-                }
-            });
-        }
-    }
-    if (stopped(progress)) {
-        return tl::unexpected(errorOf(DrawingMeshError::Kind::Cancelled));
-    }
-    regionReport.leftOut = plan.leftOut;
-    std::vector<std::size_t> meshedRegions;
-    for (std::size_t r = 0; r < plan.regions.size(); ++r) {
-        if (!grids[r]) {
-            throw std::logic_error("drawing mesher: a region was not meshed");
-        }
-        if (!*grids[r]) {
-            regionReport.leftOut.emplace_back(plan.regions[r].id, grids[r]->error());
-        } else {
-            meshedRegions.push_back(r);
-            regionReport.meshed.push_back(plan.regions[r].summary);
-        }
-    }
-    std::ranges::stable_sort(regionReport.leftOut, {},
-                             [&](const auto& item) { return orderOf(item.first); });
     const int lineNodes = haveLines ? lines.mesh.nodeCount() : 0;
     const int lineElements = haveLines ? lines.mesh.elementCount() : 0;
-    if (meshedRegions.empty() && lineElements == 0) {
+    if (meshed.empty() && lineElements == 0) {
         DrawingMeshError e = errorOf(DrawingMeshError::Kind::Nothing);
         e.leftOut = regionReport.leftOut;
         return tl::unexpected(std::move(e));
     }
-    report(progress, 0.6);
+    report(progress, 0.9);
 
-    // 4. One numbering (design §5.8): the nodes of the bars, then the
-    // border nodes of the regions, merged within the tolerance (the first
-    // gives the position); the interior nodes of the regions are their own.
+    // 9. One numbering (021 design §5.8): the nodes of the bars, then the
+    // border, bar and point nodes of the regions, merged within the
+    // tolerance (the first gives the position); the other nodes of the
+    // regions are their own.
     std::vector<Vec3> candidates;
     candidates.reserve(static_cast<std::size_t>(lineNodes));
     for (int n = 0; n < lineNodes; ++n) {
         candidates.push_back(lines.mesh.nodeCoordinates(n));
     }
-    // Per meshed region: the candidate of each local border node, -1 inside.
-    std::vector<std::vector<std::int32_t>> candidateOf(meshedRegions.size());
-    for (std::size_t m = 0; m < meshedRegions.size(); ++m) {
-        const RegionGrid& grid = **grids[meshedRegions[m]];
+    std::vector<std::vector<std::int32_t>> candidateOf(meshed.size());
+    for (std::size_t m = 0; m < meshed.size(); ++m) {
+        const RegionMesh& mesh = meshed[m].mesh;
         auto& local = candidateOf[m];
-        local.assign(grid.nodes.size(), -1);
-        for (int j = 0; j <= grid.n2; ++j) {
-            for (int i = 0; i <= grid.n1; ++i) {
-                if (i != 0 && i != grid.n1 && j != 0 && j != grid.n2) {
-                    continue;
-                }
-                const auto l = static_cast<std::size_t>(i) +
-                               static_cast<std::size_t>(j) * static_cast<std::size_t>(grid.n1 + 1);
+        local.assign(mesh.nodes.size(), -1);
+        for (std::size_t l = 0; l < mesh.nodes.size(); ++l) {
+            const bool shared = mesh.place[l] >= 0 || (!mesh.input.empty() && mesh.input[l] >= 0);
+            if (shared) {
                 local[l] = static_cast<std::int32_t>(candidates.size());
-                candidates.push_back(grid.nodes[l]);
+                candidates.push_back(mesh.nodes[l]);
             }
         }
     }
@@ -497,25 +754,24 @@ tl::expected<DrawingMeshResult, DrawingMeshError> meshDrawing(const geom::Drawin
         nodeOfCandidate[c] =
             nodeOfCandidate[static_cast<std::size_t>(merge.root(static_cast<std::int32_t>(c)))];
     }
-    // The global node of each local node of the meshed regions.
-    std::vector<std::vector<std::int32_t>> nodeOf(meshedRegions.size());
-    for (std::size_t m = 0; m < meshedRegions.size(); ++m) {
-        const RegionGrid& grid = **grids[meshedRegions[m]];
+    std::vector<std::vector<std::int32_t>> nodeOf(meshed.size());
+    for (std::size_t m = 0; m < meshed.size(); ++m) {
+        const RegionMesh& mesh = meshed[m].mesh;
         auto& global = nodeOf[m];
-        global.resize(grid.nodes.size());
-        for (std::size_t l = 0; l < grid.nodes.size(); ++l) {
+        global.resize(mesh.nodes.size());
+        for (std::size_t l = 0; l < mesh.nodes.size(); ++l) {
             const std::int32_t c = candidateOf[m][l];
             if (c >= 0) {
                 global[l] = nodeOfCandidate[static_cast<std::size_t>(c)];
             } else {
                 global[l] = static_cast<std::int32_t>(positions.size());
-                positions.push_back(grid.nodes[l]);
+                positions.push_back(mesh.nodes[l]);
             }
         }
     }
-    report(progress, 0.9);
+    report(progress, 0.95);
 
-    // 5. The elements: the bars as the 009 made them, then the regions in
+    // 10. The elements: the bars as the 009 made them, then the regions in
     // drawing order; the groups, the map and the report.
     struct Element
     {
@@ -539,31 +795,37 @@ tl::expected<DrawingMeshResult, DrawingMeshError> meshDrawing(const geom::Drawin
     }
     const auto firstRegionElement = elements.size();
     std::size_t total = elements.size();
-    for (const std::size_t r : meshedRegions) {
-        total += (*grids[r])->elements.size();
+    for (const Meshed& m : meshed) {
+        total += m.mesh.elements.size();
     }
     elements.reserve(total);
-    for (std::size_t m = 0; m < meshedRegions.size(); ++m) {
-        const RegionGrid& grid = **grids[meshedRegions[m]];
-        const EntityId id = plan.regions[meshedRegions[m]].id;
-        for (std::size_t k = 0; k < grid.elements.size(); ++k) {
-            Element e{.type = grid.types[k], .nodes = {}, .origin = {.entity = id, .segment = 0}};
-            for (const std::int32_t l : grid.elements[k]) {
+    for (std::size_t m = 0; m < meshed.size(); ++m) {
+        const RegionMesh& mesh = meshed[m].mesh;
+        for (std::size_t k = 0; k < mesh.elements.size(); ++k) {
+            Element e{.type = mesh.types[k],
+                      .nodes = {},
+                      .origin = {.entity = meshed[m].id, .segment = 0}};
+            e.nodes.reserve(mesh.elements[k].size());
+            for (const std::int32_t l : mesh.elements[k]) {
                 e.nodes.push_back(nodeOf[m][static_cast<std::size_t>(l)]);
             }
             elements.push_back(std::move(e));
         }
     }
+    // Is run `run` of meshed region m a border (not a bar inside)?
+    const auto borderRun = [&](std::size_t m, std::int32_t run) {
+        return run >= 0 && run < meshed[m].loopRuns;
+    };
 
-    // REQ-021-10 (design §5.8): a border edge of a region whose middle lies
-    // inside a border edge of another region: the two touch in part of a
-    // side.
+    // REQ-021-10 (021 design §5.8): a border edge of a region whose middle
+    // lies inside a border edge of another region: the two touch in part
+    // of a side.
     {
         struct Edge
         {
             std::int32_t a = 0;
             std::int32_t b = 0;
-            std::size_t region = 0; // index in meshedRegions
+            std::size_t region = 0; // index in meshed
             int count = 0;
         };
         std::unordered_map<std::uint64_t, Edge> edges;
@@ -571,32 +833,23 @@ tl::expected<DrawingMeshResult, DrawingMeshError> meshDrawing(const geom::Drawin
             return (static_cast<std::uint64_t>(static_cast<std::uint32_t>(std::min(a, b))) << 32U) |
                    static_cast<std::uint32_t>(std::max(a, b));
         };
-        // The edges of the outline of each grid (NFR-021-01: not those of
-        // every element); an edge shared by two regions counts twice.
-        for (std::size_t m = 0; m < meshedRegions.size(); ++m) {
-            const RegionGrid& grid = **grids[meshedRegions[m]];
-            const auto global = [&](int i, int j) {
-                return nodeOf[m]
-                             [static_cast<std::size_t>(i) +
-                              static_cast<std::size_t>(j) * static_cast<std::size_t>(grid.n1 + 1)];
-            };
-            const auto add = [&](std::int32_t a, std::int32_t b) {
+        // The edges of the outline of each region (NFR-021-01: not those
+        // of every element); an edge shared by two regions counts twice.
+        for (std::size_t m = 0; m < meshed.size(); ++m) {
+            for (const RegionMesh::RunEdge& run : meshed[m].mesh.runEdges) {
+                if (!borderRun(m, run.run)) {
+                    continue;
+                }
+                const std::int32_t a = nodeOf[m][static_cast<std::size_t>(run.a)];
+                const std::int32_t b = nodeOf[m][static_cast<std::size_t>(run.b)];
                 if (a == b) {
-                    return;
+                    continue;
                 }
                 Edge& edge = edges[key(a, b)];
                 if (edge.count == 0) {
                     edge = {.a = a, .b = b, .region = m, .count = 0};
                 }
                 ++edge.count;
-            };
-            for (int i = 0; i < grid.n1; ++i) {
-                add(global(i, 0), global(i + 1, 0));
-                add(global(i, grid.n2), global(i + 1, grid.n2));
-            }
-            for (int j = 0; j < grid.n2; ++j) {
-                add(global(0, j), global(0, j + 1));
-                add(global(grid.n1, j), global(grid.n1, j + 1));
             }
         }
         std::vector<Edge> border;
@@ -632,8 +885,8 @@ tl::expected<DrawingMeshResult, DrawingMeshError> meshDrawing(const geom::Drawin
                     (1.0 - t) * length <= tolerance) {
                     continue;
                 }
-                const EntityId first = plan.regions[meshedRegions[e.region]].id;
-                const EntityId second = plan.regions[meshedRegions[other.region]].id;
+                const EntityId first = meshed[e.region].id;
+                const EntityId second = meshed[other.region].id;
                 const auto [low, high] = std::minmax(
                     first, second, [&](EntityId x, EntityId y) { return orderOf(x) < orderOf(y); });
                 const bool known = std::ranges::any_of(partial.conflicts, [&](const auto& c) {
@@ -649,49 +902,54 @@ tl::expected<DrawingMeshResult, DrawingMeshError> meshDrawing(const geom::Drawin
         }
     }
 
-    // REQ-021-12: the bars and the points inside a meshed region, off its
-    // border, are not tied to it.
-    if (haveLines && !meshedRegions.empty()) {
+    // REQ-021-12: the bars and the points inside a structured region, off
+    // its border, are not tied to it (inside a free one they are, REQ-022-13).
+    if (haveLines) {
+        std::vector<std::size_t> planned;
         std::vector<geom::Box> boxes;
-        boxes.reserve(meshedRegions.size());
-        for (const std::size_t r : meshedRegions) {
-            boxes.push_back(geom::grown(shapes[r].box, tolerance));
-        }
-        const geom::BoxTree tree(boxes);
-        std::vector<EntityId> unlinked;
-        std::unordered_map<std::uint64_t, std::unique_ptr<geom::Curve>> curves;
-        for (std::size_t k = 0; k < firstRegionElement; ++k) {
-            const Element& e = elements[k];
-            if (std::ranges::find(unlinked, e.origin.entity) != unlinked.end()) {
-                continue;
-            }
-            // A point of the element on the bar: the node of a point, the
-            // middle node of a Line3, else the middle projected on the bar.
-            Vec3 p = positions[static_cast<std::size_t>(e.nodes.front())];
-            if (e.type == core::ElementType::Line3) {
-                p = positions[static_cast<std::size_t>(e.nodes[2])];
-            } else if (e.nodes.size() >= 2) {
-                p = 0.5 * (p + positions[static_cast<std::size_t>(e.nodes[1])]);
-                auto [where, added] =
-                    curves.try_emplace(static_cast<std::uint64_t>(e.origin.entity));
-                if (added) {
-                    where->second = geom::curveOf(*drawing.find(e.origin.entity));
-                }
-                if (where->second != nullptr) {
-                    p = geom::closestPoint(*where->second, p, tolerance).point;
-                }
-            }
-            tree.near(p, tolerance, found);
-            for (const std::int32_t f : found) {
-                if (inRegion(shapes[meshedRegions[static_cast<std::size_t>(f)]], sides, p,
-                             tolerance)) {
-                    unlinked.push_back(e.origin.entity);
-                    break;
-                }
+        for (const Meshed& m : meshed) {
+            if (m.plan != std::numeric_limits<std::size_t>::max()) {
+                planned.push_back(m.plan);
+                boxes.push_back(geom::grown(shapes[m.plan].box, tolerance));
             }
         }
-        std::ranges::sort(unlinked, {}, orderOf);
-        regionReport.unlinked = std::move(unlinked);
+        if (!planned.empty()) {
+            const geom::BoxTree tree(boxes);
+            std::vector<EntityId> unlinked;
+            std::unordered_map<std::uint64_t, std::unique_ptr<geom::Curve>> curves;
+            for (std::size_t k = 0; k < firstRegionElement; ++k) {
+                const Element& e = elements[k];
+                if (std::ranges::find(unlinked, e.origin.entity) != unlinked.end()) {
+                    continue;
+                }
+                // A point of the element on the bar: the node of a point, the
+                // middle node of a Line3, else the middle projected on the bar.
+                Vec3 p = positions[static_cast<std::size_t>(e.nodes.front())];
+                if (e.type == core::ElementType::Line3) {
+                    p = positions[static_cast<std::size_t>(e.nodes[2])];
+                } else if (e.nodes.size() >= 2) {
+                    p = 0.5 * (p + positions[static_cast<std::size_t>(e.nodes[1])]);
+                    auto [where, added] =
+                        curves.try_emplace(static_cast<std::uint64_t>(e.origin.entity));
+                    if (added) {
+                        where->second = geom::curveOf(*drawing.find(e.origin.entity));
+                    }
+                    if (where->second != nullptr) {
+                        p = geom::closestPoint(*where->second, p, tolerance).point;
+                    }
+                }
+                tree.near(p, tolerance, found);
+                for (const std::int32_t f : found) {
+                    if (inRegion(shapes[planned[static_cast<std::size_t>(f)]], sides, p,
+                                 tolerance)) {
+                        unlinked.push_back(e.origin.entity);
+                        break;
+                    }
+                }
+            }
+            std::ranges::sort(unlinked, {}, orderOf);
+            regionReport.unlinked = std::move(unlinked);
+        }
     }
 
     // The mesh, its groups (one per entity, in drawing order) and the map.
@@ -744,9 +1002,9 @@ tl::expected<DrawingMeshResult, DrawingMeshError> meshDrawing(const geom::Drawin
         map.elements[static_cast<std::size_t>(*index)] = elements[k].origin;
     }
     // The nodes: the entities through each, in drawing order; the vertex of
-    // the bars; the region borders (REQ-021-16).
+    // the bars; the region borders (REQ-021-16, REQ-022-19).
     std::vector<NodeOrigin> origins(positions.size());
-    std::vector<std::vector<BorderOrigin>> borders(positions.size());
+    std::vector<std::vector<BorderOrigin>> nodeBorders(positions.size());
     for (int n = 0; n < lineNodes; ++n) {
         const std::int32_t node = nodeOfCandidate[static_cast<std::size_t>(n)];
         NodeOrigin& origin = origins[static_cast<std::size_t>(node)];
@@ -758,28 +1016,49 @@ tl::expected<DrawingMeshResult, DrawingMeshError> meshDrawing(const geom::Drawin
             origin.vertex = from.vertex;
         }
     }
+    const auto addBorder = [&](std::size_t node, const BorderOrigin& b) {
+        auto& list = nodeBorders[node];
+        if (std::ranges::none_of(list, [&](const BorderOrigin& x) {
+                return x.region == b.region && x.side == b.side && x.loop == b.loop &&
+                       x.edge == b.edge;
+            })) {
+            list.push_back(b);
+        }
+    };
     std::vector<int> sideList;
-    for (std::size_t m = 0; m < meshedRegions.size(); ++m) {
-        const RegionGrid& grid = **grids[meshedRegions[m]];
-        const PlannedRegion& region = plan.regions[meshedRegions[m]];
-        const int sideCount = static_cast<int>(region.sides.size());
-        for (int j = 0; j <= grid.n2; ++j) {
-            for (int i = 0; i <= grid.n1; ++i) {
-                const auto l = static_cast<std::size_t>(i) +
-                               static_cast<std::size_t>(j) * static_cast<std::size_t>(grid.n1 + 1);
-                const auto node = static_cast<std::size_t>(nodeOf[m][l]);
-                origins[node].entities.push_back(region.id);
-                sidesOfGridNode(i, j, grid.n1, grid.n2, sideCount, sideList);
-                for (const int s : sideList) {
-                    auto& list = borders[node];
-                    const BorderOrigin b{.region = region.id, .side = s};
-                    if (std::ranges::none_of(list, [&](const BorderOrigin& x) {
-                            return x.region == b.region && x.side == b.side;
-                        })) {
-                        list.push_back(b);
+    for (std::size_t m = 0; m < meshed.size(); ++m) {
+        const Meshed& region = meshed[m];
+        for (const std::int32_t node : nodeOf[m]) {
+            origins[static_cast<std::size_t>(node)].entities.push_back(region.id);
+        }
+        if (gridOf[m]) {
+            // A structured grid: the sides of each border node (021).
+            const RegionGrid& grid = *gridOf[m];
+            const int sideCount = static_cast<int>(plan.regions[region.plan].sides.size());
+            for (int j = 0; j <= grid.n2; ++j) {
+                for (int i = 0; i <= grid.n1; ++i) {
+                    sidesOfGridNode(i, j, grid.n1, grid.n2, sideCount, sideList);
+                    const auto l =
+                        static_cast<std::size_t>(i) +
+                        (static_cast<std::size_t>(j) * static_cast<std::size_t>(grid.n1 + 1));
+                    for (const int s : sideList) {
+                        addBorder(static_cast<std::size_t>(nodeOf[m][l]),
+                                  {.region = region.id, .side = s, .loop = 0, .edge = -1});
                     }
                 }
             }
+            continue;
+        }
+        // A free mesh: the places of the ends of the border edges.
+        for (const RegionMesh::RunEdge& run : region.mesh.runEdges) {
+            if (!borderRun(m, run.run)) {
+                continue;
+            }
+            const BorderPlace& place = region.mesh.places[static_cast<std::size_t>(run.run)];
+            const BorderOrigin b{
+                .region = region.id, .side = place.side, .loop = place.loop, .edge = place.edge};
+            addBorder(static_cast<std::size_t>(nodeOf[m][static_cast<std::size_t>(run.a)]), b);
+            addBorder(static_cast<std::size_t>(nodeOf[m][static_cast<std::size_t>(run.b)]), b);
         }
     }
     map.nodes.resize(positions.size());
@@ -794,7 +1073,7 @@ tl::expected<DrawingMeshResult, DrawingMeshError> meshDrawing(const geom::Drawin
         const auto [first, last] = std::ranges::unique(origin.entities);
         origin.entities.erase(first, last);
         map.nodes[static_cast<std::size_t>(*index)] = std::move(origin);
-        map.borders[static_cast<std::size_t>(*index)] = std::move(borders[n]);
+        map.borders[static_cast<std::size_t>(*index)] = std::move(nodeBorders[n]);
     }
 
     if (haveLines) {

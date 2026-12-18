@@ -56,9 +56,10 @@ geom::Entity square(geom::EntityId id, double x, double y, double size)
     const Vec3 c(x + size, y + size, 0);
     const Vec3 d(x, y + size, 0);
     return {.id = id,
-            .shape =
-                geom::RegionEntity{.normal = Vec3::UnitZ(),
-                                   .loops = {{side(a, b), side(b, c), side(c, d), side(d, a)}}}};
+            .shape = geom::RegionEntity{.normal = Vec3::UnitZ(),
+                                        .loops = {{side(a, b), side(b, c), side(c, d), side(d, a)}},
+                                        // 022: the grid of 021 (the default is free).
+                                        .mesh = {.method = geom::RegionMethod::Structured}}};
 }
 
 // meshDrawing of `drawing` with elements of length 1: the time and the

@@ -10,6 +10,7 @@
 #include <fem/geom/drawing.hpp>
 #include <fem/geom/region_corners.hpp>
 #include <fem/mesher/mesh_progress.hpp>
+#include <fem/mesher/region_mesh.hpp>
 
 #include <tl/expected.hpp>
 
@@ -23,8 +24,16 @@
 
 namespace fem::mesher {
 
-// REQ-021-17: why a region was left out.
-enum class RegionLeftOut : std::uint8_t { Holes, TooFewCorners, TooManyCorners, Inverted };
+// REQ-021-17, REQ-022-03, 10: why a region was left out (or, structured,
+// fell back to the free mesh).
+enum class RegionLeftOut : std::uint8_t {
+    Holes,
+    TooFewCorners,
+    TooManyCorners,
+    Inverted,
+    Degenerate,    // 022: the free mesh could not triangulate it
+    TooManyPoints, // 022: the free mesh went over its limit of points
+};
 
 struct RegionMeshSummary
 {
@@ -36,6 +45,10 @@ struct RegionMeshSummary
     bool pickedCorners = false;
     bool cornersDropped = false; // REQ-021-23: picked corners off the loop
     bool propagated = false;     // REQ-021-09: raised by a neighbour
+    // REQ-022-17: the method used, the elements and the least angle (degrees).
+    geom::RegionMethod method = geom::RegionMethod::Structured;
+    int elements = 0;
+    double minAngle = 0.0;
 };
 
 struct RegionMeshReport
@@ -45,6 +58,8 @@ struct RegionMeshReport
     std::vector<std::pair<geom::EntityId, RegionLeftOut>> leftOut{};
     std::vector<geom::EntityId> unlinked{}; // REQ-021-12: bars and points inside a region
     std::vector<std::pair<geom::EntityId, geom::Vec3>> snapped{}; // REQ-021-11
+    // REQ-022-03: the structured regions meshed free instead, and why.
+    std::vector<std::pair<geom::EntityId, RegionLeftOut>> fellBack{};
     // NOLINTEND(readability-redundant-member-init)
 };
 
@@ -53,6 +68,10 @@ struct TransfiniteOptions
     std::optional<double> size = std::nullopt; // the MESH size h; none: 1 division
     double tolerance = 1e-9;                   // of the drawing
     int threads = 0;                           // 0: all cores
+    // 022 (design §5.7.4): the sides that a free Quad region shares (their
+    // ends and middle); the direction class of each gets an even number of
+    // divisions. NOLINTNEXTLINE(readability-redundant-member-init)
+    std::vector<std::array<geom::Vec3, 3>> evenSides{};
 };
 
 // A side shared by the regions that run over it (design §5.3), with its
@@ -96,7 +115,9 @@ struct DivisionConflict
 
 // The regions of `regions` (ids of RegionEntity in `drawing`, in drawing
 // order; others ignored) planned: corners, sides, shared sides, divisions
-// and the nodes of the sides by arc length (design §5.1 to §5.5).
+// and the nodes of the sides by arc length (design §5.1 to §5.5). The size
+// of a region (REQ-022-02) wins over options.size. An own odd division on
+// an even side (022 §5.7.4) is a DivisionConflict.
 [[nodiscard]] tl::expected<TransfinitePlan, std::vector<DivisionConflict>>
 planRegions(const geom::Drawing& drawing, std::span<const geom::EntityId> regions,
             const TransfiniteOptions& options);
@@ -123,5 +144,10 @@ struct RegionGrid
 };
 [[nodiscard]] tl::expected<RegionGrid, RegionLeftOut> regionGrid(const TransfinitePlan& plan,
                                                                  const PlannedRegion& region);
+
+// 022 (design §4, §5.9): the grid as a RegionMesh: the border nodes placed
+// on their side (a corner on the side that starts there), one run per side
+// (its edges in RegionMesh::runEdges, run k for side k) and the least angle.
+[[nodiscard]] RegionMesh meshOfGrid(const PlannedRegion& region, const RegionGrid& grid);
 
 } // namespace fem::mesher

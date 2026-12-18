@@ -1,6 +1,12 @@
 femapp_add_module(mesher
     SOURCES
+        detail/cdt.cpp
+        detail/predicates.cpp
+        detail/quad_split.cpp
+        detail/region_border.cpp
+        detail/size_field.cpp
         drawing_mesher.cpp
+        free_mesher.cpp
         line_mesher.cpp
         transfinite_mesher.cpp
     PUBLIC_DEPS
@@ -10,3 +16,14 @@ femapp_add_module(mesher
 # 015: the contact of two pieces (geom detail/segment_contact.hpp), until the
 # mesher reads the drawing through the curves of geom (015 T14).
 target_include_directories(fem_mesher PRIVATE "${PROJECT_SOURCE_DIR}/src/geom")
+
+# 022: the detail headers of the free mesh ("detail/cdt.hpp", ...).
+target_include_directories(fem_mesher PRIVATE "${PROJECT_SOURCE_DIR}/src/mesher")
+
+# 022 (design §5.1, NFR-022-02): the exact predicates need every operation
+# rounded as written, with no fused multiply-add.
+if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+    set_source_files_properties(detail/predicates.cpp PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
+elseif(MSVC)
+    set_source_files_properties(detail/predicates.cpp PROPERTIES COMPILE_OPTIONS "/fp:precise")
+endif()

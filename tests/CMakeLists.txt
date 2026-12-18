@@ -160,8 +160,12 @@ target_compile_definitions(test_geom PRIVATE
     FEMAPP_CAD_FIXTURES_DIR="${FEMAPP_CAD_FIXTURES_DIR}"
     FEMAPP_TEST_DATA_DIR="${PROJECT_SOURCE_DIR}/tests/data")
 femapp_add_test(mesher SOURCES
+    test_cdt.cpp
     test_drawing_mesher.cpp
+    test_free_mesher.cpp
     test_line_mesher.cpp
+    test_predicates.cpp
+    test_size_field.cpp
     test_transfinite.cpp)
 # 021: the anchors of the bars (src/mesher/detail/line_anchors.hpp).
 target_include_directories(test_mesher PRIVATE "${PROJECT_SOURCE_DIR}/src/mesher")
@@ -335,6 +339,12 @@ femapp_set_warnings(bench_cad_io)
 add_executable(bench_transfinite perf/bench_transfinite.cpp)
 target_link_libraries(bench_transfinite PRIVATE fem::geom fem::mesher)
 femapp_set_warnings(bench_transfinite)
+
+# Feature 022 (T09, NFR-022-01): the free mesh of the regions; run by hand
+# on a Release build.
+add_executable(bench_delaunay perf/bench_delaunay.cpp)
+target_link_libraries(bench_delaunay PRIVATE fem::geom fem::mesher)
+femapp_set_warnings(bench_delaunay)
 
 # Feature 020 (T27, NFR-020-02): libFuzzer over the DXF reader, with ASan;
 # clang only. The reader's sources are built into it, instrumented.

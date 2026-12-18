@@ -11,6 +11,7 @@
 #include <cstdint>
 #include <limits>
 #include <memory>
+#include <numbers>
 #include <numeric>
 #include <optional>
 #include <stdexcept>
@@ -271,10 +272,12 @@ planRegions(const geom::Drawing& drawing, std::span<const geom::EntityId> region
                         .propagated = false},
             .element = region->mesh.element};
         const std::size_t index = plan.regions.size();
+        // REQ-022-02: the size of the region wins over the size of the MESH.
+        const std::optional<double> size = region->mesh.size ? region->mesh.size : options.size;
         std::array<int, 2> self{1, 1};
         for (std::size_t k = 0; k < sides.size(); ++k) {
             const int d = directionOf(k, sides.size());
-            self.at(d) = std::max(self.at(d), divisionsFor(sides[k].length, options.size));
+            self.at(d) = std::max(self.at(d), divisionsFor(sides[k].length, size));
             refs.push_back(SideRef{.region = index, .k = k, .side = std::move(sides[k])});
         }
         planned.sides.assign(static_cast<std::size_t>(planned.summary.sides), {0, false});
@@ -328,13 +331,15 @@ planRegions(const geom::Drawing& drawing, std::span<const geom::EntityId> region
             }
         }
     }
+    const auto classOf = [&](std::size_t r) {
+        return 2 * refs[r].region + static_cast<std::size_t>(directionOf(
+                                        refs[r].k, plan.regions[refs[r].region].sides.size()));
+    };
     std::vector<DivisionConflict> conflicts;
     std::vector<std::size_t> firstRef(plan.sides.size(), std::numeric_limits<std::size_t>::max());
     for (std::size_t r = 0; r < refs.size(); ++r) {
         const std::size_t c = canonicalOf[r];
-        const std::size_t cls =
-            2 * refs[r].region + static_cast<std::size_t>(directionOf(
-                                     refs[r].k, plan.regions[refs[r].region].sides.size()));
+        const std::size_t cls = classOf(r);
         if (firstRef[c] == std::numeric_limits<std::size_t>::max()) {
             firstRef[c] = cls;
             continue;
@@ -357,6 +362,37 @@ planRegions(const geom::Drawing& drawing, std::span<const geom::EntityId> region
             ownRegion[root] = ownRegion[other];
         }
     }
+    // 022 (design §5.7.4): the classes of the sides a free Quad region
+    // shares get an even number of divisions.
+    std::vector<bool> evenClass(classes, false);
+    if (!options.evenSides.empty()) {
+        std::vector<bool> evenSide(plan.sides.size(), false);
+        for (std::size_t c = 0; c < plan.sides.size(); ++c) {
+            const RegionSide& side = plan.sides[c].side;
+            const Vec3 middle = geom::sidePoint(side, side.length / 2.0);
+            evenSide[c] = std::ranges::any_of(options.evenSides, [&](const auto& even) {
+                const bool ends =
+                    ((even[0] - side.start).norm() <= tol && (even[1] - side.end).norm() <= tol) ||
+                    ((even[0] - side.end).norm() <= tol && (even[1] - side.start).norm() <= tol);
+                return ends && (even[2] - middle).norm() <= tol;
+            });
+        }
+        for (std::size_t r = 0; r < refs.size(); ++r) {
+            const std::size_t c = canonicalOf[r];
+            if (!evenSide[c]) {
+                continue;
+            }
+            const std::size_t root = dirs.find(classOf(r));
+            if (!evenClass[root] && own[root] && *own[root] % 2 != 0) {
+                const RegionSide& side = plan.sides[c].side;
+                conflicts.push_back(
+                    DivisionConflict{.first = ownRegion[root],
+                                     .second = ownRegion[root],
+                                     .at = geom::sidePoint(side, side.length / 2.0)});
+            }
+            evenClass[root] = true;
+        }
+    }
     if (!conflicts.empty()) {
         return tl::unexpected(std::move(conflicts));
     }
@@ -370,7 +406,10 @@ planRegions(const geom::Drawing& drawing, std::span<const geom::EntityId> region
         for (std::size_t d = 0; d < 2; ++d) {
             const std::size_t cls = 2 * r + d;
             const std::size_t root = dirs.find(cls);
-            const int n = own[root] ? *own[root] : automatic[root];
+            int n = own[root] ? *own[root] : automatic[root];
+            if (evenClass[root] && n % 2 != 0) {
+                ++n;
+            }
             region.summary.divisions.at(d) = n;
             const bool ownHere = own[cls].has_value();
             if (!ownHere && n != selfDivisions[cls]) {
@@ -604,6 +643,74 @@ tl::expected<RegionGrid, RegionLeftOut> regionGrid(const TransfinitePlan& plan,
         }
     }
     return grid;
+}
+
+RegionMesh meshOfGrid(const PlannedRegion& region, const RegionGrid& grid)
+{
+    RegionMesh mesh;
+    mesh.nodes = grid.nodes;
+    mesh.types = grid.types;
+    mesh.elements = grid.elements;
+    const int sideCount = static_cast<int>(region.sides.size());
+    const int n1 = grid.n1;
+    const int n2 = grid.n2;
+    for (int k = 0; k < sideCount; ++k) {
+        mesh.places.push_back({.loop = 0, .edge = -1, .side = k, .bar = false, .run = k});
+    }
+    const auto local = [&](int i, int j) { return static_cast<std::int32_t>(i + (j * (n1 + 1))); };
+    // The side of a border node; a corner on the side that starts there.
+    mesh.place.assign(grid.nodes.size(), -1);
+    mesh.input.assign(grid.nodes.size(), -1);
+    for (int j = 0; j <= n2; ++j) {
+        for (int i = 0; i <= n1; ++i) {
+            int side = -1;
+            if (j == 0 && i < n1) {
+                side = 0;
+            } else if (i == n1 && j < n2) {
+                side = 1;
+            } else if (j == n2 && i > 0) {
+                side = 2;
+            } else if (i == 0) {
+                side = sideCount == 4 ? 3 : 0; // three sides: the apex
+            }
+            mesh.place[static_cast<std::size_t>(local(i, j))] = side;
+        }
+    }
+    // The edges along each side, in the sense the region walks it.
+    for (int i = 0; i < n1; ++i) {
+        mesh.runEdges.push_back({.a = local(i, 0), .b = local(i + 1, 0), .run = 0});
+    }
+    for (int j = 0; j < n2; ++j) {
+        mesh.runEdges.push_back({.a = local(n1, j), .b = local(n1, j + 1), .run = 1});
+    }
+    for (int i = n1; i > 0; --i) {
+        mesh.runEdges.push_back({.a = local(i, n2), .b = local(i - 1, n2), .run = 2});
+    }
+    if (sideCount == 4) {
+        for (int j = n2; j > 0; --j) {
+            mesh.runEdges.push_back({.a = local(0, j), .b = local(0, j - 1), .run = 3});
+        }
+    }
+    // REQ-022-17: the least angle of the elements.
+    double least = 180.0;
+    for (const auto& element : mesh.elements) {
+        const std::size_t count = element.size() >= 4 ? 4 : element.size();
+        for (std::size_t k = 0; k < count; ++k) {
+            const Vec3& p = mesh.nodes[static_cast<std::size_t>(element[k])];
+            const Vec3& prev =
+                mesh.nodes[static_cast<std::size_t>(element[(k + count - 1) % count])];
+            const Vec3& next = mesh.nodes[static_cast<std::size_t>(element[(k + 1) % count])];
+            const Vec3 u = prev - p;
+            const Vec3 v = next - p;
+            if (u.norm() == 0.0 || v.norm() == 0.0) {
+                continue; // a repeated apex node
+            }
+            const double angle = std::atan2(u.cross(v).norm(), u.dot(v)) * 180.0 / std::numbers::pi;
+            least = std::min(least, angle);
+        }
+    }
+    mesh.minAngle = mesh.elements.empty() ? 0.0 : least;
+    return mesh;
 }
 
 } // namespace fem::mesher
