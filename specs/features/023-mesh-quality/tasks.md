@@ -1,6 +1,6 @@
 # Tarefas — 023 mesh-quality
 
-Status: aprovado
+Status: em andamento
 Design: [design.md](design.md) · Requisitos: [requirements.md](requirements.md) · ADR: [0022](../../decisions/0022-qualidade-da-malha-sem-dependencias.md)
 
 Regras:
@@ -18,7 +18,7 @@ onde der.
 
 ## Fase 1 — As interfaces e as métricas
 
-- [ ] **T01** Os headers públicos do design §4: `mesh_quality.hpp`,
+- [x] **T01** Os headers públicos do design §4: `mesh_quality.hpp`,
   `MeshStage` em `mesh_progress.hpp`, `quality_display.hpp`,
   `ColorMode::ByQuality`, `ResultLegend::mark`; a troca nos `switch` de
   `ColorMode`.
@@ -28,7 +28,7 @@ onde der.
   `src/render/include/fem/render/display_options.hpp`,
   `src/render/include/fem/render/result_display.hpp`. Cobre: 01, 05.
 
-- [ ] **T02** [P] As métricas por elemento (design §5.1) e o
+- [x] **T02** [P] As métricas por elemento (design §5.1) e o
   `computeQuality` em várias threads, com `isPoor`, `qualityStats`,
   `qualityHistogram`, `binOf`; o menor ângulo da 022 pelos mesmos cálculos.
   Testes: ideais, casos à mão, invertidos, degenerados, invariância, plano
@@ -37,15 +37,23 @@ onde der.
   Arquivos: `src/mesher/detail/quality_kernels.*`, `src/mesher/mesh_quality.cpp`,
   `src/mesher/detail/quad_split.cpp`, `tests/unit/mesher/test_mesh_quality.cpp`.
   Cobre: 01 a 07, N03.
+  Nota: o jacobiano escalado dos de ordem 2 é o menor entre o dos cantos e o
+  das funções de forma nos nós (um `Tri6` reto dá o mesmo que o `Tri3`); os
+  ângulos de um elemento de área invertido são medidos pela normal oposta
+  (só o jacobiano fica negativo). Tolerâncias de 1e-6 (valores em `float`).
 
-- [ ] **T03** [P] As etapas no `meshDrawing` (Bars, Regions k de n) e o
+- [x] **T03** [P] As etapas no `meshDrawing` (Bars, Regions k de n) e o
   progresso das regiões; testes das etapas e da fração que só cresce.
   Arquivos: `src/mesher/drawing_mesher.cpp`,
   `tests/unit/mesher/test_drawing_mesher.cpp`. Cobre: 19.
+  Nota: as regiões vêm antes das barras no `meshDrawing`, então a ordem
+  das etapas só é garantida da qualidade em diante. Os campos de tamanho
+  passam a ser feitos em paralelo, com o stop entre regiões, para o Cancel
+  caber em 0,5 s.
 
 ## Fase 2 — `render`
 
-- [ ] **T04** [P] `qualityColors`, o modo `ByQuality` e o destaque no
+- [x] **T04** [P] `qualityColors`, o modo `ByQuality` e o destaque no
   `mesh_gpu`; `setQualityDisplay`, `setQualityLegend` e `fitBounds` na
   viewport; a marca do limite e a legenda da qualidade na `ResultOverlay`.
   Testes: cores por modo, destaque, invertidos sempre, cinza sem valor.
@@ -55,59 +63,73 @@ onde der.
 
 ## Fase 3 — `app`
 
-- [ ] **T05** [P] O `MeshRunner` no lugar do `LineMeshJob`: malha,
+- [x] **T05** [P] O `MeshRunner` no lugar do `LineMeshJob`: malha,
   qualidade e cena, a fração e as etapas, o cancelamento antes da cena; a
   `DraftingController` passa a qualidade no `drawingMeshed`. Testes:
   etapas, fração que só cresce, leituras por segundo, cancelamento mantendo
   a malha.
   Arquivos: `src/app/mesh_runner.*`, `src/app/drafting_controller.*`,
   testes do `app`. Cobre: 18, 19, 20, N04.
+  Nota: o `buildMeshScene` passa a aceitar o stop entre as etapas e não
+  monta a tabela das faces de sólidos numa malha só 2D (1 milhão de `Quad4`:
+  de 800 para 560 ms); o Cancel espera no máximo a etapa mais longa
+  (`extractSurface`, ~270 ms).
 
-- [ ] **T06** [P] Os textos: nomes das métricas, a legenda, o relatório
+- [x] **T06** [P] Os textos: nomes das métricas, a legenda, o relatório
   (design §5.7) e as etapas. Testes do texto exato, com e sem invertidos.
   Arquivos: `src/app/quality_text.*`. Cobre: 17, 19, 21.
+  Nota: os nomes das métricas com iniciais maiúsculas e 3 algarismos
+  significativos ("Aspect Ratio", "128°") no relatório.
 
-- [ ] **T07** [P] O `QualityController`: a malha mostrada, o cálculo das
+- [x] **T07** [P] O `QualityController`: a malha mostrada, o cálculo das
   importadas e abertas numa thread (descartando o velho), a métrica, os
   limites no `QSettings`, o destaque, o `QualityDisplay` e a legenda, o
   `reportReady`. Testes offscreen.
   Arquivos: `src/app/quality_controller.*`. Cobre: 07, 08, 12, 17.
 
-- [ ] **T08** [P] O histograma e o painel `Mesh Quality`: métrica, limite,
+- [x] **T08** [P] O histograma e o painel `Mesh Quality`: métrica, limite,
   estatísticas, Select Poor, Zoom to Worst, clique numa barra, sem malha.
   Arquivos: `src/app/quality_histogram.*`, `src/app/quality_panel.*`.
   Cobre: 13, 14, 16.
 
-- [ ] **T09** As métricas de um elemento no painel de propriedades.
+- [x] **T09** As métricas de um elemento no painel de propriedades.
   Arquivos: `src/app/property_panel.*`. Cobre: 15.
 
-- [ ] **T10** A janela: View ▸ Mesh Quality (Metric, Highlight Poor
+- [x] **T10** A janela: View ▸ Mesh Quality (Metric, Highlight Poor
   Elements, Panel), o modo By Quality junto dos outros, o dock, o progresso
   e o Cancel do MESH na barra de status, as três trocas de malha ligadas ao
   `QualityController`, o relatório no console.
   Arquivos: `src/app/main_window.*`. Cobre: 09 a 13, 17, 19.
 
-- [ ] **T11** As traduções pt_BR dos textos novos e o teste delas.
+- [x] **T11** As traduções pt_BR dos textos novos e o teste delas.
   Arquivos: `translations/femapp_pt_BR.ts`. Cobre: 21.
 
 ## Fase 4 — Desempenho, roteiro e documentação
 
-- [ ] **T12** `bench_quality`: 1 milhão de `Quad4` e de `Tet4`; a troca de
+- [x] **T12** `bench_quality`: 1 milhão de `Quad4` e de `Tet4`; a troca de
   métrica numa cena de 1 milhão.
   Arquivos: `tests/perf/bench_quality.cpp`. Cobre: N01, N02, N03.
+  Release, 2026-12-18: 1 milhão de `Quad4` em 38 ms com todos os núcleos
+  (218 ms com um; limite 500); 998 250 `Tet4` em 52 ms (340 ms com um;
+  limite 1000); troca de métrica em 46 ms (limite 200); 16 bytes por
+  elemento; cena de 1 milhão em 560 ms, a etapa mais longa 270 ms.
 
 - [ ] **T13** [M] Roteiro manual (AC-9).
   Cobre: 09 a 15, N02.
 
-- [ ] **T14** A documentação: `architecture.md` e `README.md`.
+- [x] **T14** A documentação: `architecture.md` e `README.md`.
 
 ## Fase 5 — Fechamento
 
 - [ ] **T90** Build e testes verdes nos presets das três plataformas (CI)
-- [ ] **T91** `clang-format` e `clang-tidy` sem pendências; `core`, `geom` e
+  Local (windows-msvc, dev): 1472 testes verdes em 2026-12-18, depois das
+  correções do clang-tidy; g++ estrito nos arquivos novos do `mesher` e do
+  `render`. Falta o CI, que pede o push.
+- [x] **T91** `clang-format` e `clang-tidy` sem pendências; `core`, `geom` e
   `mesher` sem Qt
 - [ ] **T92** Conferir todos os critérios de aceite de `requirements.md`
-- [ ] **T93** Atualizar `specs/roadmap.md` (status) e documentação afetada
+  Em 2026-12-18: AC-1 a AC-8 conferidos e marcados; o AC-9 é o roteiro T13.
+- [x] **T93** Atualizar `specs/roadmap.md` (status) e documentação afetada
 
 ## Matriz de rastreabilidade
 

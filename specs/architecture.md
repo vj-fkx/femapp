@@ -507,7 +507,7 @@ mensagens saem como IDs e são traduzidos no `app`. O desenho não usa o OCCT
 | `SweepMesher` | Extrusão/revolução de malha 2D → Hex8/Wedge6 |
 | `DelaunayMesher3D` | Delaunay restrito 3D com recuperação de fronteira e refinamento |
 | `OrderElevator` | Linear → quadrática, com nós de meio de aresta sobre a curva |
-| `QualityMetrics` | Razão de aspecto, jacobiano escalado, ângulos mínimo/máximo |
+| `QualityMetrics` | Razão de aspecto, jacobiano escalado, ângulos mínimo/máximo (`computeQuality`, 023) |
 
 Todos produzem `core::Mesh` com grupos ligados às entidades de `geom`, reportam
 progresso e aceitam cancelamento. `DelaunayMesher3D` é o componente de maior
@@ -535,7 +535,7 @@ relatório. Os erros saem como dados, e o `app` os escreve. O comando `MESH`
 é do `app`, porque `geom` não pode depender de `mesher`:
 
 - o `DraftingController` faz o pedido de tamanho;
-- o `LineMeshJob` gera a malha e a cena numa thread de trabalho;
+- o `LineMeshJob` (o `MeshRunner` desde a 023) gera a malha e a cena numa thread de trabalho;
 - o `line_mesh_text` tem os textos (os da 021 traduzidos para pt_BR);
 - desde a 021 o `LineMeshJob` chama o `meshDrawing`, e o Esc cancela.
 
@@ -602,6 +602,22 @@ próprio opcional (`RegionMeshOptions::size`; projeto na versão 7).
 
 O `bench_delaunay` mede 1 milhão de `Tri3`, 1 milhão de `Quad4` e 1000
 regiões com lados comuns (`build/release/bin/bench_delaunay`).
+
+**Qualidade da malha (feature 023, ADR 0022):** `computeQuality`
+(`mesh_quality.hpp`) dá, para todo elemento de área e de volume de uma
+`core::Mesh` qualquer, o jacobiano escalado, a razão de aspecto e os ângulos
+mínimo e máximo (diedros nos de volume), normalizados pelo elemento ideal,
+como na Verdict mas escritos aqui (`detail/quality_kernels`). Roda em várias
+threads com resultado igual ao de uma, aceita o cancelamento e cabe em 16
+bytes por elemento. `QualityLimits`, `isPoor`, `qualityStats` e
+`qualityHistogram` dão o "ruim", as estatísticas e o histograma; o menor
+ângulo do relatório da 022 sai dos mesmos cálculos. O `render` não conhece o
+`mesher`: recebe um `QualityDisplay` (um valor e uma marca por elemento) para
+o modo `ColorMode::ByQuality` e o destaque. No `app`, o `MeshRunner`
+(antes `LineMeshJob`) faz malha, qualidade e cena numa thread, com a etapa e
+a porcentagem; o `QualityController` guarda a qualidade da malha mostrada e
+os limites (`QSettings`), e o painel `Mesh Quality` tem o histograma. O
+`bench_quality` mede 1 milhão de `Quad4` e de `Tet4`.
 
 Erros: `std::expected`-like (`tl::expected` enquanto C++23 não for o piso) para
 falhas esperadas (arquivo inválido, modelo singular); exceções apenas para bugs.
@@ -997,7 +1013,7 @@ entidade dividida vão para `endDetails`, para o aviso.
     malha, com aviso (`solidsIgnored`). As propriedades de um sólido
     mostram volume, área da superfície, faces e centroide no UCS, só para
     leitura, com camada e cor editáveis.
-- **`MeshRunner`**: mesma mecânica do `AnalysisJob`, para os geradores de malha.
+- **`MeshRunner`** (023): mesma mecânica do `AnalysisJob`, para os geradores de malha: malha, qualidade e cena numa thread, com a etapa e a porcentagem na barra de status e o Cancel.
 - Internacionalização com `tr()` + arquivos `.ts`.
 
 ## 6. Arquivos (`io`)

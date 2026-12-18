@@ -103,28 +103,28 @@ fora (decisão do mantenedor, 2026-12-18).
 
 ## 5. Critérios de aceite
 
-- [ ] **AC-1** (REQ-023-01 a 04) Testes de `mesher`: os elementos ideais de
+- [x] **AC-1** (REQ-023-01 a 04) Testes de `mesher`: os elementos ideais de
   cada tipo dão jacobiano escalado 1, razão de aspecto 1 e os ângulos
   ideais; casos à mão (triângulo 30-60-90, losango, trapézio, tetraedro
   achatado, hexaedro torcido, `Quad8` com aresta curva) dão os valores
   esperados; invertidos e degenerados dão jacobiano ≤ 0 e razão infinita;
   as métricas não mudam com translação, rotação e escala.
-- [ ] **AC-2** (REQ-023-05, 06) Testes: 1 e várias threads iguais; o
+- [x] **AC-2** (REQ-023-05, 06) Testes: 1 e várias threads iguais; o
   cancelamento; o menor ângulo do relatório da 022 igual ao da métrica.
-- [ ] **AC-3** (REQ-023-07, 08, 09, 10, 11, 12) Testes do `render` e do
+- [x] **AC-3** (REQ-023-07, 08, 09, 10, 11, 12) Testes do `render` e do
   `app`: as cores por qualidade, o cinza das barras, o destaque com os
   limites, os invertidos, a legenda com o limite, a atualização depois de
   um MESH e de abrir um projeto, os limites guardados nas configurações.
-- [ ] **AC-4** (REQ-023-13 a 16) Testes do `app`: o histograma (contagens
+- [x] **AC-4** (REQ-023-13 a 16) Testes do `app`: o histograma (contagens
   por faixa), as estatísticas, Select Poor, Zoom to Worst, o clique numa
   barra, as métricas no painel de propriedades, o painel sem malha.
-- [ ] **AC-5** (REQ-023-17) Testes: o relatório do MESH e da importação,
+- [x] **AC-5** (REQ-023-17) Testes: o relatório do MESH e da importação,
   com e sem invertidos.
-- [ ] **AC-6** (REQ-023-18, 19, 20, NFR-023-04) Testes do `app`: o
+- [x] **AC-6** (REQ-023-18, 19, 20, NFR-023-04) Testes do `app`: o
   progresso que só cresce, as etapas, o cancelamento pelo botão e pelo Esc
   mantendo a malha anterior.
-- [ ] **AC-7** (REQ-023-21) Teste das traduções dos textos novos.
-- [ ] **AC-8** (NFR-023-01, 03) Benchmark dentro do limite, com o número em
+- [x] **AC-7** (REQ-023-21) Teste das traduções dos textos novos.
+- [x] **AC-8** (NFR-023-01, 03) Benchmark dentro do limite, com o número em
   `tasks.md`.
 - [ ] **AC-9** (REQ-023-09 a 15, NFR-023-02) Roteiro manual: uma chapa com
   furos malhada em `Quad4` e um `.msh` 3D de tetraedros importado; o modo

@@ -293,6 +293,18 @@ relatório. Barras e pontos dentro de uma região viram arestas e nós da malha.
 Os projetos passam à versão 7 do formato (os da 021 abrem como estruturados).
 O `bench_delaunay` mede a malha livre: `build/release/bin/bench_delaunay`.
 
+Desde a feature 023 o programa mede a qualidade de toda malha, gerada ou
+importada: jacobiano escalado, razão de aspecto e ângulos mínimo e máximo.
+View ▸ Color ▸ By Quality pinta a malha pela métrica escolhida em View ▸
+Mesh Quality ▸ Metric, com legenda; Highlight Poor Elements destaca os
+elementos além do limite (os invertidos sempre). O painel Mesh Quality
+mostra o histograma, as estatísticas e os limites (guardados nas
+configurações do programa), seleciona os ruins e enquadra o pior. Um elemento
+selecionado mostra as métricas no painel de propriedades. O MESH mostra a
+etapa e a porcentagem na barra de status, com o botão Cancel, e o relatório
+traz o pior valor de cada métrica. O `bench_quality` mede o cálculo:
+`build/release/bin/bench_quality`.
+
 ### O modelo (menu Model)
 
 Sobre o desenho ou a malha, o menu **Model** prepara a análise (feature
