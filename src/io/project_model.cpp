@@ -1148,6 +1148,19 @@ Decoded<core::BarPosition> readPosition(const JsonReader& object, std::string_vi
 
 // --- The items ---------------------------------------------------------------------
 
+// REQ-024-22: a plane tensor as [xx, yy, xy, zz].
+Json writePlaneTensor(const core::PlaneTensor& tensor)
+{
+    return Json::array({writeNumber(tensor.xx), writeNumber(tensor.yy), writeNumber(tensor.xy),
+                        writeNumber(tensor.zz)});
+}
+
+Decoded<core::PlaneTensor> readPlaneTensor(const JsonReader& value)
+{
+    FEM_IO_ASSIGN(vector, readVector<4>(value));
+    return core::PlaneTensor{.xx = vector(0), .yy = vector(1), .xy = vector(2), .zz = vector(3)};
+}
+
 Json writeTargets(const setup::Targets& targets)
 {
     std::vector<std::uint64_t> entities;
@@ -1159,11 +1172,21 @@ Json writeTargets(const setup::Targets& targets)
     for (const auto& group : targets.groups) {
         groups.push_back({{"name", group.name}, {"dimension", group.dimension}});
     }
-    return {{"entities", writeBlob<std::uint64_t>(entities)},
-            {"groups", groups},
-            {"elements", writeBlob<std::int64_t>(targets.elements)},
-            {"nodes", writeBlob<std::int64_t>(targets.nodes)},
-            {"meshGeneration", targets.meshGeneration}};
+    Json object{{"entities", writeBlob<std::uint64_t>(entities)},
+                {"groups", groups},
+                {"elements", writeBlob<std::int64_t>(targets.elements)},
+                {"nodes", writeBlob<std::int64_t>(targets.nodes)},
+                {"meshGeneration", targets.meshGeneration}};
+    // REQ-024-22: [[region, loop, edge], ...], absent when empty.
+    if (!targets.regionEdges.empty()) {
+        Json edges = Json::array();
+        for (const setup::RegionEdgeTarget& edge : targets.regionEdges) {
+            edges.push_back(
+                Json::array({static_cast<std::uint64_t>(edge.region), edge.loop, edge.edge}));
+        }
+        object["regionEdges"] = std::move(edges);
+    }
+    return object;
 }
 
 Decoded<setup::Targets> readTargets(const JsonReader& object)
@@ -1194,6 +1217,29 @@ Decoded<setup::Targets> readTargets(const JsonReader& object)
     targets.nodes = std::move(nodes);
     FEM_IO_ASSIGN(generation, integerAt<std::uint64_t>(value, "meshGeneration"));
     targets.meshGeneration = generation;
+    if (value.has("regionEdges")) { // version 8 (REQ-024-22)
+        FEM_IO_ASSIGN(edgesValue, value.at("regionEdges"));
+        FEM_IO_ASSIGN(edges, edgesValue.elements());
+        for (const JsonReader& edge : edges) {
+            FEM_IO_ASSIGN(count, edge.size());
+            if (count != 3) {
+                return tl::unexpected(
+                    edge.error(Kind::WrongType, "expected region, loop and edge"));
+            }
+            FEM_IO_ASSIGN(regionValue, edge.at(std::size_t{0}));
+            FEM_IO_ASSIGN(region, regionValue.integer<std::uint64_t>());
+            FEM_IO_ASSIGN(loopValue, edge.at(std::size_t{1}));
+            FEM_IO_ASSIGN(loop, loopValue.integer<int>());
+            FEM_IO_ASSIGN(indexValue, edge.at(std::size_t{2}));
+            FEM_IO_ASSIGN(index, indexValue.integer<int>());
+            if (region == 0 || loop < 0 || index < 0) {
+                return tl::unexpected(
+                    edge.error(Kind::Inconsistent, "a region id and non-negative loop and edge"));
+            }
+            targets.regionEdges.push_back(
+                {.region = geom::EntityId{region}, .loop = loop, .edge = index});
+        }
+    }
     return targets;
 }
 
@@ -1243,11 +1289,15 @@ Json writeAction(const setup::Action& action)
                 return writeVariant("settlement",
                                     {{"dof", writeEnum(a.dof)}, {"value", writeNumber(a.value)}});
             },
-            [](const setup::EdgeLoad& /*a*/) -> Json {
-                return writeVariant("edgeLoad", Json::object()); // T09
+            [](const setup::EdgeLoad& a) {
+                return writeVariant("edgeLoad", {{"kind", writeEnum(a.kind)},
+                                                 {"axes", writeEnum(a.axes)},
+                                                 {"start", writeVector<2>(a.start)},
+                                                 {"end", writeVector<2>(a.end)},
+                                                 {"linear", a.linear}});
             },
-            [](const core::PlaneInitialStrain& /*a*/) -> Json {
-                return writeVariant("planeInitialStrain", Json::object()); // T09
+            [](const core::PlaneInitialStrain& a) {
+                return writeVariant("planeInitialStrain", {{"strain", writePlaneTensor(a.strain)}});
             }},
         action);
 }
@@ -1328,6 +1378,27 @@ Decoded<setup::Action> readAction(const JsonReader& value)
         FEM_IO_ASSIGN(dof, enumAt<core::DofType>(body, "dof"));
         FEM_IO_ASSIGN(number, numberAt(body, "value"));
         return setup::Settlement{.dof = dof, .value = number};
+    }
+    if (kind == "edgeLoad") {
+        setup::EdgeLoad action;
+        FEM_IO_ASSIGN(loadKind, enumAt<setup::EdgeLoad::Kind>(body, "kind"));
+        FEM_IO_ASSIGN(axes, enumAt<core::EdgeAxes>(body, "axes"));
+        FEM_IO_ASSIGN(start, vectorAt<2>(body, "start"));
+        FEM_IO_ASSIGN(end, vectorAt<2>(body, "end"));
+        FEM_IO_ASSIGN(linear, booleanAt(body, "linear"));
+        action.kind = loadKind;
+        action.axes = axes;
+        action.start = start;
+        action.end = end;
+        action.linear = linear;
+        return action;
+    }
+    if (kind == "planeInitialStrain") {
+        core::PlaneInitialStrain action;
+        FEM_IO_ASSIGN(strainValue, body.at("strain"));
+        FEM_IO_ASSIGN(strain, readPlaneTensor(strainValue));
+        action.strain = strain;
+        return action;
     }
     return tl::unexpected(unknownKind(value, kind));
 }
@@ -1424,11 +1495,20 @@ Json writeItemBody(const setup::Item& item)
                 }
                 return writeVariant("combination", {{"name", i.name}, {"terms", terms}});
             },
-            [](const setup::PlaneAssignmentItem& i) -> Json {
-                return writeVariant("planeAssignment", {{"targets", writeTargets(i.targets)}}); // T09
+            [](const setup::PlaneAssignmentItem& i) {
+                return writeVariant("planeAssignment",
+                                    {{"targets", writeTargets(i.targets)},
+                                     {"data",
+                                      {{"state", writeEnum(i.data.state)},
+                                       {"material", i.data.material},
+                                       {"thickness", writeNumber(i.data.thickness)},
+                                       {"quad", writeEnum(i.data.quad)}}}});
             },
-            [](const setup::SpringItem& i) -> Json {
-                return writeVariant("spring", {{"targets", writeTargets(i.targets)}}); // T09
+            [](const setup::SpringItem& i) {
+                return writeVariant("spring", {{"targets", writeTargets(i.targets)},
+                                               {"axes", writeEnum(i.axes)},
+                                               {"translational", writeVector<3>(i.translational)},
+                                               {"rotational", writeVector<3>(i.rotational)}});
             }},
         item);
 }
@@ -1516,7 +1596,7 @@ Decoded<setup::Item> readItem(const JsonReader& value)
     // The items with targets.
     const bool hasTargets = kind == "barAssignment" || kind == "connection" || kind == "offset" ||
                             kind == "foundation" || kind == "warpingEnd" || kind == "support" ||
-                            kind == "load";
+                            kind == "load" || kind == "planeAssignment" || kind == "spring";
     if (!hasTargets) {
         return tl::unexpected(unknownKind(value, kind));
     }
@@ -1627,6 +1707,33 @@ Decoded<setup::Item> readItem(const JsonReader& value)
         FEM_IO_ASSIGN(action, readAction(actionValue));
         item.loadCase = loadCase;
         item.action = std::move(action);
+        return item;
+    }
+    if (kind == "planeAssignment") {
+        setup::PlaneAssignmentItem item;
+        item.id = id;
+        item.targets = std::move(targets);
+        FEM_IO_ASSIGN(data, body.at("data"));
+        FEM_IO_ASSIGN(state, enumAt<core::PlaneState>(data, "state"));
+        FEM_IO_ASSIGN(material, stringAt(data, "material"));
+        FEM_IO_ASSIGN(thickness, numberAt(data, "thickness"));
+        FEM_IO_ASSIGN(quad, enumAt<core::QuadFormulation>(data, "quad"));
+        item.data.state = state;
+        item.data.material = std::move(material);
+        item.data.thickness = thickness;
+        item.data.quad = quad;
+        return item;
+    }
+    if (kind == "spring") {
+        setup::SpringItem item;
+        item.id = id;
+        item.targets = std::move(targets);
+        FEM_IO_ASSIGN(axes, enumAt<core::EdgeAxes>(body, "axes"));
+        FEM_IO_ASSIGN(translational, vectorAt<3>(body, "translational"));
+        FEM_IO_ASSIGN(rotational, vectorAt<3>(body, "rotational"));
+        item.axes = axes;
+        item.translational = translational;
+        item.rotational = rotational;
         return item;
     }
     return tl::unexpected(unknownKind(value, kind));

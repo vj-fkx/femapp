@@ -95,6 +95,37 @@ struct EnumNames<core::BarEnd>
                                        std::pair{core::BarEnd::Both, "Both"}};
 };
 
+// Feature 024 (REQ-024-22).
+template <>
+struct EnumNames<core::PlaneState>
+{
+    static constexpr std::array kNames{std::pair{core::PlaneState::PlaneStress, "PlaneStress"},
+                                       std::pair{core::PlaneState::PlaneStrain, "PlaneStrain"},
+                                       std::pair{core::PlaneState::Axisymmetric, "Axisymmetric"}};
+};
+
+template <>
+struct EnumNames<core::QuadFormulation>
+{
+    static constexpr std::array kNames{
+        std::pair{core::QuadFormulation::IncompatibleModes, "IncompatibleModes"},
+        std::pair{core::QuadFormulation::Standard, "Standard"}};
+};
+
+template <>
+struct EnumNames<core::EdgeAxes>
+{
+    static constexpr std::array kNames{std::pair{core::EdgeAxes::Global, "Global"},
+                                       std::pair{core::EdgeAxes::NormalTangent, "NormalTangent"}};
+};
+
+template <>
+struct EnumNames<setup::EdgeLoad::Kind>
+{
+    static constexpr std::array kNames{std::pair{setup::EdgeLoad::Kind::Pressure, "Pressure"},
+                                       std::pair{setup::EdgeLoad::Kind::Traction, "Traction"}};
+};
+
 // {"type", "tolerance", "maxIterations", "modes"}: of the document and of
 // each result.
 [[nodiscard]] Json writeAnalysisSettings(const setup::AnalysisSettings& settings);

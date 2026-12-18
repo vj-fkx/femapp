@@ -119,6 +119,13 @@ void fromVersion6(Json& tree)
     });
 }
 
+// Feature 024 (design §5.6, REQ-024-22): nothing to convert. The new items,
+// actions and target lists are absent; the mesh map of version 7 has no
+// region borders (the edge targets then need a new MESH) and the results
+// have no 2D stresses nor spring forces: the readers take them as empty.
+void fromVersion7(Json& /*tree*/)
+{}
+
 } // namespace
 
 void migrate(Json& tree, int from)
@@ -127,7 +134,7 @@ void migrate(Json& tree, int from)
     // One step per version, in order, each changing the tree in place. A
     // new version must add its step here, and the frame_v1 to frame_v4
     // files of the tests must keep opening.
-    static_assert(kProjectFormatVersion == 7, "add the step to the new version below");
+    static_assert(kProjectFormatVersion == 8, "add the step to the new version below");
     if (from < 2) {
         fromVersion1(tree);
     }
@@ -145,6 +152,9 @@ void migrate(Json& tree, int from)
     }
     if (from < 7) {
         fromVersion6(tree);
+    }
+    if (from < 8) {
+        fromVersion7(tree);
     }
 }
 

@@ -487,10 +487,11 @@ TEST_CASE("a bad document names the place of the fault", "[io][project]")
     CHECK(error.where == "/items/3/id");
 
     Json unknownKind = good;
-    unknownKind["items"][0] = {{"id", 1}, {"spring", Json::object()}};
+    // Feature 024 made "spring" known.
+    unknownKind["items"][0] = {{"id", 1}, {"shell", Json::object()}};
     error = readError(unknownKind);
     CHECK(error.kind == CodecError::Kind::WrongType);
-    CHECK(error.where == "/items/0/spring");
+    CHECK(error.where == "/items/0/shell");
 
     Json twoKinds = good;
     twoKinds["items"][18]["material"] = Json::object();

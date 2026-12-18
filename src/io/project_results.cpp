@@ -20,6 +20,7 @@
 #include <fem/setup/build.hpp>
 
 #include <Eigen/Core>
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -84,14 +85,75 @@ Json writeMap(const mesher::LineMeshMap& map)
         vertex.push_back(origin.vertex ? origin.vertex->second : 0);
     }
 
-    return {{"elements",
-             {{"entity", writeBlob<std::uint64_t>(entity)},
-              {"segment", writeBlob<std::int32_t>(segment)}}},
-            {"nodes",
-             {{"offsets", writeBlob<std::uint64_t>(offsets)},
-              {"entities", writeBlob<std::uint64_t>(entities)},
-              {"vertexEntity", writeBlob<std::uint64_t>(vertexEntity)},
-              {"vertex", writeBlob<std::int32_t>(vertex)}}}};
+    Json object{{"elements",
+                 {{"entity", writeBlob<std::uint64_t>(entity)},
+                  {"segment", writeBlob<std::int32_t>(segment)}}},
+                {"nodes",
+                 {{"offsets", writeBlob<std::uint64_t>(offsets)},
+                  {"entities", writeBlob<std::uint64_t>(entities)},
+                  {"vertexEntity", writeBlob<std::uint64_t>(vertexEntity)},
+                  {"vertex", writeBlob<std::int32_t>(vertex)}}}};
+
+    // REQ-024-22 (design §5.6): the region borders, per node (one per node of
+    // the map), absent for a map without them.
+    if (!map.borders.empty()) {
+        std::vector<std::uint64_t> borderOffsets{0};
+        std::vector<std::uint64_t> region;
+        std::vector<std::int32_t> side;
+        std::vector<std::int32_t> loop;
+        std::vector<std::int32_t> edge;
+        borderOffsets.reserve(map.nodes.size() + 1);
+        for (std::size_t i = 0; i < map.nodes.size(); ++i) {
+            if (i < map.borders.size()) {
+                for (const mesher::BorderOrigin& border : map.borders[i]) {
+                    region.push_back(static_cast<std::uint64_t>(border.region));
+                    side.push_back(border.side);
+                    loop.push_back(border.loop);
+                    edge.push_back(border.edge);
+                }
+            }
+            borderOffsets.push_back(region.size());
+        }
+        object["borders"] = {{"offsets", writeBlob<std::uint64_t>(borderOffsets)},
+                             {"region", writeBlob<std::uint64_t>(region)},
+                             {"side", writeBlob<std::int32_t>(side)},
+                             {"loop", writeBlob<std::int32_t>(loop)},
+                             {"edge", writeBlob<std::int32_t>(edge)}};
+    }
+    return object;
+}
+
+// The borders of `map` from "borders" (version 8); none before.
+Decoded<void> readBorders(const JsonReader& value, std::size_t nodeCount, mesher::LineMeshMap& map)
+{
+    if (!value.has("borders")) {
+        return {};
+    }
+    FEM_IO_ASSIGN(borders, value.at("borders"));
+    FEM_IO_ASSIGN(offsets, blobAt<std::uint64_t>(borders, "offsets", nodeCount + 1));
+    FEM_IO_ASSIGN(region, blobAt<std::uint64_t>(borders, "region"));
+    const std::size_t count = region.size();
+    FEM_IO_ASSIGN(side, blobAt<std::int32_t>(borders, "side", count));
+    FEM_IO_ASSIGN(loop, blobAt<std::int32_t>(borders, "loop", count));
+    FEM_IO_ASSIGN(edge, blobAt<std::int32_t>(borders, "edge", count));
+    if (offsets.front() != 0 || offsets.back() != count) {
+        return tl::unexpected(
+            borders.errorAt("offsets", Kind::Inconsistent, "the offsets do not cover the borders"));
+    }
+    map.borders.resize(nodeCount);
+    for (std::size_t i = 0; i < nodeCount; ++i) {
+        if (offsets[i + 1] < offsets[i]) {
+            return tl::unexpected(
+                borders.errorAt("offsets", Kind::Inconsistent, "the offsets go backwards"));
+        }
+        for (std::uint64_t k = offsets[i]; k < offsets[i + 1]; ++k) {
+            map.borders[i].push_back({.region = geom::EntityId{region[k]},
+                                      .side = side[k],
+                                      .loop = loop[k],
+                                      .edge = edge[k]});
+        }
+    }
+    return {};
 }
 
 Decoded<mesher::LineMeshMap> readMap(const JsonReader& value, const core::Mesh& mesh)
@@ -132,6 +194,7 @@ Decoded<mesher::LineMeshMap> readMap(const JsonReader& value, const core::Mesh& 
         }
         map.nodes.push_back(std::move(origin));
     }
+    FEM_IO_TRY(readBorders(value, nodeCount, map));
     return map;
 }
 
@@ -1134,23 +1197,128 @@ Decoded<std::vector<Eigen::Vector3d>> vectors3At(const JsonReader& object, std::
     return vectors;
 }
 
+// REQ-024-22 (design §5.6): the 2D results of an element, as doubles: the
+// 4 corner stresses, the 4 corner strains and the centroid stress, each
+// tensor xx, yy, xy, zz.
+constexpr std::size_t kPlaneTensors = 9;
+constexpr std::size_t kPlaneDoubles = 4 * kPlaneTensors;
+
+void appendTensor(std::vector<double>& values, const core::PlaneTensor& t)
+{
+    values.insert(values.end(), {t.xx, t.yy, t.xy, t.zz});
+}
+
+core::PlaneTensor tensorAt(const double* values)
+{
+    return {.xx = values[0], .yy = values[1], .xy = values[2], .zz = values[3]};
+}
+
+// The 2D results, the spring forces and the plane state: absent when empty
+// (results of bars only, and those of version 7).
+// Each is written only when it holds something: a model of bars, whose
+// result has these vectors filled with zeros (or -1), gives the same file as
+// before version 8.
+void writePlaneResults(Json& object, const core::StaticResult& result)
+{
+    const auto nonZero = [](const std::vector<Eigen::Vector3d>& vectors) {
+        return std::ranges::any_of(vectors,
+                                   [](const Eigen::Vector3d& v) { return !v.isZero(0.0); });
+    };
+    if (std::ranges::any_of(result.planes,
+                            [](const core::PlaneResult& p) { return p.corners != 0; })) {
+        std::vector<std::uint8_t> corners;
+        std::vector<double> values;
+        corners.reserve(result.planes.size());
+        values.reserve(kPlaneDoubles * result.planes.size());
+        for (const core::PlaneResult& plane : result.planes) {
+            corners.push_back(plane.corners);
+            for (const core::PlaneTensor& t : plane.stress) {
+                appendTensor(values, t);
+            }
+            for (const core::PlaneTensor& t : plane.strain) {
+                appendTensor(values, t);
+            }
+            appendTensor(values, plane.centroidStress);
+        }
+        object["planes"] = {{"corners", writeBlob<std::uint8_t>(corners)},
+                            {"tensors", writeBlob<double>(values)}};
+    }
+    if (std::ranges::any_of(result.planeGroup, [](std::int32_t g) { return g >= 0; })) {
+        object["planeGroup"] = writeBlob<std::int32_t>(result.planeGroup);
+    }
+    if (nonZero(result.springForces)) {
+        object["springForces"] = writeVectors3(result.springForces);
+    }
+    if (nonZero(result.springMoments)) {
+        object["springMoments"] = writeVectors3(result.springMoments);
+    }
+    if (result.planeState) {
+        object["planeState"] = writeEnum(*result.planeState);
+    }
+}
+
+Decoded<void> readPlaneResults(const JsonReader& value, std::size_t nodes, std::size_t elements,
+                               core::StaticResult& result)
+{
+    if (value.has("planes")) {
+        FEM_IO_ASSIGN(planes, value.at("planes"));
+        FEM_IO_ASSIGN(corners, blobAt<std::uint8_t>(planes, "corners", elements));
+        FEM_IO_ASSIGN(tensors, blobAt<double>(planes, "tensors", kPlaneDoubles * elements));
+        result.planes.resize(elements);
+        for (std::size_t e = 0; e < elements; ++e) {
+            if (corners[e] != 0 && corners[e] != 3 && corners[e] != 4) {
+                return tl::unexpected(
+                    planes.errorAt("corners", Kind::Inconsistent, "0, 3 or 4 corners"));
+            }
+            core::PlaneResult& plane = result.planes[e];
+            plane.corners = corners[e];
+            const double* at = tensors.data() + kPlaneDoubles * e;
+            for (std::size_t k = 0; k < 4; ++k) {
+                plane.stress.at(k) = tensorAt(at + 4 * k);
+                plane.strain.at(k) = tensorAt(at + 4 * (4 + k));
+            }
+            plane.centroidStress = tensorAt(at + 4 * 8);
+        }
+    }
+    if (value.has("planeGroup")) {
+        FEM_IO_ASSIGN(group, blobAt<std::int32_t>(value, "planeGroup", elements));
+        result.planeGroup = std::move(group);
+    }
+    if (value.has("springForces")) {
+        FEM_IO_ASSIGN(forces, vectors3At(value, "springForces", nodes));
+        result.springForces = std::move(forces);
+    }
+    if (value.has("springMoments")) {
+        FEM_IO_ASSIGN(moments, vectors3At(value, "springMoments", nodes));
+        result.springMoments = std::move(moments);
+    }
+    if (value.has("planeState")) {
+        FEM_IO_ASSIGN(state, value.at("planeState"));
+        FEM_IO_ASSIGN(planeState, state.enumeration<core::PlaneState>());
+        result.planeState = planeState;
+    }
+    return {};
+}
+
 Json writeStatic(const core::StaticResult& result, ReferenceWriter& references, IsoWriter& isoBeams)
 {
     Json applied = Json::array();
     for (int i = 0; i < 3; ++i) {
         applied.push_back(writeNumber(result.appliedForce(i)));
     }
-    return {{"displacements", writeVectors3(result.displacements)},
-            {"reactions", writeVectors3(result.reactions)},
-            {"rotations", writeVectors3(result.rotations)},
-            {"reactionMoments", writeVectors3(result.reactionMoments)},
-            {"warping", writeBlob<double>(result.warping)},
-            {"reactionBimoments", writeBlob<double>(result.reactionBimoments)},
-            {"axialForce", writeBlob<double>(result.axialForce)},
-            {"strain", writeBlob<double>(result.strain)},
-            {"stress", writeBlob<double>(result.stress)},
-            {"appliedForce", std::move(applied)},
-            {"beams", writeBeams(result.beams, references, isoBeams)}};
+    Json object{{"displacements", writeVectors3(result.displacements)},
+                {"reactions", writeVectors3(result.reactions)},
+                {"rotations", writeVectors3(result.rotations)},
+                {"reactionMoments", writeVectors3(result.reactionMoments)},
+                {"warping", writeBlob<double>(result.warping)},
+                {"reactionBimoments", writeBlob<double>(result.reactionBimoments)},
+                {"axialForce", writeBlob<double>(result.axialForce)},
+                {"strain", writeBlob<double>(result.strain)},
+                {"stress", writeBlob<double>(result.stress)},
+                {"appliedForce", std::move(applied)},
+                {"beams", writeBeams(result.beams, references, isoBeams)}};
+    writePlaneResults(object, result);
+    return object;
 }
 
 Decoded<core::StaticResult> readStatic(const JsonReader& value, const SavedMesh& mesh,
@@ -1188,6 +1356,7 @@ Decoded<core::StaticResult> readStatic(const JsonReader& value, const SavedMesh&
     result.stress = std::move(stress);
     result.appliedForce = applied;
     result.beams = std::move(beams);
+    FEM_IO_TRY(readPlaneResults(value, nodes, elements, result));
     return result;
 }
 
