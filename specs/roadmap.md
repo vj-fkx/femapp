@@ -54,7 +54,7 @@ cargas, resolver e ver diagramas de esforços.
 | Nº | Feature | Entrega | Depende de | Status |
 |----|---------|---------|------------|--------|
 | 021 | mesh-structured-2d | Malha transfinita (quad/tri) em regiões | 019 | implementando |
-| 022 | mesh-delaunay-2d | Delaunay restrito + refinamento, controle de tamanho, recombinação em quads | 019 | planejada |
+| 022 | mesh-delaunay-2d | Delaunay restrito + refinamento, controle de tamanho, recombinação em quads | 019 | requisitos |
 | 023 | mesh-quality | Métricas de qualidade, destaque de elementos ruins, `MeshRunner` | 021, 022 | planejada |
 | 024 | elasticity-2d | T3/Q4: estado plano e axissimétrico, tensões, von Mises, benchmarks | 006, 022 | planejada |
 
