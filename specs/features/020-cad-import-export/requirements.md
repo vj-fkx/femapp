@@ -107,28 +107,29 @@ Decisões do mantenedor em 2026-12-16 (na especificação):
 
 ## 5. Critérios de aceite
 
-- [ ] **AC-1** (REQ-020-08 a 14, NFR-020-03) Testes de `geom`: a leitura de
+- [x] **AC-1** (REQ-020-08 a 14, NFR-020-03) Testes de `geom`: a leitura de
   arquivos STEP e IGES de referência (uma peça, uma montagem com peças
   repetidas, um arquivo com faces soltas que fecham uma casca, um com
   superfícies abertas, um com fios soltos, um em mm e um em polegadas),
   com as contagens, os volumes, as posições, as camadas e as cores
   esperadas; a ida e a volta dos sólidos pelo STEP.
-- [ ] **AC-2** (REQ-020-15 a 20) Testes de `io`: a leitura de DXF de
+- [x] **AC-2** (REQ-020-15 a 20) Testes de `io`: a leitura de DXF de
   referência de cada versão de R12 a 2018, com cada entidade suportada
   (no plano XY e numa extrusão inclinada), as camadas e as cores, os
   blocos aninhados com escala não uniforme e o MINSERT, as cotas de cada
   tipo, e as entidades deixadas de fora com as contagens.
-- [ ] **AC-3** (REQ-020-21 a 25, NFR-020-03) Testes de `io` e `geom`: a
+- [x] **AC-3** (REQ-020-21 a 25, NFR-020-03) Testes de `io` e `geom`: a
   ida e a volta de um desenho com todas as entidades pelo DXF (as regiões
   e os sólidos voltando como arestas) e pelo STEP, com a seleção e com o
   desenho inteiro; a gravação que falha deixa o arquivo anterior.
-- [ ] **AC-4** (REQ-020-03) Testes: o mesmo arquivo em m, mm e in importado
+- [x] **AC-4** (REQ-020-03) Testes: o mesmo arquivo em m, mm e in importado
   num projeto em mm dá as mesmas medidas; sem unidade, a do projeto, com
   o aviso.
 - [ ] **AC-5** (REQ-020-05, 07, NFR-020-02) Testes: cada tipo de arquivo
   ruim recusado com o motivo e o desenho intacto; o fuzzer do DXF sem
   quedas no CI.
-- [ ] **AC-6** (REQ-020-01, 02, 04, 06, 27, 28) Testes do `app`: o menu e
+  Em 2026-12-17: os arquivos ruins testados; o fuzzer aguarda o CI.
+- [x] **AC-6** (REQ-020-01, 02, 04, 06, 27, 28) Testes do `app`: o menu e
   os comandos; a importação num passo do desfazer, com as entidades
   selecionadas; o relatório; o cancelamento que deixa o desenho como
   estava; salvar e reabrir o projeto com o importado.
@@ -139,6 +140,8 @@ Decisões do mantenedor em 2026-12-16 (na especificação):
 - [ ] **AC-8** (REQ-020-26, NFR-020-01, 05) Benchmarks dentro dos limites,
   com os números em `tasks.md`; `geom` sem Qt nem OpenCASCADE nos
   headers, `io` sem Qt; cobertura e CI verdes.
+  Em 2026-12-17: os benchmarks dentro dos limites e os headers limpos; a
+  cobertura e o CI aguardam o push.
 
 ## 6. Fora de escopo
 

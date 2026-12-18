@@ -318,6 +318,29 @@ if(WIN32)
 endif()
 femapp_set_warnings(bench_solids)
 
+# Feature 020 (T28, NFR-020-01): reading and writing STEP and DXF; run by
+# hand on a Release build.
+add_executable(bench_cad_io perf/bench_cad_io.cpp)
+target_link_libraries(bench_cad_io PRIVATE fem::geom fem::io)
+femapp_set_warnings(bench_cad_io)
+
+# Feature 020 (T27, NFR-020-02): libFuzzer over the DXF reader, with ASan;
+# clang only. The reader's sources are built into it, instrumented.
+option(FEMAPP_FUZZ "Build the fuzzers (clang)" OFF)
+if(FEMAPP_FUZZ AND CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+    add_executable(fuzz_dxf fuzz/fuzz_dxf.cpp
+        ${PROJECT_SOURCE_DIR}/src/io/dxf_colors.cpp
+        ${PROJECT_SOURCE_DIR}/src/io/dxf_lexer.cpp
+        ${PROJECT_SOURCE_DIR}/src/io/dxf_ocs.cpp
+        ${PROJECT_SOURCE_DIR}/src/io/dxf_reader.cpp)
+    target_include_directories(fuzz_dxf PRIVATE "${PROJECT_SOURCE_DIR}/src/io"
+                                                "${PROJECT_SOURCE_DIR}/src/io/include")
+    target_compile_features(fuzz_dxf PRIVATE cxx_std_20)
+    target_compile_options(fuzz_dxf PRIVATE -fsanitize=fuzzer,address -g)
+    target_link_options(fuzz_dxf PRIVATE -fsanitize=fuzzer,address)
+    target_link_libraries(fuzz_dxf PRIVATE fem::geom)
+endif()
+
 # Feature 015 (T16): the curve algorithms on the test circles, for reference;
 # run by hand on a Release build.
 add_executable(bench_curves perf/bench_curves.cpp)

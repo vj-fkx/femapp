@@ -46,6 +46,7 @@ jobs:
             qt-arch: linux_gcc_64
             vcpkg-cache: linux
             clang-tidy: true
+            fuzz: true
           - name: coverage
             os: ubuntu-24.04
             preset: linux-coverage
@@ -128,7 +129,7 @@ jobs:
 
       - name: Configure
         shell: pwsh
-        run: cmake --preset ${{ matrix.preset }} "-DCMAKE_PREFIX_PATH=$env:QT_ROOT_DIR"
+        run: cmake --preset ${{ matrix.preset }} "-DCMAKE_PREFIX_PATH=$env:QT_ROOT_DIR" ${{ matrix.fuzz && '-DFEMAPP_FUZZ=ON' || '' }}
 
       - name: Build
         shell: pwsh
@@ -144,6 +145,25 @@ jobs:
           } else {
             ctest --preset ${{ matrix.preset }}
           }
+
+      # NFR-020-02 (T27): five minutes of libFuzzer over the DXF reader,
+      # from a copy of the test files.
+      - name: Fuzz the DXF reader
+        if: matrix.fuzz
+        run: |
+          mkdir -p "$RUNNER_TEMP/dxf_corpus"
+          cp tests/data/dxf/*.dxf "$RUNNER_TEMP/dxf_corpus/"
+          build/${{ matrix.preset }}/bin/fuzz_dxf -max_total_time=300 -rss_limit_mb=4096 "$RUNNER_TEMP/dxf_corpus"
+
+      # NFR-020-04 (T27): ezdxf audits the DXF that the tests write.
+      - name: Audit the DXF written with ezdxf
+        if: matrix.fuzz
+        run: |
+          python3 -m venv "$RUNNER_TEMP/ezdxf"
+          "$RUNNER_TEMP/ezdxf/bin/pip" install --quiet ezdxf
+          export FEMAPP_DXF_AUDIT_DIR="$RUNNER_TEMP/dxf_written"
+          build/${{ matrix.preset }}/bin/test_io "[dxf][write]"
+          "$RUNNER_TEMP/ezdxf/bin/python" tests/tools/audit_dxf.py "$FEMAPP_DXF_AUDIT_DIR"
 
       # REQ-001-27: OpenCASCADE (LGPL) must be linked as a shared library.
       - name: Check that OpenCASCADE is linked dynamically
@@ -198,6 +218,13 @@ jobs:
         if: matrix.coverage
         run: |
           gcovr --root . --filter 'src/geom/' --gcov-ignore-parse-errors=all --print-summary --fail-under-line 80 build/${{ matrix.preset }}
+
+      # NFR-020-05: line coverage of the DXF reader and writer in io, at
+      # least 80% as for geom.
+      - name: Coverage of the DXF in io
+        if: matrix.coverage
+        run: |
+          gcovr --root . --filter 'src/io/dxf_' --gcov-ignore-parse-errors=all --print-summary --fail-under-line 80 build/${{ matrix.preset }}
 
   format:
     name: format

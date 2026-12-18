@@ -211,7 +211,7 @@ Regras:
 
 ## Fase 3 — Leitura de DXF em `io`
 
-- [ ] **T12** O léxico (design §5.4): os pares (código, valor) com a
+- [x] **T12** O léxico (design §5.4): os pares (código, valor) com a
   linha, CR LF e LF; os tipos pelo intervalo do código; `from_chars` para
   números; o texto em UTF-8 a partir do AC1021, o ANSI_1252 por tabela
   antes, U+FFFD e aviso nas outras páginas; os escapes `\U+XXXX`.
@@ -222,8 +222,9 @@ Regras:
   Arquivos: `src/io/dxf_lexer.cpp`, `.hpp`, `src/io/CMakeLists.txt`,
   `tests/unit/io/test_dxf_read.cpp`.
   Cobre: 05, 15, 17, N02.
+  Feito em 2026-12-17.
 
-- [ ] **T13** [P] O OCS e as cores (design §5.5): o *arbitrary axis* e as
+- [x] **T13** [P] O OCS e as cores (design §5.5): o *arbitrary axis* e as
   transformações dos INSERT, nos dois sentidos; a tabela das 256 cores ACI
   e o *true color*.
 
@@ -233,8 +234,9 @@ Regras:
   Arquivos: `src/io/dxf_ocs.cpp`, `.hpp`, `src/io/dxf_colors.cpp`, `.hpp`,
   `tests/unit/io/test_dxf_read.cpp`.
   Cobre: 16, 17, 18.
+  Feito em 2026-12-17.
 
-- [ ] **T14** O leitor, parte 1 (design §5.5): `dxf.hpp` com `readDxf` e
+- [x] **T14** O leitor, parte 1 (design §5.5): `dxf.hpp` com `readDxf` e
   `parseDxf`; o HEADER (`$ACADVER` AC1009 a AC1032, R12 sem ele;
   `$INSUNITS` e a escala; `$DWGCODEPAGE`); a tabela LAYER (nome, cor com o
   sinal, 420, congelada, travada); POINT, LINE, CIRCLE e ARC no OCS; a cor
@@ -249,8 +251,10 @@ Regras:
   Arquivos: `src/io/include/fem/io/dxf.hpp`, `src/io/dxf_reader.cpp`,
   `tests/unit/io/test_dxf_read.cpp`, `tests/data/dxf/`.
   Cobre: 03, 05, 15, 16, 17, 20, 26.
+  Feito em 2026-12-17: sem HEADER (R12 mínimo), `unitAssumed` e a unidade do
+  projeto.
 
-- [ ] **T15** O leitor, parte 2: as polilinhas e as curvas (design §5.5):
+- [x] **T15** O leitor, parte 2: as polilinhas e as curvas (design §5.5):
   LWPOLYLINE (bulges, elevação, extrusão, fechada); POLYLINE 2D e 3D com
   VERTEX e SEQEND, as de malha e *polyface* de fora; ELLIPSE; SPLINE
   (grau, nós, controle, pesos, racional, fechada, periódica; por pontos
@@ -261,8 +265,9 @@ Regras:
   Arquivos: `src/io/dxf_reader.cpp`, `tests/unit/io/test_dxf_read.cpp`,
   `tests/data/dxf/`.
   Cobre: 16, 20.
+  Feito em 2026-12-17.
 
-- [ ] **T16** Os blocos explodidos (design §5.5): os BLOCKS guardados; o
+- [x] **T16** Os blocos explodidos (design §5.5): os BLOCKS guardados; o
   INSERT com ponto, rotação, escala, extrusão e o ponto base; o MINSERT
   por colunas e linhas; os aninhados; a camada "0" e ByBlock; círculo e
   arco sob escala não uniforme viram elipse, polilinha com bulges vira
@@ -274,8 +279,10 @@ Regras:
   Arquivos: `src/io/dxf_reader.cpp`, `dxf_ocs.cpp`,
   `tests/unit/io/test_dxf_read.cpp`, `tests/data/dxf/`.
   Cobre: 18, N02.
+  Feito em 2026-12-17. Desvio do design: a polilinha com bulges sob escala não
+  uniforme vira retas e arcos de elipse (exatos), não splines.
 
-- [ ] **T17** As cotas (design §5.5): a tabela DIMSTYLE (os nomes); os
+- [x] **T17** As cotas (design §5.5): a tabela DIMSTYLE (os nomes); os
   tipos 0 a 5 por 70 & 7; o texto substituído (menos vazio e "<>"); o
   `textAt` pelo bit 128; a `normal` e o `xAxis` pela extrusão; a
   ordenada e o ARC_DIMENSION de fora; os blocos `*D` não explodidos.
@@ -285,8 +292,9 @@ Regras:
   Arquivos: `src/io/dxf_reader.cpp`, `tests/unit/io/test_dxf_read.cpp`,
   `tests/data/dxf/`.
   Cobre: 19, 20.
+  Feito em 2026-12-17.
 
-- [ ] **T18** As versões e os arquivos ruins (design §8): os DXF de cada
+- [x] **T18** As versões e os arquivos ruins (design §8): os DXF de cada
   versão de R12 a 2018 com as entidades suportadas, gerados uma vez pelo
   `tests/data/dxf/make.py` (`ezdxf`) e guardados; os ruins (truncado,
   código inválido, número inválido, bloco recursivo, versão errada,
@@ -294,10 +302,15 @@ Regras:
   Arquivos: `tests/data/dxf/`, `tests/data/dxf/make.py`,
   `tests/unit/io/test_dxf_read.cpp`.
   Cobre: 05, 15, 16, N02.
+  Feito em 2026-12-17. O `ezdxf` não está na máquina de desenvolvimento (a
+  instalação depende da permissão do mantenedor), então o `make.py` escreve
+  os DXF sem dependências, com a estrutura de cada versão; o `ezdxf`
+  audita no CI o que o femapp grava (T27). `CadReport::textLossy` foi
+  acrescentado para o aviso das páginas de código.
 
 ## Fase 4 — Escrita de DXF em `io`
 
-- [ ] **T19** O escritor, parte 1 (design §5.6): `dxfText` com HEADER
+- [x] **T19** O escritor, parte 1 (design §5.6): `dxfText` com HEADER
   (`$ACADVER` AC1027, `$HANDSEED`, `$INSUNITS`, `$MEASUREMENT`,
   `$DWGCODEPAGE`), CLASSES, as TABLES com *handles* e donos, os BLOCKS
   \*Model_Space e \*Paper_Space, o OBJECTS mínimo; a tabela LAYER (nome,
@@ -310,8 +323,9 @@ Regras:
   Arquivos: `src/io/dxf_writer.cpp`, `src/io/include/fem/io/dxf.hpp`,
   `tests/unit/io/test_dxf_write.cpp`.
   Cobre: 23, 24, N03.
+  Feito em 2026-12-17.
 
-- [ ] **T20** O escritor, parte 2 (design §5.6): LWPOLYLINE quando plana
+- [x] **T20** O escritor, parte 2 (design §5.6): LWPOLYLINE quando plana
   (OCS, elevação, bulges), POLYLINE 3D quando não; ELLIPSE; SPLINE com a
   normal quando plana; as arestas das regiões e dos sólidos (sem as
   costuras) na camada e na cor deles, contadas em `asEdges`.
@@ -320,8 +334,10 @@ Regras:
   furo e um cilindro voltando como as suas arestas, contadas.
   Arquivos: `src/io/dxf_writer.cpp`, `tests/unit/io/test_dxf_write.cpp`.
   Cobre: 23, N03.
+  Feito em 2026-12-17: a polilinha fora do plano com bulges sai como as suas
+  peças uma a uma.
 
-- [ ] **T21** As cotas no DXF (design §5.6): a entrada DIMSTYLE de cada
+- [x] **T21** As cotas no DXF (design §5.6): a entrada DIMSTYLE de cada
   estilo usado (DIMTXT, DIMASZ, DIMEXO, DIMEXE, DIMGAP, DIMDEC, DIMADEC,
   DIMLFAC, DIMPOST, DIMTAD); um bloco \*D*n* por cota com as retas, as
   setas como SOLID e os traços do texto; a DIMENSION com o bloco, o
@@ -331,8 +347,10 @@ Regras:
   texto substituído); o bloco de cada uma tem a geometria da 018.
   Arquivos: `src/io/dxf_writer.cpp`, `tests/unit/io/test_dxf_write.cpp`.
   Cobre: 19, 23.
+  Feito em 2026-12-17. Limite do DXF: a cota radial com o texto movido guarda só
+  a posição do texto (grupo 11), que volta também como o ponto da linha.
 
-- [ ] **T22** `writeDxf` (design §5.6, §7): `file.tmp` e `rename`; o
+- [x] **T22** `writeDxf` (design §5.6, §7): `file.tmp` e `rename`; o
   progresso e o cancelamento (o `.tmp` apagado); nada a exportar dá
   `Nothing`; a pasta sem escrita dá `CannotWrite` e o anterior fica.
 
@@ -340,10 +358,11 @@ Regras:
   `dxfText`.
   Arquivos: `src/io/dxf_writer.cpp`, `tests/unit/io/test_dxf_write.cpp`.
   Cobre: 21, 25.
+  Feito em 2026-12-17.
 
 ## Fase 5 — `app`
 
-- [ ] **T23** `CadJob` e os textos (design §4, §6): a thread de trabalho
+- [x] **T23** `CadJob` e os textos (design §4, §6): a thread de trabalho
   com o `stop_source`; o progresso; os sinais `imported`, `exported`,
   `failed`; um job de CAD por vez, recusado com um job de projeto, uma
   importação de malha ou uma análise em curso; `lengthInMetres` no
@@ -355,8 +374,11 @@ Regras:
   Arquivos: `src/app/cad_job.cpp`, `.hpp`, `src/app/cad_text.cpp`,
   `.hpp`, `src/setup/…`, `tests/unit/app_widgets/test_cad_import.cpp`.
   Cobre: 05, 06, 27.
+  Feito em 2026-12-17: o comprimento em metros vem do `setup::conversionFactor`
+  (já existia). A recusa com outro job de CAD está testada; com o job de
+  projeto, a importação de malha e a análise, o mesmo `refuseCad`.
 
-- [ ] **T24** A importação na janela (design §5.7, §6): File ▸ Import
+- [x] **T24** A importação na janela (design §5.7, §6): File ▸ Import
   CAD... com os filtros; o IMPORT na linha de comando, entregue à janela
   como o MESH; o `QProgressDialog` com Cancel; o `importEdit` num
   `DrawingUndoCommand`; a seleção dos novos; o `CadReportDialog` e o
@@ -371,8 +393,11 @@ Regras:
   `src/app/cad_report_dialog.cpp`, `.hpp`,
   `tests/unit/app_widgets/test_cad_import.cpp`.
   Cobre: 01, 02, 04, 05, 06, 07.
+  Feito em 2026-12-17: `ProjectPrompts` ganhou `cadImportPath`, `cadExportPath`
+  e `askExportSelection` (os diálogos, trocados nos testes); soltar um
+  arquivo de CAD na janela também importa.
 
-- [ ] **T25** A exportação na janela (design §5.8): File ▸ Export CAD...
+- [x] **T25** A exportação na janela (design §5.8): File ▸ Export CAD...
   com os filtros STEP e DXF; a pergunta Selection ou tudo quando há
   seleção; o EXPORT com a opção Selection; a cópia do desenho para a
   thread; o relatório do que saiu; nada a exportar dito sem gravar.
@@ -382,8 +407,9 @@ Regras:
   Arquivos: `src/app/main_window.cpp`, `src/app/drafting_controller.cpp`,
   `tests/unit/app_widgets/test_cad_import.cpp`.
   Cobre: 21, 25.
+  Feito em 2026-12-17.
 
-- [ ] **T26** O projeto e as traduções: salvar e reabrir um projeto com
+- [x] **T26** O projeto e as traduções: salvar e reabrir um projeto com
   sólidos, curvas e cotas importados (versão 5, sem mudança do formato);
   malhar e atribuir ao importado; as traduções pt_BR.
 
@@ -392,6 +418,8 @@ Regras:
   Arquivos: `src/app/i18n/femapp_pt_BR.ts`,
   `tests/unit/app_widgets/test_cad_import.cpp`.
   Cobre: 27, 28.
+  Feito em 2026-12-17: os textos novos em pt_BR, com um teste que confere os
+  contextos `CadText` e `CadJob` no `.ts`.
 
 ## Fase 6 — CI, medidas, roteiro e documentação
 
@@ -402,13 +430,21 @@ Regras:
   Arquivos: `tests/fuzz/fuzz_dxf.cpp`, `tests/CMakeLists.txt`,
   `.github/workflows/ci.yml`.
   Cobre: N02, N04.
+  Feito em 2026-12-17: `FEMAPP_FUZZ` (clang) e o alvo `fuzz_dxf`; o passo do CI
+  no linux-clang e a auditoria (`FEMAPP_DXF_AUDIT_DIR` nos testes de
+  escrita, `tests/tools/audit_dxf.py` num venv). Verificação só no CI,
+  que depende do push.
 
-- [ ] **T28** [P] `bench_cad_io` em Release, o melhor de três: ler um STEP
+- [x] **T28** [P] `bench_cad_io` em Release, o melhor de três: ler um STEP
   de 1 mil cilindros com furo (≤ 5 s) e gravá-lo (≤ 5 s); ler um DXF de
   100 mil retas, arcos e polilinhas (≤ 2 s) e gravá-lo (≤ 1 s); os
   números anotados aqui.
   Arquivos: `tests/perf/bench_cad_io.cpp`, `tests/CMakeLists.txt`.
   Cobre: N01.
+  Feito em 2026-12-17 (Release, MSVC, o melhor de três, com o clang-tidy
+  rodando ao lado): STEP de 1 mil buchas (cilindro com furo) gravado em
+  1,5 s e lido em 3,6 s, com os 1 mil sólidos de volta; DXF de 100 mil
+  retas, arcos e polilinhas (15,6 MB) gravado em 0,16 s e lido em 0,47 s.
 
 - [ ] **T29** [M] Roteiro manual (AC-7): importar um STEP de uma montagem
   real e um DXF de planta do AutoCAD, ler o relatório, malhar o
@@ -416,22 +452,32 @@ Regras:
   sem erros e com as camadas.
   Cobre: N04, 01 a 28.
 
-- [ ] **T30** A documentação: `architecture.md` (a troca de arquivos em
+- [x] **T30** A documentação: `architecture.md` (a troca de arquivos em
   `geom` e `io`, os toolkits do OCCT) e `README.md` (os formatos, o
   `ezdxf` e o fuzzer no CI).
   Arquivos: `specs/architecture.md`, `README.md`.
   Cobre: 26.
+  Feito em 2026-12-17; o README também tem File ▸ Import CAD e Export CAD,
+  e o `tests/data/cad/README.md` e o `tests/data/dxf/README.md` dizem de
+  onde vem cada arquivo.
 
 ## Fase 7 — Fechamento
 
 - [ ] **T90** Build e testes verdes nos presets das três plataformas (CI),
   com o fuzzer e a auditoria do `ezdxf`
-- [ ] **T91** `clang-format` e `clang-tidy` sem pendências; `geom` e `io`
+- [x] **T91** `clang-format` e `clang-tidy` sem pendências; `geom` e `io`
   sem Qt; o OCCT fora dos headers públicos
   (`check_no_occt_in_public_headers`)
+  Em 2026-12-17: `clang-format` e `clang-tidy` limpos nos arquivos da
+  feature; `geom` e `io` sem Qt; nenhum header do OCCT em
+  `geom/include` nem `io/include`. Suíte completa no Windows (MSVC):
+  1326/1326, com `check_no_occt_in_public_headers`.
 - [ ] **T92** Conferir todos os critérios de aceite de `requirements.md`,
   com a cobertura de `geom` e do DXF em `io` ≥ 80% (N05)
-- [ ] **T93** Atualizar `specs/roadmap.md` (status) e documentação afetada
+  Em 2026-12-17: AC-1 a AC-4 e AC-6 cumpridos pelos testes; AC-5 e AC-8
+  aguardam o CI (o fuzzer e a cobertura, com o passo novo do DXF em
+  `io`); AC-7 é o roteiro manual adiado (T29).
+- [x] **T93** Atualizar `specs/roadmap.md` (status) e documentação afetada
 
 ## Matriz de rastreabilidade
 

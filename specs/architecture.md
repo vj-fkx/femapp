@@ -987,8 +987,31 @@ entidade dividida vão para `endDetails`, para o aviso.
     consistência e devolve o erro com o tipo e o ponto da árvore
     (`ProjectError`). Os dois formatos dão o mesmo projeto, e converter de
     um ao outro e de volta dá o mesmo arquivo.
-- `StepIgesIo` — fachada sobre os leitores/escritores do OCCT (via `geom`).
-- `DxfIo` — leitor/escritor DXF próprio (entidades 2D/3D básicas, camadas).
+- **Troca de arquivos de CAD** (feature 020; ADR 0019). O resultado comum
+  fica em `geom` (`cad_exchange.hpp`): `CadImport` (camadas, entidades e
+  `CadReport`), os erros (`CadReadError`, `CadWriteError`) e o
+  `CadProgress` (o progresso e o `stop_token`). O `importEdit` faz dele um
+  `DrawingEdit` (camadas casadas pelo nome sem caixa, estilos de cota pelo
+  nome ou o atual), e o `exportedEntities` escolhe o que sai (tudo ou a
+  seleção).
+  - **STEP e IGES** ficam em `geom` (`detail/occt_exchange.cpp`), pelo XCAF
+    do OCCT (toolkits TKDE, TKXSBase, TKDESTEP, TKDEIGES, TKXCAF, TKLCAF,
+    TKCAF, TKCDF, TKVCAF, TKV3d, TKService): o percurso das montagens com
+    as localizações, o reparo (`ShapeFix_Shape`), as faces soltas
+    costuradas em sólidos, as curvas soltas como curvas do desenho (as
+    offset aproximadas por B-spline), os nomes, as cores e as camadas. As
+    folhas são lidas em paralelo (TBB) e o leitor do OCCT fica sob um mutex.
+    O `writeStep` grava AP214 com as cores e as camadas.
+  - **DXF** fica em `io`, num leitor e num escritor próprios: o léxico
+    (`dxf_lexer`, os pares com a linha e a página de código), o OCS e as
+    transformações dos INSERT (`dxf_ocs`), as cores ACI (`dxf_colors`), o
+    `readDxf`/`parseDxf` (R12 a 2018, os blocos explodidos com limites de
+    profundidade e de tamanho, as cotas) e o `dxfText`/`writeDxf` (DXF 2013
+    com *handles*, donos e OBJECTS mínimos; regiões e sólidos como as
+    suas arestas). As duas gravações usam `.tmp` e `rename`.
+  - **No `app`**, o `CadJob` roda a leitura ou a escrita numa thread, um
+    por vez, com o progresso e o cancelamento; a janela aplica o
+    importado como um passo do desfazer e mostra o relatório.
 - **`exportVtu`** (feature 014) — XML VTK escrito à mão, sem VTK: um
   `.vtu` (UnstructuredGrid, arrays em base64) com a malha e os grupos, ou
   um por resultado (na flambagem, um por modo) e um `.pvd` que os reúne.
