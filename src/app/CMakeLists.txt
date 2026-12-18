@@ -38,8 +38,8 @@ set(FEMAPP_APP_SOURCES
     layer_model.hpp
     layer_panel.cpp
     layer_panel.hpp
-    line_mesh_job.cpp
-    line_mesh_job.hpp
+    mesh_runner.cpp
+    mesh_runner.hpp
     line_mesh_text.cpp
     line_mesh_text.hpp
     main_window.cpp
@@ -61,6 +61,14 @@ set(FEMAPP_APP_SOURCES
     project_session.hpp
     property_panel.cpp
     property_panel.hpp
+    quality_controller.cpp
+    quality_controller.hpp
+    quality_histogram.cpp
+    quality_histogram.hpp
+    quality_panel.cpp
+    quality_panel.hpp
+    quality_text.cpp
+    quality_text.hpp
     recent_files.cpp
     recent_files.hpp
     recovery.cpp

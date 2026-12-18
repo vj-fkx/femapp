@@ -3,6 +3,7 @@
 #include "drawing_undo_command.hpp"
 #include "field_editor.hpp"
 #include "model_controller.hpp"
+#include "quality_text.hpp"
 #include "section_view.hpp"
 #include "thin_walled_table.hpp"
 
@@ -59,6 +60,35 @@ void PropertyPanel::showEntities(std::vector<geom::EntityId> ids)
     rebuild();
 }
 
+void PropertyPanel::showElementQuality(std::optional<ElementQualityView> view)
+{
+    m_elementQuality = std::move(view);
+    rebuild();
+}
+
+void PropertyPanel::addElementQuality(QFormLayout* form)
+{
+    // NOLINTBEGIN(cppcoreguidelines-owning-memory): owned by the form.
+    const ElementQualityView& view = *m_elementQuality;
+    form->addRow(tr("Element:"), new QLabel(QString::number(view.id), m_body));
+    form->addRow(tr("Type:"), new QLabel(view.type, m_body));
+    constexpr std::array kMetrics = {
+        mesher::QualityMetric::ScaledJacobian, mesher::QualityMetric::AspectRatio,
+        mesher::QualityMetric::MinAngle, mesher::QualityMetric::MaxAngle};
+    for (std::size_t k = 0; k < kMetrics.size(); ++k) {
+        const mesher::QualityMetric metric = kMetrics.at(k);
+        QString text = qualityValueText(metric, view.quality.value(metric));
+        if (view.poor.at(k)) {
+            text += qualityPoorSuffix();
+        }
+        auto* value = new QLabel(text, m_body);
+        value->setObjectName(QStringLiteral("quality%1").arg(k));
+        value->setTextInteractionFlags(Qt::TextSelectableByMouse);
+        form->addRow(qualityMetricName(metric) + QStringLiteral(":"), value);
+    }
+    // NOLINTEND(cppcoreguidelines-owning-memory)
+}
+
 void PropertyPanel::rebuild()
 {
     // The editor that finished the edit may be the sender: delete later.
@@ -75,6 +105,10 @@ void PropertyPanel::rebuild()
     if (item == nullptr && m_drawing != nullptr && !m_entities.empty() &&
         !entityFieldsOf(*m_drawing, m_entities).empty()) {
         addEntityFields(form);
+        return;
+    }
+    if (item == nullptr && m_elementQuality) {
+        addElementQuality(form);
         return;
     }
     if (item == nullptr) {

@@ -5,11 +5,14 @@
 
 #include "fields.hpp"
 
+#include <fem/core/mesh.hpp>
+#include <fem/mesher/mesh_quality.hpp>
 #include <fem/setup/document.hpp>
 
 #include <QPointer>
 #include <QWidget>
 
+#include <array>
 #include <optional>
 #include <vector>
 
@@ -34,6 +37,24 @@ public:
     void setDrawing(geom::Drawing* drawing);
     void showEntities(std::vector<fem::geom::EntityId> ids);
 
+    // Feature 023 (REQ-023-15): the quality of the one mesh element selected,
+    // read only, shown when no item and no entity is; nothing to hide it.
+    struct ElementQualityView
+    {
+        core::ElementIndex element = -1;
+        core::ExternalId id = 0; // as the user sees it
+        QString type;            // "Tri3"
+        mesher::ElementQuality quality;
+        // Past the limit, in the order ScaledJacobian, AspectRatio, MinAngle,
+        // MaxAngle.
+        std::array<bool, mesher::kQualityMetricCount> poor{};
+    };
+    void showElementQuality(std::optional<ElementQualityView> view);
+    [[nodiscard]] const std::optional<ElementQualityView>& elementQuality() const noexcept
+    {
+        return m_elementQuality;
+    }
+
 signals:
     // REQ-010-05: the outline of a solid polygon section from the closed
     // polylines selected in the drawing.
@@ -46,6 +67,8 @@ private:
     // REQ-016-26: the fields of the entities shown.
     void addEntityFields(QFormLayout* form);
     void addEntityField(QFormLayout* form, const EntityField& field);
+    // REQ-023-15
+    void addElementQuality(QFormLayout* form);
     void pushEntityEdit(geom::DrawingEdit edit);
     // REQ-010-05, 06: what the core computes for a section, its drawing and
     // the editors of the thin-walled and polygon shapes.
@@ -58,6 +81,7 @@ private:
     std::optional<setup::ItemId> m_item;
     geom::Drawing* m_drawing = nullptr;
     std::vector<geom::EntityId> m_entities;
+    std::optional<ElementQualityView> m_elementQuality;
     QPointer<QWidget> m_body;
 };
 

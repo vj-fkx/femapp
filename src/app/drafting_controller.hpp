@@ -5,6 +5,7 @@
 #include <fem/geom/dynamic_input.hpp>
 #include <fem/geom/point_resolver.hpp>
 #include <fem/mesher/line_mesher.hpp>
+#include <fem/mesher/mesh_quality.hpp>
 #include <fem/render/camera.hpp>
 #include <fem/render/mesh_scene.hpp>
 #include <fem/setup/follow_entities.hpp>
@@ -31,7 +32,7 @@ class Viewport;
 namespace fem::app {
 
 class CommandLineWidget;
-class LineMeshJob;
+class MeshRunner;
 
 // REQ-018-05: how the measurements are written: the places of the current
 // dimension style and the symbol of the length unit.
@@ -52,6 +53,8 @@ public:
     DraftingController(render::Viewport* viewport, CommandLineWidget* commandLine,
                        QObject* parent = nullptr);
     ~DraftingController() override;
+    // REQ-023-19, 20: the runner of MESH, for its progress and Cancel.
+    [[nodiscard]] MeshRunner* meshRunner() const noexcept { return m_meshJob; }
     DraftingController(const DraftingController&) = delete;
     DraftingController& operator=(const DraftingController&) = delete;
     DraftingController(DraftingController&&) = delete;
@@ -158,9 +161,16 @@ signals:
     // REQ-009-13: the MESH command put a mesh in the viewport.
     void meshGenerated(int nodes, int elements, int groups);
     // Feature 010 (design §5.8): the mesh of MESH, with its map to the
-    // drawing and the revision of the drawing meshed.
+    // drawing and the revision of the drawing meshed. REQ-023-18: and the
+    // quality of its elements. Emitted before the viewport shows the mesh.
     void drawingMeshed(std::shared_ptr<const fem::render::MeshScene> scene,
-                       std::shared_ptr<const fem::mesher::LineMeshMap> map, std::uint64_t revision);
+                       std::shared_ptr<const fem::mesher::LineMeshMap> map,
+                       std::shared_ptr<const fem::mesher::MeshQuality> quality,
+                       std::uint64_t revision);
+    // REQ-023-12, 17: after the viewport shows the mesh of MESH and the
+    // console has its report, for the quality of that mesh.
+    void meshShown(std::shared_ptr<const fem::render::MeshScene> scene,
+                   std::shared_ptr<const fem::mesher::MeshQuality> quality);
 
 private:
     std::function<bool()> m_escapeHandler;
@@ -221,7 +231,7 @@ private:
     // drawing in the mesh shown (REQ-009-15).
     bool m_meshPrompt = false;
     bool m_exportPrompt = false; // REQ-020-21: Selection or All
-    LineMeshJob* m_meshJob = nullptr;
+    MeshRunner* m_meshJob = nullptr;
     std::optional<std::uint64_t> m_meshedRevision;
     bool m_outdatedWarned = false;
 };

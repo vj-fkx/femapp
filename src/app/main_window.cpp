@@ -17,6 +17,7 @@
 #include "layer_panel.hpp"
 #include "line_mesh_text.hpp"
 #include "mesh_import.hpp"
+#include "mesh_runner.hpp"
 #include "model_controller.hpp"
 #include "model_dialogs.hpp"
 #include "model_section_view.hpp"
@@ -24,6 +25,9 @@
 #include "project_job.hpp"
 #include "project_session.hpp"
 #include "property_panel.hpp"
+#include "quality_controller.hpp"
+#include "quality_panel.hpp"
+#include "quality_text.hpp"
 #include "recent_files.hpp"
 #include "result_display_bar.hpp"
 #include "result_view.hpp"
@@ -303,6 +307,7 @@ MainWindow::MainWindow(QWidget* parent)
     createModelMenu();
     createAnalysisMenu();
     createFileMenu();
+    createQualityUi();
 
     QMenu* helpMenu = menuBar()->addMenu(tr("&Help"));
     QAction* aboutAction = helpMenu->addAction(tr("&About femapp"), this, &MainWindow::showAbout);
@@ -442,9 +447,11 @@ void MainWindow::createViewMenu()
         QString text;
         render::ColorMode mode;
     };
-    const std::array<ColorEntry, 2> colorModes = {{
+    const std::array<ColorEntry, 3> colorModes = {{
         {.text = tr("By &Dimension"), .mode = render::ColorMode::ByDimension},
         {.text = tr("By &Group"), .mode = render::ColorMode::ByGroup},
+        // REQ-023-10
+        {.text = tr("By &Quality"), .mode = render::ColorMode::ByQuality},
     }};
     for (std::size_t k = 0; k < colorModes.size(); ++k) {
         const ColorEntry& entry = colorModes.at(k);
@@ -1242,7 +1249,8 @@ void MainWindow::syncViewActions()
     for (std::size_t k = 0; k < displayModes.size(); ++k) {
         check(m_displayActions.at(k), options.mode == displayModes.at(k));
     }
-    const std::array colorModes{render::ColorMode::ByDimension, render::ColorMode::ByGroup};
+    const std::array colorModes{render::ColorMode::ByDimension, render::ColorMode::ByGroup,
+                                render::ColorMode::ByQuality};
     for (std::size_t k = 0; k < colorModes.size(); ++k) {
         check(m_colorActions.at(k), options.color == colorModes.at(k));
     }
@@ -2037,7 +2045,12 @@ void MainWindow::createDraftingMenus()
     connect(m_drafting, &DraftingController::cursorPointChanged, m_coordinates, &QLabel::setText);
     // Feature 010 (design §5.8): the mesh of MESH and its map, for the model.
     connect(m_drafting, &DraftingController::drawingMeshed, m_model,
-            &ModelController::meshGenerated);
+            [this](const std::shared_ptr<const render::MeshScene>& scene,
+                   std::shared_ptr<const mesher::LineMeshMap> map,
+                   const std::shared_ptr<const mesher::MeshQuality>& /*quality*/,
+                   std::uint64_t revision) {
+                m_model->meshGenerated(scene, std::move(map), revision);
+            });
     // REQ-009-13: the mesh of MESH, as an imported one is shown (REQ-004-08).
     connect(m_drafting, &DraftingController::meshGenerated, this,
             [this](int nodes, int elements, int groups) {
@@ -2526,6 +2539,10 @@ void MainWindow::showProject(const io::Project& project,
         m_viewport->clearDrawingSelection();
         m_viewport->setScene(scene);
     }
+    // REQ-023-12: recomputed on open, without a report.
+    if (m_quality != nullptr) {
+        m_quality->setMesh(scene, nullptr, false);
+    }
     if (scene) {
         const core::Mesh& shown = scene->mesh();
         m_meshInfo->setText(tr("%1: %2 nodes, %3 elements, %4 groups")
@@ -2903,7 +2920,8 @@ void MainWindow::importMesh(const QString& path)
     m_import->start(path);
 }
 
-void MainWindow::meshImported(const QString& path, std::shared_ptr<const render::MeshScene> scene,
+void MainWindow::meshImported(const QString& path,
+                              const std::shared_ptr<const render::MeshScene>& scene,
                               const QStringList& warnings)
 {
     m_importAction->setEnabled(true);
@@ -2922,7 +2940,11 @@ void MainWindow::meshImported(const QString& path, std::shared_ptr<const render:
     // Feature 010: a new mesh generation, without a map to the drawing.
     m_model->meshImported(scene);
     // REQ-004-05
-    m_viewport->setScene(std::move(scene));
+    m_viewport->setScene(scene);
+    // REQ-023-12, 17: the quality of the imported mesh, with its report.
+    if (m_quality != nullptr) {
+        m_quality->setMesh(scene, nullptr, true);
+    }
     // REQ-009-15: the mesh of MESH is no longer the one shown.
     m_drafting->meshReplaced();
     // REQ-004-06
@@ -2964,6 +2986,145 @@ void MainWindow::showSelection()
         return;
     }
     m_selectionInfo->setText(tr("Selected: %1").arg(parts.join(QStringLiteral(", "))));
+}
+
+void MainWindow::createQualityUi()
+{
+    // NOLINTBEGIN(cppcoreguidelines-owning-memory): owned by their Qt parents.
+    m_quality = new QualityController(m_viewport, m_settings, this);
+    m_qualityPanel = new QualityPanel(m_quality, this);
+    m_qualityDock = new QDockWidget(tr("Mesh Quality"), this);
+    m_meshTimer = new QTimer(this);
+    m_meshStage = new QLabel(this);
+    m_meshProgress = new QProgressBar(this);
+    m_meshCancel = new QToolButton(this);
+    // NOLINTEND(cppcoreguidelines-owning-memory)
+
+    // REQ-023-13: the panel, docked on the right, hidden until asked for.
+    m_qualityDock->setObjectName(QStringLiteral("meshQuality"));
+    m_qualityDock->setWidget(m_qualityPanel);
+    addDockWidget(Qt::RightDockWidgetArea, m_qualityDock);
+    m_qualityDock->hide();
+
+    // REQ-023-09, 10, 13: View > Mesh Quality.
+    QMenu* menu = m_viewMenu->addMenu(tr("Mesh &Quality"));
+    QMenu* metricMenu = menu->addMenu(tr("&Metric"));
+    // NOLINTNEXTLINE(cppcoreguidelines-owning-memory): owned by its Qt parent.
+    auto* metricGroup = new QActionGroup(metricMenu);
+    const std::array metrics{mesher::QualityMetric::ScaledJacobian,
+                             mesher::QualityMetric::AspectRatio, mesher::QualityMetric::MinAngle,
+                             mesher::QualityMetric::MaxAngle};
+    for (std::size_t k = 0; k < metrics.size(); ++k) {
+        const mesher::QualityMetric metric = metrics.at(k);
+        QAction* action = metricMenu->addAction(qualityMetricName(metric), m_quality,
+                                                [this, metric] { m_quality->setMetric(metric); });
+        action->setCheckable(true);
+        metricGroup->addAction(action);
+        m_metricActions.at(k) = action;
+    }
+    m_highlightAction = menu->addAction(tr("&Highlight Poor Elements"));
+    m_highlightAction->setCheckable(true);
+    connect(m_highlightAction, &QAction::toggled, m_quality, &QualityController::setHighlight);
+    QAction* panelAction = m_qualityDock->toggleViewAction();
+    panelAction->setText(tr("&Panel"));
+    menu->addAction(panelAction);
+    const auto syncMenu = [this, metrics] {
+        for (std::size_t k = 0; k < metrics.size(); ++k) {
+            m_metricActions.at(k)->setChecked(m_quality->metric() == metrics.at(k));
+        }
+        const QSignalBlocker blocker(m_highlightAction);
+        m_highlightAction->setChecked(m_quality->highlight());
+    };
+    syncMenu();
+    connect(m_quality, &QualityController::changed, this, syncMenu);
+    connect(m_quality, &QualityController::changed, this, &MainWindow::showElementQuality);
+    connect(m_viewport, &render::Viewport::selectionChanged, this, &MainWindow::showElementQuality);
+
+    // REQ-023-12, 17: the mesh of MESH, once shown; the report in the console.
+    connect(m_drafting, &DraftingController::meshShown, m_quality,
+            [this](std::shared_ptr<const render::MeshScene> scene,
+                   std::shared_ptr<const mesher::MeshQuality> quality) {
+                m_quality->setMesh(std::move(scene), std::move(quality), true);
+            });
+    connect(m_quality, &QualityController::reportReady, this, [this](const QStringList& lines) {
+        if (m_commandLine) {
+            for (const QString& line : lines) {
+                m_commandLine->appendHistory(line);
+            }
+        }
+    });
+
+    // REQ-023-19, 20: the stage, the percentage and Cancel while MESH runs.
+    m_meshProgress->setRange(0, 100);
+    m_meshProgress->setMaximumWidth(kProgressWidth);
+    m_meshCancel->setText(tr("Cancel"));
+    m_meshCancel->setAutoRaise(true);
+    m_meshStage->hide();
+    m_meshProgress->hide();
+    m_meshCancel->hide();
+    statusBar()->addPermanentWidget(m_meshStage);
+    statusBar()->addPermanentWidget(m_meshProgress);
+    statusBar()->addPermanentWidget(m_meshCancel);
+    m_meshTimer->setInterval(kAnalysisProgressMs);
+    MeshRunner* runner = m_drafting->meshRunner();
+    connect(m_meshTimer, &QTimer::timeout, this, &MainWindow::showMeshProgress);
+    connect(m_meshCancel, &QToolButton::clicked, runner, &MeshRunner::cancel);
+    connect(runner, &MeshRunner::started, this, [this] {
+        m_meshStage->show();
+        m_meshProgress->setValue(0);
+        m_meshProgress->show();
+        m_meshCancel->show();
+        showMeshProgress();
+        m_meshTimer->start();
+    });
+    connect(runner, &MeshRunner::finished, this, &MainWindow::meshRunFinished);
+    connect(runner, &MeshRunner::failed, this, &MainWindow::meshRunFinished);
+}
+
+void MainWindow::showMeshProgress()
+{
+    const MeshRunner::Progress p = m_drafting->meshRunner()->progress();
+    m_meshStage->setText(meshStageText(p.stage, p.done, p.total));
+    m_meshProgress->setValue(static_cast<int>(100.0 * p.fraction));
+}
+
+void MainWindow::meshRunFinished()
+{
+    m_meshTimer->stop();
+    m_meshStage->hide();
+    m_meshProgress->hide();
+    m_meshCancel->hide();
+}
+
+void MainWindow::showElementQuality()
+{
+    if (m_viewport.isNull() || m_quality == nullptr || m_properties == nullptr) {
+        return;
+    }
+    const render::Selection& selection = m_viewport->selection();
+    const std::shared_ptr<const render::MeshScene>& scene = m_viewport->scene();
+    const bool one = selection.count(render::SelectionKind::Element) == 1 &&
+                     selection.count(render::SelectionKind::Face) == 0 &&
+                     selection.count(render::SelectionKind::Edge) == 0 &&
+                     selection.count(render::SelectionKind::Node) == 0;
+    if (!one || !scene || scene != m_quality->scene()) {
+        m_properties->showElementQuality(std::nullopt);
+        return;
+    }
+    const core::ElementIndex element = selection.items(render::SelectionKind::Element).front();
+    const auto view = m_quality->elementView(element);
+    if (!view) {
+        m_properties->showElementQuality(std::nullopt);
+        return;
+    }
+    const core::Mesh& mesh = scene->mesh();
+    m_properties->showElementQuality(PropertyPanel::ElementQualityView{
+        .element = element,
+        .id = mesh.elementId(element),
+        .type = QString::fromUtf8(core::elementTypeInfo(mesh.elementType(element)).name),
+        .quality = view->quality,
+        .poor = view->poor,
+    });
 }
 
 void MainWindow::showMessage(const QString& title, const QString& text, bool error)

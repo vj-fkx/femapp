@@ -73,6 +73,8 @@ class MeshImport;
 class CadJob;
 class ProjectJob;
 class ProjectSession;
+class QualityController;
+class QualityPanel;
 class RecentFiles;
 
 // REQ-014-05, 20 (design §6): the questions of the File menu about the
@@ -212,7 +214,8 @@ private slots:
     void showAbout();
     void showViewportFailure(const QString& reason);
     void chooseMeshFile();
-    void meshImported(const QString& path, std::shared_ptr<const fem::render::MeshScene> scene,
+    void meshImported(const QString& path,
+                      const std::shared_ptr<const fem::render::MeshScene>& scene,
                       const QStringList& warnings);
     void meshFailed(const QString& path, const QString& message);
     void showSelection();
@@ -277,6 +280,14 @@ private:
     void showAnalysisProgress();
     void analysisCaseFinished(const setup::CaseOutcome& outcome);
     void analysisFinished(bool cancelled);
+    // Feature 023: the quality of the mesh shown, the View > Mesh Quality
+    // menu, its dock and the progress of MESH on the status bar
+    // (REQ-023-09 to 15, 19).
+    void createQualityUi();
+    void showMeshProgress();
+    void meshRunFinished();
+    // REQ-023-15: one element selected and nothing else: its quality.
+    void showElementQuality();
 
     // The View menu's items checked from the viewport's state (REQ-014-12).
     void syncViewActions();
@@ -330,7 +341,7 @@ private:
     QList<QAction*> m_styleActions;
     QAction* m_orthographicAction = nullptr;
     std::array<QAction*, 3> m_displayActions{};
-    std::array<QAction*, 2> m_colorActions{};
+    std::array<QAction*, 3> m_colorActions{};
     std::array<QAction*, 4> m_dimensionActions{};
     QAction* m_nodesAction = nullptr;
     QAction* m_gridAction = nullptr;
@@ -372,6 +383,16 @@ private:
     QAction* m_cancelAnalysisAction = nullptr;
     ResultsPanel* m_results = nullptr; // REQ-011-14
     QDockWidget* m_resultsDock = nullptr;
+    // Feature 023: the quality of the mesh shown and the progress of MESH.
+    QualityController* m_quality = nullptr;
+    QualityPanel* m_qualityPanel = nullptr;
+    QDockWidget* m_qualityDock = nullptr;
+    std::array<QAction*, 4> m_metricActions{};
+    QAction* m_highlightAction = nullptr;
+    QTimer* m_meshTimer = nullptr;
+    QLabel* m_meshStage = nullptr;
+    QProgressBar* m_meshProgress = nullptr;
+    QToolButton* m_meshCancel = nullptr;
     // Feature 012: the display of a result in the viewport.
     ResultDisplayBar* m_resultBar = nullptr;
     std::unique_ptr<ResultSink> m_resultSink;

@@ -3,8 +3,8 @@
 #include "cad_text.hpp"
 #include "command_line_widget.hpp"
 #include "drawing_undo_command.hpp"
-#include "line_mesh_job.hpp"
 #include "line_mesh_text.hpp"
+#include "mesh_runner.hpp"
 
 #include <fem/geom/associate.hpp>
 #include <fem/geom/command_input.hpp>
@@ -87,7 +87,7 @@ DraftingController::DraftingController(render::Viewport* viewport, CommandLineWi
     // NOLINTNEXTLINE(cppcoreguidelines-owning-memory): owned by its Qt parent.
     , m_undo(new QUndoStack(this))
     // NOLINTNEXTLINE(cppcoreguidelines-owning-memory): owned by its Qt parent.
-    , m_meshJob(new LineMeshJob(this))
+    , m_meshJob(new MeshRunner(this))
 {
     m_viewport->setDrawing(m_drawing);
     connect(m_viewport, &render::Viewport::cursorMoved, this, &DraftingController::cursorMoved);
@@ -111,26 +111,30 @@ DraftingController::DraftingController(render::Viewport* viewport, CommandLineWi
         warnIfMeshOutdated();
     });
     // REQ-009-13, 14: the mesh of MESH, or why there is none.
-    connect(m_meshJob, &LineMeshJob::finished, this,
+    connect(m_meshJob, &MeshRunner::finished, this,
             [this](std::shared_ptr<const render::MeshScene> scene,
                    const mesher::DrawingMeshReport& report,
-                   std::shared_ptr<const mesher::LineMeshMap> map, std::uint64_t revision) {
+                   std::shared_ptr<const mesher::LineMeshMap> map,
+                   std::shared_ptr<const mesher::MeshQuality> quality, std::uint64_t revision) {
                 const core::Mesh& mesh = scene->mesh();
                 emit meshGenerated(mesh.nodeCount(), mesh.elementCount(),
                                    static_cast<int>(mesh.groups().size()));
-                emit drawingMeshed(scene, std::move(map), revision);
+                // REQ-023-18: the quality goes with the mesh, before it is shown.
+                emit drawingMeshed(scene, std::move(map), quality, revision);
                 if (m_viewport) {
-                    m_viewport->setScene(std::move(scene));
+                    m_viewport->setScene(scene);
                 }
                 for (const QString& line : meshReportLines(report)) {
                     m_commandLine->appendHistory(line);
                 }
+                // REQ-023-12, 17: shown, and its report written.
+                emit meshShown(std::move(scene), std::move(quality));
                 m_meshedRevision = revision;
                 m_outdatedWarned = false;
                 // Edited while it was being meshed.
                 warnIfMeshOutdated();
             });
-    connect(m_meshJob, &LineMeshJob::failed, this, [this](const mesher::DrawingMeshError& error) {
+    connect(m_meshJob, &MeshRunner::failed, this, [this](const mesher::DrawingMeshError& error) {
         // REQ-G-10: the mesh shown stays as it was.
         for (const QString& line : meshErrorLines(error)) {
             m_commandLine->appendHistory(line);

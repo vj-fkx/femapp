@@ -699,6 +699,30 @@
         <source>Wait for the mesh import or the analysis to finish, or cancel it.</source>
         <translation>Espere a importação da malha ou a análise terminar, ou cancele-a.</translation>
     </message>
+    <message>
+        <source>By &amp;Quality</source>
+        <translation>Por &amp;Qualidade</translation>
+    </message>
+    <message>
+        <source>Mesh Quality</source>
+        <translation>Qualidade da Malha</translation>
+    </message>
+    <message>
+        <source>Mesh &amp;Quality</source>
+        <translation>&amp;Qualidade da Malha</translation>
+    </message>
+    <message>
+        <source>&amp;Metric</source>
+        <translation>&amp;Métrica</translation>
+    </message>
+    <message>
+        <source>&amp;Highlight Poor Elements</source>
+        <translation>&amp;Destacar Elementos Ruins</translation>
+    </message>
+    <message>
+        <source>&amp;Panel</source>
+        <translation>&amp;Painel</translation>
+    </message>
 </context>
 <context>
     <name>fem::render::Viewport</name>
@@ -1556,6 +1580,105 @@
     <message>
         <source>Mesh size</source>
         <translation>Tamanho da malha</translation>
+    </message>
+</context>
+<context>
+    <name>fem::app::QualityText</name>
+    <message>
+        <source>Scaled Jacobian</source>
+        <translation>Jacobiano escalado</translation>
+    </message>
+    <message>
+        <source>Aspect Ratio</source>
+        <translation>Razão de aspecto</translation>
+    </message>
+    <message>
+        <source>Minimum Angle</source>
+        <translation>Ângulo mínimo</translation>
+    </message>
+    <message>
+        <source>Maximum Angle</source>
+        <translation>Ângulo máximo</translation>
+    </message>
+    <message>
+        <source>Mesh quality (%1 area, %2 volume elements):</source>
+        <translation>Qualidade da malha (%1 elementos de área, %2 de volume):</translation>
+    </message>
+    <message>
+        <source>Warning: %1 inverted elements; the first is element %2.</source>
+        <translation>Aviso: %1 elementos invertidos; o primeiro é o elemento %2.</translation>
+    </message>
+    <message>
+        <source>  %1: worst %2, %3 poor (%4).</source>
+        <translation>  %1: pior %2, %3 ruins (%4).</translation>
+    </message>
+    <message>
+        <source>Meshing bars…</source>
+        <translation>Malhando as barras…</translation>
+    </message>
+    <message>
+        <source>Meshing regions %1 of %2…</source>
+        <translation>Malhando as regiões, %1 de %2…</translation>
+    </message>
+    <message>
+        <source>Computing quality…</source>
+        <translation>Calculando a qualidade…</translation>
+    </message>
+    <message>
+        <source>Building the view…</source>
+        <translation>Montando a vista…</translation>
+    </message>
+    <message>
+        <source>No area or volume elements</source>
+        <translation>Sem elementos de área ou de volume</translation>
+    </message>
+    <message>
+        <source> (poor)</source>
+        <translation> (ruim)</translation>
+    </message>
+</context>
+<context>
+    <name>fem::app::QualityPanel</name>
+    <message>
+        <source>Metric:</source>
+        <translation>Métrica:</translation>
+    </message>
+    <message>
+        <source>Limit:</source>
+        <translation>Limite:</translation>
+    </message>
+    <message>
+        <source>Volume limit:</source>
+        <translation>Limite de volume:</translation>
+    </message>
+    <message>
+        <source>Area limit:</source>
+        <translation>Limite de área:</translation>
+    </message>
+    <message>
+        <source>Select Poor</source>
+        <translation>Selecionar Ruins</translation>
+    </message>
+    <message>
+        <source>Zoom to Worst</source>
+        <translation>Ir ao Pior</translation>
+    </message>
+    <message>
+        <source>Min %1, mean %2, max %3
+Poor: %4, inverted: %5</source>
+        <translation>Mín. %1, média %2, máx. %3
+Ruins: %4, invertidos: %5</translation>
+    </message>
+</context>
+<context>
+    <name>fem::app::PropertyPanel</name>
+    <message>
+        <source>Element:</source>
+        <translation>Elemento:</translation>
+    </message>
+    <message>
+        <source>Type:</source>
+        <translation>Tipo:</translation>
     </message>
 </context>
 </TS>

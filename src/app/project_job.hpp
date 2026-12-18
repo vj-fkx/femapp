@@ -2,7 +2,7 @@
 
 // Feature 014 (design §5, §6; REQ-014-07, 18, 20): opening, saving,
 // autosaving and exporting the project on a worker thread, one job at a
-// time, as LineMeshJob and MeshImport do. Saving and exporting work on a
+// time, as MeshRunner and MeshImport do. Saving and exporting work on a
 // snapshot taken on the interface thread; the outcomes come back on the
 // thread of this object.
 

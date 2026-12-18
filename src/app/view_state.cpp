@@ -34,9 +34,10 @@ constexpr std::array<std::pair<render::DisplayMode, std::string_view>, 3> kDispl
     {render::DisplayMode::Shaded, "Shaded"},
     {render::DisplayMode::Wireframe, "Wireframe"},
 }};
-constexpr std::array<std::pair<render::ColorMode, std::string_view>, 2> kColorModes{{
+constexpr std::array<std::pair<render::ColorMode, std::string_view>, 3> kColorModes{{
     {render::ColorMode::ByDimension, "ByDimension"},
     {render::ColorMode::ByGroup, "ByGroup"},
+    {render::ColorMode::ByQuality, "ByQuality"},
 }};
 constexpr std::array<std::pair<ScaleMode, std::string_view>, 3> kScaleModes{{
     {ScaleMode::Automatic, "Automatic"},
