@@ -146,7 +146,7 @@ TEST_CASE("pure bending of a cantilever", "[plane][benchmark]")
 TEST_CASE("Cook's membrane", "[plane][benchmark]")
 {
     // E = 1, nu = 1/3, t = 1, a total shear 1 on the right edge (length 16).
-    // The literature quotes 23.96 for the vertical displacement of the top
+    // NFR-024-02: 25.1. The literature quotes 23.96 for the vertical displacement of the top
     // right corner, but with these data the Tri3, the Q4 and the QM6 here
     // and an independent CST code (numpy, 8 to 64 cells per side: 17.64,
     // 22.18, 24.11, 24.79; Richardson: 25.17) all converge to about 25.1:

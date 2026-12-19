@@ -108,13 +108,13 @@ isotrópicos e não lineares, para depois.
 | ID | Requisito | Como medir |
 |----|-----------|------------|
 | NFR-024-01 | Uma chapa de 100 mil `Quad4` (~200 mil GDL), em plano de tensão, analisada (montagem, solução e tensões) em até 10 s em Release na máquina de referência; a troca entre média e por elemento em até 0,5 s. | Benchmark `bench_elasticity_2d` |
-| NFR-024-02 | Benchmarks dentro das tolerâncias: patch test (1e-10); viga em balanço em flexão pura com `Quad4` de modos incompatíveis (exata, 1e-8) e padrão (registrada a rigidez a mais); membrana de Cook (deslocamento do canto 23,96 com 32×32 de modos incompatíveis, dentro de 1%); chapa com furo de Kirsch (concentração 3,0 dentro de 3% numa malha refinada); cilindro grosso de Lamé em plano de deformação e axissimétrico (σr, σθ dentro de 2%); NAFEMS LE1 (σyy = 92,7 MPa no ponto D dentro de 3%); barra impedida aquecida (σ = −E α ΔT, 1e-10). | Testes de verificação em `core` |
+| NFR-024-02 | Benchmarks dentro das tolerâncias: patch test (1e-10); viga em balanço em flexão pura com `Quad4` de modos incompatíveis (exata, 1e-8) e padrão (registrada a rigidez a mais); membrana de Cook (E = 1, ν = 1/3, t = 1, plano de tensão, carga total 1: deslocamento do canto 25,1 com 32×32 de modos incompatíveis, dentro de 1%; o 23,96 citado na literatura não se reproduz com esses dados em três cálculos independentes, que convergem para ≈ 25,1); chapa com furo de Kirsch (concentração 3,0 dentro de 3% numa malha refinada); cilindro grosso de Lamé em plano de deformação e axissimétrico (σr, σθ dentro de 2%); NAFEMS LE1 (σyy = 92,7 MPa no ponto D dentro de 3%); barra impedida aquecida (σ = −E α ΔT, 1e-10). | Testes de verificação em `core` |
 | NFR-024-03 | Montagem paralela dos elementos 2D, com resultado igual ao de uma thread (REQ-G-22). | Teste |
 | NFR-024-04 | A cobertura de linhas de `core` continua ≥ 80% (constituição §6.5). | CI |
 
 ## 5. Critérios de aceite
 
-- [ ] **AC-1** (REQ-024-01 a 05, NFR-024-02) Testes de `core`: patch tests,
+- [x] **AC-1** (REQ-024-01 a 05, NFR-024-02) Testes de `core`: patch tests,
   matrizes simétricas e positivas semidefinidas com os modos de corpo
   rígido certos (3 no plano, 1 no axissimétrico), os benchmarks do
   NFR-024-02, a temperatura e a deformação inicial, as tensões derivadas.

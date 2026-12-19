@@ -390,7 +390,7 @@ Results → prepareResult (thread): buildPlaneScene + planeField
 | `test_plane_element` | unitário | REQ-024-01, 02 | simetria, autovalores ≥ 0, 3 modos rígidos (1 no axissimétrico), condensação; 1 e N threads iguais (NFR-024-03) |
 | `test_plane_patch` | verificação | REQ-024-03 | patch test em malha distorcida, 3 estados × 3 elementos, 1e-10 |
 | `test_plane_loads` | unitário | REQ-024-04, 11, 14 | tração linear, pressão, peso, ΔT (barra impedida: σ = −EαΔT, 1e-10), deformação inicial, mola de borda (faixa em apoio elástico, à mão) |
-| `test_elasticity_2d_benchmarks` | verificação | NFR-024-02 | flexão pura (exata com QM6, 1e-8), Cook (23,96, 1%), Kirsch (3,0, 3%), Lamé (2%) plano de deformação e axissimétrico, NAFEMS LE1 (92,7 MPa, 3%) |
+| `test_elasticity_2d_benchmarks` | verificação | NFR-024-02 | flexão pura (exata com QM6, 1e-8), Cook (25,1, 1%; ver NFR-024-02), Kirsch (3,0, 3%), Lamé (2%) plano de deformação e axissimétrico, NAFEMS LE1 (92,7 MPa, 3%) |
 | `test_plane_validation` | unitário | REQ-024-08, 09, 15, 16 | mensagens |
 | `test_plane_mixed` | verificação | REQ-024-15 | chapa com `Beam2D` de enrijecedor contra a solução de referência (malha fina, ou a viga com a chapa equivalente) |
 | `test_plane_fields` | unitário | REQ-024-17, 18 | média por grupo sem misturar, por elemento, extremos |

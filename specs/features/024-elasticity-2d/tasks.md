@@ -71,8 +71,8 @@ approved… get it done today"), em paralelo onde der.
   para 23,96. Um código CST independente em numpy dá o mesmo (22,18; 24,11;
   24,79; 25,03 em 16, 32, 64, 128). Como o CST só subestima o deslocamento
   sob força, 23,96 não é a resposta desses dados; o teste confere 25,1 a 1%
-  e registra a razão 1,044. Mudança do NFR-024-02 pendente de aprovação do
-  mantenedor.
+  e registra a razão 1,044. NFR-024-02 alterado para 25,1 com a aprovação
+  do mantenedor (2026-12-18).
 
 ## Fase 3 — `geom`, `mesher`, `setup`
 
