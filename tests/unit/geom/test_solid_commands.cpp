@@ -3,8 +3,10 @@
 #include <fem/geom/modify.hpp>
 #include <fem/geom/region.hpp>
 #include <fem/geom/solid.hpp>
+#include <fem/geom/sweep.hpp>
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -1222,4 +1224,244 @@ TEST_CASE("ISOLINES sets the number of isolines, outside the undo", "[solid_comm
         CHECK(run.prompt() == PromptId::Command);
         CHECK(run.drawing.solidSettings().isolines == 4);
     }
+}
+
+// Feature 026, T04 (REQ-026-17, 23; ADR 0025): the options and the lineage of
+// the faces through the commands that make a solid anew.
+namespace {
+
+using fem::geom::Derivation;
+using fem::geom::SolidMeshOptions;
+using fem::geom::SweepKind;
+using FacePairs = std::vector<std::pair<int, int>>;
+
+// The face of the solid on the plane x_axis = value, by its triangles.
+int faceOn(const SolidEntity& solid, int axis, double value)
+{
+    const auto& mesh = fem::geom::solidMesh(solid);
+    for (std::size_t f = 0; f < mesh.faceStart.size(); ++f) {
+        const std::size_t end =
+            f + 1 < mesh.faceStart.size() ? mesh.faceStart[f + 1] : mesh.indices.size();
+        bool on = true;
+        for (std::size_t i = mesh.faceStart[f]; i < end; ++i) {
+            on = on && std::abs(mesh.positions[mesh.indices[i]][axis] - value) < 1e-9;
+        }
+        if (on) {
+            return static_cast<int>(f);
+        }
+    }
+    FAIL("no face on the plane");
+    return -1;
+}
+
+// The pairs of the faces on each of `planes` (axis, value), sorted.
+FacePairs pairsOn(const SolidEntity& before, const SolidEntity& after,
+                  const std::vector<std::pair<int, double>>& planes)
+{
+    FacePairs pairs;
+    for (const auto& [axis, value] : planes) {
+        pairs.emplace_back(faceOn(before, axis, value), faceOn(after, axis, value));
+    }
+    std::ranges::sort(pairs);
+    return pairs;
+}
+
+// The only derivation of `kind` into `entity` from `from`.
+const Derivation& lineage(const DrawingEdit& edit, Derivation::Kind kind, EntityId entity,
+                          EntityId from)
+{
+    const auto is = [&](const Derivation& d) {
+        return d.kind == kind && d.entity == entity &&
+               std::ranges::find(d.from, from) != d.from.end();
+    };
+    REQUIRE(std::ranges::count_if(edit.derived, is) == 1);
+    return *std::ranges::find_if(edit.derived, is);
+}
+
+int countKind(const DrawingEdit& edit, Derivation::Kind kind)
+{
+    return static_cast<int>(std::ranges::count(edit.derived, kind, &Derivation::kind));
+}
+
+SolidEntity withMesh(SolidEntity solid, const SolidMeshOptions& mesh)
+{
+    solid.mesh = mesh;
+    return solid;
+}
+
+const SolidEntity& solidOf(const Entity& entity)
+{
+    return std::get<SolidEntity>(entity.shape);
+}
+
+} // namespace
+
+TEST_CASE("the booleans of solids give the lineage of the faces", "[solid_commands]")
+{
+    using Kind = Derivation::Kind;
+    // a: x 0 to 2; b: x 1 to 3; both 2 along y and z.
+    const SolidEntity first = withMesh(block(Vec3(0, 0, 0), Vec3(2, 2, 2)), {.size = 0.5});
+    const SolidEntity second = withMesh(block(Vec3(1, 0, 0), Vec3(2, 2, 2)), {.size = 0.1});
+    Run run;
+    const EntityId a = run.add(first);
+    const EntityId b = run.add(second);
+    const std::vector<EntityId> both{a, b};
+
+    SECTION("union: the ends and the four long sides")
+    {
+        run.start(CommandName::Union, both);
+        REQUIRE(run.edits.size() == 1);
+        const DrawingEdit& edit = run.edits.front();
+        REQUIRE(edit.added.size() == 1);
+        const EntityId id = edit.added.front().id;
+        const SolidEntity& made = solidOf(edit.added.front());
+        CHECK(made.mesh == first.mesh);
+        CHECK(countKind(edit, Kind::Faces) == 2);
+        CHECK(lineage(edit, Kind::Faces, id, a).faces ==
+              pairsOn(first, made, {{0, 0.0}, {1, 0.0}, {1, 2.0}, {2, 0.0}, {2, 2.0}}));
+        CHECK(lineage(edit, Kind::Faces, id, b).faces ==
+              pairsOn(second, made, {{0, 3.0}, {1, 0.0}, {1, 2.0}, {2, 0.0}, {2, 2.0}}));
+        CHECK(lineage(edit, Kind::Piece, id, a).from == std::vector{a});
+        CHECK(lineage(edit, Kind::Joined, id, a).from == both);
+        CHECK(countKind(edit, Kind::Piece) == 1);
+        CHECK(countKind(edit, Kind::Joined) == 1);
+
+        run.drawing.revert(edit);
+        CHECK(solidOf(*run.drawing.find(a)) == first);
+        CHECK(solidOf(*run.drawing.find(b)) == second);
+        run.drawing.apply(edit);
+        CHECK(run.solids().size() == 1);
+    }
+    SECTION("intersect")
+    {
+        run.start(CommandName::Intersect, both);
+        const DrawingEdit& edit = run.edits.front();
+        const EntityId id = edit.added.front().id;
+        const SolidEntity& made = solidOf(edit.added.front());
+        CHECK(made.mesh == first.mesh);
+        CHECK(lineage(edit, Kind::Faces, id, a).faces ==
+              pairsOn(first, made, {{0, 2.0}, {1, 0.0}, {1, 2.0}, {2, 0.0}, {2, 2.0}}));
+        CHECK(lineage(edit, Kind::Faces, id, b).faces ==
+              pairsOn(second, made, {{0, 1.0}, {1, 0.0}, {1, 2.0}, {2, 0.0}, {2, 2.0}}));
+        CHECK(lineage(edit, Kind::Joined, id, b).from == both);
+    }
+    SECTION("subtract: the cutter only gives its faces")
+    {
+        run.start(CommandName::Subtract, std::vector{a});
+        run.select(std::vector{b});
+        run.enter();
+        const DrawingEdit& edit = run.edits.front();
+        const EntityId id = edit.added.front().id;
+        const SolidEntity& made = solidOf(edit.added.front());
+        CHECK(made.mesh == first.mesh);
+        CHECK(lineage(edit, Kind::Faces, id, a).faces ==
+              pairsOn(first, made, {{0, 0.0}, {1, 0.0}, {1, 2.0}, {2, 0.0}, {2, 2.0}}));
+        const FacePairs cut = lineage(edit, Kind::Faces, id, b).faces;
+        const FacePairs wall = pairsOn(second, made, {{0, 1.0}});
+        CHECK(std::ranges::find(cut, wall.front()) != cut.end());
+        CHECK(lineage(edit, Kind::Joined, id, a).from == std::vector{a});
+        CHECK(countKind(edit, Kind::Piece) == 1);
+    }
+    SECTION("a union of solids apart: each part from its own")
+    {
+        const SolidEntity far = withMesh(block(Vec3(9, 0, 0), Vec3(1, 1, 1)), {.size = 0.2});
+        const EntityId c = run.add(far);
+        run.start(CommandName::Union, std::vector{a, c});
+        const DrawingEdit& edit = run.edits.front();
+        REQUIRE(edit.added.size() == 2);
+        for (const Entity& part : edit.added) {
+            const bool isFar = fem::geom::solidBox(solidOf(part)).min.x() > 5.0;
+            const EntityId from = isFar ? c : a;
+            const SolidEntity& source = isFar ? far : first;
+            CHECK(solidOf(part).mesh == source.mesh);
+            CHECK(lineage(edit, Kind::Piece, part.id, from).from == std::vector{from});
+            CHECK(lineage(edit, Kind::Joined, part.id, from).from == std::vector{from});
+            CHECK(lineage(edit, Kind::Faces, part.id, from).faces.size() == 6);
+        }
+        CHECK(countKind(edit, Kind::Faces) == 2);
+    }
+}
+
+TEST_CASE("SLICE gives the lineage of both halves", "[solid_commands]")
+{
+    using Kind = Derivation::Kind;
+    const SolidMeshOptions mesh{
+        .size = 0.5, .mode = SweepKind::Extrusion, .direction = Vec3::UnitZ()};
+    const SolidEntity bar = withMesh(block(Vec3(0, 0, 0), Vec3(4, 2, 2)), mesh);
+    Run run;
+    const EntityId id = run.add(bar);
+    run.start(CommandName::Slice, std::vector{id});
+    run.type({"YZ", "1,0,0"});
+
+    SECTION("both")
+    {
+        run.type({"B"});
+        REQUIRE(run.edits.size() == 1);
+        const DrawingEdit& edit = run.edits.front();
+        REQUIRE(edit.added.size() == 2);
+        for (const Entity& piece : edit.added) {
+            const SolidEntity& half = solidOf(piece);
+            const double end = fem::geom::solidBox(half).min.x() > 0.5 ? 4.0 : 0.0;
+            // Each half loses the end of the other; the cut comes from none.
+            CHECK(lineage(edit, Kind::Faces, piece.id, id).faces ==
+                  pairsOn(bar, half, {{0, end}, {1, 0.0}, {1, 2.0}, {2, 0.0}, {2, 2.0}}));
+            CHECK(lineage(edit, Kind::Piece, piece.id, id).from == std::vector{id});
+            CHECK(half.mesh == mesh); // still an extrusion along z
+        }
+        CHECK(lineage(edit, Kind::Joined, edit.added.front().id, id).from == std::vector{id});
+        run.drawing.revert(edit);
+        CHECK(run.solids() == std::vector{bar});
+    }
+    SECTION("one side")
+    {
+        run.type({"3,0,0"});
+        const DrawingEdit& edit = run.edits.front();
+        REQUIRE(edit.added.size() == 1);
+        CHECK(lineage(edit, Kind::Faces, edit.added.front().id, id).faces.size() == 5);
+    }
+}
+
+TEST_CASE("a solid cut keeps the mode only if it still has it", "[solid_commands]")
+{
+    auto round = fem::geom::makeCylinder(Vec3::Zero(), Vec3(0, 0, 4), 1.0, Vec3::UnitX(), 1e-9);
+    REQUIRE(round.has_value());
+    round->mesh = {.size = 0.5, .mode = SweepKind::Revolution, .direction = Vec3::UnitZ()};
+    Run run;
+    const EntityId id = run.add(*round);
+    run.start(CommandName::Slice, std::vector{id});
+    SECTION("across the axis: still a revolution")
+    {
+        run.type({"XY", "0,0,1", "0,0,3"});
+        REQUIRE(run.solids().size() == 1);
+        CHECK(run.solids().front().mesh == round->mesh);
+    }
+    SECTION("beside the axis: only an extrusion")
+    {
+        run.type({"YZ", "0.5,0,0", "0,0,0"});
+        REQUIRE(run.solids().size() == 1);
+        CHECK(run.solids().front().mesh == SolidMeshOptions{.size = 0.5});
+    }
+}
+
+TEST_CASE("FILLETEDGE and CHAMFEREDGE keep the faces", "[solid_commands]")
+{
+    const CommandName name = GENERATE(CommandName::FilletEdge, CommandName::ChamferEdge);
+    const SolidEntity bar =
+        withMesh(block(Vec3(0, 0, 0), Vec3(4, 2, 2)),
+                 {.size = 0.5, .mode = SweepKind::Extrusion, .direction = Vec3::UnitZ()});
+    Run run;
+    const EntityId id = run.add(bar);
+    run.start(name);
+    run.session.feedPick(id, downAt(2, 0.1)); // the top edge along x
+    run.enter();
+    REQUIRE(run.edits.size() == 1);
+    const DrawingEdit& edit = run.edits.front();
+    const SolidEntity& made = solidOf(edit.added.front());
+    REQUIRE(fem::geom::solidSummary(made).faces == 7);
+    // The six faces are there still, the new one from none.
+    REQUIRE(edit.derived.size() == 1);
+    CHECK(lineage(edit, Derivation::Kind::Faces, id, id).faces ==
+          pairsOn(bar, made, {{0, 0.0}, {0, 4.0}, {1, 0.0}, {1, 2.0}, {2, 0.0}, {2, 2.0}}));
+    // Swept along x only: the direction goes, the mode stays.
+    CHECK(made.mesh == SolidMeshOptions{.size = 0.5, .mode = SweepKind::Extrusion});
 }

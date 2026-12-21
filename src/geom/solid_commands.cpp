@@ -5,6 +5,7 @@
 
 #include <fem/geom/region.hpp>
 #include <fem/geom/solid.hpp>
+#include <fem/geom/sweep.hpp>
 #include <fem/geom/ucs.hpp>
 
 #include <algorithm>
@@ -1428,8 +1429,8 @@ private:
         int missed = 0;
         int failed = 0;
         for (const Entity& entity : entitiesOf(drawing, m_selection)) {
-            const auto pieces = slice(std::get<SolidEntity>(entity.shape), m_points[0], m_normal,
-                                      keep, drawing.tolerance());
+            auto pieces = slice(std::get<SolidEntity>(entity.shape), m_points[0], m_normal, keep,
+                                drawing.tolerance());
             if (!pieces) {
                 ++failed;
                 continue;
@@ -1440,12 +1441,26 @@ private:
             }
             ++sliced;
             edit.removed.push_back(entity);
-            for (const SolidEntity& piece : **pieces) {
-                edit.added.push_back({.id = drawing.nextId(),
-                                      .shape = piece,
+            const SolidMeshOptions& mesh = std::get<SolidEntity>(entity.shape).mesh;
+            Derivation gone{.kind = Derivation::Kind::Joined, .entity = {}, .from = {entity.id}};
+            std::vector<SolidEntity>& made = **pieces;
+            for (SolidEntity& piece : made) {
+                const EntityId id = drawing.nextId();
+                keepMeshOptions(piece, mesh);
+                // REQ-026-23: what the solid had goes to each of its pieces.
+                edit.derived.push_back(
+                    {.kind = Derivation::Kind::Piece, .entity = id, .from = {entity.id}});
+                edit.derived.push_back(facesFrom(entity, id, piece, drawing.tolerance()));
+                if (&piece == &made.front()) {
+                    gone.entity = id;
+                }
+                edit.added.push_back({.id = id,
+                                      .shape = std::move(piece),
                                       .layer = entity.layer,
                                       .color = entity.color});
             }
+            // The solid cut is gone, its id too: it leaves the targets.
+            edit.derived.push_back(std::move(gone));
         }
         if (!edit.empty()) {
             context.apply(edit);
@@ -1661,7 +1676,7 @@ private:
                 continue;
             }
             const auto& solid = std::get<SolidEntity>(entity->shape);
-            const SolidResult<SolidEntity> result =
+            SolidResult<SolidEntity> result =
                 m_chamfer ? chamferEdges(solid, picked.edges, settings.chamferFirst,
                                          settings.chamferSecond)
                           : filletEdges(solid, picked.edges, settings.filletRadius);
@@ -1673,7 +1688,9 @@ private:
             }
             edit.removed.push_back(*entity);
             Entity changed = *entity;
-            changed.shape = *result;
+            keepMeshOptions(*result, solid.mesh);
+            edit.derived.push_back(facesFrom(*entity, entity->id, *result, drawing.tolerance()));
+            changed.shape = std::move(*result);
             edit.added.push_back(std::move(changed));
             done += static_cast<int>(picked.edges.size());
         }
@@ -1732,6 +1749,25 @@ public:
 };
 
 } // namespace
+
+void keepMeshOptions(SolidEntity& made, const SolidMeshOptions& mesh)
+{
+    made.mesh = mesh;
+    if (made.mesh.direction && !allowedSweeps(made)) {
+        made.mesh.direction.reset();
+    }
+    if (made.mesh.mode && !allowedSweeps(made)) {
+        made.mesh.mode.reset();
+    }
+}
+
+Derivation facesFrom(const Entity& before, EntityId id, const SolidEntity& after, double tol)
+{
+    return {.kind = Derivation::Kind::Faces,
+            .entity = id,
+            .from = {before.id},
+            .faces = matchFaces(std::get<SolidEntity>(before.shape), after, tol)};
+}
 
 std::unique_ptr<DraftCommand> makeSolidCommand(CommandName name)
 {

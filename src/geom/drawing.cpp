@@ -795,8 +795,13 @@ Entity translated(const Entity& entity, const Vec3& by, EntityId id)
                 mapEdges(shape, [&](const Entity& edge) { return translated(edge, by, id); });
                 // REQ-021-23 (ADR 0020): the picked corners go with it.
                 move(shape.mesh.corners);
+                if (shape.mesh.sweep) { // REQ-026-05
+                    shape.mesh.sweep->axisPoint += by;
+                }
             } else if constexpr (std::is_same_v<Shape, SolidEntity>) {
+                const SolidMeshOptions mesh = shape.mesh; // REQ-026-17
                 shape = transformed(shape, Eigen::Affine3d(Eigen::Translation3d(by)));
+                shape.mesh = mesh;
             } else {
                 // Circle, arc and ellipse.
                 shape.center += by;

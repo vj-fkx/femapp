@@ -224,6 +224,36 @@ enum class RegionElement : std::uint8_t { Quad, Tri };
 // structured mesh of 021 is chosen per region.
 enum class RegionMethod : std::uint8_t { Free, Structured };
 
+// Feature 026 (ADR 0025): how a section is swept into a volume.
+enum class SweepKind : std::uint8_t { Extrusion, Revolution };
+
+// REQ-026-08: the layers of a sweep. Without a number, from the size.
+struct LayerOptions
+{
+    // Where the layers get thin.
+    enum class Grading : std::uint8_t { None, Start, End, Both };
+    std::optional<int> count = std::nullopt; // >= 1
+    Grading grading = Grading::None;
+    double ratio = 1.0; // the largest layer over the smallest, >= 1
+
+    friend bool operator==(const LayerOptions&, const LayerOptions&) = default;
+};
+
+// REQ-026-05: the sweep of a region (WCS), followed by its transformations.
+struct RegionSweep
+{
+    SweepKind kind = SweepKind::Extrusion;
+    Vec3 vector = Vec3::Zero(); // Extrusion, not in the plane of the region
+    // Revolution: about an axis in the plane that does not cross the region,
+    // counterclockwise about the unit direction, 0 < angle <= 2 pi.
+    Vec3 axisPoint = Vec3::Zero();
+    Vec3 axisDirection = Vec3::UnitX();
+    double angle = 0.0;
+    LayerOptions layers{}; // NOLINT(readability-redundant-member-init)
+
+    friend bool operator==(const RegionSweep&, const RegionSweep&) = default;
+};
+
 // REQ-021-03, 07, 14 (ADR 0020): how a region is meshed. Data of the
 // region, followed by its transformations; the mesher reads it.
 struct RegionMeshOptions
@@ -240,6 +270,9 @@ struct RegionMeshOptions
     // REQ-022-02: the element size of the region (> 0); empty: the MESH
     // size, else 1/20 of the diagonal of its box (free).
     std::optional<double> size = std::nullopt;
+    // REQ-026-05: with one, MESH gives the 3D elements of the sweep (Quad:
+    // hexahedra, Tri: prisms) in place of the 2D ones.
+    std::optional<RegionSweep> sweep = std::nullopt;
 
     friend bool operator==(const RegionMeshOptions&, const RegionMeshOptions&) = default;
 };
@@ -256,6 +289,22 @@ struct RegionEntity
     friend bool operator==(const RegionEntity&, const RegionEntity&) = default;
 };
 
+// REQ-026-17 (ADR 0025): how a solid is meshed. Data of the solid, followed by
+// its copies and transformations.
+struct SolidMeshOptions
+{
+    std::optional<double> size = std::nullopt;   // > 0; empty: the MESH size, else 1/20 of the box
+    RegionElement element = RegionElement::Quad; // Quad: hexahedra; Tri: prisms
+    RegionMethod method = RegionMethod::Free;    // of the mesh of the start face
+    LayerOptions layers{};                       // NOLINT(readability-redundant-member-init)
+    // Empty: automatic (REQ-026-03). The direction: of the extrusion or of
+    // the axis, either way round, a unit vector (WCS).
+    std::optional<SweepKind> mode = std::nullopt;
+    std::optional<Vec3> direction = std::nullopt;
+
+    friend bool operator==(const SolidMeshOptions&, const SolidMeshOptions&) = default;
+};
+
 class SolidShape; // detail/solid_shape.hpp (OpenCASCADE inside, ADR 0018)
 
 // REQ-019b-01 (ADR 0018): a closed, valid volume. Immutable: copies share
@@ -263,8 +312,10 @@ class SolidShape; // detail/solid_shape.hpp (OpenCASCADE inside, ADR 0018)
 struct SolidEntity
 {
     std::shared_ptr<const SolidShape> shape;
+    SolidMeshOptions mesh{}; // NOLINT(readability-redundant-member-init): ADR 0025
 
-    // Feature 019b: the same description (solidRecord), or the same shape.
+    // Feature 019b: the same description (solidRecord), or the same shape;
+    // and the same mesh options (026).
     friend bool operator==(const SolidEntity&, const SolidEntity&) noexcept;
 };
 
@@ -449,10 +500,17 @@ struct Derivation
         // REQ-024-10: the loops of the region `entity` were reversed (MIRROR):
         // edge i of a loop of n edges is now edge n - 1 - i.
         Reversed,
+        // REQ-026-23 (ADR 0025): `entity`, a solid whose shape was made anew,
+        // has the faces `faces` of the solid `from[0]` (itself or one that
+        // went into it) as it was before the edit. A solid with none of
+        // these keeps the numbers of its faces.
+        Faces,
     };
     Kind kind = Kind::Piece;
     EntityId entity{};
     std::vector<EntityId> from;
+    // Faces: (face of from[0] before the edit, face of `entity` after it).
+    std::vector<std::pair<int, int>> faces{}; // NOLINT(readability-redundant-member-init)
 
     friend bool operator==(const Derivation&, const Derivation&) = default;
 };

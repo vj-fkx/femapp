@@ -233,6 +233,24 @@ enum class PromptId : std::uint8_t {
     // "[Auto]" (Enter keeps each region's).
     MeshMethod,
     MeshSize,
+    // MESHSOLID (REQ-026-17, 18): "Select solids"; its options "[Size/
+    // Element/Method/Layers/Grading/Sweep] <exit>"; the size (MeshSize), the
+    // element "[Hexahedra/Prisms]", the method (MeshMethod), the number of
+    // layers or "[Auto]", the grading "[None/Start/End/Both]" and its ratio,
+    // the mode "[Auto/Extrusion/Revolution]" and its direction, by two points
+    // (SweepDirectionStart, then SecondPoint) or "[Auto]".
+    SelectSolids,
+    MeshSolidOption,
+    MeshSolidElement,
+    MeshLayers,
+    MeshGrading,
+    MeshGradingRatio,
+    MeshSweepMode,
+    SweepDirectionStart,
+    // MESHSWEEP (REQ-026-05, 18): SelectRegions; "[Extrusion/Revolution/
+    // Layers/Grading/Remove] <exit>"; SolidHeight (option Direction, by
+    // FirstPoint and SecondPoint); AxisStart, AxisEndpoint, RevolveAngle.
+    MeshSweepOption,
 };
 
 // Options of a prompt, typed by their letter (REQ-005-16, 17).
@@ -334,6 +352,22 @@ enum class OptionId : std::uint8_t {
     Size,
     Free,
     Structured,
+    // REQ-026-18: MESHSOLID and MESHSWEEP: Element (E), Layers (L), Grading
+    // (G) and Sweep (W); Hexahedra (H) and Prisms (P); None (N), Start (S),
+    // End (E) and Both (B); Extrusion (E), Revolution (R) and Remove (X).
+    Element,
+    Layers,
+    Grading,
+    SweepMode,
+    Hexahedra,
+    Prisms,
+    GradeNone,
+    GradeStart,
+    GradeEnd,
+    GradeBoth,
+    Extrusion,
+    Revolution,
+    RemoveSweep,
 };
 
 // Messages for the history (REQ-005-08 and the results of the commands).
@@ -513,6 +547,20 @@ enum class MessageId : std::uint8_t {
     MeshCornersFound,
     // REQ-022-15: the mesh size not a number greater than 0.
     BadSize,
+    // REQ-026-05, 17, 18: the options of `count` solids set; `count` solids
+    // that cannot be swept, or not in the mode and direction chosen; the
+    // sweep of `count` regions set, or removed; `count` regions left out: the
+    // direction in their plane, the axis out of their plane, the axis
+    // crossing them; a grading ratio under 1.
+    SolidMeshOptionsSet,
+    SolidsNotSweepable,
+    SweepModeMissing,
+    SweepsSet,
+    SweepsRemoved,
+    SweepDirectionInPlane,
+    SweepAxisOutOfPlane,
+    SweepAxisCrosses,
+    BadGradingRatio,
 };
 
 struct Prompt

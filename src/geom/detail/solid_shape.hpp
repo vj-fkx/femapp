@@ -6,6 +6,7 @@
 #include <fem/geom/drawing.hpp>
 #include <fem/geom/solid.hpp>
 #include <fem/geom/solid_record.hpp>
+#include <fem/geom/sweep.hpp>
 
 #include <NCollection_IndexedDataMap.hxx>
 #include <NCollection_IndexedMap.hxx>
@@ -58,6 +59,8 @@ public:
     // REQ-019b-30: the isolines for `count` (1 to kMaxIsolines).
     [[nodiscard]] std::span<const EdgeShape> isolines(int count) const;
     [[nodiscard]] const Described& described() const;
+    // REQ-026-01 to 03: solidSweeps (detail/occt_sweep.cpp).
+    [[nodiscard]] const tl::expected<std::vector<SweepShape>, SweepRefusal>& sweeps() const;
 
 private:
     TopoDS_Solid m_solid;
@@ -72,6 +75,7 @@ private:
     mutable int m_isolineCount = 0;
     mutable std::vector<EdgeShape> m_isolines;
     mutable std::optional<Described> m_described;
+    mutable std::optional<tl::expected<std::vector<SweepShape>, SweepRefusal>> m_sweeps;
 };
 
 namespace detail {

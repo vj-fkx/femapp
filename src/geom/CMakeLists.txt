@@ -38,6 +38,7 @@ femapp_add_module(geom
         detail/occt_solid.cpp
         detail/occt_isolines.cpp
         detail/occt_exchange.cpp
+        detail/occt_sweep.cpp
         associate.cpp
         box_tree.cpp
         cad_exchange.cpp
@@ -65,7 +66,10 @@ femapp_add_module(geom
         layers.cpp
         measure.cpp
         measure_commands.cpp
+        mesh_options.cpp
         mesh_region_command.cpp
+        mesh_solid_command.cpp
+        mesh_sweep_command.cpp
         modify_commands.cpp
         nurbs_curve.cpp
         offset.cpp
@@ -81,6 +85,7 @@ femapp_add_module(geom
         solid_commands.cpp
         solid_record.cpp
         stroke_font.cpp
+        sweep.cpp
         transform.cpp
         trim_commands.cpp
         trim_extend.cpp

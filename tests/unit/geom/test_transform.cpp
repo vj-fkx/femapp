@@ -3,6 +3,8 @@
 #include <fem/geom/curve_algorithms.hpp>
 #include <fem/geom/drawing.hpp>
 #include <fem/geom/modify.hpp>
+#include <fem/geom/solid.hpp>
+#include <fem/geom/sweep.hpp>
 
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
@@ -243,4 +245,172 @@ TEST_CASE("a mirror swaps the ends of an arc and negates the bulges", "[geom][tr
         std::get<EllipseEntity>(fem::geom::transformed(ellipse, checked(s), EntityId{3}).shape);
     CHECK(full.startParameter == 0.0);
     CHECK(std::abs(full.endParameter - 2.0 * kPi) <= 1e-15);
+}
+
+// Feature 026, T04 (REQ-026-17, 23): the mesh options follow the region and
+// the solid.
+namespace {
+
+using fem::geom::RegionEdge;
+using fem::geom::RegionEntity;
+using fem::geom::RegionSweep;
+using fem::geom::SolidEntity;
+using fem::geom::SolidMeshOptions;
+using fem::geom::SweepKind;
+using fem::geom::SweepShape;
+
+SweepShape motion(const RegionSweep& sweep)
+{
+    return {.kind = sweep.kind,
+            .vector = sweep.vector,
+            .axisPoint = sweep.axisPoint,
+            .axisDirection = sweep.axisDirection,
+            .angle = sweep.angle};
+}
+
+// A turn, a scaling, a mirror, and one of each together.
+std::vector<Similarity> similarities()
+{
+    const Vec3 base(3, -1, 2);
+    std::vector<Similarity> all = {Similarity::rotationZ(base, 0.7), Similarity::scaling(base, 2.5),
+                                   checked(Similarity::mirror(base, Vec3(5, 4, 0), 1e-9))};
+    Similarity both = all[2];
+    both.scale = 0.4;
+    both.shift = Vec3(1, 2, 3);
+    all.push_back(both);
+    return all;
+}
+
+// A tilted triangle: its first edge along the axis of its revolution.
+RegionEntity sweptTriangle(SweepKind kind)
+{
+    const Vec3 u = Vec3(1, 2, 2) / 3.0;
+    const Vec3 v = Vec3(2, 1, -2) / 3.0;
+    const Vec3 at(4, 1, 0);
+    const std::vector<Vec3> p = {at + u, at + 3.0 * u, at + 2.0 * u + 1.5 * v};
+    RegionEntity region{.normal = u.cross(v), .loops = {{}}};
+    for (std::size_t i = 0; i < p.size(); ++i) {
+        region.loops[0].push_back(
+            RegionEdge{.shape = LineEntity{.start = p[i], .end = p[(i + 1) % p.size()]}});
+    }
+    region.mesh.size = 0.5;
+    region.mesh.sweep = RegionSweep{.kind = kind,
+                                    .vector = Vec3(0.5, -1, 3),
+                                    .axisPoint = at,
+                                    .axisDirection = u,
+                                    .angle = 1.1,
+                                    .layers = {.count = 7, .ratio = 2.0}};
+    return region;
+}
+
+} // namespace
+
+TEST_CASE("the sweep of a region follows its transformations", "[geom][transform]")
+{
+    const SweepKind kind = GENERATE(SweepKind::Extrusion, SweepKind::Revolution);
+    const Entity entity{.id = EntityId{1}, .shape = sweptTriangle(kind)};
+    const auto& before = std::get<RegionEntity>(entity.shape);
+    const std::vector<Vec3> points = fem::geom::loopPoints(before.loops[0]);
+
+    const auto check = [&](const Entity& moved, const auto& map, double scale) {
+        const auto& after = std::get<RegionEntity>(moved.shape);
+        REQUIRE(after.mesh.sweep.has_value());
+        CHECK(std::abs(after.mesh.sweep->axisDirection.norm() - 1.0) < 1e-12);
+        CHECK(after.mesh.sweep->layers == before.mesh.sweep->layers);
+        CHECK(after.mesh.sweep->angle == before.mesh.sweep->angle);
+        CHECK(std::abs(checked(after.mesh.size) - 0.5 * scale) < 1e-12);
+        // Sweeping the image is the image of sweeping: the same volume.
+        for (const Vec3& p : points) {
+            for (const double f : {0.0, 0.3, 1.0}) {
+                const Vec3 expected =
+                    map(fem::geom::sweepPoint(motion(checked(before.mesh.sweep)), p, f));
+                const Vec3 got =
+                    fem::geom::sweepPoint(motion(checked(after.mesh.sweep)), map(p), f);
+                CHECK((got - expected).norm() < 1e-12);
+            }
+        }
+    };
+    for (const Similarity& s : similarities()) {
+        check(
+            transformed(entity, s, EntityId{2}), [&](const Vec3& p) { return s.apply(p); },
+            s.scale);
+    }
+    const Vec3 by(7, -2, 1);
+    check(translated(entity, by, EntityId{2}), [&](const Vec3& p) { return Vec3(p + by); }, 1.0);
+}
+
+TEST_CASE("the mesh options of a solid follow its transformations", "[geom][transform]")
+{
+    auto box = fem::geom::makeBox(fem::geom::WorkPlane{}, Vec3::Zero(), Vec3(4, 2, 1), 1e-9);
+    REQUIRE(box.has_value());
+    const SolidMeshOptions options{.size = 0.5,
+                                   .element = fem::geom::RegionElement::Tri,
+                                   .method = fem::geom::RegionMethod::Structured,
+                                   .layers = {.count = 3, .ratio = 2.0},
+                                   .mode = SweepKind::Extrusion,
+                                   .direction = Vec3::UnitX()};
+    box->mesh = options;
+    const Entity entity{.id = EntityId{1}, .shape = *box};
+    const auto meshOf = [](const Entity& e) { return std::get<SolidEntity>(e.shape).mesh; };
+
+    CHECK(meshOf(translated(entity, Vec3(1, 2, 3), EntityId{2})) == options);
+
+    SolidMeshOptions expected = options;
+    expected.size = 1.25;
+    CHECK(meshOf(transformed(entity, Similarity::scaling(Vec3(1, 1, 1), 2.5), EntityId{2})) ==
+          expected);
+
+    // A turn of 90 degrees takes x to y; the mirror across x = y too.
+    const std::vector<Similarity> toY = {
+        Similarity::rotationZ(Vec3(5, 0, 0), kPi / 2.0),
+        checked(Similarity::mirror(Vec3::Zero(), Vec3(1, 1, 0), 1e-9))};
+    for (const Similarity& s : toY) {
+        SolidMeshOptions mesh = meshOf(transformed(entity, s, EntityId{2}));
+        CHECK((checked(mesh.direction) - Vec3::UnitY()).norm() < 1e-12);
+        mesh.direction = options.direction;
+        CHECK(mesh == options);
+    }
+}
+
+// ADR 0025: a transformation keeps the numbers of the faces.
+TEST_CASE("the faces of a solid keep their numbers when it is transformed", "[geom][transform]")
+{
+    const auto wedge =
+        fem::geom::makeWedge(fem::geom::WorkPlane{}, Vec3::Zero(), Vec3(4, 2, 1), 1e-9);
+    REQUIRE(wedge.has_value());
+    const Entity entity{.id = EntityId{1}, .shape = *wedge};
+    // The mean of the corners of the triangles of each face.
+    const auto means = [](const SolidEntity& solid) {
+        const auto& mesh = fem::geom::solidMesh(solid);
+        std::vector<Vec3> out;
+        for (std::size_t f = 0; f < mesh.faceStart.size(); ++f) {
+            const std::size_t end =
+                f + 1 < mesh.faceStart.size() ? mesh.faceStart[f + 1] : mesh.indices.size();
+            Vec3 sum = Vec3::Zero();
+            std::vector<Vec3> corners;
+            for (std::size_t i = mesh.faceStart[f]; i < end; ++i) {
+                const Vec3& p = mesh.positions[mesh.indices[i]];
+                bool seen = false;
+                for (const Vec3& q : corners) {
+                    seen = seen || (p - q).norm() < 1e-9;
+                }
+                if (!seen) {
+                    corners.push_back(p);
+                    sum += p;
+                }
+            }
+            out.emplace_back(sum / static_cast<double>(corners.size()));
+        }
+        return out;
+    };
+    const std::vector<Vec3> before = means(*wedge);
+    REQUIRE(before.size() == 5);
+    for (const Similarity& s : similarities()) {
+        const std::vector<Vec3> after =
+            means(std::get<SolidEntity>(transformed(entity, s, EntityId{2}).shape));
+        REQUIRE(after.size() == before.size());
+        for (std::size_t f = 0; f < before.size(); ++f) {
+            CHECK((after[f] - s.apply(before[f])).norm() < 1e-9);
+        }
+    }
 }

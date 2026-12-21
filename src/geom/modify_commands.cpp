@@ -342,8 +342,7 @@ private:
                 noteReversed(edit, entity, s);
             } else {
                 // REQ-018-23: the copies are told, for the dimensions.
-                edit.added.push_back(transformed(entity, s, drawing.nextId()));
-                edit.copies.emplace_back(entity.id, edit.added.back().id);
+                addCopy(edit, entity, s, drawing.nextId());
             }
         }
         context.apply(edit);
@@ -824,8 +823,7 @@ private:
         edit.added.reserve((places.size() - 1) * entities.size());
         for (std::size_t k = 1; k < places.size(); ++k) {
             for (const Entity& entity : entities) {
-                edit.added.push_back(transformed(entity, places[k], drawing.nextId()));
-                edit.copies.emplace_back(entity.id, edit.added.back().id);
+                addCopy(edit, entity, places[k], drawing.nextId());
             }
         }
         if (!edit.added.empty()) {
@@ -1012,6 +1010,16 @@ private:
 };
 
 } // namespace
+
+void addCopy(DrawingEdit& edit, const Entity& entity, const Similarity& s, EntityId id)
+{
+    edit.added.push_back(transformed(entity, s, id));
+    edit.copies.emplace_back(entity.id, id);
+    const auto* region = std::get_if<RegionEntity>(&entity.shape);
+    if (region != nullptr && region->mesh.sweep) {
+        noteReversed(edit, edit.added.back(), s);
+    }
+}
 
 std::unique_ptr<DraftCommand> makeModifyCommand(CommandName name)
 {

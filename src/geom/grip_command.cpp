@@ -324,8 +324,7 @@ private:
         DrawingEdit edit;
         for (const Entity& entity : entitiesOf(drawing, m_selection)) {
             if (m_copy) {
-                edit.added.push_back(transformed(entity, *s, drawing.nextId()));
-                edit.copies.emplace_back(entity.id, edit.added.back().id);
+                addCopy(edit, entity, *s, drawing.nextId());
             } else {
                 edit.removed.push_back(entity);
                 edit.added.push_back(transformed(entity, *s, entity.id));

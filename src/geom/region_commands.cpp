@@ -8,12 +8,15 @@
 #include <fem/geom/region.hpp>
 #include <fem/geom/solid.hpp>
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <iterator>
 #include <memory>
 #include <optional>
 #include <span>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace fem::geom::detail {
@@ -318,17 +321,101 @@ private:
             context.message(MessageId::NothingSelected);
             return Outcome::Finished;
         }
-        const auto result =
+        auto result =
             solidBoolean(op(), solidsOf(first), solidsOf(second), context.drawing().tolerance());
         if (!result) {
             context.message(MessageId::SolidBooleanFailed);
             return Outcome::Finished;
         }
-        replace(first, second, *result, context);
-        if (result->empty()) {
+        const bool empty = result->empty();
+        replaceSolids(first, second, std::move(*result), context);
+        if (empty) {
             context.message(MessageId::SolidBooleanEmpty);
         }
         return Outcome::Finished;
+    }
+
+    static bool boxesTouch(const SolidEntity& a, const SolidEntity& b, double tol)
+    {
+        const Box& p = solidBox(a);
+        const Box& q = solidBox(b);
+        return ((p.min.array() - tol) <= q.max.array()).all() &&
+               ((q.min.array() - tol) <= p.max.array()).all();
+    }
+
+    // As `replace`, with the mesh options and the lineage of the solids
+    // (REQ-026-17, 23). The result is made of `first`; `second` (SUBTRACT)
+    // only cuts it, and gives it faces.
+    static void replaceSolids(const std::vector<Entity>& first, const std::vector<Entity>& second,
+                              std::vector<SolidEntity> result, Context& context)
+    {
+        Drawing& drawing = context.drawing();
+        const double tol = drawing.tolerance();
+        DrawingEdit edit;
+        edit.removed = first;
+        edit.removed.insert(edit.removed.end(), second.begin(), second.end());
+        if (result.empty()) {
+            context.apply(edit);
+            return;
+        }
+        std::vector<EntityId> made(result.size());
+        std::ranges::generate(made, [&drawing] { return drawing.nextId(); });
+        // The faces of each solid that went in, in each part of the result
+        // that has some of them (`parts`); all lost: in the first part.
+        std::vector<Derivation> faces;
+        std::vector<std::vector<std::size_t>> parts(edit.removed.size());
+        for (std::size_t s = 0; s < edit.removed.size(); ++s) {
+            const Entity& source = edit.removed[s];
+            for (std::size_t r = 0; r < result.size(); ++r) {
+                if (!boxesTouch(std::get<SolidEntity>(source.shape), result[r], tol)) {
+                    continue;
+                }
+                Derivation some = facesFrom(source, made[r], result[r], tol);
+                if (!some.faces.empty()) {
+                    parts[s].push_back(r);
+                    faces.push_back(std::move(some));
+                }
+            }
+            if (parts[s].empty()) {
+                faces.push_back(
+                    {.kind = Derivation::Kind::Faces, .entity = made.front(), .from = {source.id}});
+            }
+        }
+        // Each part comes from the first solid; when there are several parts
+        // (solids that do not touch), from the first solid with faces in it.
+        std::vector<std::optional<std::size_t>> own(first.size()); // the first part of each
+        for (std::size_t r = 0; r < result.size(); ++r) {
+            std::size_t origin = 0;
+            for (std::size_t s = 0; result.size() > 1 && s < first.size(); ++s) {
+                if (std::ranges::find(parts[s], r) != parts[s].end()) {
+                    origin = s;
+                    break;
+                }
+            }
+            own[origin] = own[origin].value_or(r);
+            keepMeshOptions(result[r], std::get<SolidEntity>(first[origin].shape).mesh);
+            edit.derived.push_back(
+                {.kind = Derivation::Kind::Piece, .entity = made[r], .from = {first[origin].id}});
+            edit.added.push_back({.id = made[r],
+                                  .shape = std::move(result[r]),
+                                  .layer = first.front().layer,
+                                  .color = first.front().color});
+        }
+        // The solids are gone, their ids too: they leave the targets.
+        std::vector<std::vector<EntityId>> joined(made.size());
+        for (std::size_t s = 0; s < first.size(); ++s) {
+            joined[own[s].value_or(parts[s].empty() ? 0 : parts[s].front())].push_back(first[s].id);
+        }
+        for (std::size_t r = 0; r < made.size(); ++r) {
+            if (!joined[r].empty()) {
+                edit.derived.push_back({.kind = Derivation::Kind::Joined,
+                                        .entity = made[r],
+                                        .from = std::move(joined[r])});
+            }
+        }
+        edit.derived.insert(edit.derived.end(), std::make_move_iterator(faces.begin()),
+                            std::make_move_iterator(faces.end()));
+        context.apply(edit);
     }
 
     CommandName m_name;

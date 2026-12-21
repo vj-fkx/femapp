@@ -375,6 +375,10 @@ std::unique_ptr<DraftCommand> makeCommand(CommandName name)
         return makeSolidCommand(name);
     case CommandName::MeshRegion:
         return makeMeshRegionCommand();
+    case CommandName::MeshSolid:
+        return makeMeshSolidCommand();
+    case CommandName::MeshSweep:
+        return makeMeshSweepCommand();
     case CommandName::Undo:
     case CommandName::Redo:
     case CommandName::Layer:

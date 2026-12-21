@@ -8,6 +8,7 @@
 #include <fem/geom/commands.hpp>
 #include <fem/geom/construction.hpp>
 #include <fem/geom/dimension.hpp>
+#include <fem/geom/modify.hpp>
 
 #include <cstdint>
 #include <memory>
@@ -126,6 +127,10 @@ public:
 // ROTATE, MIRROR, SCALE, ARRAYRECT, ARRAYPOLAR, EXPLODE and JOIN
 // (modify_commands.cpp; REQ-017-06 to 08, 24 to 28).
 [[nodiscard]] std::unique_ptr<DraftCommand> makeModifyCommand(CommandName name);
+// Puts in `edit` the copy `id` of `entity` under `s`, told as a copy (REQ-018-23).
+// REQ-026-23: the copy of a swept region takes the targets of its faces, so
+// a reflection tells its loops reversed as well (noteReversed).
+void addCopy(DrawingEdit& edit, const Entity& entity, const Similarity& s, EntityId id);
 
 // OFFSET (offset_commands.cpp; REQ-017-10 to 13).
 [[nodiscard]] std::unique_ptr<DraftCommand> makeOffsetCommand();
@@ -152,8 +157,19 @@ makeGripCommand(const Drawing& drawing, std::span<const EntityId> selection, con
 [[nodiscard]] std::unique_ptr<DraftCommand> makeRegionCommand(CommandName name);
 // The solid commands of feature 019b (solid_commands.cpp; design §5.4).
 [[nodiscard]] std::unique_ptr<DraftCommand> makeSolidCommand(CommandName name);
+// REQ-026-17: `made`, a solid made anew from one with the options `mesh`,
+// gets them; the direction and the mode only if it can still be swept so.
+void keepMeshOptions(SolidEntity& made, const SolidMeshOptions& mesh);
+// REQ-026-23 (ADR 0025): the faces of `after`, the new solid `id`, that come
+// from `before`, a solid as it was before the edit (Derivation::Kind::Faces).
+[[nodiscard]] Derivation facesFrom(const Entity& before, EntityId id, const SolidEntity& after,
+                                   double tol);
 // MESHREGION (mesh_region_command.cpp; REQ-021-20, 22, 23).
 [[nodiscard]] std::unique_ptr<DraftCommand> makeMeshRegionCommand();
+// MESHSOLID and MESHSWEEP (mesh_solid_command.cpp, mesh_sweep_command.cpp;
+// REQ-026-18).
+[[nodiscard]] std::unique_ptr<DraftCommand> makeMeshSolidCommand();
+[[nodiscard]] std::unique_ptr<DraftCommand> makeMeshSweepCommand();
 // The point of `entity` under the click `ray` (its own position for a
 // point entity).
 [[nodiscard]] Vec3 pickedPoint(const Entity& entity, const Ray& ray, double tol);

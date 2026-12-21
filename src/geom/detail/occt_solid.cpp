@@ -447,6 +447,9 @@ const Box& SolidShape::box() const
 
 bool operator==(const SolidEntity& a, const SolidEntity& b) noexcept
 {
+    if (!(a.mesh == b.mesh)) { // 026
+        return false;
+    }
     // T08 (design §4.3): the same description, through its hash first.
     if (a.shape == b.shape) {
         return true;

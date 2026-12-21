@@ -77,6 +77,8 @@ enum class CommandName : std::uint8_t {
     ChamferEdge, // REQ-019b-15
     Isolines,    // REQ-019b-30
     MeshRegion,  // REQ-021-20
+    MeshSolid,   // REQ-026-18
+    MeshSweep,   // REQ-026-18
 };
 
 struct AbsolutePoint // [#|*]x,y[,z]

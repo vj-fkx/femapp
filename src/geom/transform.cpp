@@ -119,6 +119,16 @@ Entity transformed(const Entity& entity, const Similarity& s, EntityId id)
                 if (shape.mesh.size) {
                     *shape.mesh.size *= s.scale;
                 }
+                if (shape.mesh.sweep) {
+                    RegionSweep& sweep = *shape.mesh.sweep;
+                    sweep.vector = s.scale * (s.q * sweep.vector);
+                    sweep.axisPoint = s.apply(sweep.axisPoint);
+                    // REQ-026-05: a reflection turns the rotation about the
+                    // image of the axis the other way (Q R(a, t) Q^T =
+                    // R(-Q a, t)), so the axis is turned over.
+                    sweep.axisDirection =
+                        (reflects ? -1.0 : 1.0) * (s.q * sweep.axisDirection).normalized();
+                }
             } else if constexpr (std::is_same_v<Shape, DimensionEntity>) {
                 // REQ-018-16 (design 018 §5.4): a mirror keeps the normal
                 // and turns the x axis back, so that the frame stays right
@@ -177,7 +187,17 @@ Entity transformed(const Entity& entity, const Similarity& s, EntityId id)
                 Eigen::Affine3d affine = Eigen::Affine3d::Identity();
                 affine.linear() = s.scale * s.q;
                 affine.translation() = s.apply(Vec3::Zero());
+                // REQ-026-17: the options go with it; the direction counts
+                // either way round, so a reflection asks nothing more.
+                SolidMeshOptions mesh = shape.mesh;
+                if (mesh.size) {
+                    *mesh.size *= s.scale;
+                }
+                if (mesh.direction) {
+                    mesh.direction = (s.q * *mesh.direction).normalized();
+                }
                 shape = geom::transformed(shape, affine);
+                shape.mesh = mesh;
             } else if constexpr (std::is_same_v<Shape, EllipseEntity>) {
                 shape.center = s.apply(shape.center);
                 shape.majorAxis = s.scale * (s.q * shape.majorAxis);
