@@ -4,6 +4,7 @@
 #include <fem/core/beam_state.hpp>
 #include <fem/core/element_type.hpp>
 #include <fem/core/mesh.hpp>
+#include <fem/core/mesh_surface.hpp>
 
 #include <algorithm>
 #include <array>
@@ -67,12 +68,20 @@ public:
         m_valid.assign(m_model.assignments.size(), false);
         m_tables.planeOwner.assign(elements, kNoAssignment);
         m_tables.inactive.assign(elements, 0);
+        m_tables.solidOwner.assign(elements, kNoAssignment);
+        for (ElementIndex element = 0; element < m_mesh.elementCount(); ++element) {
+            if (elementTypeInfo(m_mesh.elementType(element)).dimension == 3) {
+                m_solidMesh = true;
+                break;
+            }
+        }
         for (const Assignment& assignment : m_model.assignments) {
             m_tables.hasBeams = m_tables.hasBeams || isBeam(assignment.kind);
         }
         checkInactive();
         checkAssignments();
         checkPlaneAssignments();
+        checkSolidAssignments();
         checkUnassigned();
         checkConnections();
         checkOffsets();
@@ -80,10 +89,12 @@ public:
         checkWarpingEnds();
         checkBars();
         checkPlanes();
+        checkSolids();
         checkArcMiddles();
         checkThermal();
         checkInitialStrains();
         checkPlaneInitialStrains();
+        checkSolidInitialStrains();
         checkGradients();
         checkDistributedLoads();
         checkConcentratedLoads();
@@ -92,13 +103,20 @@ public:
         checkEdgeLoads();
         checkEdgeSprings();
         checkNodalSprings();
+        checkFaceLoads();
+        checkFaceSprings();
         return std::move(m_tables);
     }
 
     std::vector<ModelIssue> issues() { return std::move(m_issues); }
 
 private:
-    void add(std::string message) { m_issues.push_back({std::move(message)}); }
+    void add(std::string message) { m_issues.push_back({.message = std::move(message)}); }
+    // REQ-025-08: a problem that does not keep the model from being solved.
+    void warn(std::string message)
+    {
+        m_issues.push_back({.message = std::move(message), .warning = true});
+    }
 
     // For the problems of shared items (materials, sections), said once.
     void addOnce(std::string message)
@@ -294,11 +312,13 @@ private:
     void checkUnassigned()
     {
         std::vector<ElementIndex> missing;
+        std::vector<ElementIndex> missingSolids;
         bool anyAssigned = false;
         for (ElementIndex element = 0; element < m_mesh.elementCount(); ++element) {
             const auto e = static_cast<std::size_t>(element);
-            const bool owned =
-                ownerOf(element) != kNoAssignment || m_tables.planeOwner[e] != kNoAssignment;
+            const bool owned = ownerOf(element) != kNoAssignment ||
+                               m_tables.planeOwner[e] != kNoAssignment ||
+                               m_tables.solidOwner[e] != kNoAssignment;
             if (m_tables.inactive[e] != 0) {
                 // REQ-024-10: inactive elements need no assignment, and take
                 // no part even with one.
@@ -308,15 +328,27 @@ private:
                 }
                 continue;
             }
+            const int dimension = elementTypeInfo(m_mesh.elementType(element)).dimension;
             if (owned) {
                 anyAssigned = true;
-            } else if (elementTypeInfo(m_mesh.elementType(element)).dimension > 0) {
+            } else if (m_solidMesh && dimension > 0) {
+                // REQ-025-07, 08: in a mesh with 3D elements, the unassigned
+                // lines and faces only carry targets; the unassigned 3D
+                // elements are left out with a warning.
+                m_tables.inactive[e] = 1;
+                if (dimension == 3) {
+                    missingSolids.push_back(element);
+                }
+            } else if (dimension > 0) {
                 missing.push_back(element);
             }
         }
         if (!anyAssigned) {
             add("No element has an assignment: the model is empty.");
             return;
+        }
+        if (!missingSolids.empty()) {
+            warnUnassignedSolids(missingSolids);
         }
         if (missing.empty()) {
             return;
@@ -329,6 +361,24 @@ private:
             list += " and " + std::to_string(missing.size() - kListedElements) + " more";
         }
         add("Elements without an assignment: " + list + ".");
+    }
+
+    // REQ-025-08: the count and a group of volumes (or an element) as an
+    // example.
+    void warnUnassignedSolids(const std::vector<ElementIndex>& missing)
+    {
+        const ElementIndex first = missing.front();
+        std::string example = "for example the " + elementName(first);
+        for (const Group& group : m_mesh.groups()) {
+            if (group.dimension == 3 && std::ranges::binary_search(group.elements, first)) {
+                example = "for example in the group " + quoted(group.name);
+                break;
+            }
+        }
+        const std::string count = std::to_string(missing.size());
+        warn(count + (missing.size() == 1 ? " 3D element has" : " 3D elements have") +
+             " no solid assignment (" + example +
+             "): " + (missing.size() == 1 ? "it is" : "they are") + " left out of the analysis.");
     }
 
     // The elements of a beam-only item that are beams; the others are a
@@ -568,6 +618,9 @@ private:
             name = &assignment->material;
         } else if (const PlaneAssignment* plane = planeAssignmentOf(element)) {
             name = &plane->material; // REQ-024-04
+        } else if (const int solid = m_tables.solidOwner[static_cast<std::size_t>(element)];
+                   solid != kNoAssignment) {
+            name = &m_model.solidAssignments[static_cast<std::size_t>(solid)].material; // 025-04
         }
         if (name == nullptr) {
             return;
@@ -1089,6 +1142,212 @@ private:
         }
     }
 
+    // Feature 025 (design 025 §7).
+
+    // REQ-025-06: E, nu strictly below 0.5 (and the density for the
+    // self-weight) of the material of 3D elements.
+    void checkSolidMaterial(const Material& material)
+    {
+        const std::string name = "Material " + quoted(material.name);
+        if (!(material.youngsModulus.value_or(0.0) > 0.0)) {
+            addOnce(name + ": the Young's modulus must be given and positive.");
+        }
+        if (!material.poissonsRatio) {
+            addOnce(name + ": the Poisson's ratio must be given for 3D elements.");
+        } else if (const double nu = *material.poissonsRatio; !(nu > -1.0) || !(nu < 0.5)) {
+            addOnce(name + ": the Poisson's ratio must be between -1 and 0.5, and strictly below "
+                           "0.5, for 3D elements (an incompressible material cannot be solved).");
+        }
+        if (m_model.gravity && !(material.density.value_or(0.0) > 0.0)) {
+            addOnce(name + ": the density must be given and positive for the self-weight.");
+        }
+    }
+
+    // REQ-025-01, 06, 07: material, linear 3D types, one owner per element;
+    // no 2D elements as plates in a mesh with 3D elements, no 2D and 3D
+    // elasticity in one model.
+    void checkSolidAssignments()
+    {
+        const auto& solids = m_model.solidAssignments;
+        for (std::size_t i = 0; i < solids.size(); ++i) {
+            const SolidAssignment& solid = solids[i];
+            const std::string label = itemLabel("Solid assignment", i);
+            if (const Material* material = m_model.findMaterial(solid.material)) {
+                checkSolidMaterial(*material);
+            } else {
+                add(label + ": material " + quoted(solid.material) + " does not exist.");
+            }
+            const auto elements = resolve(m_mesh, solid.elements, 3);
+            if (!elements) {
+                add(label + ": " + elements.error().message);
+                continue;
+            }
+            bool typeSaid = false;
+            for (const ElementIndex element : *elements) {
+                const ElementType type = m_mesh.elementType(element);
+                if (!isLinearSolid(type)) {
+                    if (!typeSaid) {
+                        const ElementTypeInfo& info = elementTypeInfo(type);
+                        add(label + ": the " + elementName(element) + " is a " +
+                            std::string(info.name) +
+                            (info.dimension == 3
+                                 ? ": only Tet4, Wedge6, Pyramid5 and Hex8 are supported (Tet10, "
+                                   "Hex20 and other 3D elements come with feature 028)."
+                                 : ", not a 3D element."));
+                        typeSaid = true;
+                    }
+                    continue;
+                }
+                const auto e = static_cast<std::size_t>(element);
+                int& owner = m_tables.solidOwner[e];
+                if (owner != kNoAssignment) {
+                    add("The " + elementName(element) + " has two solid assignments (" +
+                        std::to_string(owner + 1) + " and " + std::to_string(i + 1) + ").");
+                    continue;
+                }
+                owner = static_cast<int>(i);
+                m_tables.hasSolids = true;
+            }
+        }
+        // REQ-025-07: the 2D elements of a mesh with 3D elements only mark
+        // the faces of the 3D elements.
+        const auto& planes = m_model.planeAssignments;
+        bool planeOnSolidMesh = false;
+        if (m_solidMesh) {
+            for (std::size_t i = 0; i < planes.size(); ++i) {
+                const std::string label = itemLabel("Plane assignment", i);
+                const auto* group = std::get_if<GroupRef>(&planes[i].elements);
+                add(label + ": " +
+                    (group != nullptr ? "the group " + quoted(group->name) + " belongs to"
+                                      : std::string("its elements belong to")) +
+                    " a mesh with 3D elements, whose 2D elements only mark faces of the 3D "
+                    "elements (for loads, supports and springs) and cannot be 2D elements of "
+                    "their own.");
+                planeOnSolidMesh = true;
+            }
+        }
+        if (!planes.empty() && !solids.empty() && !planeOnSolidMesh) {
+            add("Plane and solid assignments cannot be in the same model: 2D and 3D elasticity "
+                "are separate analyses.");
+        }
+    }
+
+    // REQ-025-01, 15: the nodes of the 3D elements get u, v and w; trusses
+    // may share them, beams may not (their rotations would be free).
+    void checkSolids()
+    {
+        if (!m_tables.hasSolids) {
+            return;
+        }
+        const DofMask dofs = mask(DofType::U) | mask(DofType::V) | mask(DofType::W);
+        std::vector<std::uint8_t> solidNode(static_cast<std::size_t>(m_mesh.nodeCount()), 0);
+        for (ElementIndex element = 0; element < m_mesh.elementCount(); ++element) {
+            if (m_tables.solidOwner[static_cast<std::size_t>(element)] == kNoAssignment) {
+                continue;
+            }
+            for (const NodeIndex node : m_mesh.elementNodes(element)) {
+                m_tables.nodeDofs[static_cast<std::size_t>(node)] |= dofs;
+                solidNode[static_cast<std::size_t>(node)] = 1;
+            }
+        }
+        for (ElementIndex element = 0; element < m_mesh.elementCount(); ++element) {
+            const Assignment* assignment = assignmentOf(element);
+            if (assignment == nullptr || !isBeam(assignment->kind) ||
+                m_tables.inactive[static_cast<std::size_t>(element)] != 0) {
+                continue;
+            }
+            for (const NodeIndex node : m_mesh.elementNodes(element)) {
+                if (solidNode[static_cast<std::size_t>(node)] != 0) {
+                    addOnce("The " + nodeName(node) + " joins the beam " + elementName(element) +
+                            " to 3D elements: beams cannot be connected to 3D elements yet "
+                            "(their rotations come with feature 036); truss bars can.");
+                }
+            }
+        }
+    }
+
+    // REQ-025-04
+    void checkSolidInitialStrains()
+    {
+        const auto& strains = m_model.solidInitialStrains;
+        for (std::size_t i = 0; i < strains.size(); ++i) {
+            const std::string label = itemLabel("Solid initial strain", i);
+            const auto elements = resolve(m_mesh, strains[i].elements, 3);
+            if (!elements) {
+                add(label + ": " + elements.error().message);
+                continue;
+            }
+            for (const ElementIndex element : *elements) {
+                if (elementTypeInfo(m_mesh.elementType(element)).dimension != 3) {
+                    add(label + ": the " + elementName(element) + " is not a 3D element.");
+                    break;
+                }
+            }
+        }
+    }
+
+    // REQ-025-09: the faces of a face item exist, on 3D elements.
+    void checkFaces(const std::string& label, const std::vector<ElementFace>& faces)
+    {
+        for (const ElementFace& face : faces) {
+            const auto element = m_mesh.findElement(face.element);
+            if (!element) {
+                add(label + ": the mesh has no element " + std::to_string(face.element) + ".");
+                return;
+            }
+            const ElementTypeInfo& info = elementTypeInfo(m_mesh.elementType(*element));
+            if (info.dimension != 3) {
+                add(label + ": the " + elementName(*element) + " is not a 3D element.");
+                return;
+            }
+            const auto count = static_cast<int>(elementFaces(info.family).size());
+            if (face.face < 0 || face.face >= count) {
+                add(label + ": the " + elementName(*element) + " has no face " +
+                    std::to_string(face.face) + " (its faces are 0 to " +
+                    std::to_string(count - 1) + ").");
+                return;
+            }
+        }
+    }
+
+    // REQ-025-11
+    void checkFaceLoads()
+    {
+        const auto& loads = m_model.faceLoads;
+        for (std::size_t i = 0; i < loads.size(); ++i) {
+            const std::string label = itemLabel("Face load", i);
+            if (!loads[i].value.allFinite()) {
+                add(label + ": the value must be a finite number.");
+            }
+            checkFaces(label, loads[i].faces);
+        }
+    }
+
+    // REQ-025-13
+    void checkFaceSprings()
+    {
+        const auto& springs = m_model.faceSprings;
+        std::map<std::pair<ExternalId, int>, FaceAxes> axesOf;
+        for (std::size_t i = 0; i < springs.size(); ++i) {
+            const std::string label = itemLabel("Face spring", i);
+            if (!(springs[i].stiffness.minCoeff() >= 0.0) || !springs[i].stiffness.allFinite()) {
+                add(label + ": the stiffness must not be negative.");
+            }
+            checkFaces(label, springs[i].faces);
+            // A face holds springs in one set of axes (SolidFace).
+            for (const ElementFace& face : springs[i].faces) {
+                const auto [it, added] =
+                    axesOf.try_emplace({face.element, face.face}, springs[i].axes);
+                if (!added && it->second != springs[i].axes) {
+                    add(label + ": the face " + std::to_string(face.face) + " of the element " +
+                        std::to_string(face.element) +
+                        " already has a spring in other axes (global or normal and tangent).");
+                    break;
+                }
+            }
+        }
+    }
+
     const Model& m_model;
     const Mesh& m_mesh;
     ValidationTables m_tables;
@@ -1097,6 +1356,7 @@ private:
     std::vector<bool> m_valid;                     // per assignment: material and section usable
     std::vector<double> m_flexible;                // per element: flexible length of a valid beam
     std::map<NodeIndex, ElementIndex> m_arcMiddle; // the middle nodes of the arcs
+    bool m_solidMesh = false;                      // the mesh has 3D elements (025)
 };
 
 } // namespace
@@ -1110,12 +1370,16 @@ Expected<std::vector<ElementIndex>> resolveBarsAndPlanes(const Mesh& mesh,
     }
     auto lines = resolve(mesh, target, 1);
     auto surfaces = resolve(mesh, target, 2);
-    if (!lines && !surfaces) {
-        return makeError("The mesh has no group \"" + group->name + "\" of lines or surfaces.");
+    auto volumes = resolve(mesh, target, 3);
+    if (!lines && !surfaces && !volumes) {
+        return makeError("The mesh has no group \"" + group->name +
+                         "\" of lines, surfaces or volumes.");
     }
     std::vector<ElementIndex> elements = lines.value_or(std::vector<ElementIndex>{});
     const auto more = surfaces.value_or(std::vector<ElementIndex>{});
     elements.insert(elements.end(), more.begin(), more.end());
+    const auto solids = volumes.value_or(std::vector<ElementIndex>{});
+    elements.insert(elements.end(), solids.begin(), solids.end());
     std::ranges::sort(elements);
     return elements;
 }
@@ -1129,6 +1393,12 @@ double modelSize(const Mesh& mesh)
 std::string quoted(std::string_view name)
 {
     return "\"" + std::string(name) + "\"";
+}
+
+bool isLinearSolid(ElementType type)
+{
+    return type == ElementType::Tet4 || type == ElementType::Wedge6 ||
+           type == ElementType::Pyramid5 || type == ElementType::Hex8;
 }
 
 bool isBeam(ElementKind kind)

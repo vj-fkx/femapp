@@ -6,6 +6,7 @@
 #include <fem/core/model.hpp>
 #include <fem/core/plane_element.hpp>
 #include <fem/core/run_control.hpp>
+#include <fem/core/solid_element.hpp>
 
 #include <Eigen/Core>
 #include <cstdint>
@@ -21,11 +22,14 @@ namespace fem::core {
 struct ModelIssue
 {
     std::string message;
+    // REQ-025-08: a warning does not keep the model from being solved (3D
+    // elements without an assignment, left out of the analysis).
+    bool warning = false;
 };
 
-// REQ-007-09, 10, 14: every problem found, in model order; empty when the
-// model can be solved. Elements of dimension 0 (points) need no assignment:
-// they only define groups of nodes.
+// REQ-007-09, 10, 14: every problem found, in model order; the model can be
+// solved when all of them are warnings. Elements of dimension 0 (points)
+// need no assignment: they only define groups of nodes.
 [[nodiscard]] std::vector<ModelIssue> validate(const Model& model);
 
 // REQ-007-12, 008-21: displacements and reactions per node, forces per bar.
@@ -61,12 +65,40 @@ struct StaticResult
     // REQ-024-18: per element, the index of its PlaneAssignment (-1 for the
     // others): nodal averages do not mix assignments.
     std::vector<std::int32_t> planeGroup;
+    // Feature 025: per element, the stresses of the 3D elements (empty for
+    // the others) and the index of its SolidAssignment (-1 for the others).
+    std::vector<SolidResult> solids;
+    std::vector<std::int32_t> solidGroup;
+    // REQ-025-20: the solver used and the time of each stage.
+    struct SolverReport
+    {
+        bool iterative = false;
+        std::int64_t dofs = 0;
+        int iterations = 0;
+        double residual = 0.0;
+        double assembly = 0.0; // seconds
+        double factorization = 0.0;
+        double solution = 0.0;
+        double recovery = 0.0;
+    } solver;
 };
+
+// REQ-025-17: the linear solver of an analysis. Auto: the iterative one for
+// models with 3D elements and at least kIterativeThreshold free dofs.
+enum class SolverKind : std::uint8_t { Auto, Direct, Iterative };
+// Measured in 025 T14 (bench_elasticity_3d, a Hex8 cube, Release): the
+// iterative solver is faster from about 1000 free dofs on; below 5000 the
+// direct one takes under 0.3 s and is the more robust, so it keeps them.
+inline constexpr std::int64_t kIterativeThreshold = 5000;
 
 struct StaticOptions
 {
     int threads = 0;      // 0: all cores; 1: sequential
     RunControl control{}; // REQ-011-09; second order and buckling carry it in `base`
+    // REQ-025-16, 17: the solver and the options of the iterative one.
+    SolverKind solver = SolverKind::Auto;
+    double tolerance = 1e-8;
+    int maxIterations = 0; // 0: automatic
 };
 
 // REQ-007-12, 13, 15: linear static analysis of the model, which is only

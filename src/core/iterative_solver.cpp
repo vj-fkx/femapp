@@ -1,0 +1,450 @@
+#include <fem/core/iterative_solver.hpp>
+
+#include <tbb/blocked_range.h>
+#include <tbb/parallel_for.h>
+#include <tbb/task_arena.h>
+
+#include <Eigen/Cholesky>
+#include <Eigen/Core>
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <cstddef>
+#include <iomanip>
+#include <sstream>
+#include <string>
+#include <utility>
+#include <vector>
+
+namespace fem::core {
+
+namespace {
+
+// ADR 0024: the products are summed over chunks of fixed size, combined in
+// order, so the result does not depend on the number of threads. A chunk
+// holds whole preconditioner blocks (4096 rounded down to the block size).
+constexpr std::int64_t kChunk = 4096;
+// Design 025 §5.2: at most one progress report every 0.2 s.
+constexpr double kReportSeconds = 0.2;
+// Design 025 §5.2: stagnation when the smallest relative residual does not
+// fall by 1e-3 of itself over 2000 iterations.
+constexpr int kStagnationWindow = 2000;
+constexpr double kStagnationDrop = 1e-3;
+// The negligible pivot of the direct solver, for the Rayleigh quotient of the
+// search direction against the largest diagonal entry.
+constexpr double kNegligibleCurvature = 1e-14;
+
+struct Sums
+{
+    double a = 0.0;
+    double b = 0.0;
+};
+
+std::string residualText(double residual)
+{
+    std::ostringstream text;
+    text << std::setprecision(3) << residual;
+    return text.str();
+}
+
+} // namespace
+
+struct IterativeSolver::Impl
+{
+    IterativeOptions options;
+    int blockSize = 3;
+    IterativeReport report;
+    std::optional<std::int32_t> suspect;
+    bool cancelled = false;
+
+    bool factorized = false;
+    std::int64_t n = 0;
+    std::int64_t chunk = kChunk;
+    // The full symmetric matrix, by rows.
+    std::vector<std::int64_t> rowStart;
+    std::vector<std::int32_t> columns;
+    std::vector<double> values;
+    // The inverse of each diagonal block (row-major, blockSize^2 apart).
+    std::vector<double> blockInverse;
+    double maxDiagonal = 0.0;
+
+    [[nodiscard]] std::int64_t blockCount() const { return (n + blockSize - 1) / blockSize; }
+
+    [[nodiscard]] std::int64_t chunkCount() const { return (n + chunk - 1) / chunk; }
+
+    // Runs `f(begin, end)` over every chunk in parallel and sums its result
+    // in chunk order: the same for any number of threads.
+    template <typename F>
+    Sums reduce(F&& f) const
+    {
+        const std::int64_t count = chunkCount();
+        std::vector<Sums> partial(static_cast<std::size_t>(count));
+        tbb::parallel_for(tbb::blocked_range<std::int64_t>(0, count),
+                          [&](const tbb::blocked_range<std::int64_t>& range) {
+                              for (std::int64_t c = range.begin(); c != range.end(); ++c) {
+                                  const std::int64_t begin = c * chunk;
+                                  const std::int64_t end = std::min(n, begin + chunk);
+                                  partial[static_cast<std::size_t>(c)] = f(begin, end);
+                              }
+                          });
+        Sums total;
+        for (const Sums& s : partial) {
+            total.a += s.a;
+            total.b += s.b;
+        }
+        return total;
+    }
+
+    // z = M^-1 r on the rows [begin, end) (whole blocks).
+    void precondition(const double* r, double* z, std::int64_t begin, std::int64_t end) const
+    {
+        const auto bs = static_cast<std::int64_t>(blockSize);
+        for (std::int64_t start = begin; start < end; start += bs) {
+            const std::int64_t m = std::min(bs, n - start);
+            const double* inv =
+                blockInverse.data() + static_cast<std::size_t>((start / bs) * bs * bs);
+            for (std::int64_t i = 0; i < m; ++i) {
+                double sum = 0.0;
+                for (std::int64_t j = 0; j < m; ++j) {
+                    sum += inv[i * bs + j] * r[start + j];
+                }
+                z[start + i] = sum;
+            }
+        }
+    }
+
+    Expected<void> build(const SparseMatrix& lower);
+    Expected<Eigen::VectorXd> run(const Eigen::VectorXd& b);
+};
+
+// REQ-025-16 (design 025 §5.2): the full matrix by rows from the lower
+// triangle, and the inverses of the diagonal blocks.
+Expected<void> IterativeSolver::Impl::build(const SparseMatrix& lower)
+{
+    // Rows: entry (i, j) of the lower triangle goes to row i and, off the
+    // diagonal, (j, i) to row j. Columns in order and rows in order within a
+    // column leave every row sorted.
+    std::vector<std::int64_t> count(static_cast<std::size_t>(n) + 1, 0);
+    for (Eigen::Index j = 0; j < lower.outerSize(); ++j) {
+        for (SparseMatrix::InnerIterator it(lower, j); it; ++it) {
+            const auto i = static_cast<std::int64_t>(it.row());
+            if (i < j) {
+                continue; // only the lower triangle is read, as SparseCholesky
+            }
+            ++count[static_cast<std::size_t>(i) + 1];
+            if (i != j) {
+                ++count[static_cast<std::size_t>(j) + 1];
+            }
+        }
+    }
+    for (std::size_t i = 1; i < count.size(); ++i) {
+        count[i] += count[i - 1];
+    }
+    rowStart = count;
+    columns.assign(static_cast<std::size_t>(rowStart.back()), 0);
+    values.assign(static_cast<std::size_t>(rowStart.back()), 0.0);
+    std::vector<std::int64_t> next(rowStart.begin(), rowStart.end() - 1);
+    for (Eigen::Index j = 0; j < lower.outerSize(); ++j) {
+        for (SparseMatrix::InnerIterator it(lower, j); it; ++it) {
+            const auto i = static_cast<std::int64_t>(it.row());
+            if (i < j) {
+                continue;
+            }
+            auto& atI = next[static_cast<std::size_t>(i)];
+            columns[static_cast<std::size_t>(atI)] = static_cast<std::int32_t>(j);
+            values[static_cast<std::size_t>(atI)] = it.value();
+            ++atI;
+            if (i != j) {
+                auto& atJ = next[static_cast<std::size_t>(j)];
+                columns[static_cast<std::size_t>(atJ)] = static_cast<std::int32_t>(i);
+                values[static_cast<std::size_t>(atJ)] = it.value();
+                ++atJ;
+            }
+        }
+    }
+
+    // The diagonal blocks, inverted in parallel. A block that is not
+    // positive definite falls back to its scalar diagonal; a diagonal entry
+    // that is not positive is a mechanism, as for the direct solver.
+    const auto bs = static_cast<std::int64_t>(blockSize);
+    const std::int64_t blocks = blockCount();
+    blockInverse.assign(static_cast<std::size_t>(blocks * bs * bs), 0.0);
+    std::vector<std::int32_t> badEquation(static_cast<std::size_t>(blocks), -1);
+    tbb::parallel_for(
+        tbb::blocked_range<std::int64_t>(0, blocks),
+        [&](const tbb::blocked_range<std::int64_t>& range) {
+            for (std::int64_t k = range.begin(); k != range.end(); ++k) {
+                const std::int64_t start = k * bs;
+                const std::int64_t m = std::min(bs, n - start);
+                Eigen::MatrixXd block = Eigen::MatrixXd::Zero(m, m);
+                for (std::int64_t i = 0; i < m; ++i) {
+                    const auto row = static_cast<std::size_t>(start + i);
+                    for (std::int64_t e = rowStart[row]; e < rowStart[row + 1]; ++e) {
+                        const std::int64_t c = columns[static_cast<std::size_t>(e)] - start;
+                        if (c >= 0 && c < m) {
+                            block(i, c) = values[static_cast<std::size_t>(e)];
+                        }
+                    }
+                }
+                double* inv = blockInverse.data() + static_cast<std::size_t>(k * bs * bs);
+                const Eigen::LLT<Eigen::MatrixXd> llt(block);
+                if (llt.info() == Eigen::Success && block.diagonal().minCoeff() > 0.0) {
+                    const Eigen::MatrixXd inverse = llt.solve(Eigen::MatrixXd::Identity(m, m));
+                    if (inverse.allFinite()) {
+                        for (std::int64_t i = 0; i < m; ++i) {
+                            for (std::int64_t j = 0; j < m; ++j) {
+                                inv[i * bs + j] = inverse(i, j);
+                            }
+                        }
+                        continue;
+                    }
+                }
+                for (std::int64_t i = 0; i < m; ++i) {
+                    const double d = block(i, i);
+                    if (!(d > 0.0) || !std::isfinite(1.0 / d)) {
+                        badEquation[static_cast<std::size_t>(k)] =
+                            static_cast<std::int32_t>(start + i);
+                        break;
+                    }
+                    inv[i * bs + i] = 1.0 / d;
+                }
+            }
+        });
+    maxDiagonal = 0.0;
+    for (std::int64_t i = 0; i < n; ++i) {
+        const auto row = static_cast<std::size_t>(i);
+        for (std::int64_t e = rowStart[row]; e < rowStart[row + 1]; ++e) {
+            if (columns[static_cast<std::size_t>(e)] == i) {
+                maxDiagonal = std::max(maxDiagonal, values[static_cast<std::size_t>(e)]);
+            }
+        }
+    }
+    for (const std::int32_t eq : badEquation) {
+        if (eq >= 0) {
+            suspect = eq;
+            return makeError("The system matrix is singular or not positive definite "
+                             "(a support may be missing).");
+        }
+    }
+    return {};
+}
+
+// REQ-025-16, 18, 19 (design 025 §5.2): preconditioned conjugate gradients
+// from x = 0, inside the arena of the requested threads.
+Expected<Eigen::VectorXd> IterativeSolver::Impl::run(const Eigen::VectorXd& b)
+{
+    const RunControl& control = options.control;
+    const auto size = static_cast<Eigen::Index>(n);
+    Eigen::VectorXd x = Eigen::VectorXd::Zero(size);
+    Eigen::VectorXd r = b;
+    Eigen::VectorXd z(size);
+    Eigen::VectorXd p(size);
+    Eigen::VectorXd q(size);
+    double* xs = x.data();
+    double* rs = r.data();
+    double* zs = z.data();
+    double* ps = p.data();
+    double* qs = q.data();
+
+    const Sums start = reduce([&](std::int64_t begin, std::int64_t end) {
+        precondition(rs, zs, begin, end);
+        Sums s;
+        for (std::int64_t i = begin; i < end; ++i) {
+            ps[i] = zs[i];
+            s.a += rs[i] * zs[i];
+            s.b += rs[i] * rs[i];
+        }
+        return s;
+    });
+    const double bNorm = std::sqrt(start.b);
+    if (bNorm == 0.0) {
+        report = {.iterations = 0, .residual = 0.0, .converged = true};
+        control.report(
+            {.stage = RunStage::Solution, .fraction = 1.0, .iteration = 0, .residual = 0.0});
+        return x;
+    }
+    const double tolerance = options.tolerance;
+    const int maxIterations =
+        options.maxIterations > 0
+            ? options.maxIterations
+            // Design 025 §5.2: max(2000, 20 * 10 * n^(1/3)).
+            : static_cast<int>(std::max(2000.0, 200.0 * std::cbrt(static_cast<double>(n))));
+    const auto fraction = [&](double relative) {
+        if (!(relative < 1.0) || !(tolerance < 1.0)) {
+            return 0.0;
+        }
+        return std::clamp(std::log(relative) / std::log(tolerance), 0.0, 1.0);
+    };
+    const auto progress = [&](int iteration, double relative) {
+        control.report({.stage = RunStage::Solution,
+                        .fraction = fraction(relative),
+                        .iteration = iteration,
+                        .residual = relative});
+    };
+    const auto largest = [&](const Eigen::VectorXd& v) {
+        Eigen::Index at = 0;
+        v.cwiseAbs().maxCoeff(&at);
+        return static_cast<std::int32_t>(at);
+    };
+
+    double rz = start.a;
+    double relative = 1.0;
+    double best = relative;
+    double windowBest = relative;
+    auto lastReport = std::chrono::steady_clock::now();
+    for (int k = 1; k <= maxIterations; ++k) {
+        if (control.cancelled()) {
+            report = {.iterations = k - 1, .residual = relative, .converged = false};
+            cancelled = true;
+            return makeCancelled();
+        }
+        // q = K p and p.q.
+        const Sums curvature = reduce([&](std::int64_t begin, std::int64_t end) {
+            Sums s;
+            for (std::int64_t i = begin; i < end; ++i) {
+                double sum = 0.0;
+                const auto row = static_cast<std::size_t>(i);
+                for (std::int64_t e = rowStart[row]; e < rowStart[row + 1]; ++e) {
+                    sum += values[static_cast<std::size_t>(e)] *
+                           ps[columns[static_cast<std::size_t>(e)]];
+                }
+                qs[i] = sum;
+                s.a += ps[i] * sum;
+                s.b += ps[i] * ps[i];
+            }
+            return s;
+        });
+        const double pq = curvature.a;
+        if (!(pq > kNegligibleCurvature * maxDiagonal * curvature.b) || !std::isfinite(pq)) {
+            // REQ-025-19: non-positive (or negligible, against the largest
+            // diagonal entry) curvature: an indefinite or singular matrix.
+            report = {.iterations = k, .residual = relative, .converged = false};
+            suspect = largest(p);
+            progress(k, relative);
+            return makeError("The model may be a mechanism near equation " +
+                             std::to_string(*suspect) +
+                             " (the iterative solver found no positive stiffness there).");
+        }
+        const double alpha = rz / pq;
+        const Sums next = reduce([&](std::int64_t begin, std::int64_t end) {
+            Sums s;
+            for (std::int64_t i = begin; i < end; ++i) {
+                xs[i] += alpha * ps[i];
+                rs[i] -= alpha * qs[i];
+            }
+            precondition(rs, zs, begin, end);
+            for (std::int64_t i = begin; i < end; ++i) {
+                s.a += rs[i] * zs[i];
+                s.b += rs[i] * rs[i];
+            }
+            return s;
+        });
+        relative = std::sqrt(next.b) / bNorm;
+        report.iterations = k;
+        if (relative <= tolerance) {
+            report = {.iterations = k, .residual = relative, .converged = true};
+            progress(k, relative);
+            return x;
+        }
+        const auto now = std::chrono::steady_clock::now();
+        if (k == 1 || std::chrono::duration<double>(now - lastReport).count() >= kReportSeconds) {
+            progress(k, relative);
+            lastReport = now;
+        }
+        best = std::min(best, relative);
+        if (k % kStagnationWindow == 0) {
+            if (!(best < (1.0 - kStagnationDrop) * windowBest)) {
+                break; // REQ-025-19: stagnation
+            }
+            windowBest = best;
+        }
+        const double beta = next.a / rz;
+        rz = next.a;
+        tbb::parallel_for(tbb::blocked_range<std::int64_t>(0, n),
+                          [&](const tbb::blocked_range<std::int64_t>& range) {
+                              for (std::int64_t i = range.begin(); i != range.end(); ++i) {
+                                  ps[i] = zs[i] + beta * ps[i];
+                              }
+                          });
+    }
+    // REQ-025-19: no convergence (the limit or stagnation).
+    report.residual = relative;
+    report.converged = false;
+    suspect = largest(x);
+    progress(report.iterations, relative);
+    return makeError("The iterative solver did not converge in " +
+                     std::to_string(report.iterations) + " iterations (residual " +
+                     residualText(relative) +
+                     "). Check the supports and the mesh, or choose the direct solver.");
+}
+
+IterativeSolver::IterativeSolver(IterativeOptions options, int blockSize)
+    : m_impl(std::make_unique<Impl>())
+{
+    m_impl->options = std::move(options);
+    m_impl->blockSize = std::max(1, blockSize);
+    // Chunks hold whole blocks (deterministic sums, block-wise preconditioner).
+    m_impl->chunk =
+        std::max<std::int64_t>(m_impl->blockSize, (kChunk / m_impl->blockSize) * m_impl->blockSize);
+}
+
+IterativeSolver::~IterativeSolver() = default;
+
+Expected<void> IterativeSolver::factorize(const SparseMatrix& lowerTriangle)
+{
+    Impl& impl = *m_impl;
+    impl.factorized = false;
+    impl.suspect.reset();
+    impl.cancelled = false;
+    impl.report = {};
+    if (lowerTriangle.rows() != lowerTriangle.cols()) {
+        return makeError("The system matrix is not square.");
+    }
+    impl.n = lowerTriangle.rows();
+    const int threads = impl.options.threads;
+    tbb::task_arena arena(threads > 0 ? threads : tbb::task_arena::automatic);
+    auto built = arena.execute([&] { return impl.build(lowerTriangle); });
+    if (!built) {
+        return built;
+    }
+    impl.factorized = true;
+    return {};
+}
+
+Expected<Eigen::VectorXd> IterativeSolver::solve(const Eigen::VectorXd& rhs) const
+{
+    Impl& impl = *m_impl;
+    impl.suspect.reset();
+    impl.cancelled = false;
+    impl.report = {};
+    if (!impl.factorized) {
+        return makeError("The system has not been factorized.");
+    }
+    if (rhs.size() != impl.n) {
+        return makeError("The linear system could not be solved.");
+    }
+    if (impl.n == 0) {
+        impl.report.converged = true;
+        return Eigen::VectorXd();
+    }
+    const int threads = impl.options.threads;
+    tbb::task_arena arena(threads > 0 ? threads : tbb::task_arena::automatic);
+    return arena.execute([&] { return impl.run(rhs); });
+}
+
+const IterativeReport& IterativeSolver::report() const noexcept
+{
+    return m_impl->report;
+}
+
+std::optional<std::int32_t> IterativeSolver::suspectEquation() const noexcept
+{
+    return m_impl->suspect;
+}
+
+bool IterativeSolver::cancelled() const noexcept
+{
+    return m_impl->cancelled;
+}
+
+} // namespace fem::core

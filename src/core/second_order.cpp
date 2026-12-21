@@ -347,6 +347,11 @@ Expected<SecondOrderResult> runSecondOrderStatic(const Model& model,
         return makeError("Second-order and buckling analyses of 2D elements are not available "
                          "yet.");
     }
+    // Feature 025: so are 3D elements.
+    if (!model.solidAssignments.empty()) {
+        return makeError("Second-order and buckling analyses of 3D elements are not available "
+                         "yet.");
+    }
     auto result = secondOrder(model, options);
     if (!result && options.base.control.cancelled()) {
         return makeCancelled();

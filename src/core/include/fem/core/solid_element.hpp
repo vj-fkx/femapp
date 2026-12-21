@@ -1,0 +1,87 @@
+#pragma once
+
+#include <fem/core/element_formulation.hpp>
+#include <fem/core/solid.hpp>
+
+#include <Eigen/Core>
+#include <array>
+#include <cstdint>
+#include <span>
+#include <vector>
+
+namespace fem::core {
+
+// REQ-025-13: the axes of a spring on a face: global x, y, z, or the outward
+// normal (x of the stiffness) and the tangential plane (y, for both
+// tangential directions).
+enum class FaceAxes : std::uint8_t { Global, NormalTangent };
+
+// What one face of a 3D element carries (design 025 §5.1, as ADR 0023).
+// Faces are numbered as in elementFaces(family) (mesh_surface.hpp).
+struct SolidFace
+{
+    Eigen::Vector3d traction = Eigen::Vector3d::Zero(); // global, force per area
+    double pressure = 0.0;                              // force per area, positive inward
+    FaceAxes springAxes = FaceAxes::Global;
+    Eigen::Vector3d spring = Eigen::Vector3d::Zero(); // force per area per displacement
+
+    [[nodiscard]] bool loaded() const noexcept { return !traction.isZero(0.0) || pressure != 0.0; }
+    [[nodiscard]] bool sprung() const noexcept { return !spring.isZero(0.0); }
+};
+
+// What a 3D element needs, resolved from the model (design 025 §5.1).
+struct SolidData
+{
+    HexFormulation hex = HexFormulation::IncompatibleModes;
+    double youngsModulus = 0.0;
+    double poissonsRatio = 0.0;
+    double freeStrain = 0.0;                             // alpha * dT, in every normal direction
+    SolidTensor initialStrain;                           // REQ-025-04
+    Eigen::Vector3d bodyForce = Eigen::Vector3d::Zero(); // rho * g, per volume
+    std::array<SolidFace, 6> faces{};
+    bool hasFaces = false; // any face loaded or sprung
+};
+
+// REQ-025-01 to 05, 11, 13: the 3D elasticity element on Tet4, Wedge6,
+// Pyramid5 and Hex8, with u, v, w per node. The matrix includes the springs
+// of its faces; the vector, the equivalent loads of the temperature, the
+// initial strain, the body force and the loads of its faces. A Jacobian
+// determinant <= 0 at an integration point is an error naming the element.
+class SolidElement final : public ElementFormulation
+{
+public:
+    // `data` is indexed by ElementIndex and must outlive the formulation.
+    explicit SolidElement(std::span<const SolidData> data);
+
+    [[nodiscard]] DofMask dofsAt(ElementType type, int localNode) const override;
+    [[nodiscard]] Expected<void> compute(const ElementNodes& nodes, ElementIndex element,
+                                         Eigen::Ref<Eigen::MatrixXd> matrix,
+                                         Eigen::Ref<Eigen::VectorXd> vector) const override;
+
+private:
+    std::span<const SolidData> m_data;
+};
+
+// REQ-025-21: the stresses and strains of one 3D element at its corners
+// (extrapolated from the integration points; design 025 §5.1) and at its
+// centroid (the mean of the points). Empty (corners 0) for other elements.
+struct SolidResult
+{
+    std::uint8_t corners = 0; // 4, 5, 6 or 8
+    std::array<SolidTensor, 8> stress{};
+    std::array<SolidTensor, 8> strain{}; // total strains
+    SolidTensor centroidStress{};
+};
+
+// The result of one element from the displacements of its nodes (local
+// order); recovers the incompatible modes of a Hex8.
+[[nodiscard]] Expected<SolidResult> solidResult(const ElementNodes& nodes, const SolidData& data,
+                                                std::span<const Eigen::Vector3d> displacements);
+
+// REQ-025-13: the forces of the springs of the element's faces on its nodes
+// (K_s u, per node in local order); zero without springs.
+[[nodiscard]] std::array<Eigen::Vector3d, 8>
+faceSpringForces(const ElementNodes& nodes, const SolidData& data,
+                 std::span<const Eigen::Vector3d> displacements);
+
+} // namespace fem::core

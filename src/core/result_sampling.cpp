@@ -380,6 +380,11 @@ bool isPlaneQuantity(ResultQuantity quantity) noexcept
     return quantity >= ResultQuantity::Sxx;
 }
 
+bool isSolidQuantity(ResultQuantity quantity) noexcept
+{
+    return quantity >= ResultQuantity::Syz;
+}
+
 DiagramAxis diagramAxis(ResultQuantity force) noexcept
 {
     switch (force) {

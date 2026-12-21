@@ -16,6 +16,7 @@
 #include <fem/core/element_formulation.hpp>
 #include <fem/core/expected.hpp>
 #include <fem/core/plane_element.hpp>
+#include <fem/core/solid_element.hpp>
 #include <fem/core/static_analysis.hpp>
 #include <fem/core/truss_element.hpp>
 
@@ -65,6 +66,8 @@ public:
     [[nodiscard]] const DofMap& dofs() const { return m_dofs; }
     [[nodiscard]] std::span<const ElementSet> sets() const { return m_sets; }
     [[nodiscard]] int threads() const { return m_options.threads; }
+    // Feature 025: whether some 3D element takes part (REQ-025-17).
+    [[nodiscard]] bool hasSolids() const { return !m_solidMembers.empty(); }
 
     // The matrix and the load vector on the free dofs; the negative pivots
     // of the elements' internal condensations go to negativePivots().
@@ -134,6 +137,9 @@ private:
     std::vector<PlaneData> m_planes;
     std::vector<ElementIndex> m_planeMembers;
     std::vector<double> m_springs;
+    // Feature 025: the data of the 3D elements (per element) and their set.
+    std::vector<SolidData> m_solids;
+    std::vector<ElementIndex> m_solidMembers;
     mutable std::vector<int> m_negative; // per element, written by the exact elements
 };
 

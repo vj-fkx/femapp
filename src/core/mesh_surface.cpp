@@ -1,8 +1,18 @@
 #include <fem/core/mesh_surface.hpp>
 
+#include <tbb/blocked_range.h>
+#include <tbb/parallel_for.h>
+#include <tbb/parallel_sort.h>
+
+#include <Eigen/Core>
+#include <Eigen/Geometry>
 #include <algorithm>
+#include <cmath>
 #include <cstddef>
+#include <cstdint>
 #include <limits>
+#include <numbers>
+#include <utility>
 
 namespace fem::core {
 
@@ -154,8 +164,10 @@ MeshSurface extractSurface(const Mesh& mesh, const std::vector<bool>* include)
         if (j - i == 1) {
             const FaceRecord& record = records[i];
             const ElementTypeInfo& info = elementTypeInfo(mesh.elementType(record.element));
-            surface.faces3d.push_back(
-                orientedFace(mesh, record.element, elementFaces(info.family)[record.localFace]));
+            SurfaceFace face =
+                orientedFace(mesh, record.element, elementFaces(info.family)[record.localFace]);
+            face.face = record.localFace; // REQ-025-09
+            surface.faces3d.push_back(face);
         }
         i = j;
     }
@@ -167,6 +179,263 @@ MeshSurface extractSurface(const Mesh& mesh, const std::vector<bool>* include)
     surface.edges2d = uniqueEdges(surface.faces2d);
     surface.edges3d = uniqueEdges(surface.faces3d);
     return surface;
+}
+
+// REQ-025-09, REQ-025-10: one slot per face of every 3D element (slots of an
+// element are contiguous), the outer flag per slot and the distinct faces
+// sorted by their key for a binary search.
+struct FaceIndex::Impl
+{
+    struct Entry
+    {
+        std::array<NodeIndex, 4> key{};
+        std::uint32_t slot = 0; // the outer slot when there is one
+    };
+
+    std::vector<std::uint32_t> firstSlot; // per element, plus the end
+    std::vector<std::uint8_t> outer;      // per slot
+    std::vector<Entry> entries;           // sorted by key, unique
+
+    [[nodiscard]] FaceRef faceOf(std::uint32_t slot) const
+    {
+        const auto it = std::ranges::upper_bound(firstSlot, slot);
+        const auto element = static_cast<ElementIndex>(it - firstSlot.begin() - 1);
+        return {.element = element,
+                .face =
+                    static_cast<std::uint8_t>(slot - firstSlot[static_cast<std::size_t>(element)])};
+    }
+};
+
+FaceIndex::FaceIndex(const Mesh& mesh)
+    : m_impl(std::make_unique<Impl>())
+{
+    Impl& impl = *m_impl;
+    const auto elementCount = static_cast<std::size_t>(mesh.elementCount());
+    impl.firstSlot.assign(elementCount + 1, 0);
+    for (const ElementBlock& block : mesh.blocks()) {
+        const ElementTypeInfo& info = elementTypeInfo(block.type);
+        const auto faces = info.dimension == 3 ? elementFaces(info.family).size() : 0;
+        for (int i = 0; i < block.elementCount(); ++i) {
+            impl.firstSlot[static_cast<std::size_t>(block.firstElement + i) + 1] =
+                static_cast<std::uint32_t>(faces);
+        }
+    }
+    for (std::size_t e = 0; e < elementCount; ++e) {
+        impl.firstSlot[e + 1] += impl.firstSlot[e];
+    }
+    const std::size_t slots = impl.firstSlot.back();
+    impl.outer.assign(slots, 0);
+
+    // Every face keyed by its sorted vertices, built and sorted in parallel.
+    std::vector<Impl::Entry> records(slots);
+    tbb::parallel_for(tbb::blocked_range<std::size_t>(0, elementCount),
+                      [&](const tbb::blocked_range<std::size_t>& range) {
+                          for (std::size_t e = range.begin(); e != range.end(); ++e) {
+                              const auto element = static_cast<ElementIndex>(e);
+                              const std::uint32_t first = impl.firstSlot[e];
+                              if (impl.firstSlot[e + 1] == first) {
+                                  continue;
+                              }
+                              const auto faces =
+                                  elementFaces(elementTypeInfo(mesh.elementType(element)).family);
+                              const auto nodes = mesh.elementNodes(element);
+                              for (std::size_t f = 0; f < faces.size(); ++f) {
+                                  Impl::Entry& record = records[first + f];
+                                  record.key.fill(kNoNode);
+                                  for (std::size_t v = 0; v < faces[f].vertexCount; ++v) {
+                                      record.key.at(v) = nodes[faces[f].vertices.at(v)];
+                                  }
+                                  std::ranges::sort(record.key);
+                                  record.slot = static_cast<std::uint32_t>(first + f);
+                              }
+                          }
+                      });
+    tbb::parallel_sort(records.begin(), records.end(),
+                       [](const Impl::Entry& x, const Impl::Entry& y) {
+                           return x.key != y.key ? x.key < y.key : x.slot < y.slot;
+                       });
+
+    // A face seen once is outer; the distinct faces keep their first slot.
+    std::size_t unique = 0;
+    for (std::size_t i = 0; i < records.size();) {
+        std::size_t j = i + 1;
+        while (j < records.size() && records[j].key == records[i].key) {
+            ++j;
+        }
+        if (j - i == 1) {
+            impl.outer[records[i].slot] = 1;
+        }
+        records[unique++] = records[i];
+        i = j;
+    }
+    records.resize(unique);
+    records.shrink_to_fit();
+    impl.entries = std::move(records);
+}
+
+FaceIndex::~FaceIndex() = default;
+FaceIndex::FaceIndex(FaceIndex&&) noexcept = default;
+FaceIndex& FaceIndex::operator=(FaceIndex&&) noexcept = default;
+
+std::optional<FaceRef> FaceIndex::find(std::span<const NodeIndex> vertices) const
+{
+    if (vertices.size() != 3 && vertices.size() != 4) {
+        return std::nullopt;
+    }
+    std::array<NodeIndex, 4> key{};
+    key.fill(kNoNode);
+    std::ranges::copy(vertices, key.begin());
+    std::ranges::sort(key);
+    const auto& entries = m_impl->entries;
+    const auto it = std::ranges::lower_bound(entries, key, {}, &Impl::Entry::key);
+    if (it == entries.end() || it->key != key) {
+        return std::nullopt;
+    }
+    return m_impl->faceOf(it->slot);
+}
+
+bool FaceIndex::isOuter(const FaceRef& face) const
+{
+    const auto& firstSlot = m_impl->firstSlot;
+    if (face.element < 0 || static_cast<std::size_t>(face.element) + 1 >= firstSlot.size()) {
+        return false;
+    }
+    const auto element = static_cast<std::size_t>(face.element);
+    const std::uint32_t slot = firstSlot[element] + face.face;
+    return slot < firstSlot[element + 1] && m_impl->outer[slot] != 0;
+}
+
+std::vector<NodeIndex> faceNodes(const Mesh& mesh, const FaceRef& face)
+{
+    if (face.element < 0 || face.element >= mesh.elementCount()) {
+        return {};
+    }
+    const auto faces = elementFaces(elementTypeInfo(mesh.elementType(face.element)).family);
+    if (face.face >= faces.size()) {
+        return {};
+    }
+    const LocalFace& local = faces[face.face];
+    const auto nodes = mesh.elementNodes(face.element);
+    std::vector<NodeIndex> result(local.vertexCount);
+    for (std::size_t v = 0; v < local.vertexCount; ++v) {
+        result[v] = nodes[local.vertices.at(v)];
+    }
+    return result;
+}
+
+namespace {
+
+// Unit normal of an outward face (quadrilaterals by the cross of the
+// diagonals); zero when degenerate.
+Eigen::Vector3d faceNormal(const Mesh& mesh, const SurfaceFace& face)
+{
+    const auto at = [&](std::size_t i) { return mesh.nodeCoordinates(face.nodes.at(i)); };
+    const Eigen::Vector3d normal = face.nodeCount == 4
+                                       ? Eigen::Vector3d((at(2) - at(0)).cross(at(3) - at(1)))
+                                       : Eigen::Vector3d((at(1) - at(0)).cross(at(2) - at(0)));
+    const double norm = normal.norm();
+    return norm > 0.0 ? Eigen::Vector3d(normal / norm) : Eigen::Vector3d::Zero();
+}
+
+std::uint64_t faceRefKey(ElementIndex element, std::uint8_t face)
+{
+    return (static_cast<std::uint64_t>(static_cast<std::uint32_t>(element)) << 8U) | face;
+}
+
+} // namespace
+
+std::vector<FaceRef> growFaces(const Mesh& mesh, const MeshSurface& surface,
+                               std::span<const FaceRef> seeds, double maxAngle)
+{
+    const auto& faces = surface.faces3d;
+    const std::size_t count = faces.size();
+
+    // The outer faces by reference, and their edges for the neighbours.
+    std::vector<std::pair<std::uint64_t, std::uint32_t>> byRef(count);
+    std::vector<std::array<std::uint32_t, 3>> edges; // a, b, face
+    edges.reserve(count * 4);
+    for (std::size_t i = 0; i < count; ++i) {
+        const SurfaceFace& face = faces[i];
+        byRef[i] = {faceRefKey(face.element, face.face), static_cast<std::uint32_t>(i)};
+        for (std::size_t v = 0; v < face.nodeCount; ++v) {
+            const auto a = static_cast<std::uint32_t>(face.nodes.at(v));
+            const auto b = static_cast<std::uint32_t>(face.nodes.at((v + 1) % face.nodeCount));
+            edges.push_back({std::min(a, b), std::max(a, b), static_cast<std::uint32_t>(i)});
+        }
+    }
+    std::ranges::sort(byRef);
+    std::ranges::sort(edges);
+
+    const auto indexOf = [&](const FaceRef& ref) -> std::optional<std::uint32_t> {
+        const std::uint64_t key = faceRefKey(ref.element, ref.face);
+        const auto it =
+            std::ranges::lower_bound(byRef, key, {}, [](const auto& p) { return p.first; });
+        if (it == byRef.end() || it->first != key) {
+            return std::nullopt;
+        }
+        return it->second;
+    };
+
+    std::vector<FaceRef> result;
+    std::vector<std::uint8_t> taken(count, 0);
+    std::vector<std::uint32_t> queue;
+    std::vector<std::uint64_t> takenOther; // seeds that are not outer faces
+    for (const FaceRef& seed : seeds) {
+        if (const auto index = indexOf(seed)) {
+            if (taken[*index] == 0) {
+                taken[*index] = 1;
+                queue.push_back(*index);
+                result.push_back(seed);
+            }
+        } else {
+            const std::uint64_t key = faceRefKey(seed.element, seed.face);
+            if (std::ranges::find(takenOther, key) == takenOther.end()) {
+                takenOther.push_back(key);
+                result.push_back(seed);
+            }
+        }
+    }
+
+    // Breadth first; the normals are computed once, when needed.
+    constexpr double kAngleTolerance = 1e-9;
+    const double minCos = std::cos(std::min(maxAngle + kAngleTolerance, std::numbers::pi));
+    std::vector<Eigen::Vector3d> normals(count);
+    std::vector<std::uint8_t> hasNormal(count, 0);
+    const auto normalOf = [&](std::uint32_t i) -> const Eigen::Vector3d& {
+        if (hasNormal[i] == 0) {
+            normals[i] = faceNormal(mesh, faces[i]);
+            hasNormal[i] = 1;
+        }
+        return normals[i];
+    };
+    for (std::size_t head = 0; head < queue.size(); ++head) {
+        const std::uint32_t current = queue[head];
+        const SurfaceFace& face = faces[current];
+        const Eigen::Vector3d normal = normalOf(current);
+        if (normal.isZero()) {
+            continue;
+        }
+        for (std::size_t v = 0; v < face.nodeCount; ++v) {
+            const auto a = static_cast<std::uint32_t>(face.nodes.at(v));
+            const auto b = static_cast<std::uint32_t>(face.nodes.at((v + 1) % face.nodeCount));
+            const std::array<std::uint32_t, 3> low{std::min(a, b), std::max(a, b), 0};
+            for (auto it = std::ranges::lower_bound(edges, low);
+                 it != edges.end() && (*it)[0] == low[0] && (*it)[1] == low[1]; ++it) {
+                const std::uint32_t other = (*it)[2];
+                if (taken[other] != 0) {
+                    continue;
+                }
+                const Eigen::Vector3d& otherNormal = normalOf(other);
+                if (otherNormal.isZero() || normal.dot(otherNormal) < minCos) {
+                    continue;
+                }
+                taken[other] = 1;
+                queue.push_back(other);
+                result.push_back({.element = faces[other].element, .face = faces[other].face});
+            }
+        }
+    }
+    return result;
 }
 
 } // namespace fem::core

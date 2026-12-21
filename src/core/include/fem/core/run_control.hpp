@@ -14,6 +14,9 @@ struct RunProgress
     RunStage stage = RunStage::Assembly;
     double fraction = -1.0; // in [0, 1] within the stage; -1: unknown
     int iteration = 0;      // second order and buckling: 1, 2, ...; 0 outside them
+    // REQ-025-18: the iterative solver reports Solution with its iteration
+    // and the relative residual; -1 otherwise.
+    double residual = -1.0;
 };
 
 // REQ-011-09: optional control of a running analysis (ADR 0011). The flag is

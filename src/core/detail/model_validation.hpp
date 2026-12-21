@@ -39,6 +39,11 @@ struct ValidationTables
     std::vector<int> planeOwner;
     std::vector<std::uint8_t> inactive;
     std::optional<PlaneState> planeState;
+    // Feature 025: per element, its SolidAssignment or kNoAssignment. The
+    // unassigned elements of a mesh with 3D elements are also inactive
+    // (REQ-025-07, 08).
+    std::vector<int> solidOwner;
+    bool hasSolids = false; // some 3D element has an assignment
     // Per section of the model: solved once (design 008b §5.7), null when
     // invalid or unused.
     std::vector<std::shared_ptr<const SectionSolution>> sections;
@@ -53,15 +58,18 @@ struct Validation
 // Every problem of a model that has a mesh, in model order.
 [[nodiscard]] Validation validateModel(const Model& model);
 
-// The elements of a target whose group may hold lines or surfaces (loads
-// that apply to bars and to 2D elements alike, feature 024): a group name
-// takes the groups of dimension 1 and 2 with that name.
+// The elements of a target whose group may hold lines, surfaces or volumes
+// (loads that apply to bars, 2D and 3D elements alike, features 024, 025): a
+// group name takes the groups of dimension 1, 2 and 3 with that name.
 [[nodiscard]] Expected<std::vector<ElementIndex>> resolveBarsAndPlanes(const Mesh& mesh,
                                                                        const ElementTarget& target);
 
 // The length that scales the geometric tolerances: the diagonal of the
 // bounding box of the mesh.
 [[nodiscard]] double modelSize(const Mesh& mesh);
+
+// REQ-025-01: the 3D element types analysed (Tet4, Wedge6, Pyramid5, Hex8).
+[[nodiscard]] bool isLinearSolid(ElementType type);
 
 // The dofs an element kind gives to its nodes.
 [[nodiscard]] DofMask dofsOf(ElementKind kind);

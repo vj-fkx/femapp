@@ -49,12 +49,19 @@ enum class ResultQuantity : std::uint8_t {
     Eyy,
     Gxy,
     Ezz,
+    // REQ-025-21: the out-of-plane shear of 3D elements (NaN on 2D ones).
+    Syz,
+    Szx,
+    Gyz,
+    Gzx,
 };
-inline constexpr int kResultQuantityCount = 26;
+inline constexpr int kResultQuantityCount = 30;
 // N, Vy, Vz, T, My, Mz.
 [[nodiscard]] bool isForce(ResultQuantity quantity) noexcept;
-// Sxx to Ezz: the quantities of 2D elements only.
+// Sxx to Gzx: the quantities of 2D and 3D elements (continuum), not of bars.
 [[nodiscard]] bool isPlaneQuantity(ResultQuantity quantity) noexcept;
+// REQ-025-21: Syz, Szx, Gyz, Gzx: of 3D elements only.
+[[nodiscard]] bool isSolidQuantity(ResultQuantity quantity) noexcept;
 
 // REQ-013-02: the principal local axis (1: y, 2: z) the diagram of a force
 // is drawn along, and its sign: Vy, N, T: +y; Vz: +z; Mz: -y and My: +z,

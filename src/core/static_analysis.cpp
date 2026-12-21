@@ -11,8 +11,10 @@
 #include <fem/core/dof_map.hpp>
 #include <fem/core/element_formulation.hpp>
 #include <fem/core/element_type.hpp>
+#include <fem/core/iterative_solver.hpp>
 #include <fem/core/linear_solver.hpp>
 #include <fem/core/plane_element.hpp>
+#include <fem/core/solid_element.hpp>
 #include <fem/core/static_analysis.hpp>
 #include <fem/core/truss_element.hpp>
 
@@ -24,9 +26,11 @@
 #include <algorithm>
 #include <array>
 #include <bit>
+#include <chrono>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <iterator>
 #include <limits>
 #include <map>
 #include <memory>
@@ -221,6 +225,99 @@ std::vector<PlaneData> planeData(const Model& model, const detail::ValidationTab
             data.sides, [](const PlaneSide& side) { return side.loaded() || side.sprung(); });
     }
     return planes;
+}
+
+// Design 025 §5.1: what each 3D element needs, from its SolidAssignment,
+// its material and the loads and springs on its faces; default values for
+// the others.
+std::vector<SolidData> solidData(const Model& model, const detail::ValidationTables& tables)
+{
+    const Mesh& mesh = *model.mesh;
+    const auto count = static_cast<std::size_t>(mesh.elementCount());
+    std::vector<SolidData> solids;
+    if (!tables.hasSolids) {
+        return solids;
+    }
+    solids.resize(count);
+    std::vector<const Material*> materials(count, nullptr);
+    for (std::size_t e = 0; e < count; ++e) {
+        const int owner = tables.solidOwner[e];
+        if (owner == kNoAssignment) {
+            continue;
+        }
+        const SolidAssignment& solid = model.solidAssignments[static_cast<std::size_t>(owner)];
+        const Material* material = model.findMaterial(solid.material);
+        materials[e] = material;
+        SolidData& data = solids[e];
+        data.hex = solid.hex;
+        data.youngsModulus = material->youngsModulus.value_or(0.0);
+        data.poissonsRatio = material->poissonsRatio.value_or(0.0);
+        if (model.gravity) {
+            data.bodyForce = material->density.value_or(0.0) * *model.gravity;
+        }
+    }
+    const auto isSolid = [&tables](ElementIndex element) {
+        return tables.solidOwner[static_cast<std::size_t>(element)] != kNoAssignment;
+    };
+    // REQ-025-04: the temperature and the initial strains.
+    for (const TemperatureChange& change : model.temperatureChanges) {
+        for (const ElementIndex element : detail::resolveBarsAndPlanes(mesh, change.elements)
+                                              .value_or(std::vector<ElementIndex>{})) {
+            if (isSolid(element)) {
+                const auto e = static_cast<std::size_t>(element);
+                solids[e].freeStrain +=
+                    materials[e]->thermalExpansion.value_or(0.0) * change.deltaT;
+            }
+        }
+    }
+    for (const SolidInitialStrain& initial : model.solidInitialStrains) {
+        for (const ElementIndex element :
+             resolve(mesh, initial.elements, 3).value_or(std::vector<ElementIndex>{})) {
+            if (isSolid(element)) {
+                SolidTensor& strain = solids[static_cast<std::size_t>(element)].initialStrain;
+                strain.xx += initial.strain.xx;
+                strain.yy += initial.strain.yy;
+                strain.zz += initial.strain.zz;
+                strain.xy += initial.strain.xy;
+                strain.yz += initial.strain.yz;
+                strain.zx += initial.strain.zx;
+            }
+        }
+    }
+    // REQ-025-11, 13: the loads and springs of the faces, in the element's
+    // data (as the sides of the 024, ADR 0023).
+    const auto faceOf = [&](const ElementFace& item) -> SolidFace* {
+        const auto element = mesh.findElement(item.element);
+        if (!element || !isSolid(*element)) {
+            return nullptr;
+        }
+        return &solids[static_cast<std::size_t>(*element)].faces.at(
+            static_cast<std::size_t>(item.face));
+    };
+    for (const FaceLoad& load : model.faceLoads) {
+        for (const ElementFace& item : load.faces) {
+            if (SolidFace* face = faceOf(item)) {
+                if (load.kind == FaceLoad::Kind::Pressure) {
+                    face->pressure += load.value.x();
+                } else {
+                    face->traction += load.value;
+                }
+            }
+        }
+    }
+    for (const FaceSpring& spring : model.faceSprings) {
+        for (const ElementFace& item : spring.faces) {
+            if (SolidFace* face = faceOf(item)) {
+                face->springAxes = spring.axes;
+                face->spring += spring.stiffness;
+            }
+        }
+    }
+    for (SolidData& data : solids) {
+        data.hasFaces = std::ranges::any_of(
+            data.faces, [](const SolidFace& face) { return face.loaded() || face.sprung(); });
+    }
+    return solids;
 }
 
 // REQ-008d-03 (design 008d Â§5.2): the warping of each end of the beams with
@@ -483,14 +580,18 @@ Expected<std::unique_ptr<StaticProblem>>
 StaticProblem::prepare(const Model& model, const StaticOptions& options, bool secondOrder)
 {
     if (!model.mesh) {
-        return makeError(issueList({{"The model has no mesh."}}));
+        return makeError(issueList({{.message = "The model has no mesh."}}));
     }
     // The constructor is private: no make_unique.
     std::unique_ptr<StaticProblem> problem(new StaticProblem(model, options));
     StaticProblem& p = *problem;
     p.m_validation = validateModel(model);
-    if (!p.m_validation.issues.empty()) {
-        return makeError(issueList(p.m_validation.issues));
+    // REQ-025-08: the warnings do not keep the model from being solved.
+    std::vector<ModelIssue> errors;
+    std::ranges::copy_if(p.m_validation.issues, std::back_inserter(errors),
+                         [](const ModelIssue& issue) { return !issue.warning; });
+    if (!errors.empty()) {
+        return makeError(issueList(errors));
     }
     const ValidationTables& tables = p.m_validation.tables;
     const Mesh& mesh = *model.mesh;
@@ -562,6 +663,18 @@ StaticProblem::prepare(const Model& model, const StaticOptions& options, bool se
         p.m_formulations.push_back(std::make_unique<PlaneElement>(p.m_planes));
         p.m_sets.push_back(
             {.elements = p.m_planeMembers, .formulation = p.m_formulations.back().get()});
+    }
+    // Feature 025: the 3D elements, one set (design 025 §5.1).
+    p.m_solids = solidData(model, tables);
+    for (ElementIndex element = 0; element < mesh.elementCount(); ++element) {
+        if (tables.solidOwner[static_cast<std::size_t>(element)] != kNoAssignment) {
+            p.m_solidMembers.push_back(element);
+        }
+    }
+    if (!p.m_solidMembers.empty()) {
+        p.m_formulations.push_back(std::make_unique<SolidElement>(p.m_solids));
+        p.m_sets.push_back(
+            {.elements = p.m_solidMembers, .formulation = p.m_formulations.back().get()});
     }
     p.m_exactMembers.reserve(exactMembers.size());
     for (auto& [key, elements] : exactMembers) {
@@ -1120,10 +1233,53 @@ Expected<StaticResult> StaticProblem::recover(const Eigen::VectorXd& values, boo
             sideForces[e] = sideSpringForces(nodes, data, displacements);
         }
     };
+    // Feature 025: the 3D elements, and the forces of the springs on their
+    // faces (REQ-025-13, 21).
+    result.solids.resize(elementCount);
+    result.solidGroup.assign(elementCount, -1);
+    const bool sprungFaces = !model.faceSprings.empty() && !m_solids.empty();
+    std::vector<std::array<Eigen::Vector3d, 8>> faceForces(sprungFaces ? elementCount : 0U);
+    std::optional<std::string> solidError;
+    const auto solidOf = [&](std::size_t e) {
+        const auto element = static_cast<ElementIndex>(e);
+        const auto ids = mesh.elementNodes(element);
+        const int corners = elementTypeInfo(mesh.elementType(element)).vertexCount;
+        ElementNodes nodes;
+        nodes.type = mesh.elementType(element);
+        nodes.count = corners;
+        std::array<Eigen::Vector3d, 8> u{};
+        for (int k = 0; k < corners; ++k) {
+            const auto node = static_cast<std::size_t>(ids[static_cast<std::size_t>(k)]);
+            nodes.x.at(static_cast<std::size_t>(k)) =
+                mesh.nodeCoordinates(ids[static_cast<std::size_t>(k)]);
+            u.at(static_cast<std::size_t>(k)) = result.displacements[node];
+        }
+        const SolidData& data = m_solids[e];
+        const std::span<const Eigen::Vector3d> displacements(u.data(),
+                                                             static_cast<std::size_t>(corners));
+        auto solid = solidResult(nodes, data, displacements);
+        if (!solid) {
+            const std::scoped_lock lock(failure);
+            if (!solidError) {
+                solidError = "The element " + std::to_string(mesh.elementId(element)) + ": " +
+                             solid.error().message;
+            }
+            return;
+        }
+        result.solids[e] = *solid;
+        result.solidGroup[e] = tables.solidOwner[e];
+        if (sprungFaces && std::ranges::any_of(data.faces, &SolidFace::sprung)) {
+            faceForces[e] = faceSpringForces(nodes, data, displacements);
+        }
+    };
     // Each element writes only its own entries: in parallel, as the assembly.
     const auto resultOf = [&](std::size_t e) {
         if (tables.planeOwner[e] != kNoAssignment) {
             planeOf(e);
+            return;
+        }
+        if (tables.solidOwner[e] != kNoAssignment) {
+            solidOf(e);
             return;
         }
         const int owner = tables.owner[e];
@@ -1241,6 +1397,9 @@ Expected<StaticResult> StaticProblem::recover(const Eigen::VectorXd& values, boo
     if (planeError) {
         return makeError(*planeError);
     }
+    if (solidError) {
+        return makeError(*solidError);
+    }
     // REQ-024-14: the forces on the springs, in a fixed order (the same for
     // any number of threads). The reactions of the supports do not include
     // them: the springs are part of the stiffness.
@@ -1251,6 +1410,15 @@ Expected<StaticResult> StaticProblem::recover(const Eigen::VectorXd& values, boo
             for (std::size_t k = 0; k < static_cast<std::size_t>(result.planes[e].corners); ++k) {
                 result.springForces[static_cast<std::size_t>(ids[k])].head<2>() +=
                     sideForces[e].at(k);
+            }
+        }
+    }
+    if (sprungFaces) {
+        for (const ElementIndex element : m_solidMembers) {
+            const auto e = static_cast<std::size_t>(element);
+            const auto ids = mesh.elementNodes(element);
+            for (std::size_t k = 0; k < static_cast<std::size_t>(result.solids[e].corners); ++k) {
+                result.springForces[static_cast<std::size_t>(ids[k])] += faceForces[e].at(k);
             }
         }
     }
@@ -1272,6 +1440,47 @@ Expected<StaticResult> StaticProblem::recover(const Eigen::VectorXd& values, boo
 
 } // namespace detail
 
+namespace {
+
+double secondsSince(std::chrono::steady_clock::time_point start)
+{
+    return std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+}
+
+// REQ-025-17: Auto takes the iterative solver for models with 3D elements
+// and at least kIterativeThreshold free dofs.
+bool useIterative(const detail::StaticProblem& problem, const StaticOptions& options)
+{
+    switch (options.solver) {
+    case SolverKind::Direct:
+        return false;
+    case SolverKind::Iterative:
+        return true;
+    case SolverKind::Auto:
+        break;
+    }
+    return problem.hasSolids() && problem.dofs().freeCount() >= kIterativeThreshold;
+}
+
+// REQ-025-19 (design 025 §5.2): a failure of the iterative solver, with the
+// node and direction of a probable mechanism.
+tl::unexpected<Error> iterativeError(const detail::StaticProblem& problem,
+                                     const IterativeSolver& solver, const Error& error)
+{
+    if (solver.cancelled() || error.cancelled) {
+        return makeCancelled();
+    }
+    const bool converging = error.message.starts_with("The iterative solver did not converge");
+    if (const auto eq = solver.suspectEquation(); eq && !converging) {
+        return makeError("The model may be a mechanism near " + problem.equationLabel(*eq) +
+                         " (the iterative solver found no positive stiffness there; a support "
+                         "may be missing).");
+    }
+    return tl::unexpected(error);
+}
+
+} // namespace
+
 Expected<StaticResult> runLinearStatic(const Model& model, const StaticOptions& options)
 {
     // REQ-011-08, 09: the control is checked between the stages; the
@@ -1280,6 +1489,10 @@ Expected<StaticResult> runLinearStatic(const Model& model, const StaticOptions& 
     if (control.cancelled()) {
         return makeCancelled();
     }
+    // REQ-025-20: the time of each stage; the assembly includes the
+    // preparation (validation, dofs).
+    StaticResult::SolverReport report;
+    auto clock = std::chrono::steady_clock::now();
     auto prepared = detail::StaticProblem::prepare(model, options, false);
     if (!prepared) {
         return tl::unexpected(prepared.error());
@@ -1292,32 +1505,78 @@ Expected<StaticResult> runLinearStatic(const Model& model, const StaticOptions& 
     if (auto stable = problem.checkDiagonal(system->matrix); !stable) {
         return tl::unexpected(stable.error());
     }
+    report.assembly = secondsSince(clock);
+    report.dofs = problem.dofs().freeCount();
+    report.iterative = useIterative(problem, options);
     control.report({.stage = RunStage::Factorization, .fraction = -1.0, .iteration = 0});
     if (control.cancelled()) {
         return makeCancelled();
     }
-    SparseCholesky solver;
-    if (auto factorized = solver.factorize(system->matrix); !factorized) {
-        return mechanismError(problem, system->matrix, solver, factorized.error());
+    Expected<Eigen::VectorXd> free;
+    if (report.iterative) {
+        // REQ-025-16, 18, 19: the preconditioned conjugate gradients; they
+        // report the Solution stage with the iteration and the residual.
+        IterativeSolver solver({.tolerance = options.tolerance,
+                                .maxIterations = options.maxIterations,
+                                .threads = options.threads,
+                                .control = control});
+        clock = std::chrono::steady_clock::now();
+        if (auto factorized = solver.factorize(system->matrix); !factorized) {
+            return iterativeError(problem, solver, factorized.error());
+        }
+        report.factorization = secondsSince(clock);
+        if (control.cancelled()) {
+            return makeCancelled();
+        }
+        clock = std::chrono::steady_clock::now();
+        free = solver.solve(system->rhs);
+        report.solution = secondsSince(clock);
+        if (!free) {
+            return iterativeError(problem, solver, free.error());
+        }
+        report.iterations = solver.report().iterations;
+        report.residual = solver.report().residual;
+    } else {
+        SparseCholesky solver;
+        clock = std::chrono::steady_clock::now();
+        if (auto factorized = solver.factorize(system->matrix); !factorized) {
+            return mechanismError(problem, system->matrix, solver, factorized.error());
+        }
+        report.factorization = secondsSince(clock);
+        control.report({.stage = RunStage::Solution, .fraction = -1.0, .iteration = 0});
+        if (control.cancelled()) {
+            return makeCancelled();
+        }
+        clock = std::chrono::steady_clock::now();
+        free = solver.solve(system->rhs);
+        if (!free) {
+            return tl::unexpected(free.error());
+        }
+        // The relative residual of the direct solution, for the report.
+        if (const double norm = system->rhs.norm(); norm > 0.0) {
+            const Eigen::VectorXd r =
+                system->rhs - system->matrix.selfadjointView<Eigen::Lower>() * *free;
+            report.residual = r.norm() / norm;
+        }
+        report.solution = secondsSince(clock);
     }
-    control.report({.stage = RunStage::Solution, .fraction = -1.0, .iteration = 0});
     if (control.cancelled()) {
         return makeCancelled();
     }
-    auto free = solver.solve(system->rhs);
-    if (!free) {
-        return tl::unexpected(free.error());
+    clock = std::chrono::steady_clock::now();
+    auto result = problem.recover(problem.valuesOf(*free));
+    if (!result) {
+        return result;
     }
-    if (control.cancelled()) {
-        return makeCancelled();
-    }
-    return problem.recover(problem.valuesOf(*free));
+    report.recovery = secondsSince(clock);
+    result->solver = report;
+    return result;
 }
 
 std::vector<ModelIssue> validate(const Model& model)
 {
     if (!model.mesh) {
-        return {{"The model has no mesh."}};
+        return {{.message = "The model has no mesh."}};
     }
     return detail::validateModel(model).issues;
 }

@@ -6,6 +6,8 @@
 #include <fem/core/mesh.hpp>
 #include <fem/core/plane.hpp>
 #include <fem/core/plane_element.hpp>
+#include <fem/core/solid.hpp>
+#include <fem/core/solid_element.hpp>
 
 #include <Eigen/Core>
 #include <array>
@@ -262,6 +264,51 @@ struct PlaneInitialStrain
     PlaneTensor strain;
 };
 
+// Feature 025 (3D elasticity).
+
+// REQ-025-06: what 3D elements (Tet4, Wedge6, Pyramid5, Hex8) are made of.
+struct SolidAssignment
+{
+    ElementTarget elements; // groups of dimension 3
+    std::string material;
+    HexFormulation hex = HexFormulation::IncompatibleModes;
+};
+
+// Face `face` of a 3D element, numbered as in elementFaces(family).
+struct ElementFace
+{
+    ExternalId element = 0;
+    int face = 0;
+
+    friend bool operator==(const ElementFace&, const ElementFace&) = default;
+};
+
+// REQ-025-11: a uniform load on faces of 3D elements, force per area: a
+// pressure (value.x(), positive inward) or a traction in global axes.
+struct FaceLoad
+{
+    enum class Kind : std::uint8_t { Pressure, Traction };
+    std::vector<ElementFace> faces;
+    Kind kind = Kind::Pressure;
+    Eigen::Vector3d value = Eigen::Vector3d::Zero();
+};
+
+// REQ-025-13: a distributed spring on faces of 3D elements, force per area
+// per displacement (NormalTangent: x normal, y tangential).
+struct FaceSpring
+{
+    std::vector<ElementFace> faces;
+    FaceAxes axes = FaceAxes::Global;
+    Eigen::Vector3d stiffness = Eigen::Vector3d::Zero();
+};
+
+// REQ-025-04: an initial strain of 3D elements (six components).
+struct SolidInitialStrain
+{
+    ElementTarget elements;
+    SolidTensor strain;
+};
+
 // REQ-007-03: the document of an analysis. A value type: copies share the
 // immutable mesh. Materials and sections are referred to by name; nothing is
 // checked on edit (see validate() in static_analysis.hpp).
@@ -291,6 +338,11 @@ struct Model
     std::vector<EdgeSpring> edgeSprings;
     std::vector<NodalSpring> nodalSprings;
     std::vector<PlaneInitialStrain> planeInitialStrains;
+    // Feature 025: 3D elasticity (nodalSprings and inactive are shared).
+    std::vector<SolidAssignment> solidAssignments;
+    std::vector<FaceLoad> faceLoads;
+    std::vector<FaceSpring> faceSprings;
+    std::vector<SolidInitialStrain> solidInitialStrains;
     // REQ-024-10: elements that take no part in the analysis (the lines
     // without a bar assignment on region borders): no assignment needed.
     ElementIds inactive;
