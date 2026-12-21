@@ -672,6 +672,26 @@ a porcentagem; o `QualityController` guarda a qualidade da malha mostrada e
 os limites (`QSettings`), e o painel `Mesh Quality` tem o histograma. O
 `bench_quality` mede 1 milhão de `Quad4` e de `Tet4`.
 
+**Malha por varredura (feature 026, ADR 0025):** o `geom` reconhece as
+formas de varrer um sólido (`solidSweeps`, só ele com o OpenCASCADE) ou uma
+região com varredura (`regionSweep`) e as entrega como `SweepShape`: uma
+seção plana, uma translação ou rotação e a face do sólido de cada parede. O
+`meshSweeps` (`sweep_mesher.hpp`) trabalha em etapas:
+
+1. **plano** (`detail/sweep_plan`): acha as faces comuns inteiras, escolhe o
+   modo de cada item e propaga divisões, graduação e seções entre os ligados;
+2. **seções:** a malha livre (022), a estruturada (021), a cópia da de um
+   vizinho ou a grade da parede em que a ponta encosta;
+3. **camadas:** `Hex8` e `Wedge6`, com `Pyramid5` e `Tet4` no eixo de uma
+   revolução, e a união dos nós só nas faces em contato;
+4. **conferência** (`detail/sweep_check`): interseções e contatos parciais,
+   com cada item como volume exato (`detail/sweep_volume`).
+
+O `meshDrawing` junta o resultado às barras e às regiões 2D, sem ligar os
+nós. O mapa da malha guarda os elementos de cada face geométrica
+(`LineMeshMap::solidFaces`), por onde o `setup` resolve as atribuições. O
+`bench_sweep` mede um bloco de 1 milhão de `Hex8` e 1000 blocos ligados.
+
 Erros: `std::expected`-like (`tl::expected` enquanto C++23 não for o piso) para
 falhas esperadas (arquivo inválido, modelo singular); exceções apenas para bugs.
 
@@ -1111,6 +1131,12 @@ entidade dividida vão para `endDetails`, para o aviso.
     elementos 3D, o grupo de cada elemento e o relatório do solver, gravados
     só quando existem. A migração da versão 8 não muda nada. O `.vtu` leva
     as seis componentes e von Mises por célula e a média nos nós.
+  - **Versão 10** (feature 026): as opções de malha dos sólidos, a varredura
+    das regiões, os alvos por face de sólido (`solidFaces`, pares sólido e
+    face; −1 é uma face perdida numa edição) e, no mapa da malha, os
+    elementos de cada face e os sólidos deixados de fora. A migração da
+    versão 9 não muda nada. O `.vtu` leva um grupo de superfície por face
+    com atribuição.
   - **Dois formatos da mesma árvore**, reconhecidos pelo conteúdo
     (`projectFormatOf`), não pela extensão:
     - **binário** (`.femapp`, o padrão): assinatura `89 FEMAPP 1A`,

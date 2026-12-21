@@ -162,8 +162,10 @@ AutoCAD:
 | `FILLETEDGE` / `CHAMFEREDGE` | — | Arredonda ou chanfra as arestas escolhidas (`C`: cadeia tangente); `R` raio, `D` distâncias |
 | `ISOLINES` | — | Número de isolinhas por direção nas faces curvas dos sólidos, de 0 a 2047 |
 | `UNDO` / `REDO` | Ctrl+Z / Ctrl+Y | Desfaz e refaz um comando inteiro |
-| `MESH` | `ME` | Gera a malha de barras e de regiões do desenho (features 009 e 021) |
+| `MESH` | `ME` | Gera a malha de barras, regiões e sólidos do desenho (features 009, 021 e 026) |
 | `MESHREGION` | `MR` | Opções de malha das regiões: método (`M`: `F`ree ou `S`tructured), tamanho (`S`, ou `A`uto), cantos (`C`, ou `A` para os automáticos), divisões (`D`) e elemento (`T`: `Q`uad ou `T`ri) |
+| `MESHSOLID` | `MSO` | Opções de malha dos sólidos: tamanho (`S`), elemento (`E`: `H`exahedra ou `P`risms), método da face de partida (`M`), camadas (`L`), graduação (`G`) e modo de varredura (`W`) |
+| `MESHSWEEP` | `MSW` | Varredura das regiões: extrusão (`E`), revolução (`R`), camadas (`L`), graduação (`G`) ou nenhuma (`X`) |
 
 Pontos digitados: `x,y` ou `x,y,z` (absoluto), `@dx,dy[,dz]` (relativo ao
 último ponto), `d<ângulo` e `@d<ângulo` (polar, ângulo em graus a partir de
@@ -251,8 +253,8 @@ realçadas até o Enter. Os sólidos são desenhados sombreados com as arestas
 isolinhas nas faces curvas; o estilo e o número de isolinhas são salvos no
 projeto e não entram no desfazer. Eles aceitam snaps nas arestas, MOVE,
 COPY, ROTATE, MIRROR, SCALE, as matrizes, o ERASE e o grip do centroide; o
-painel de propriedades mostra volume, área, faces e centroide. Os sólidos
-não entram na malha nem nas atribuições. Os projetos passam à versão 5 do
+painel de propriedades mostra volume, área, faces e centroide. Desde
+a feature 026 eles também são malhados e recebem atribuições. Os projetos passam à versão 5 do
 formato; os da versão 4 abrem normalmente. O `bench_solids` mede as
 booleanas, o arredondamento, um projeto de 1 mil sólidos e a geometria de
 tela deles: `build/release/bin/bench_solids`.
@@ -395,6 +397,32 @@ o painel de resultados ganha a tabela de tensões dos sólidos. Os projetos
 passam à versão 9 do formato, e o `.vtu` leva as tensões 3D. O
 `bench_elasticity_3d` mede a análise de um cubo de `Hex8`:
 `build/release/bin/bench_elasticity_3d [células por lado] [auto|direct|iterative|both]`.
+
+### Sólidos desenhados: malha por varredura
+
+Desde a feature 026, o `MESH` também malha os sólidos do desenho, feitos no
+femapp ou importados de um STEP. Ele reconhece sozinho os que são uma extrusão
+reta (também oblíqua, com furos passantes) ou uma revolução, e os divide em
+hexaedros ou prismas, camada por camada. Um sólido que não é uma coisa nem
+outra fica de fora, com o motivo no relatório: corte-o com o `SLICE` em partes
+mais simples. Um corte pode não bastar: um suporte em L com furos nas duas abas
+pede dois, um em cada lado do encontro. Os sólidos que se tocam numa face
+inteira partilham os nós dela, e as divisões passam de um ao outro; os que se
+tocam só em parte de uma face, ou se atravessam, são recusados com o lugar.
+
+O `MESHSOLID` e o painel de propriedades dão o tamanho, o elemento, as
+camadas, a graduação e o modo de cada sólido. O `MESHSWEEP` dá a uma região
+uma altura ou um ângulo: o `MESH` cria então os elementos 3D sem que o
+sólido precise ser desenhado.
+
+O material se dá ao sólido selecionado, e as cargas, molas e apoios, às
+faces dele, clicadas com o desenho ou a malha à vista. Essas atribuições
+ficam no sólido, não na malha: valem depois de outro `MESH`, seguem o `MOVE`,
+o `COPY` e as demais transformações e, depois de um corte ou de uma
+booleana, continuam nas faces que restaram, com um aviso das que se
+perderam. As barras e as regiões 2D não se ligam aos sólidos. Os projetos
+passam à versão 10 do formato. O `bench_sweep` mede a malha:
+`build/release/bin/bench_sweep`.
 
 ### A análise (menu Analysis)
 

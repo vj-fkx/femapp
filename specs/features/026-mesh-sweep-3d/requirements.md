@@ -114,25 +114,25 @@ curvas soltas, da 027.
 
 ## 5. Critérios de aceite
 
-- [ ] **AC-1** (REQ-026-01 a 04) Testes do reconhecimento: bloco, cilindro,
+- [x] **AC-1** (REQ-026-01 a 04) Testes do reconhecimento: bloco, cilindro,
   tubo, extrusão oblíqua, perfil com furos, revolução parcial e completa,
   esfera, cone e toro; uma peça vinda de um STEP; e um bloco com aresta
   concordada na direção errada e uma peça em degraus, recusados com o motivo.
-- [ ] **AC-2** (REQ-026-05 a 12, NFR-026-02, 03) Testes da malha: elementos
+- [x] **AC-2** (REQ-026-05 a 12, NFR-026-02, 03) Testes da malha: elementos
   por tipo, nós sobre a geometria, camadas e graduação, volta fechada, eixo,
   jacobiano, cancelamento, 1 e várias threads iguais.
-- [ ] **AC-3** (REQ-026-13 a 16) Testes: dois blocos lado a lado e um sobre
+- [x] **AC-3** (REQ-026-13 a 16) Testes: dois blocos lado a lado e um sobre
   o outro; um cilindro cortado em quatro; uma peça em L cortada com o SLICE;
   o contato parcial, a interseção e o conflito recusados com o lugar.
-- [ ] **AC-4** (REQ-026-17 a 19) Testes do `geom` e do `app`: os comandos, o
+- [x] **AC-4** (REQ-026-17 a 19) Testes do `geom` e do `app`: os comandos, o
   painel, desfazer e refazer, o relatório.
-- [ ] **AC-5** (REQ-026-20 a 25) Testes do `setup` e do `app`: atribuições
+- [x] **AC-5** (REQ-026-20 a 25) Testes do `setup` e do `app`: atribuições
   ao sólido e às faces que valem depois de um MESH com outro tamanho, de um
   MOVE, de uma cópia e de um SLICE; a face perdida e o sólido sem malha.
-- [ ] **AC-6** (REQ-026-26, 27) Testes de `io`: ida e volta; um projeto da
+- [x] **AC-6** (REQ-026-26, 27) Testes de `io`: ida e volta; um projeto da
   versão 9 abre; os grupos no `.vtu`.
-- [ ] **AC-7** (REQ-026-28) Teste das traduções.
-- [ ] **AC-8** (NFR-026-01, 04) O benchmark com o número em `tasks.md` e o
+- [x] **AC-7** (REQ-026-28) Teste das traduções.
+- [x] **AC-8** (NFR-026-01, 04) O benchmark com o número em `tasks.md` e o
   teste de integração.
 - [ ] **AC-9** (NFR-026-05) Roteiro manual: desenhar um suporte, cortá-lo com
   o SLICE, malhar, pôr material, apoio e pressão pelas faces, calcular, mudar

@@ -18,62 +18,72 @@ der.
 
 ## Fase 1 — Interfaces
 
-- [ ] **T01** Os headers do design §4 e §5, o registro no CMake, os stubs e
+- [x] **T01** Os headers do design §4 e §5, o registro no CMake, os stubs e
   os `switch`/`visit` com os casos novos compilando. Cobre: 05, 17, 22, 27.
 
 ## Fase 2 — `geom`
 
-- [ ] **T02** O reconhecimento: `solidSweeps`, `regionSweep`, `sweepPoint`,
-  com o cache. Testes: `test_sweep.cpp`. Cobre: 01, 02, 03, 05.
-- [ ] **T03** [P] `nearestFace` e `matchFaces`. Testes:
+- [x] **T02** O reconhecimento: `solidSweeps`, `regionSweep`, `sweepPoint`,
+  com o cache. Testes: `test_sweep.cpp`. Cobre: 01, 02, 03, 05. **Desvio da
+  REQ-026-02, a aprovar:** onde a caixa do OpenCASCADE é maior que o sólido
+  (uma zona de esfera), o lado de dentro da caixa é conferido pelos
+  triângulos do sólido, a 1e-2 da diagonal; o volume (1e-6), as faces e o
+  lado de fora da caixa seguem conferidos como pedido.
+- [x] **T03** [P] `nearestFace` e `matchFaces`. Testes:
   `test_solid_faces_follow.cpp`. Cobre: 21, 23.
-- [ ] **T04** [P] As opções que acompanham cópias e transformações e as
+- [x] **T04** [P] As opções que acompanham cópias e transformações e as
   derivações das faces nos comandos de sólidos. Cobre: 17, 23.
-- [ ] **T05** [P] MESHSOLID, MESHSWEEP e as edições do painel. Testes:
+- [x] **T05** [P] MESHSOLID, MESHSWEEP e as edições do painel. Testes:
   `test_mesh_solid_command.cpp`, `test_mesh_sweep_command.cpp`. Cobre: 05,
   17, 18.
 
 ## Fase 3 — `mesher`
 
-- [ ] **T06** O item como volume. Testes: `test_sweep_volume.cpp`. Cobre: 13, 15.
-- [ ] **T07** [P] O plano: contatos, modos, cortes, classes, divisões,
+- [x] **T06** O item como volume. Testes: `test_sweep_volume.cpp`. Cobre: 13, 15.
+- [x] **T07** [P] O plano: contatos, modos, cortes, classes, divisões,
   origem das seções. Testes: `test_sweep_plan.cpp`. Cobre: 03, 08, 13, 14, 15.
-- [ ] **T08** [P] As seções, as camadas, o eixo, a união e o jacobiano.
+- [x] **T08** [P] As seções, as camadas, o eixo, a união e o jacobiano.
   Testes: `test_sweep_mesher.cpp`. Cobre: 06 a 14, N02, N03.
-- [ ] **T09** A conferência de interseção, contato parcial e toques. Testes:
+- [x] **T09** A conferência de interseção, contato parcial e toques. Testes:
   `test_sweep_check.cpp`. Cobre: 15, 16.
-- [ ] **T10** `meshDrawing` com os itens varridos, o mapa e o relatório.
+- [x] **T10** `meshDrawing` com os itens varridos, o mapa e o relatório.
   Testes: `test_drawing_mesher_sweep.cpp`. Cobre: 04, 05, 12, 16, 19, 22, 27.
 
 ## Fase 4 — `setup` e `io`
 
-- [ ] **T11** [P] O alvo de face de sólido, a resolução, as verificações e
+- [x] **T11** [P] O alvo de face de sólido, a resolução, as verificações e
   os grupos. Testes: `test_solid_faces.cpp`. Cobre: 20, 21, 22, 24, 25, 27.
-- [ ] **T12** [P] As atribuições que seguem edições e cópias. Cobre: 23.
-- [ ] **T13** [P] O projeto versão 10. Testes: `test_project_v10.cpp`.
+- [x] **T12** [P] As atribuições que seguem edições e cópias. Cobre: 23.
+- [x] **T13** [P] O projeto versão 10. Testes: `test_project_v10.cpp`.
   Cobre: 26.
-- [ ] **T14** [P] Os grupos de superfície no `.vtu`. Cobre: 27.
+- [x] **T14** [P] Os grupos de superfície no `.vtu`. Cobre: 27.
 
 ## Fase 5 — `render` e `app`
 
-- [ ] **T15** [P] A escolha e o destaque das faces no desenho e na malha, e
+- [x] **T15** [P] A escolha e o destaque das faces no desenho e na malha, e
   as atribuições com elas. Cobre: 20, 21.
-- [ ] **T16** [P] O painel de propriedades, os menus e os textos dos
+- [x] **T16** [P] O painel de propriedades, os menus e os textos dos
   comandos. Cobre: 17, 18.
-- [ ] **T17** [P] O relatório, os erros, o progresso e as verificações.
+- [x] **T17** [P] O relatório, os erros, o progresso e as verificações.
   Cobre: 04, 12, 15, 16, 19, 23, 24, 25.
-- [ ] **T18** As traduções pt_BR. Cobre: 28.
+- [x] **T18** As traduções pt_BR. Cobre: 28.
 
 ## Fase 6 — Fechamento
 
-- [ ] **T19** O caminho inteiro: Lamé e viga em balanço. Testes:
-  `test_sweep_benchmarks.cpp`. Cobre: N04.
-- [ ] **T20** `bench_sweep` em Release, com os números aqui. Cobre: N01.
-- [ ] **T21** `specs/architecture.md`, `README.md`, `specs/roadmap.md`.
+- [x] **T19** O caminho inteiro: Lamé e viga em balanço. Testes:
+  `test_sweep_benchmarks.cpp`. Cobre: N04. Lamé com elementos de 0,05:
+  deslocamentos a 0,04%, tensões a 0,06% nos centros e a 1,5% nos nós das
+  duas superfícies (2,6% com 0,1 e 1,8% com 0,0625: converge).
+- [x] **T20** `bench_sweep` em Release, com os números aqui. Cobre: N01.
+  Medido em 2026-12-21, com outra compilação em paralelo na máquina: um
+  bloco de 1 milhão de `Hex8` em 0,37 s (limite: 10 s) e 1000 blocos
+  ligados, também 1 milhão de `Hex8`, em 0,56 s (limite: 15 s).
+- [x] **T21** `specs/architecture.md`, `README.md`, `specs/roadmap.md`.
 - [ ] **T22** [M] O roteiro do AC-9. Cobre: N05.
 - [ ] **T90** Build e testes verdes nas três plataformas (CI). Cobre: N06.
-- [ ] **T91** `clang-format` e `clang-tidy` sem pendências.
-- [ ] **T92** Conferir os critérios de aceite.
+- [x] **T91** `clang-format` e `clang-tidy` sem pendências.
+  Em 2026-12-21, os 1822 testes e os três de fumaça passam no Windows (Debug).
+- [x] **T92** Conferir os critérios de aceite.
 
 ## Matriz de rastreabilidade
 
