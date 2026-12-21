@@ -2,6 +2,8 @@
 #include "detail/node_merge.hpp"
 #include "detail/region_border.hpp"
 #include "detail/size_field.hpp"
+#include "detail/sweep_check.hpp"
+#include "detail/sweep_volume.hpp"
 
 #include <fem/core/element_type.hpp>
 #include <fem/core/mesh_builder.hpp>
@@ -11,12 +13,16 @@
 #include <fem/geom/plane_frame.hpp>
 #include <fem/geom/region.hpp>
 #include <fem/geom/region_corners.hpp>
+#include <fem/geom/solid.hpp>
+#include <fem/geom/sweep.hpp>
 #include <fem/mesher/drawing_mesher.hpp>
 #include <fem/mesher/free_mesher.hpp>
+#include <fem/mesher/sweep_mesher.hpp>
 
 #include <Eigen/Core>
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -365,11 +371,17 @@ std::optional<OuterEdges> outerEdgesOf(const geom::Drawing& drawing, EntityId id
     return out;
 }
 
-} // namespace
+// REQ-026-05: a region with a sweep has 3D elements in place of the 2D ones.
+bool isSwept(const geom::Entity& entity)
+{
+    const auto* region = std::get_if<geom::RegionEntity>(&entity.shape);
+    return region != nullptr && region->mesh.sweep.has_value();
+}
 
-tl::expected<DrawingMeshResult, DrawingMeshError> meshDrawing(const geom::Drawing& drawing,
-                                                              const DrawingMeshOptions& options,
-                                                              const MeshProgress& progress)
+// The bars and the regions without a sweep (021, 022).
+tl::expected<DrawingMeshResult, DrawingMeshError> meshFlat(const geom::Drawing& drawing,
+                                                           const DrawingMeshOptions& options,
+                                                           const MeshProgress& progress)
 {
     const double tolerance = drawing.tolerance();
 
@@ -404,7 +416,9 @@ tl::expected<DrawingMeshResult, DrawingMeshError> meshDrawing(const geom::Drawin
     std::vector<EntityId> barIds;
     for (const geom::Entity* e : chosen) {
         if (geom::isRegion(*e)) {
-            regionIds.push_back(e->id);
+            if (!isSwept(*e)) {
+                regionIds.push_back(e->id);
+            }
         } else if (!geom::isLeftOutByCuts(*e)) {
             barIds.push_back(e->id);
         }
@@ -1213,6 +1227,379 @@ tl::expected<DrawingMeshResult, DrawingMeshError> meshDrawing(const geom::Drawin
     for (int t = 0; t < core::kElementTypeCount; ++t) {
         result.report.elementsByType[static_cast<std::size_t>(t)] =
             result.mesh.elementCount(static_cast<core::ElementType>(t));
+    }
+    report(progress, 1.0);
+    return result;
+}
+
+// --- Feature 026 (design §5.2, §5.8) -----------------------------------------
+
+using SweepsLeftOut = std::vector<std::pair<EntityId, SweepLeftOut>>;
+
+// The entities of `options` in drawing order; the unknown ones are refused by
+// meshFlat, before.
+std::vector<const geom::Entity*> chosenEntities(const geom::Drawing& drawing,
+                                                const DrawingMeshOptions& options)
+{
+    std::vector<EntityId> wanted = options.entities;
+    std::ranges::sort(wanted);
+    std::vector<const geom::Entity*> out;
+    for (const geom::Entity& e : drawing.entities()) {
+        if (wanted.empty() || std::ranges::binary_search(wanted, e.id)) {
+            out.push_back(&e);
+        }
+    }
+    return out;
+}
+
+// REQ-026-01 to 05, 17: the item of a solid or of a swept region.
+tl::expected<SweepItem, geom::SweepRefusal>
+sweepItem(const geom::Entity& entity, const std::optional<double>& meshSize, double tolerance)
+{
+    SweepItem item;
+    item.id = entity.id;
+    std::optional<double> own;
+    geom::Box box;
+    if (const auto* solid = std::get_if<geom::SolidEntity>(&entity.shape)) {
+        auto modes = geom::allowedSweeps(*solid);
+        if (!modes) {
+            return tl::unexpected(modes.error());
+        }
+        item.modes = std::move(*modes);
+        item.layers = solid->mesh.layers;
+        own = solid->mesh.size;
+        box = geom::solidBox(*solid);
+    } else {
+        const auto& region = std::get<geom::RegionEntity>(entity.shape);
+        auto mode = geom::regionSweep(region, tolerance);
+        if (!mode) {
+            return tl::unexpected(mode.error());
+        }
+        item.modes.push_back(std::move(*mode));
+        // NOLINTNEXTLINE(bugprone-unchecked-optional-access): only regions with one
+        item.layers = region.mesh.sweep->layers;
+        own = region.mesh.size;
+        if (!own && !meshSize) {
+            box = detail::SweepVolume(item.modes.front(), tolerance).box();
+        }
+    }
+    if (own && *own > 0.0) {
+        item.size = *own;
+    } else if (meshSize && *meshSize > 0.0) {
+        item.size = *meshSize;
+    } else {
+        item.size = (box.max - box.min).norm() / 20.0;
+    }
+    return item;
+}
+
+// The items of `entities`, in parallel, and the ones that cannot be swept
+// (REQ-026-04), both in the order given. Unfinished when stopped.
+std::pair<std::vector<SweepItem>, SweepsLeftOut>
+sweepItems(const std::vector<const geom::Entity*>& entities, const DrawingMeshOptions& options,
+           double tolerance, const MeshProgress& progress)
+{
+    std::vector<tl::expected<SweepItem, geom::SweepRefusal>> all(entities.size());
+    std::atomic<std::size_t> next{0};
+    const auto run = [&] {
+        for (std::size_t k = next++; k < entities.size() && !stopped(progress); k = next++) {
+            all[k] = sweepItem(*entities[k], options.lines.defaults.length, tolerance);
+        }
+    };
+    {
+        const std::size_t count =
+            std::min(static_cast<std::size_t>(threadCount(options.threads)), entities.size());
+        std::vector<std::jthread> workers;
+        for (std::size_t w = 1; w < count; ++w) {
+            workers.emplace_back(run);
+        }
+        run();
+    }
+    std::pair<std::vector<SweepItem>, SweepsLeftOut> out;
+    for (std::size_t k = 0; k < entities.size(); ++k) {
+        if (all[k]) {
+            out.first.push_back(std::move(*all[k]));
+        } else {
+            out.second.emplace_back(entities[k]->id, mesher::leftOutOf(all[k].error()));
+        }
+    }
+    return out;
+}
+
+// The part of `whole` from `from` to `to`.
+MeshProgress partOf(const MeshProgress& whole, double from, double to)
+{
+    MeshProgress out = whole;
+    if (whole.report) {
+        out.report = [report = whole.report, from, to](double f) {
+            report(from + (f * (to - from)));
+        };
+    }
+    return out;
+}
+
+// REQ-026-16, 22, 27: the elements of `sweeps` after the ones of `flat`, the
+// nodes apart; one group per entity, in drawing order; the map.
+void join(DrawingMeshResult& flat, SweepMesh sweeps, const std::vector<SweepItem>& items,
+          const geom::Drawing& drawing)
+{
+    using LocalCounts = std::array<core::ElementIndex, core::kElementTypeCount>;
+    const auto typeIndex = [](core::ElementType t) { return static_cast<std::size_t>(t); };
+    const auto flatNodes = static_cast<std::size_t>(flat.mesh.nodeCount());
+    const auto flatElements = static_cast<std::size_t>(flat.mesh.elementCount());
+    const std::size_t nodeCount = flatNodes + sweeps.nodes.size();
+
+    core::MeshBuilder builder;
+    builder.reserveNodes(nodeCount);
+    for (std::size_t n = 0; n < flatNodes; ++n) {
+        check(builder.addNode(externalId(n),
+                              flat.mesh.nodeCoordinates(static_cast<core::NodeIndex>(n))));
+    }
+    for (std::size_t n = 0; n < sweeps.nodes.size(); ++n) {
+        check(builder.addNode(externalId(flatNodes + n), sweeps.nodes[n]));
+    }
+
+    struct Group
+    {
+        EntityId id{};
+        int dimension = 0;
+        std::vector<core::ElementHandle> handles;
+    };
+    std::unordered_map<std::uint64_t, Group> groups;
+    std::vector<core::ExternalId> nodeIds;
+    // The elements of each type keep their order, the flat ones first.
+    std::vector<core::ElementHandle> flatHandles;
+    flatHandles.reserve(flatElements);
+    LocalCounts counts{};
+    for (const core::ElementBlock& block : flat.mesh.blocks()) {
+        for (int e = 0; e < block.elementCount(); ++e) {
+            const core::ElementIndex index = block.firstElement + e;
+            nodeIds.clear();
+            for (const core::NodeIndex n : flat.mesh.elementNodes(index)) {
+                nodeIds.push_back(externalId(static_cast<std::size_t>(n)));
+            }
+            flatHandles.push_back(
+                check(builder.addElement(block.type, flat.mesh.elementId(index), nodeIds)));
+        }
+        counts[typeIndex(block.type)] = block.elementCount();
+    }
+    for (const core::Group& g : flat.mesh.groups()) {
+        const EntityId id = flat.map.elements[static_cast<std::size_t>(g.elements.front())].entity;
+        Group& group = groups[static_cast<std::uint64_t>(id)];
+        group = {.id = id, .dimension = g.dimension, .handles = {}};
+        group.handles.reserve(g.elements.size());
+        for (const core::ElementIndex e : g.elements) {
+            group.handles.push_back(flatHandles[static_cast<std::size_t>(e)]);
+        }
+    }
+    LocalCounts all = counts;
+    for (const core::ElementType t : sweeps.types) {
+        ++all[typeIndex(t)];
+    }
+    for (std::size_t t = 0; t < all.size(); ++t) {
+        if (all[t] > counts[t]) {
+            builder.reserveElements(static_cast<core::ElementType>(t),
+                                    static_cast<std::size_t>(all[t]));
+        }
+    }
+    std::vector<core::ElementHandle> handles;
+    handles.reserve(sweeps.types.size());
+    for (std::size_t e = 0; e < sweeps.types.size(); ++e) {
+        nodeIds.clear();
+        for (std::size_t k = sweeps.offsets[e]; k < sweeps.offsets[e + 1]; ++k) {
+            nodeIds.push_back(
+                externalId(flatNodes + static_cast<std::size_t>(sweeps.connectivity[k])));
+        }
+        handles.push_back(
+            check(builder.addElement(sweeps.types[e], externalId(flatElements + e), nodeIds)));
+    }
+    for (std::size_t i = 0; i < items.size(); ++i) {
+        const auto from = handles.begin() + sweeps.firstElement[i];
+        const auto to = handles.begin() + sweeps.firstElement[i + 1];
+        if (from != to) {
+            groups[static_cast<std::uint64_t>(items[i].id)] = {
+                .id = items[i].id, .dimension = 3, .handles = std::vector(from, to)};
+        }
+    }
+    for (const geom::Entity& entity : drawing.entities()) {
+        const auto found = groups.find(static_cast<std::uint64_t>(entity.id));
+        if (found != groups.end()) {
+            Group& g = found->second;
+            check(builder.addGroup(entityGroupName(g.id), g.dimension, std::move(g.handles)));
+        }
+    }
+    flat.mesh = check(builder.build());
+
+    // The map, by the internal numbers: the types one after the other.
+    LocalCounts first{};
+    for (const core::ElementBlock& block : flat.mesh.blocks()) {
+        first[typeIndex(block.type)] = block.firstElement;
+    }
+    const auto indexOf = [&](const core::ElementHandle& h) {
+        return first[typeIndex(h.type)] + h.local;
+    };
+    std::vector<ElementOrigin> origins(flatElements + handles.size());
+    for (std::size_t e = 0; e < flatElements; ++e) {
+        origins[static_cast<std::size_t>(indexOf(flatHandles[e]))] = flat.map.elements[e];
+    }
+    flat.map.nodes.resize(nodeCount);
+    flat.map.borders.resize(nodeCount);
+    std::vector<std::int32_t> last(sweeps.nodes.size(), -1); // the last item on each node
+    for (std::size_t i = 0; i < items.size(); ++i) {
+        for (auto e = static_cast<std::size_t>(sweeps.firstElement[i]);
+             e < static_cast<std::size_t>(sweeps.firstElement[i + 1]); ++e) {
+            origins[static_cast<std::size_t>(indexOf(handles[e]))] = {.entity = items[i].id,
+                                                                      .segment = 0};
+            for (std::size_t k = sweeps.offsets[e]; k < sweeps.offsets[e + 1]; ++k) {
+                const auto n = static_cast<std::size_t>(sweeps.connectivity[k]);
+                if (last[n] != static_cast<std::int32_t>(i)) {
+                    last[n] = static_cast<std::int32_t>(i);
+                    flat.map.nodes[flatNodes + n].entities.push_back(items[i].id);
+                }
+            }
+        }
+    }
+    flat.map.elements = std::move(origins);
+    flat.map.solidFaces.reserve(sweeps.faces.size());
+    for (const SweepFace& face : sweeps.faces) {
+        SolidFaceOrigin origin{.solid = items[face.item].id, .face = face.face};
+        origin.faces.reserve(face.elements.size());
+        for (const auto& [element, local] : face.elements) {
+            origin.faces.push_back(
+                {.element = indexOf(handles[static_cast<std::size_t>(element)]), .face = local});
+        }
+        flat.map.solidFaces.push_back(std::move(origin));
+    }
+}
+
+// REQ-026-16: the bars, points and regions of `flat` that touch an item.
+std::vector<EntityId> touchingOf(const geom::Drawing& drawing,
+                                 const std::vector<const geom::Entity*>& chosen,
+                                 const RegionMeshReport& regions,
+                                 const std::vector<SweepItem>& items,
+                                 const std::vector<SweepSummary>& meshed)
+{
+    std::vector<EntityId> meshedRegions;
+    meshedRegions.reserve(regions.meshed.size());
+    for (const RegionMeshSummary& r : regions.meshed) {
+        meshedRegions.push_back(r.region);
+    }
+    std::ranges::sort(meshedRegions);
+    std::vector<EntityId> others;
+    for (const geom::Entity* e : chosen) {
+        if (geom::isRegion(*e) ? std::ranges::binary_search(meshedRegions, e->id)
+                               : !geom::isLeftOutByCuts(*e)) {
+            others.push_back(e->id);
+        }
+    }
+    if (others.empty()) {
+        return {};
+    }
+    std::vector<detail::SweepVolume> volumes;
+    volumes.reserve(meshed.size());
+    std::size_t next = 0;
+    for (const SweepItem& item : items) {
+        if (next < meshed.size() && meshed[next].id == item.id) {
+            volumes.emplace_back(item.modes[meshed[next].mode], drawing.tolerance());
+            ++next;
+        }
+    }
+    return detail::touchingSweeps(drawing, others, volumes, drawing.tolerance());
+}
+
+} // namespace
+
+tl::expected<DrawingMeshResult, DrawingMeshError> meshDrawing(const geom::Drawing& drawing,
+                                                              const DrawingMeshOptions& options,
+                                                              const MeshProgress& progress)
+{
+    const double tolerance = drawing.tolerance();
+    const std::vector<const geom::Entity*> chosen = chosenEntities(drawing, options);
+    std::vector<const geom::Entity*> swept;
+    bool anyFlat = false;
+    for (const geom::Entity* e : chosen) {
+        if (geom::isSolid(*e) || isSwept(*e)) {
+            swept.push_back(e);
+        } else {
+            anyFlat = anyFlat || !geom::isDimension(*e);
+        }
+    }
+    if (swept.empty()) {
+        return meshFlat(drawing, options, progress);
+    }
+
+    // 1. The bars and the regions. Nothing there is no error yet.
+    const double flatEnd = anyFlat ? 0.3 : 0.02;
+    auto flat = meshFlat(drawing, options, partOf(progress, 0.0, flatEnd));
+    if (!flat && flat.error().kind != DrawingMeshError::Kind::Nothing) {
+        return flat;
+    }
+    const bool haveFlat = flat.has_value();
+    DrawingMeshResult result;
+    if (haveFlat) {
+        result = std::move(*flat);
+    } else {
+        result.report.regions.leftOut = std::move(flat.error().leftOut);
+    }
+
+    // 2. The solids and the swept regions, in drawing order.
+    auto [items, leftOut] = sweepItems(swept, options, tolerance, progress);
+    if (stopped(progress)) {
+        return tl::unexpected(errorOf(DrawingMeshError::Kind::Cancelled));
+    }
+    const double sweepsStart = flatEnd + 0.03;
+    report(progress, sweepsStart);
+    SweepMesh sweeps;
+    if (!items.empty()) {
+        auto mesh = meshSweeps(items, {.tolerance = tolerance, .threads = options.threads},
+                               partOf(progress, sweepsStart, 0.9));
+        if (!mesh) {
+            DrawingMeshError e = errorOf(mesh.error().cancelled ? DrawingMeshError::Kind::Cancelled
+                                                                : DrawingMeshError::Kind::Sweeps);
+            e.sweepConflicts = std::move(mesh.error().conflicts);
+            return tl::unexpected(std::move(e));
+        }
+        sweeps = std::move(*mesh);
+    }
+    if (stopped(progress)) {
+        return tl::unexpected(errorOf(DrawingMeshError::Kind::Cancelled));
+    }
+    leftOut.insert(leftOut.end(), sweeps.leftOut.begin(), sweeps.leftOut.end());
+    std::unordered_map<std::uint64_t, std::size_t> orderOf;
+    for (std::size_t k = 0; k < swept.size(); ++k) {
+        orderOf.emplace(static_cast<std::uint64_t>(swept[k]->id), k);
+    }
+    std::ranges::sort(leftOut, {}, [&](const auto& item) {
+        return orderOf.at(static_cast<std::uint64_t>(item.first));
+    });
+    if (!haveFlat && sweeps.types.empty()) {
+        DrawingMeshError e = errorOf(DrawingMeshError::Kind::Nothing);
+        e.leftOut = std::move(result.report.regions.leftOut);
+        e.sweepsLeftOut = std::move(leftOut);
+        return tl::unexpected(std::move(e));
+    }
+
+    // 3. One mesh, one map, one report.
+    SweepReport& sweepReport = result.report.sweeps;
+    sweepReport.leftOut = leftOut;
+    result.map.solidsLeftOut = std::move(leftOut);
+    if (!sweeps.types.empty()) {
+        sweepReport.meshed = std::move(sweeps.summaries);
+        if (haveFlat) {
+            sweepReport.touching =
+                touchingOf(drawing, chosen, result.report.regions, items, sweepReport.meshed);
+        }
+        report(progress, 0.93);
+        join(result, std::move(sweeps), items, drawing);
+        result.report.nodes = result.mesh.nodeCount();
+        result.report.elements = result.mesh.elementCount();
+        for (int t = 0; t < core::kElementTypeCount; ++t) {
+            result.report.elementsByType[static_cast<std::size_t>(t)] =
+                result.mesh.elementCount(static_cast<core::ElementType>(t));
+        }
+    }
+    if (stopped(progress)) {
+        return tl::unexpected(errorOf(DrawingMeshError::Kind::Cancelled));
     }
     report(progress, 1.0);
     return result;

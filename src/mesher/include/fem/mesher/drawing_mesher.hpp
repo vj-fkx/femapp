@@ -9,6 +9,7 @@
 #include <fem/geom/drawing.hpp>
 #include <fem/mesher/line_mesher.hpp>
 #include <fem/mesher/mesh_progress.hpp>
+#include <fem/mesher/sweep_mesher.hpp>
 #include <fem/mesher/transfinite_mesher.hpp>
 
 #include <tl/expected.hpp>
@@ -39,10 +40,21 @@ struct DrawingMeshMap : LineMeshMap
 {
 };
 
+// REQ-026-04, 16, 19: the solids and the swept regions.
+struct SweepReport
+{
+    // NOLINTBEGIN(readability-redundant-member-init): designated initializers.
+    std::vector<SweepSummary> meshed{};
+    std::vector<std::pair<geom::EntityId, SweepLeftOut>> leftOut{};
+    std::vector<geom::EntityId> touching{}; // bars, points and regions that touch one, not tied
+    // NOLINTEND(readability-redundant-member-init)
+};
+
 struct DrawingMeshReport
 {
     LineMeshReport lines{};     // NOLINT(readability-redundant-member-init)
     RegionMeshReport regions{}; // NOLINT(readability-redundant-member-init)
+    SweepReport sweeps{};       // NOLINT(readability-redundant-member-init): 026
     std::array<int, core::kElementTypeCount> elementsByType{};
     int nodes = 0;
     int elements = 0;
@@ -65,12 +77,15 @@ struct DrawingMeshError
         BarOffNode,       // REQ-021-11: `conflicts` {bar, region, point}
         Cancelled,
         Overlap, // REQ-022-14: `conflicts` {region, region, point}
+        Sweeps,  // REQ-026-15: `sweepConflicts`
     };
     Kind kind = Kind::Nothing;
     // NOLINTBEGIN(readability-redundant-member-init): designated initializers.
     LineMeshError lines{};
     std::vector<DivisionConflict> conflicts{};
     std::vector<std::pair<geom::EntityId, RegionLeftOut>> leftOut{};
+    std::vector<SweepConflict> sweepConflicts{};
+    std::vector<std::pair<geom::EntityId, SweepLeftOut>> sweepsLeftOut{}; // Nothing
     // NOLINTEND(readability-redundant-member-init)
 };
 
@@ -78,7 +93,8 @@ struct DrawingMeshError
 // Quad4 or Tri3) and the bars of `drawing` (or of `options.entities`) as one
 // mesh, the nodes on the region borders shared with the neighbouring regions
 // and the bars that run over them; the bars and points inside a free region
-// are edges and nodes of its mesh.
+// are edges and nodes of its mesh. REQ-026-01 to 16: and the solids and the
+// swept regions, in 3D elements, not tied to the others.
 [[nodiscard]] tl::expected<DrawingMeshResult, DrawingMeshError>
 meshDrawing(const geom::Drawing& drawing, const DrawingMeshOptions& options,
             const MeshProgress& progress = {});

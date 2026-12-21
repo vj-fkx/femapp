@@ -3,8 +3,10 @@
 // Feature 009: the bars of a drawing as a mesh (design 009 §4, §5).
 
 #include <fem/core/mesh.hpp>
+#include <fem/core/mesh_surface.hpp>
 #include <fem/geom/curve_algorithms.hpp>
 #include <fem/geom/drawing.hpp>
+#include <fem/mesher/sweep_mesher.hpp>
 
 #include <tl/expected.hpp>
 
@@ -74,6 +76,17 @@ struct BorderOrigin
     friend bool operator==(const BorderOrigin&, const BorderOrigin&) = default;
 };
 
+// REQ-026-22, 27 (ADR 0025): the element faces on a face of a solid or of a
+// swept region (geom::SweepShape numbers them).
+struct SolidFaceOrigin
+{
+    geom::EntityId solid{};
+    int face = 0;
+    std::vector<core::FaceRef> faces{}; // NOLINT(readability-redundant-member-init)
+
+    friend bool operator==(const SolidFaceOrigin&, const SolidFaceOrigin&) = default;
+};
+
 struct LineMeshMap
 {
     std::vector<ElementOrigin> elements; // per element (internal index)
@@ -81,6 +94,10 @@ struct LineMeshMap
     // Per node; empty off the region borders and for a mesh of lines only
     // (the borders of feature 021/022, saved since project version 8).
     std::vector<std::vector<BorderOrigin>> borders;
+    // Feature 026: every face of the solids and swept regions meshed, in the
+    // order of the drawing and of the faces; and the ones left out.
+    std::vector<SolidFaceOrigin> solidFaces;
+    std::vector<std::pair<geom::EntityId, SweepLeftOut>> solidsLeftOut;
 };
 
 // REQ-009-11

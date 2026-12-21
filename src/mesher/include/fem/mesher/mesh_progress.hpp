@@ -9,14 +9,14 @@
 
 namespace fem::mesher {
 
-enum class MeshStage : std::uint8_t { Bars, Regions, Quality, Scene };
+enum class MeshStage : std::uint8_t { Bars, Regions, Solids, Quality, Scene };
 
 struct MeshProgress
 {
     // NOLINTBEGIN(readability-redundant-member-init): designated initializers.
     std::function<void(double)> report{}; // 0..1, from any thread; may be empty
     std::stop_token stop{};
-    // The stage and, for Regions, the regions done of the total (0, 0
+    // The stage and, for Regions and Solids (026), those done of the total (0, 0
     // otherwise); from any thread; may be empty.
     std::function<void(MeshStage, int, int)> stage{};
     // NOLINTEND(readability-redundant-member-init)

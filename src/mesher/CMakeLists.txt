@@ -6,10 +6,14 @@ femapp_add_module(mesher
         detail/quad_split.cpp
         detail/region_border.cpp
         detail/size_field.cpp
+        detail/sweep_check.cpp
+        detail/sweep_plan.cpp
+        detail/sweep_volume.cpp
         drawing_mesher.cpp
         free_mesher.cpp
         line_mesher.cpp
         mesh_quality.cpp
+        sweep_mesher.cpp
         transfinite_mesher.cpp
     PUBLIC_DEPS
         fem::core
