@@ -284,6 +284,38 @@ benchmarks (flexão pura, Cook, Kirsch, Lamé, NAFEMS LE1) ficam em
 `test_elasticity_2d_benchmarks`, e o `bench_elasticity_2d` mede 100 mil
 `Quad4` (5,3 s em Release).
 
+**Elasticidade 3D (feature 025, ADR 0024).** O `SolidElement`
+(`solid_element.hpp`) é mais uma formulação na mesma montagem: `Tet4` (1
+ponto), `Wedge6` (3×2), `Pyramid5` (as funções racionais de Bedrosian,
+integradas no hexaedro colapsado) e `Hex8` padrão (2×2×2) ou com modos
+incompatíveis (9 modos de Wilson–Taylor, J0, B corrigido pela média no
+volume, condensados no elemento). `solid.hpp` dá o D, as principais, von
+Mises e Tresca. Cargas e molas de face viajam em `SolidData::faces[6]`, como
+os lados do 024. O `Model` ganha `solidAssignments`, `faceLoads`,
+`faceSprings` e `solidInitialStrains`; `ModelIssue` ganha `warning` (o
+elemento 3D sem atribuição fica de fora com um aviso). As faces são
+`ElementFace` (elemento e face local de `elementFaces`); `FaceIndex`
+(`mesh_surface.hpp`, chaves ordenadas em TBB) acha a face de um grupo de
+superfície pelos vértices, e `growFaces` estende a escolha pelo ângulo entre
+normais. O **solver iterativo próprio** (`iterative_solver.hpp`) é um PCG
+sobre CSR cheio com Jacobi por blocos nodais 3×3, em TBB, com a redução em
+blocos fixos (o resultado não depende das threads), progresso com o resíduo,
+cancelamento a cada iteração e a parada por curvatura não positiva
+(mecanismo) ou estagnação. `StaticOptions::solver` escolhe Auto, direto ou
+iterativo; o Auto usa o iterativo com elementos 3D e GDL livres ≥
+`kIterativeThreshold`. O `StaticResult` ganha `solids` (cantos e tensões),
+`solidGroup` e o `SolverReport` (solver, GDL, iterações, resíduo, tempo de
+cada etapa). `solid_fields.hpp` dá os valores por canto (`solidField`), e
+`ResultQuantity` ganha `Syz`, `Szx`, `Gyz`, `Gzx`. No `render`, a superfície
+externa dos elementos com resultado é uma `PlaneScene` (`buildSolidScene`);
+o **plano de corte** é feito na CPU (`buildCutScene`, marching tets em TBB,
+cancelável), e a superfície é recortada no `plane.frag` por descarte de
+fragmentos, com a seção desenhada por cima. Os benchmarks (flexão pura,
+Lamé, esfera oca, NAFEMS LE10, bloco aquecido, iterativo = direto) ficam em
+`test_elasticity_3d_benchmarks`, e o `bench_elasticity_3d` mede
+um cubo de `Hex8` com 971 mil GDL (21,9 s e 2,2 GB em Release, pelo
+iterativo; `kIterativeThreshold` = 5000 GDL, medido).
+
 ## 3a. Geometria (`geom`)
 
 Duas camadas (ADR-0001):
@@ -1072,6 +1104,13 @@ entidade dividida vão para `endDetails`, para o aviso.
     elemento, o estado e as forças nas molas, gravados só quando existem.
     A migração da versão 7 não muda nada (os campos novos têm padrão). O
     `.vtu` leva as tensões por célula (no centroide) e a média nos nós.
+  - **Versão 9** (feature 025): as atribuições 3D, as cargas e molas de
+    face e a deformação inicial de sólido; os alvos por face de elemento
+    (`faces`, pares elemento e face); o solver, a tolerância e o máximo de
+    iterações nas configurações; no resultado estático, as tensões dos
+    elementos 3D, o grupo de cada elemento e o relatório do solver, gravados
+    só quando existem. A migração da versão 8 não muda nada. O `.vtu` leva
+    as seis componentes e von Mises por célula e a média nos nós.
   - **Dois formatos da mesma árvore**, reconhecidos pelo conteúdo
     (`projectFormatOf`), não pela extensão:
     - **binário** (`.femapp`, o padrão): assinatura `89 FEMAPP 1A`,

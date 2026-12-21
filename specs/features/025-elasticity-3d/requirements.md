@@ -117,27 +117,27 @@ ligação de vigas e cascas a sólidos, para a 036.
 
 ## 5. Critérios de aceite
 
-- [ ] **AC-1** (REQ-025-01 a 05, NFR-025-02) Testes de `core`: patch tests,
+- [x] **AC-1** (REQ-025-01 a 05, NFR-025-02) Testes de `core`: patch tests,
   benchmarks, temperatura, deformação inicial, peso, jacobiano negativo.
-- [ ] **AC-2** (REQ-025-06 a 08, 15) Testes de `setup`: atribuição por
+- [x] **AC-2** (REQ-025-06 a 08, 15) Testes de `setup`: atribuição por
   grupo de volume e por elemento; as faces 2D de uma malha 3D fora da
   análise; a mensagem dos elementos sem atribuição; treliça ligada e viga
   recusada.
-- [ ] **AC-3** (REQ-025-09 a 14) Testes: grupo de superfície casado às faces
+- [x] **AC-3** (REQ-025-09 a 14) Testes: grupo de superfície casado às faces
   (e o aviso das que não casam); faces clicadas com a extensão por ângulo;
   pressão e tração com a resultante exata; molas de face e de nó; os alvos
   depois de reimportar a malha.
-- [ ] **AC-4** (REQ-025-16 a 20, NFR-025-03) Testes do solver: o iterativo
+- [x] **AC-4** (REQ-025-16 a 20, NFR-025-03) Testes do solver: o iterativo
   igual ao direto; a escolha automática e a forçada; o cancelamento; a falta
   de convergência e o mecanismo com a mensagem; o relatório.
-- [ ] **AC-5** (REQ-025-21 a 24) Testes do `app` e do `render`: as grandezas
+- [x] **AC-5** (REQ-025-21 a 24) Testes do `app` e do `render`: as grandezas
   3D, médias e por elemento; a superfície pintada; o plano de corte (a
   seção certa num cubo conhecido, o arraste, a troca de grandeza); a
   consulta e as tabelas.
-- [ ] **AC-6** (REQ-025-25, 26) Testes de `io`: o `.vtu`; ida e volta do
+- [x] **AC-6** (REQ-025-25, 26) Testes de `io`: o `.vtu`; ida e volta do
   projeto; um projeto da versão anterior abre.
-- [ ] **AC-7** (REQ-025-27) Teste das traduções.
-- [ ] **AC-8** (NFR-025-01) Benchmark com o número registrado em `tasks.md`.
+- [x] **AC-7** (REQ-025-27) Teste das traduções.
+- [x] **AC-8** (NFR-025-01) Benchmark com o número registrado em `tasks.md`.
 - [ ] **AC-9** Roteiro manual: uma peça importada do Gmsh com grupos, com
   pressão numa face, apoio em outra, faces clicadas e uma base elástica; o
   iterativo com o progresso e o Cancel; a superfície e o plano de corte

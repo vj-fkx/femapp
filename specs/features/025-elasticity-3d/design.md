@@ -177,7 +177,7 @@ struct SolverReport {                  // REQ-025-20
 };
 // StaticResult gains: std::vector<SolidResult> solids; std::vector<std::int32_t> solidGroup;
 //                     SolverReport solver;
-inline constexpr std::int64_t kIterativeThreshold = /* measured in T05, about 150000 */;
+inline constexpr std::int64_t kIterativeThreshold = 5000 /* medido na T14 */;
 
 // core/run_control.hpp: RunProgress gains `double residual = -1.0`.
 

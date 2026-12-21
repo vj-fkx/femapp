@@ -360,6 +360,42 @@ mostra os valores ali. O painel de resultados ganha as tabelas de tensões
 e de forças nas molas. Os projetos passam à versão 8 do formato. O
 `bench_elasticity_2d` mede a análise: `build/release/bin/bench_elasticity_2d`.
 
+### Sólidos: elasticidade 3D
+
+Desde a feature 025, as malhas 3D importadas (`Tet4`, `Wedge6`, `Pyramid5`,
+`Hex8`) são analisadas como sólidos elásticos. Model ▸ Assign Solids… dá o
+material e a formulação do hexaedro (modos incompatíveis, o padrão, ou
+trilinear) a grupos de volume ou a elementos escolhidos; os elementos 3D sem
+atribuição ficam de fora com um aviso. Model ▸ Pick Mesh Faces escolhe faces
+da malha no viewport (Shift ou Ctrl acrescenta; Enter confirma, Esc
+cancela); com Extend Face Pick by Angle ligado, um clique pega também as
+faces vizinhas cujas normais não se afastam mais que o ângulo de Face Pick
+Angle… (30° por padrão). Nas faces escolhidas, ou nos grupos de superfície
+da malha, entram a pressão e a tração uniformes (Add load ▸ Face
+Pressure/Face Traction), as molas de face (Springs ▸ Face Spring, em eixos
+globais ou normal e tangente, por área), os apoios, os recalques e as
+forças nos nós; Add load ▸ Solid Initial Strain dá as seis componentes.
+Treliças podem partilhar nós com os sólidos; vigas não.
+
+Analysis ▸ Settings… escolhe o **solver**: Automatic (o iterativo para
+modelos 3D grandes, o direto nos demais), Direct ou Iterative, com a
+tolerância e o máximo de iterações do iterativo. Durante a solução
+iterativa a barra de status mostra a iteração e o resíduo, e o Cancel
+interrompe na hora; o resumo no console diz o solver, os GDL, as iterações,
+o resíduo e o tempo de cada etapa.
+
+Nos resultados, a superfície externa é pintada pela grandeza (as seis
+tensões, as principais, von Mises, Tresca e as deformações), com média nos
+nós ou por elemento. A linha Cut da barra de resultados liga um **plano de
+corte** normal a X, Y, Z ou a um eixo do UCS corrente: o controle deslizante
+ou o valor movem o plano, Flip troca o lado removido, e a seção aparece
+pintada pela grandeza, acompanhando a deformada e a troca de grandeza. Um
+clique num elemento mostra as tensões no centroide e os valores nos cantos;
+o painel de resultados ganha a tabela de tensões dos sólidos. Os projetos
+passam à versão 9 do formato, e o `.vtu` leva as tensões 3D. O
+`bench_elasticity_3d` mede a análise de um cubo de `Hex8`:
+`build/release/bin/bench_elasticity_3d [células por lado] [auto|direct|iterative|both]`.
+
 ### A análise (menu Analysis)
 
 Com o modelo pronto, o menu **Analysis** roda a análise (feature 011):
