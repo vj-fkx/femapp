@@ -242,7 +242,8 @@ void convertItem(Item& item, UnitSystem from, UnitSystem to)
                 c(i.data.thickness, q::kLength);
             } else if constexpr (std::is_same_v<T, SpringItem>) {
                 // REQ-024-14: on edges F / L / L; on nodes F / L and F L / rad.
-                // REQ-025-13: on faces (picked, or surface groups) F / L^3.
+                // REQ-025-13, REQ-026-21: on faces (picked, of solids, or
+                // surface groups) F / L^3.
                 const bool faces =
                     onFaces(i) || std::ranges::any_of(i.targets.groups, [](const GroupTarget& g) {
                         return g.dimension == 2;

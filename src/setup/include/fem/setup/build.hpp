@@ -59,7 +59,16 @@ enum class IssueKind : std::uint8_t {
     // first ':').
     UnmatchedFaces,
     // REQ-025-14: faces picked on another mesh (as StaleSelection).
-    StaleFaces
+    StaleFaces,
+    // REQ-026-24: a solid or a swept region with something assigned and no
+    // mesh; detail "<id>" or "<id>:<mesher::SweepLeftOut as a number>".
+    SolidNotMeshed,
+    // REQ-026-23: a face of a solid lost in an edit, or that it does not
+    // have; detail "<id>" or "<id>:<face>".
+    UnknownSolidFace,
+    // REQ-026-25 (warning): a 2D assignment on a region that is swept, kept
+    // without effect; detail "<id>".
+    IgnoredBySweep
 };
 
 // REQ-010-20: a problem of the build, with the item involved when there is
@@ -99,7 +108,8 @@ enum class TargetState : std::uint8_t {
     MissingEntity,
     StaleSelection,
     MissingGroup,
-    UnknownEdge
+    UnknownEdge,
+    UnknownSolidFace // REQ-026-23
 };
 
 [[nodiscard]] TargetState targetState(const Targets& targets, const geom::Drawing& drawing,

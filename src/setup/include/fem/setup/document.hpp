@@ -56,6 +56,18 @@ struct FaceTarget
     friend bool operator==(const FaceTarget&, const FaceTarget&) = default;
 };
 
+// REQ-026-22 (ADR 0025): a face of a solid of the drawing, or of a swept
+// region (geom::SweepShape numbers them), kept by its id, never by the mesh:
+// resolved on the mesh of each analysis (mesher::LineMeshMap::solidFaces).
+struct SolidFaceTarget
+{
+    geom::EntityId solid{};
+    int face = 0; // kLostFace: an edit of the solid took it away (REQ-026-23)
+
+    friend bool operator==(const SolidFaceTarget&, const SolidFaceTarget&) = default;
+};
+inline constexpr int kLostFace = -1;
+
 // REQ-010-11, 12: what an item acts on, never mesh numbers alone:
 // drawing entities, mesh groups, and elements and nodes picked in the mesh
 // of `meshGeneration` (REQ-010-13).
@@ -68,11 +80,12 @@ struct Targets
     std::uint64_t meshGeneration = 0;
     std::vector<RegionEdgeTarget> regionEdges; // REQ-024-10
     std::vector<FaceTarget> faces;             // REQ-025-09
+    std::vector<SolidFaceTarget> solidFaces;   // REQ-026-22
 
     [[nodiscard]] bool empty() const noexcept
     {
         return entities.empty() && groups.empty() && elements.empty() && nodes.empty() &&
-               regionEdges.empty() && faces.empty();
+               regionEdges.empty() && faces.empty() && solidFaces.empty();
     }
     friend bool operator==(const Targets&, const Targets&) = default;
 };
@@ -198,7 +211,7 @@ struct SpringItem
 // treats surface groups.
 [[nodiscard]] inline bool onFaces(const SpringItem& spring) noexcept
 {
-    return !spring.targets.faces.empty();
+    return !spring.targets.faces.empty() || !spring.targets.solidFaces.empty();
 }
 
 // REQ-025-11: a uniform pressure (value.x(), positive inward) or traction

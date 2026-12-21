@@ -9,6 +9,7 @@ femapp_add_module(setup
         editing.cpp
         follow_entities.cpp
         library.cpp
+        surface_groups.cpp
         units.cpp
     PUBLIC_DEPS
         fem::core

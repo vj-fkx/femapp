@@ -6,6 +6,7 @@
 #include <fem/geom/curve.hpp>
 #include <fem/geom/curve_algorithms.hpp>
 #include <fem/geom/region.hpp>
+#include <fem/geom/sweep.hpp>
 #include <fem/setup/build.hpp>
 
 #include <algorithm>
@@ -61,6 +62,53 @@ const geom::RegionEdge* regionEdgeOf(const geom::Drawing& drawing, const RegionE
         return nullptr;
     }
     return &loop[static_cast<std::size_t>(t.edge)];
+}
+
+// REQ-026-05: the region with a sweep of `entity`, or null.
+const geom::RegionEntity* sweptRegionOf(const geom::Entity& entity)
+{
+    const auto* region = std::get_if<geom::RegionEntity>(&entity.shape);
+    return region != nullptr && region->mesh.sweep ? region : nullptr;
+}
+
+// REQ-026-20: whether MESH gives 3D elements for `entity`.
+bool isVolume(const geom::Entity& entity)
+{
+    return std::holds_alternative<geom::SolidEntity>(entity.shape) ||
+           sweptRegionOf(entity) != nullptr;
+}
+
+// REQ-026-22: whether a solid or a swept region has the face `face` (as
+// geom::SweepShape numbers them); no other entity has any.
+bool hasSolidFace(const geom::Entity& entity, int face)
+{
+    if (face < 0) {
+        return false;
+    }
+    if (const auto* solid = std::get_if<geom::SolidEntity>(&entity.shape)) {
+        return face < geom::solidFaceCount(*solid);
+    }
+    const geom::RegionEntity* region = sweptRegionOf(entity);
+    if (region == nullptr) {
+        return false;
+    }
+    if (face < 2) {
+        // The start and the end, which a full turn does not have.
+        const geom::RegionSweep& sweep = *region->mesh.sweep;
+        const geom::SweepShape shape{.kind = sweep.kind, .angle = sweep.angle};
+        return !shape.fullTurn();
+    }
+    std::size_t edges = 0;
+    for (const geom::RegionLoop& loop : region->loops) {
+        edges += loop.size();
+    }
+    return static_cast<std::size_t>(face) - 2 < edges;
+}
+
+// "<id>" for a lost face, else "<id>:<face>": the detail of UnknownSolidFace.
+std::string solidFaceText(const SolidFaceTarget& t)
+{
+    return t.face < 0 ? idText(t.solid) : idText(t.solid) + ':' + std::to_string(t.face);
 }
 
 // A side of a 2D element on the border of its region: side `side` runs
@@ -151,6 +199,12 @@ public:
                     }
                 }
             }
+            // REQ-026-22: the element faces of each face of a solid.
+            for (const mesher::SolidFaceOrigin& f : context.map->solidFaces) {
+                if (!f.faces.empty()) {
+                    m_solidFaces[{static_cast<std::uint64_t>(f.solid), f.face}] = &f.faces;
+                }
+            }
         }
     }
 
@@ -187,6 +241,34 @@ public:
     {
         const auto it = m_edgeNodes.find(keyOf(t));
         return it == m_edgeNodes.end() ? nullptr : &it->second;
+    }
+
+    // REQ-026-22: the element faces on a face of a solid, or null.
+    [[nodiscard]] const std::vector<core::FaceRef>* facesOf(const SolidFaceTarget& t) const
+    {
+        const auto it = m_solidFaces.find({static_cast<std::uint64_t>(t.solid), t.face});
+        return it == m_solidFaces.end() ? nullptr : it->second;
+    }
+
+    // Whether some face of the solid is in the mesh.
+    [[nodiscard]] bool hasFacesOf(geom::EntityId solid) const
+    {
+        const auto key = static_cast<std::uint64_t>(solid);
+        const auto it = m_solidFaces.lower_bound({key, 0});
+        return it != m_solidFaces.end() && it->first.first == key;
+    }
+
+    // REQ-026-24: why the mesher left the solid out, if it did.
+    [[nodiscard]] std::optional<mesher::SweepLeftOut> leftOut(geom::EntityId solid) const
+    {
+        if (m_context.map) {
+            for (const auto& [id, reason] : m_context.map->solidsLeftOut) {
+                if (id == solid) {
+                    return reason;
+                }
+            }
+        }
+        return std::nullopt;
     }
 
     // Whether node n lies on a region border.
@@ -239,10 +321,16 @@ private:
     const MeshContext& m_context;
     mutable std::unique_ptr<core::FaceIndex> m_faces;
     std::map<EdgeKey, std::vector<core::NodeIndex>> m_edgeNodes;
+    // By solid and face; the lists are those of the map.
+    std::map<std::pair<std::uint64_t, int>, const std::vector<core::FaceRef>*> m_solidFaces;
     mutable std::unordered_map<std::uint64_t, std::vector<BorderSide>> m_borderSides;
     std::unordered_map<std::uint64_t, std::vector<core::ExternalId>> m_elements;
     std::unordered_map<std::uint64_t, std::vector<core::ExternalId>> m_nodes;
 };
+
+// REQ-026-25: what the elements are for: the 2D items (a plane assignment, a
+// plane initial strain) have no effect on a swept region.
+enum class Use : std::uint8_t { Any, Plane };
 
 // The targets of an item resolved on the mesh; invalid parts give issues.
 class Resolver
@@ -256,10 +344,14 @@ public:
 
     // The external ids of the elements of `targets`; empty when nothing of
     // them could be found (issues given).
-    [[nodiscard]] std::vector<core::ExternalId> elements(const Targets& targets, ItemId item) const
+    [[nodiscard]] std::vector<core::ExternalId> elements(const Targets& targets, ItemId item,
+                                                         Use use = Use::Any) const
     {
         std::set<core::ExternalId> out;
         for (const geom::EntityId e : targets.entities) {
+            if (use == Use::Plane && ignored(e, item)) {
+                continue;
+            }
             if (const auto* found = entity(e, item, false)) {
                 out.insert(found->begin(), found->end());
             }
@@ -284,13 +376,25 @@ public:
     }
 
     // The external ids of the nodes of `targets`: the nodes of entities
-    // (a point's, or all of a line's), of groups, of picked elements, and the
-    // picked nodes.
+    // (a point's, or all of a line's; of a solid, those of its elements), of
+    // groups, of picked elements, and the picked nodes.
     [[nodiscard]] std::vector<core::ExternalId> nodes(const Targets& targets, ItemId item) const
     {
         std::set<core::ExternalId> out;
         const core::Mesh& mesh = m_index.mesh();
         for (const geom::EntityId e : targets.entities) {
+            // REQ-026-20
+            if (const geom::Entity* drawn = m_drawing.find(e);
+                drawn != nullptr && isVolume(*drawn)) {
+                if (const auto* elements = entity(e, item, false)) {
+                    for (const core::ExternalId id : *elements) {
+                        for (const core::NodeIndex n : mesh.elementNodes(*mesh.findElement(id))) {
+                            out.insert(mesh.nodeId(n));
+                        }
+                    }
+                }
+                continue;
+            }
             if (const auto* found = entity(e, item, true)) {
                 out.insert(found->begin(), found->end());
             }
@@ -329,8 +433,9 @@ public:
             }
         }
         // REQ-025-12 (design §5.3): the vertex nodes of picked faces (the
-        // nodes of surface groups are those of their 2D elements, above).
-        for (const core::FaceRef& face : pickedFaces(targets, item)) {
+        // nodes of surface groups are those of their 2D elements, above), and
+        // of the faces of solids (REQ-026-22).
+        for (const core::FaceRef& face : chosenFaces(targets, item)) {
             for (const core::NodeIndex n : core::faceNodes(mesh, face)) {
                 out.insert(mesh.nodeId(n));
             }
@@ -339,8 +444,9 @@ public:
     }
 
     // REQ-025-09, 10 (design §5.3): the faces of 3D elements of `targets`,
-    // each once: the picked faces and those matched by the 2D elements of
-    // surface groups (groups of dimension 2); the elements of a group that
+    // each once: the picked faces, those on the faces of solids (REQ-026-22)
+    // and those matched by the 2D elements of surface groups (groups of
+    // dimension 2); the elements of a group that
     // match no face give an UnmatchedFaces warning with their count.
     [[nodiscard]] std::vector<core::ElementFace> faces(const Targets& targets, ItemId item) const
     {
@@ -380,19 +486,23 @@ public:
                       Severity::Warning);
             }
         }
-        for (const core::FaceRef& face : pickedFaces(targets, item)) {
+        for (const core::FaceRef& face : chosenFaces(targets, item)) {
             add(face);
         }
         return out;
     }
 
     // REQ-024-10 (design §5.4): the nodes of a region edge on this mesh;
-    // null with an issue (MissingEntity, UnknownEdge, EntityNotMeshed).
+    // null with an issue (MissingEntity, UnknownEdge, EntityNotMeshed, or
+    // the IgnoredBySweep warning of REQ-026-25).
     [[nodiscard]] const std::vector<core::NodeIndex>* edgeNodes(const RegionEdgeTarget& t,
                                                                 ItemId item) const
     {
         if (m_drawing.find(t.region) == nullptr) {
             issue(IssueKind::MissingEntity, item, idText(t.region));
+            return nullptr;
+        }
+        if (ignored(t.region, item)) {
             return nullptr;
         }
         if (regionEdgeOf(m_drawing, t) == nullptr) {
@@ -445,16 +555,91 @@ private:
     [[nodiscard]] const std::vector<core::ExternalId>* entity(geom::EntityId id, ItemId item,
                                                               bool nodes) const
     {
-        if (m_drawing.find(id) == nullptr) {
+        const geom::Entity* drawn = m_drawing.find(id);
+        if (drawn == nullptr) {
             issue(IssueKind::MissingEntity, item, idText(id));
             return nullptr;
         }
         const auto* found = nodes ? m_index.nodesOf(id) : m_index.elementsOf(id);
         if (!m_index.hasMap() || found == nullptr || found->empty()) {
-            issue(IssueKind::EntityNotMeshed, item, idText(id));
+            if (isVolume(*drawn)) {
+                solidNotMeshed(id, item);
+            } else {
+                issue(IssueKind::EntityNotMeshed, item, idText(id));
+            }
             return nullptr;
         }
         return found;
+    }
+
+    // An issue that an item gives once, however many of its targets have it.
+    void issueOnce(IssueKind kind, ItemId item, const std::string& detail,
+                   Severity severity = Severity::Error) const
+    {
+        if (m_given.insert({kind, item, detail}).second) {
+            issue(kind, item, detail, severity);
+        }
+    }
+
+    // REQ-026-24: a solid or a swept region with nothing in the mesh, with
+    // the reason of the mesher; on a mesh without a map, as any entity.
+    void solidNotMeshed(geom::EntityId id, ItemId item) const
+    {
+        if (!m_index.hasMap()) {
+            issueOnce(IssueKind::EntityNotMeshed, item, idText(id));
+            return;
+        }
+        const auto reason = m_index.leftOut(id);
+        issueOnce(IssueKind::SolidNotMeshed, item,
+                  reason ? idText(id) + ':' + std::to_string(static_cast<int>(*reason))
+                         : idText(id));
+    }
+
+    // REQ-026-25: whether `id` is a swept region, where the 2D items have no
+    // effect, with a warning.
+    [[nodiscard]] bool ignored(geom::EntityId id, ItemId item) const
+    {
+        const geom::Entity* drawn = m_drawing.find(id);
+        if (drawn == nullptr || sweptRegionOf(*drawn) == nullptr) {
+            return false;
+        }
+        issueOnce(IssueKind::IgnoredBySweep, item, idText(id), Severity::Warning);
+        return true;
+    }
+
+    // REQ-026-22: the element faces on the faces of solids of `targets`.
+    [[nodiscard]] std::vector<core::FaceRef> solidFaces(const Targets& targets, ItemId item) const
+    {
+        std::vector<core::FaceRef> out;
+        for (const SolidFaceTarget& t : targets.solidFaces) {
+            const geom::Entity* drawn = m_drawing.find(t.solid);
+            if (drawn == nullptr) {
+                issueOnce(IssueKind::MissingEntity, item, idText(t.solid));
+                continue;
+            }
+            if (!hasSolidFace(*drawn, t.face)) {
+                issueOnce(IssueKind::UnknownSolidFace, item, solidFaceText(t));
+                continue;
+            }
+            if (const auto* faces = m_index.facesOf(t)) {
+                out.insert(out.end(), faces->begin(), faces->end());
+            } else if (m_index.hasFacesOf(t.solid)) {
+                // The wall of an edge on the axis of a revolution: no face.
+                issueOnce(IssueKind::UnknownSolidFace, item, solidFaceText(t));
+            } else {
+                solidNotMeshed(t.solid, item);
+            }
+        }
+        return out;
+    }
+
+    // The faces of 3D elements picked in the mesh and on the faces of solids.
+    [[nodiscard]] std::vector<core::FaceRef> chosenFaces(const Targets& targets, ItemId item) const
+    {
+        std::vector<core::FaceRef> out = pickedFaces(targets, item);
+        const std::vector<core::FaceRef> ofSolids = solidFaces(targets, item);
+        out.insert(out.end(), ofSolids.begin(), ofSolids.end());
+        return out;
     }
 
     [[nodiscard]] const core::Group* group(const GroupTarget& g, ItemId item) const
@@ -506,6 +691,7 @@ private:
     const geom::Drawing& m_drawing;
     const MeshIndex& m_index;
     std::vector<BuildIssue>& m_issues;
+    mutable std::set<std::tuple<IssueKind, ItemId, std::string>> m_given; // issueOnce
 };
 
 // The load cases of the selection with their factors (design §5.4, step 5).
@@ -670,7 +856,7 @@ BuildResult buildModel(const Document& document, const geom::Drawing& drawing,
                     if (!known) {
                         resolve.issue(IssueKind::UnknownMaterial, i.id, i.data.material);
                     }
-                    auto ids = resolve.elements(i.targets, i.id);
+                    auto ids = resolve.elements(i.targets, i.id, Use::Plane);
                     assigned.insert(ids.begin(), ids.end());
                     if (known && !ids.empty()) {
                         core::PlaneAssignment a = i.data;
@@ -678,7 +864,8 @@ BuildResult buildModel(const Document& document, const geom::Drawing& drawing,
                         model.planeAssignments.push_back(std::move(a));
                     }
                 } else if constexpr (std::is_same_v<T, SolidAssignmentItem>) {
-                    // REQ-025-06: groups of dimension 3 and picked elements.
+                    // REQ-025-06: groups of dimension 3 and picked elements;
+                    // REQ-026-20: solids and swept regions.
                     const bool known = materials.contains(i.data.material);
                     if (!known) {
                         resolve.issue(IssueKind::UnknownMaterial, i.id, i.data.material);
@@ -691,8 +878,8 @@ BuildResult buildModel(const Document& document, const geom::Drawing& drawing,
                         model.solidAssignments.push_back(std::move(a));
                     }
                 } else if constexpr (std::is_same_v<T, SpringItem>) {
-                    // REQ-025-13: on faces (picked, or surface groups of a
-                    // mesh with 3D elements), force per area per length.
+                    // REQ-025-13: on faces (picked, of solids (026), or surface
+                    // groups of a mesh with 3D elements), force per area per length.
                     const bool surfaceGroups =
                         index.hasSolids() &&
                         std::ranges::any_of(i.targets.groups,
@@ -810,7 +997,9 @@ BuildResult buildModel(const Document& document, const geom::Drawing& drawing,
                                 model.faceLoads.push_back(std::move(e));
                             }
                         } else {
-                            auto ids = resolve.elements(l->targets, l->id);
+                            constexpr Use kUse =
+                                std::is_same_v<A, core::PlaneInitialStrain> ? Use::Plane : Use::Any;
+                            auto ids = resolve.elements(l->targets, l->id, kUse);
                             if (ids.empty()) {
                                 return;
                             }
@@ -951,6 +1140,16 @@ TargetState targetState(const Targets& targets, const geom::Drawing& drawing,
         }
         if (regionEdgeOf(drawing, t) == nullptr) {
             return TargetState::UnknownEdge;
+        }
+    }
+    // REQ-026-23: the solid of a face gone, or the face.
+    for (const SolidFaceTarget& t : targets.solidFaces) {
+        const geom::Entity* entity = drawing.find(t.solid);
+        if (entity == nullptr) {
+            return TargetState::MissingEntity;
+        }
+        if (!hasSolidFace(*entity, t.face)) {
+            return TargetState::UnknownSolidFace;
         }
     }
     return TargetState::Valid;

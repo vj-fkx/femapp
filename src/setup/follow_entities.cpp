@@ -2,7 +2,10 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <cstdint>
+#include <map>
 #include <optional>
+#include <utility>
 #include <variant>
 #include <vector>
 
@@ -68,8 +71,93 @@ struct Working
         }
     }
 
+    // REQ-026-23: the copy of a solid or of a swept region goes into the
+    // items that name the original, with the same faces.
+    void copy(geom::EntityId original, geom::EntityId copied, const geom::Drawing& drawing)
+    {
+        const geom::Entity* entity = drawing.find(copied);
+        if (entity == nullptr) {
+            return;
+        }
+        const auto* region = std::get_if<geom::RegionEntity>(&entity->shape);
+        if (!std::holds_alternative<geom::SolidEntity>(entity->shape) &&
+            (region == nullptr || !region->mesh.sweep)) {
+            return;
+        }
+        for (std::size_t i = 0; i < items.size(); ++i) {
+            Targets& t = *targetsOf(items[i]);
+            if (names(t, original)) {
+                append(i, copied);
+            }
+            std::vector<SolidFaceTarget> fresh;
+            for (const SolidFaceTarget& f : t.solidFaces) {
+                const SolidFaceTarget own{.solid = copied, .face = f.face};
+                if (f.solid == original &&
+                    std::ranges::find(t.solidFaces, own) == t.solidFaces.end()) {
+                    fresh.push_back(own);
+                }
+            }
+            if (!fresh.empty()) {
+                t.solidFaces.insert(t.solidFaces.end(), fresh.begin(), fresh.end());
+                changed[i] = true;
+            }
+        }
+    }
+
+    // REQ-026-23: the solid face targets through the Faces derivations, read
+    // as they were: every one of them gives its places after the edit, or
+    // stays as a lost face of the first solid made of its own.
+    void moveFaces(std::span<const geom::Derivation> derived, std::vector<geom::EntityId>& lost)
+    {
+        std::map<std::uint64_t, geom::EntityId> results;
+        std::map<std::pair<std::uint64_t, int>, std::vector<SolidFaceTarget>> places;
+        for (const geom::Derivation& d : derived) {
+            if (d.kind != geom::Derivation::Kind::Faces || d.from.empty()) {
+                continue;
+            }
+            const auto from = static_cast<std::uint64_t>(d.from.front());
+            results.try_emplace(from, d.entity);
+            for (const auto& [old, now] : d.faces) {
+                places[{from, old}].push_back({.solid = d.entity, .face = now});
+            }
+        }
+        if (results.empty()) {
+            return;
+        }
+        for (std::size_t i = 0; i < items.size(); ++i) {
+            Targets& t = *targetsOf(items[i]);
+            std::vector<SolidFaceTarget> out;
+            const auto add = [&out](const SolidFaceTarget& f) {
+                if (std::ranges::find(out, f) == out.end()) {
+                    out.push_back(f);
+                }
+            };
+            for (const SolidFaceTarget& f : t.solidFaces) {
+                const auto key = static_cast<std::uint64_t>(f.solid);
+                const auto result = results.find(key);
+                if (result == results.end()) {
+                    add(f);
+                    continue;
+                }
+                if (const auto to = places.find({key, f.face}); to != places.end()) {
+                    std::ranges::for_each(to->second, add);
+                    continue;
+                }
+                add({.solid = result->second, .face = kLostFace});
+                if (f.face != kLostFace) { // else lost, and told, in an earlier edit
+                    addOnce(lost, result->second);
+                }
+            }
+            if (out != t.solidFaces) {
+                t.solidFaces = std::move(out);
+                changed[i] = true;
+            }
+        }
+    }
+
     // REQ-024-10: the loops of `region` were reversed: edge i of n is now
-    // n - 1 - i in every region edge target on it.
+    // n - 1 - i in every region edge target on it, and in the walls of its
+    // sweep (REQ-026-23): the face 2 + k is that of the edge k of all loops.
     void reverse(geom::EntityId region, const geom::Drawing& drawing)
     {
         const geom::Entity* entity = drawing.find(region);
@@ -91,6 +179,18 @@ struct Working
                     changed[i] = true;
                 }
             }
+            for (SolidFaceTarget& t : targetsOf(items[i])->solidFaces) {
+                int first = 2;
+                for (const geom::RegionLoop& loop : shape->loops) {
+                    const auto n = static_cast<int>(loop.size());
+                    if (t.solid == region && t.face >= first && t.face < first + n) {
+                        t.face = first + (first + n - 1 - t.face);
+                        changed[i] = true;
+                        break;
+                    }
+                    first += n;
+                }
+            }
         }
     }
 
@@ -106,10 +206,17 @@ struct Working
 } // namespace
 
 Followed followEntities(const Document& document, std::span<const geom::Derivation> derived,
-                        const geom::Drawing* drawing)
+                        const geom::Drawing* drawing,
+                        std::span<const std::pair<geom::EntityId, geom::EntityId>> copies)
 {
     Working w(document);
     Followed out;
+    // Before the derivations: a copy may be Reversed.
+    if (drawing != nullptr) {
+        for (const auto& [original, copied] : copies) {
+            w.copy(original, copied, *drawing);
+        }
+    }
     for (const geom::Derivation& d : derived) {
         if (d.kind == geom::Derivation::Kind::Reversed) {
             if (drawing != nullptr) {
@@ -144,6 +251,7 @@ Followed followEntities(const Document& document, std::span<const geom::Derivati
             break;
         }
         case geom::Derivation::Kind::Reversed:
+        case geom::Derivation::Kind::Faces: // all at once, below
             break;
         case geom::Derivation::Kind::Bridge:
             if (d.from.size() < 2) {
@@ -157,6 +265,7 @@ Followed followEntities(const Document& document, std::span<const geom::Derivati
             break;
         }
     }
+    w.moveFaces(derived, out.report.lostFaces);
     for (std::size_t i = 0; i < w.items.size(); ++i) {
         if (w.changed[i]) {
             out.edit.removed.push_back(*w.before[i]);

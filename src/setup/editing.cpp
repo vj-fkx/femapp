@@ -128,6 +128,7 @@ public:
         m_nodes.insert(t.nodes.begin(), t.nodes.end());
         m_edges = t.regionEdges;
         m_faces = t.faces;
+        m_solidFaces = t.solidFaces;
     }
 
     // `t` without these targets; picked elements and nodes only from the
@@ -169,6 +170,12 @@ public:
                 out.faces.push_back(f);
             }
         }
+        // REQ-026-22: faces of solids are kept by the solid, never stale.
+        for (const SolidFaceTarget& f : t.solidFaces) {
+            if (std::ranges::find(m_solidFaces, f) == m_solidFaces.end()) {
+                out.solidFaces.push_back(f);
+            }
+        }
         return out;
     }
 
@@ -179,6 +186,7 @@ private:
     std::unordered_set<core::ExternalId> m_nodes;
     std::vector<RegionEdgeTarget> m_edges;
     std::vector<FaceTarget> m_faces;
+    std::vector<SolidFaceTarget> m_solidFaces;
     std::uint64_t m_generation = 0;
 };
 
