@@ -4,6 +4,7 @@
 
 #include <fem/render/backend.hpp>
 #include <fem/render/drawing_picker.hpp>
+#include <fem/render/face_pick.hpp>
 #include <fem/render/mesh_picker.hpp>
 #include <fem/render/viewport.hpp>
 
@@ -21,6 +22,7 @@
 
 #include <Eigen/Geometry>
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -42,6 +44,7 @@ constexpr double kWheelUnitsPerDegree = 8.0;
 // A left-button press that moves less than this is a click (design §5.3).
 constexpr double kDragThresholdPx = 4.0;
 constexpr double kPickTolerancePx = 5.0;
+constexpr std::array<float, 4> kFaceHighlightColor = {1.0F, 0.55F, 0.0F, 1.0F}; // REQ-025-09
 
 QRhiWidget::Api toApi(Backend backend)
 {
@@ -160,7 +163,21 @@ public:
     std::uint64_t planeValueVersion = 0;
     std::vector<std::vector<Eigen::Vector3d>> regionEdgeHighlight;
     std::uint64_t regionEdgeHighlightVersion = 0;
+    // Feature 025 (T10).
+    std::shared_ptr<const SolidScene> solidScene;
+    std::shared_ptr<const std::vector<float>> solidValues;
+    std::uint64_t solidSceneVersion = 0;
+    std::uint64_t solidValueVersion = 0;
+    std::shared_ptr<const CutScene> cutScene;
+    std::shared_ptr<const std::vector<float>> cutValues;
+    std::uint64_t cutSceneVersion = 0;
+    std::uint64_t cutValueVersion = 0;
+    std::optional<CutPlane> clipPlane;
+    // REQ-025-09: the chosen faces as a flat scene (none: no highlight).
+    std::shared_ptr<const PlaneScene> faceHighlight;
+    std::uint64_t faceHighlightVersion = 0;
     bool regionEdgePickMode = false; // REQ-024-10 (T11)
+    bool facePickMode = false;       // REQ-025-09 (T10)
     bool sectionsShown = false;
 
     // Feature 023: the quality colors and the legend of the mesh.
@@ -748,7 +765,34 @@ void Viewport::render(QRhiCommandBuffer* commandBuffer)
                                        .display = m_impl->resultDisplay,
                                        .scale = m_impl->frameScale,
                                        .highlight = &m_impl->regionEdgeHighlight,
-                                       .highlightVersion = m_impl->regionEdgeHighlightVersion}};
+                                       .highlightVersion = m_impl->regionEdgeHighlightVersion},
+                             .solid = {.scene = m_impl->solidScene && !m_impl->solidScene->empty()
+                                                    ? &m_impl->solidScene->surface()
+                                                    : nullptr,
+                                       .sceneVersion = m_impl->solidSceneVersion,
+                                       .shown = m_impl->resultsShown,
+                                       .values = m_impl->solidValues.get(),
+                                       .valueVersion = m_impl->solidValueVersion,
+                                       .display = m_impl->resultDisplay,
+                                       .scale = m_impl->frameScale,
+                                       .clip = m_impl->clipPlane,
+                                       .shaded = true},
+                             .cut = {.scene = m_impl->cutScene && !m_impl->cutScene->empty()
+                                                  ? &m_impl->cutScene->section()
+                                                  : nullptr,
+                                     .sceneVersion = m_impl->cutSceneVersion,
+                                     .shown = m_impl->resultsShown,
+                                     .values = m_impl->cutValues.get(),
+                                     .valueVersion = m_impl->cutValueVersion,
+                                     .display = m_impl->resultDisplay,
+                                     .scale = m_impl->frameScale,
+                                     .shaded = true},
+                             .faces = {.scene = m_impl->faceHighlight.get(),
+                                       .sceneVersion = m_impl->faceHighlightVersion,
+                                       .display = {},
+                                       .shaded = true,
+                                       .overlay = true,
+                                       .plainColor = kFaceHighlightColor}};
     if (!m_impl->renderer.render(commandBuffer, renderTarget(), params)) {
         tryNextBackend(m_impl->renderer.errorString());
         return;
@@ -872,6 +916,27 @@ void Viewport::mouseReleaseEvent(QMouseEvent* event)
                 const bool additive = event->modifiers().testFlag(Qt::ShiftModifier) ||
                                       event->modifiers().testFlag(Qt::ControlModifier);
                 emit regionEdgeClicked(*edge, additive);
+            }
+        }
+        event->accept();
+        return;
+    }
+    // REQ-025-09: a click picks an outer face of a 3D element of the mesh
+    // shown; a click on nothing is ignored.
+    if (event->button() == Qt::LeftButton && m_impl->leftPressed && m_impl->facePickMode) {
+        m_impl->leftPressed = false;
+        m_impl->rectangle = false;
+        m_impl->overlay->hideRect();
+        const MeshScene* shown = m_impl->isolated && m_impl->isolatedScene
+                                     ? m_impl->isolatedScene.get()
+                                     : m_impl->scene.get();
+        if (shown != nullptr) {
+            m_impl->camera.setViewportSize(width(), height());
+            if (const auto face = pickFace(shown->mesh(), shown->surface(), m_impl->camera,
+                                           toVec2(event->position()))) {
+                const bool additive = event->modifiers().testFlag(Qt::ShiftModifier) ||
+                                      event->modifiers().testFlag(Qt::ControlModifier);
+                emit faceClicked(*face, additive);
             }
         }
         event->accept();
@@ -1404,6 +1469,114 @@ std::optional<PlanePick> Viewport::pickPlaneAt(fem::render::Vec2 pixel) const
     camera.setViewportSize(width(), height());
     const double scale = m_impl->resultDisplay.deformed ? m_impl->frameScale : 0.0;
     return pickPlane(*m_impl->planeScene, scale, camera, pixel);
+}
+
+// REQ-025-22, 23: drawn by the solid and cut layers of the renderer; only
+// what changed is sent again (the scene versions, the value versions).
+void Viewport::setSolidScene(std::shared_ptr<const SolidScene> scene,
+                             std::shared_ptr<const std::vector<float>> values)
+{
+    m_impl->solidScene = std::move(scene);
+    m_impl->solidValues = std::move(values);
+    ++m_impl->solidSceneVersion;
+    ++m_impl->solidValueVersion;
+    update();
+}
+
+const std::shared_ptr<const SolidScene>& Viewport::solidScene() const
+{
+    return m_impl->solidScene;
+}
+
+void Viewport::setSolidValues(std::shared_ptr<const std::vector<float>> values)
+{
+    m_impl->solidValues = std::move(values);
+    ++m_impl->solidValueVersion;
+    update();
+}
+
+void Viewport::setCutScene(std::shared_ptr<const CutScene> scene,
+                           std::shared_ptr<const std::vector<float>> values)
+{
+    m_impl->cutScene = std::move(scene);
+    m_impl->cutValues = std::move(values);
+    ++m_impl->cutSceneVersion;
+    ++m_impl->cutValueVersion;
+    update();
+}
+
+void Viewport::setCutValues(std::shared_ptr<const std::vector<float>> values)
+{
+    m_impl->cutValues = std::move(values);
+    ++m_impl->cutValueVersion;
+    update();
+}
+
+void Viewport::setClipPlane(std::optional<CutPlane> plane)
+{
+    // Only a uniform changes.
+    m_impl->clipPlane = plane;
+    update();
+}
+
+std::optional<CutPlane> Viewport::clipPlane() const
+{
+    return m_impl->clipPlane;
+}
+
+std::optional<SolidPick> Viewport::pickSolidAt(fem::render::Vec2 pixel) const
+{
+    // REQ-025-24: on the shapes drawn this frame, the section first.
+    if (!m_impl->resultsShown) {
+        return std::nullopt;
+    }
+    Camera camera = m_impl->camera;
+    camera.setViewportSize(width(), height());
+    const double scale = m_impl->resultDisplay.deformed ? m_impl->frameScale : 0.0;
+    if (m_impl->cutScene) {
+        if (auto pick = pickCut(*m_impl->cutScene, scale, camera, pixel)) {
+            return pick;
+        }
+    }
+    if (m_impl->solidScene) {
+        return pickSolid(*m_impl->solidScene, scale, camera, pixel, m_impl->clipPlane);
+    }
+    return std::nullopt;
+}
+
+void Viewport::setFaceHighlight(std::vector<Eigen::Vector3d> triangles)
+{
+    // REQ-025-09: a flat scene of the triangles, from the first point.
+    m_impl->faceHighlight.reset();
+    if (triangles.size() >= 3) {
+        const Eigen::Vector3d origin = triangles.front();
+        std::vector<PlaneVertex> vertices;
+        std::vector<std::uint32_t> indices;
+        vertices.reserve(triangles.size());
+        indices.reserve(triangles.size());
+        for (std::size_t k = 0; k + 2 < triangles.size(); k += 3) {
+            for (std::size_t j = 0; j < 3; ++j) {
+                const Eigen::Vector3f p = (triangles[k + j] - origin).cast<float>();
+                indices.push_back(static_cast<std::uint32_t>(vertices.size()));
+                vertices.push_back({.position = {p.x(), p.y(), p.z()}, .displacement = {}});
+            }
+        }
+        std::vector<std::uint32_t> elements(indices.size() / 3, 0U);
+        m_impl->faceHighlight = PlaneScene::fromParts(origin, std::move(vertices),
+                                                      std::move(indices), {}, std::move(elements));
+    }
+    ++m_impl->faceHighlightVersion;
+    update();
+}
+
+void Viewport::setFacePickMode(bool on)
+{
+    m_impl->facePickMode = on;
+}
+
+bool Viewport::facePickMode() const
+{
+    return m_impl->facePickMode;
 }
 
 void Viewport::setRegionEdgePickMode(bool on)

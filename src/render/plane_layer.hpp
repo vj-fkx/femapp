@@ -9,12 +9,15 @@
 #include <fem/render/camera.hpp>
 #include <fem/render/plane_scene.hpp>
 #include <fem/render/result_display.hpp>
+#include <fem/render/solid_scene.hpp>
 
 #include <QSize>
 #include <QString>
 
+#include <array>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <vector>
 
 class QRhi;
@@ -29,6 +32,7 @@ namespace fem::render {
 struct PlaneFrame
 {
     const PlaneScene* scene = nullptr;          // none: no faces
+    std::uint64_t sceneVersion = 0;             // a new scene at the same address
     bool shown = true;                          // hidden: no faces, the buffers kept
     const std::vector<float>* values = nullptr; // per corner; none: plain
     std::uint64_t valueVersion = 0;
@@ -38,6 +42,14 @@ struct PlaneFrame
     // mode.
     const std::vector<std::vector<Eigen::Vector3d>>* highlight = nullptr;
     std::uint64_t highlightVersion = 0;
+    // Feature 025 (REQ-025-22, 23): the faces and outlines on the positive
+    // side of `clip` (undeformed, model coordinates) are discarded.
+    std::optional<CutPlane> clip;
+    bool shaded = false; // 3D faces: lit by a headlight
+    // REQ-025-09: drawn over coincident faces (no depth bias) and without
+    // outlines, in `plainColor`.
+    bool overlay = false;
+    std::optional<std::array<float, 4>> plainColor; // none: the default
 };
 
 class PlaneLayer

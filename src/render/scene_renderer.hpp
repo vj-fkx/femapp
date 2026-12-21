@@ -49,6 +49,12 @@ struct FrameParams
     // REQ-024-10, 17, 20: the 2D elements of the result and the highlighted
     // region edges.
     PlaneFrame plane{};
+    // REQ-025-22, 23: the outer faces of the 3D elements (with the clip
+    // plane) and the cut section, drawn with the result.
+    PlaneFrame solid{};
+    PlaneFrame cut{};
+    // REQ-025-09: the chosen faces, flat colored over the model in any mode.
+    PlaneFrame faces{};
 };
 
 // Owns the GPU resources of the viewport and draws a frame into any render
@@ -93,6 +99,9 @@ public:
     }
     // REQ-024-17: the plane buffers sent so far.
     [[nodiscard]] PlaneLayer::Uploads planeUploads() const noexcept { return m_plane.uploads(); }
+    // REQ-025-22, 23: the solid surface and cut buffers sent so far.
+    [[nodiscard]] PlaneLayer::Uploads solidUploads() const noexcept { return m_solid.uploads(); }
+    [[nodiscard]] PlaneLayer::Uploads cutUploads() const noexcept { return m_cut.uploads(); }
 
 private:
     [[nodiscard]] bool createGrid(QRhiRenderPassDescriptor* renderPass, int sampleCount,
@@ -113,6 +122,9 @@ private:
     DiagramLayer m_diagram;
     SectionLayer m_sections;
     PlaneLayer m_plane;
+    PlaneLayer m_solid;
+    PlaneLayer m_cut;
+    PlaneLayer m_faces;
     QString m_error;
     // Uploads of static data recorded by initialize(), submitted with the
     // first frame. Owned by the QRhi until then.

@@ -59,6 +59,21 @@ Eigen::Vector2d quadLocal(const std::array<Eigen::Vector2d, 4>& p, const Eigen::
 
 } // namespace
 
+std::shared_ptr<const PlaneScene> PlaneScene::fromParts(const Eigen::Vector3d& origin,
+                                                        std::vector<PlaneVertex> vertices,
+                                                        std::vector<std::uint32_t> triangles,
+                                                        std::vector<std::uint32_t> edges,
+                                                        std::vector<std::uint32_t> triangleElements)
+{
+    auto scene = std::make_shared<PlaneScene>();
+    scene->m_origin = origin;
+    scene->m_vertices = std::move(vertices);
+    scene->m_triangles = std::move(triangles);
+    scene->m_edges = std::move(edges);
+    scene->m_triangleElements = std::move(triangleElements);
+    return scene;
+}
+
 std::shared_ptr<const PlaneScene> buildPlaneScene(const core::StaticResult& result)
 {
     auto scene = std::make_shared<PlaneScene>();

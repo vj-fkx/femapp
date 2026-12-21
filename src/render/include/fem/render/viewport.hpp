@@ -1,9 +1,11 @@
 #pragma once
 
+#include <fem/core/mesh_surface.hpp>
 #include <fem/geom/commands.hpp>
 #include <fem/geom/drawing.hpp>
 #include <fem/geom/point_resolver.hpp>
 #include <fem/render/camera.hpp>
+#include <fem/render/cut_scene.hpp>
 #include <fem/render/diagram_scene.hpp>
 #include <fem/render/display_options.hpp>
 #include <fem/render/mesh_scene.hpp>
@@ -15,6 +17,7 @@
 #include <fem/render/result_scene.hpp>
 #include <fem/render/section_scene.hpp>
 #include <fem/render/selection.hpp>
+#include <fem/render/solid_scene.hpp>
 #include <fem/render/symbols.hpp>
 
 #include <QColor>
@@ -215,6 +218,30 @@ public:
     void setRegionEdgePickMode(bool on);
     [[nodiscard]] bool regionEdgePickMode() const;
 
+    // REQ-025-22, 23: the outer faces of the 3D elements of the result shown
+    // (nullptr: none) with their values (render::solidValues), drawn like
+    // the plane scene; the cut section with its values (render::cutValues);
+    // the clip plane removing the positive side of the surface (none: off).
+    void setSolidScene(std::shared_ptr<const SolidScene> scene,
+                       std::shared_ptr<const std::vector<float>> values);
+    [[nodiscard]] const std::shared_ptr<const SolidScene>& solidScene() const;
+    void setSolidValues(std::shared_ptr<const std::vector<float>> values);
+    void setCutScene(std::shared_ptr<const CutScene> scene,
+                     std::shared_ptr<const std::vector<float>> values);
+    void setCutValues(std::shared_ptr<const std::vector<float>> values);
+    void setClipPlane(std::optional<CutPlane> plane);
+    [[nodiscard]] std::optional<CutPlane> clipPlane() const;
+    // REQ-025-24: the 3D element under `pixel` (the section first, then the
+    // surface left by the clip).
+    [[nodiscard]] std::optional<SolidPick> pickSolidAt(fem::render::Vec2 pixel) const;
+    // REQ-025-09: the faces to highlight, three points per triangle.
+    void setFaceHighlight(std::vector<Eigen::Vector3d> triangles);
+    // REQ-025-09: while on, a left click picks the outer face of a 3D
+    // element of the mesh shown (pickFace) and emits faceClicked instead of
+    // selecting.
+    void setFacePickMode(bool on);
+    [[nodiscard]] bool facePickMode() const;
+
     // REQ-023-09, 10: the quality of the mesh shown, by element index of its
     // mesh (nothing: plain colors). Only the colors are sent again. setScene
     // clears it.
@@ -282,6 +309,9 @@ signals:
     // REQ-024-10: a click on a region edge in the region edge pick mode;
     // `additive` with Shift or Ctrl.
     void regionEdgeClicked(fem::render::RegionEdgePick edge, bool additive);
+    // REQ-025-09: a click on a face in the face pick mode; `additive` with
+    // Shift or Ctrl.
+    void faceClicked(fem::core::FaceRef face, bool additive);
 
 protected:
     void initialize(QRhiCommandBuffer* commandBuffer) override;

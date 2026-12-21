@@ -79,7 +79,10 @@ bool SceneRenderer::initialize(QRhi* rhi, QRhiRenderPassDescriptor* renderPass, 
                          m_results.create(rhi, renderPass, sampleCount, &m_error) &&
                          m_diagram.create(rhi, renderPass, sampleCount, &m_error) &&
                          m_sections.create(rhi, renderPass, sampleCount, &m_error) &&
-                         m_plane.create(rhi, renderPass, sampleCount, &m_error);
+                         m_plane.create(rhi, renderPass, sampleCount, &m_error) &&
+                         m_solid.create(rhi, renderPass, sampleCount, &m_error) &&
+                         m_cut.create(rhi, renderPass, sampleCount, &m_error) &&
+                         m_faces.create(rhi, renderPass, sampleCount, &m_error);
     if (!created) {
         updates->release();
         release();
@@ -404,6 +407,12 @@ bool SceneRenderer::render(QRhiCommandBuffer* commandBuffer, QRhiRenderTarget* t
         !m_diagram.prepare(updates, params.diagram, *params.camera, &m_error) ||
         !m_sections.prepare(updates, params.sections, *params.camera, &m_error) ||
         !m_plane.prepare(updates, params.plane, *params.camera, params.pixelSize,
+                         params.devicePixelRatio, &m_error) ||
+        !m_solid.prepare(updates, params.solid, *params.camera, params.pixelSize,
+                         params.devicePixelRatio, &m_error) ||
+        !m_cut.prepare(updates, params.cut, *params.camera, params.pixelSize,
+                       params.devicePixelRatio, &m_error) ||
+        !m_faces.prepare(updates, params.faces, *params.camera, params.pixelSize,
                          params.devicePixelRatio, &m_error)) {
         updates->release();
         return false;
@@ -417,14 +426,20 @@ bool SceneRenderer::render(QRhiCommandBuffer* commandBuffer, QRhiRenderTarget* t
 
     // REQ-012-01: the result in place of the mesh.
     // REQ-024-20: the 2D elements with the bars of the result.
-    if (params.resultsShown && (params.results.scene != nullptr || params.plane.scene != nullptr)) {
+    // REQ-025-22, 23: and the 3D elements, clipped, with the cut section.
+    if (params.resultsShown && (params.results.scene != nullptr || params.plane.scene != nullptr ||
+                                params.solid.scene != nullptr || params.cut.scene != nullptr)) {
         if (params.results.scene != nullptr) {
             m_results.draw(commandBuffer, sceneViewport);
         }
         m_plane.draw(commandBuffer, sceneViewport);
+        m_solid.draw(commandBuffer, sceneViewport);
+        m_cut.draw(commandBuffer, sceneViewport);
     } else {
         m_mesh.draw(commandBuffer, sceneViewport, params.mesh.display);
     }
+    // REQ-025-09: the chosen faces over the faces they cover.
+    m_faces.draw(commandBuffer, sceneViewport);
 
     {
         commandBuffer->setGraphicsPipeline(m_gridPipeline.get());
@@ -479,6 +494,9 @@ void SceneRenderer::release()
     m_diagram.release();
     m_sections.release();
     m_plane.release();
+    m_solid.release();
+    m_cut.release();
+    m_faces.release();
     if (m_pendingUpdates != nullptr) {
         m_pendingUpdates->release();
         m_pendingUpdates = nullptr;

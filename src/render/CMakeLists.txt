@@ -1,4 +1,5 @@
 find_package(Eigen3 CONFIG REQUIRED)
+find_package(TBB CONFIG REQUIRED)
 
 femapp_add_module(render
     SOURCES
@@ -28,6 +29,10 @@ femapp_add_module(render
         plane_scene.cpp
         quality_display.cpp
         region_edge_pick.cpp
+        solid_util.hpp
+        cut_scene.cpp
+        face_pick.cpp
+        solid_scene.cpp
         result_display.cpp
         result_layer.cpp
         result_layer.hpp
@@ -58,7 +63,9 @@ femapp_add_module(render
         Qt6::Widgets
     PRIVATE_DEPS
         # QRhi is semi-public API (ADR 0002). It must not leak out of this module.
-        Qt6::GuiPrivate)
+        Qt6::GuiPrivate
+        # Feature 025 (ADR 0024): the cut section in parallel.
+        TBB::tbb)
 
 set_target_properties(fem_render PROPERTIES AUTOMOC ON)
 
@@ -88,6 +95,8 @@ qt_add_shaders(fem_render "fem_render_shaders"
         shaders/mesh_segment.vert
         shaders/plane.vert
         shaders/plane.frag
+        shaders/plane_line.vert
+        shaders/plane_line.frag
         shaders/region_fill.vert
         shaders/region_fill.frag
         shaders/result_line.vert

@@ -23,9 +23,10 @@ using detail::loadShader;
 using detail::toOpenGlDepth;
 using detail::toQt;
 
-constexpr int kFaceUniformFloats = kMatrixFloats + 4 * kVectorFloats;
-// The uniforms of result_line.vert/.frag.
-constexpr int kLineUniformFloats = kMatrixFloats + 7 * kVectorFloats;
+// The uniforms of plane.vert/.frag.
+constexpr int kFaceUniformFloats = kMatrixFloats + 7 * kVectorFloats;
+// The uniforms of plane_line.vert/.frag (those of result_line and the clip).
+constexpr int kLineUniformFloats = kMatrixFloats + 9 * kVectorFloats;
 constexpr float kOutlineWidthPx = 1.0F;
 constexpr float kOriginalWidthPx = 1.0F;
 constexpr float kHighlightWidthPx = 4.0F;
@@ -37,7 +38,22 @@ constexpr std::array<float, 4> kHighlightColor = {1.0F, 0.55F, 0.0F, 1.0F};
 // Two triangles covering the square [-1, 1]^2.
 constexpr std::array<float, 12> kCorners = {-1, -1, 1, -1, 1, 1, -1, -1, 1, 1, -1, 1};
 
-// Per segment, as result_line.vert takes it.
+// The clip plane as the shaders take it: the normal (w: 1 on) and the point
+// from the origin of the scene.
+std::array<std::array<float, 4>, 2> clipVectors(const std::optional<CutPlane>& clip,
+                                                const Eigen::Vector3d& origin)
+{
+    if (!clip) {
+        return {};
+    }
+    const Eigen::Vector3d point = clip->point - origin;
+    return {{{static_cast<float>(clip->normal.x()), static_cast<float>(clip->normal.y()),
+              static_cast<float>(clip->normal.z()), 1.0F},
+             {static_cast<float>(point.x()), static_cast<float>(point.y()),
+              static_cast<float>(point.z()), 0.0F}}};
+}
+
+// Per segment, as plane_line.vert takes it.
 struct SegmentGeometry
 {
     std::array<float, 3> fromPosition;
@@ -61,6 +77,7 @@ struct PlaneLayer::Impl
     std::array<std::unique_ptr<QRhiBuffer>, kLinePasses> lineUniforms;
     std::array<std::unique_ptr<QRhiShaderResourceBindings>, kLinePasses> lineBindings;
     std::unique_ptr<QRhiGraphicsPipeline> facePipeline;
+    std::unique_ptr<QRhiGraphicsPipeline> overlayPipeline; // no depth bias
     std::unique_ptr<QRhiGraphicsPipeline> linePipeline;
     std::unique_ptr<QRhiGraphicsPipeline> highlightPipeline;
 
@@ -74,10 +91,12 @@ struct PlaneLayer::Impl
     quint32 indexCount = 0;
     quint32 edgeCount = 0;
     const PlaneScene* scene = nullptr;
+    std::uint64_t sceneVersion = 0;
     std::uint64_t valueVersion = 0;
     const std::vector<float>* valuesSent = nullptr;
     bool drawFaces = false;
     bool drawOriginal = false;
+    bool overlay = false;
 
     // The highlight.
     std::unique_ptr<QRhiBuffer> highlight;
@@ -162,8 +181,8 @@ bool PlaneLayer::create(QRhi* rhi, QRhiRenderPassDescriptor* renderPass, int sam
     d.rhi = rhi;
     const QShader faceVert = loadShader(QStringLiteral("plane.vert"), error);
     const QShader faceFrag = loadShader(QStringLiteral("plane.frag"), error);
-    const QShader lineVert = loadShader(QStringLiteral("result_line.vert"), error);
-    const QShader lineFrag = loadShader(QStringLiteral("result_line.frag"), error);
+    const QShader lineVert = loadShader(QStringLiteral("plane_line.vert"), error);
+    const QShader lineFrag = loadShader(QStringLiteral("plane_line.frag"), error);
     if (!faceVert.isValid() || !faceFrag.isValid() || !lineVert.isValid() || !lineFrag.isValid()) {
         return false;
     }
@@ -256,11 +275,13 @@ bool PlaneLayer::create(QRhi* rhi, QRhiRenderPassDescriptor* renderPass, int sam
     // The faces pushed back, so that their outlines stay in front.
     d.facePipeline->setDepthBias(1);
     d.facePipeline->setSlopeScaledDepthBias(1.0F);
+    d.overlayPipeline = makePipeline(faceVert, faceFrag, faces, d.faceBindings.get(), true);
     d.linePipeline =
         makePipeline(lineVert, lineFrag, lines, d.lineBindings.at(kOutline).get(), true);
     d.highlightPipeline =
         makePipeline(lineVert, lineFrag, lines, d.lineBindings.at(kHighlight).get(), false);
-    if (!d.facePipeline->create() || !d.linePipeline->create() || !d.highlightPipeline->create()) {
+    if (!d.facePipeline->create() || !d.overlayPipeline->create() || !d.linePipeline->create() ||
+        !d.highlightPipeline->create()) {
         *error = QStringLiteral("could not create the plane pipelines");
         return false;
     }
@@ -289,7 +310,8 @@ bool PlaneLayer::prepare(QRhiResourceUpdateBatch* updates, const PlaneFrame& fra
     const QMatrix4x4 viewProjection =
         d.rhi->clipSpaceCorrMatrix() * toQt(toOpenGlDepth(camera.projectionMatrix()) * view);
     const auto lineUniforms = [&](LinePass pass, const Eigen::Vector3d& offset, float scale,
-                                  float width, const std::array<float, 4>& plain) {
+                                  float width, const std::array<float, 4>& plain,
+                                  const std::array<std::array<float, 4>, 2>& clip) {
         std::array<float, kLineUniformFloats> data{};
         copyMatrix(viewProjection, data.data());
         std::size_t i = kMatrixFloats;
@@ -304,7 +326,7 @@ bool PlaneLayer::prepare(QRhiResourceUpdateBatch* updates, const PlaneFrame& fra
              static_cast<float>(devicePixelRatio), 0.0F});
         put({scale, width, pass == kOriginal ? 1.0F : 0.0F, 0.0F});
         put({0.0F, 1.0F, 0.0F, 0.0F}); // never colored: the plain color
-        for (const auto& color : {kNeutralColor, plain, kHighlightColor}) {
+        for (const auto& color : {kNeutralColor, plain, kHighlightColor, clip[0], clip[1]}) {
             put({color[0], color[1], color[2], color[3]});
         }
         updates->updateDynamicBuffer(d.lineUniforms.at(pass).get(), 0,
@@ -343,7 +365,7 @@ bool PlaneLayer::prepare(QRhiResourceUpdateBatch* updates, const PlaneFrame& fra
     }
     if (d.highlightCount > 0) {
         lineUniforms(kHighlight, d.highlightOrigin - camera.target(), 0.0F, kHighlightWidthPx,
-                     kHighlightColor);
+                     kHighlightColor, {});
     }
 
     const PlaneScene* scene = frame.scene;
@@ -354,7 +376,7 @@ bool PlaneLayer::prepare(QRhiResourceUpdateBatch* updates, const PlaneFrame& fra
     if (!d.drawFaces) {
         return true;
     }
-    if (d.scene != scene) {
+    if (d.scene != scene || d.sceneVersion != frame.sceneVersion) {
         const auto vertices = scene->vertices();
         const auto triangles = scene->triangles();
         d.vertices =
@@ -381,6 +403,7 @@ bool PlaneLayer::prepare(QRhiResourceUpdateBatch* updates, const PlaneFrame& fra
         d.indexCount = static_cast<quint32>(triangles.size());
         d.edgeCount = static_cast<quint32>(segments.size());
         d.scene = scene;
+        d.sceneVersion = frame.sceneVersion;
         d.valuesSent = nullptr;
         ++d.uploads.geometry;
         // The values follow the new scene.
@@ -420,13 +443,21 @@ bool PlaneLayer::prepare(QRhiResourceUpdateBatch* updates, const PlaneFrame& fra
     put({scale, display.colored && frame.values != nullptr ? 1.0F : 0.0F,
          static_cast<float>(std::max(display.bands, 0)), 0.0F});
     put({static_cast<float>(display.min), static_cast<float>(display.max), 0.0F, 0.0F});
-    put({kPlainFaceColor[0], kPlainFaceColor[1], kPlainFaceColor[2], 1.0F});
+    const std::array<float, 4> plain = frame.plainColor.value_or(kPlainFaceColor);
+    put({plain[0], plain[1], plain[2], 1.0F});
+    const auto clip = clipVectors(frame.clip, scene->origin());
+    put({clip[0][0], clip[0][1], clip[0][2], clip[0][3]});
+    put({clip[1][0], clip[1][1], clip[1][2], clip[1][3]});
+    const Vec3 forward = camera.forward();
+    put({static_cast<float>(forward.x()), static_cast<float>(forward.y()),
+         static_cast<float>(forward.z()), frame.shaded ? 1.0F : 0.0F});
     updates->updateDynamicBuffer(d.faceUniforms.get(), 0, static_cast<quint32>(sizeof(data)),
                                  data.data());
-    lineUniforms(kOutline, offset, scale, kOutlineWidthPx, kOutlineColor);
+    lineUniforms(kOutline, offset, scale, kOutlineWidthPx, kOutlineColor, clip);
     // REQ-012-07: the original outline under the deformed shape.
-    d.drawOriginal = display.original && display.deformed && scale != 0.0F;
-    lineUniforms(kOriginal, offset, 0.0F, kOriginalWidthPx, kNeutralColor);
+    d.overlay = frame.overlay;
+    d.drawOriginal = !frame.overlay && display.original && display.deformed && scale != 0.0F;
+    lineUniforms(kOriginal, offset, 0.0F, kOriginalWidthPx, kNeutralColor, clip);
     return true;
 }
 
@@ -436,7 +467,7 @@ void PlaneLayer::draw(QRhiCommandBuffer* commandBuffer, const QRhiViewport& view
     if (!d.drawFaces || d.scene == nullptr || !d.vertices || !d.values || !d.triangles) {
         return;
     }
-    commandBuffer->setGraphicsPipeline(d.facePipeline.get());
+    commandBuffer->setGraphicsPipeline(d.overlay ? d.overlayPipeline.get() : d.facePipeline.get());
     commandBuffer->setViewport(viewport);
     commandBuffer->setShaderResources(d.faceBindings.get());
     const std::array<QRhiCommandBuffer::VertexInput, 2> inputs = {{
@@ -446,7 +477,7 @@ void PlaneLayer::draw(QRhiCommandBuffer* commandBuffer, const QRhiViewport& view
     commandBuffer->setVertexInput(0, 2, inputs.data(), d.triangles.get(), 0,
                                   QRhiCommandBuffer::IndexUInt32);
     commandBuffer->drawIndexed(d.indexCount);
-    if (d.edgeCount == 0 || !d.outline) {
+    if (d.overlay || d.edgeCount == 0 || !d.outline) {
         return;
     }
     d.drawLines(commandBuffer, viewport, d.linePipeline.get(), kOutline, d.outline.get(),

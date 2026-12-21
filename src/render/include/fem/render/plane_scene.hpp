@@ -51,6 +51,13 @@ public:
                (m_triangles.size() + m_edges.size()) * sizeof(std::uint32_t);
     }
 
+    // Feature 025: a scene of other faces (the outer faces of 3D elements,
+    // a cut) in the same format; corners() stays empty.
+    [[nodiscard]] static std::shared_ptr<const PlaneScene>
+    fromParts(const Eigen::Vector3d& origin, std::vector<PlaneVertex> vertices,
+              std::vector<std::uint32_t> triangles, std::vector<std::uint32_t> edges,
+              std::vector<std::uint32_t> triangleElements);
+
 private:
     friend std::shared_ptr<const PlaneScene> buildPlaneScene(const core::StaticResult& result);
 
@@ -77,7 +84,7 @@ struct PlanePick
 {
     core::ElementIndex element = -1;
     Eigen::Vector2d xi = Eigen::Vector2d::Zero();
-    int corner = 0;           // local corner
+    int corner = 0;            // local corner
     core::NodeIndex node = -1; // the node of that corner
 };
 [[nodiscard]] std::optional<PlanePick> pickPlane(const PlaneScene& scene, double scale,
