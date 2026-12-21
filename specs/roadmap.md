@@ -63,7 +63,7 @@ cargas, resolver e ver diagramas de esforços.
 | Nº | Feature | Entrega | Depende de | Status |
 |----|---------|---------|------------|--------|
 | 025 | elasticity-3d | Tet4, Hex8, Wedge6; solver iterativo (CG); solução de problemas 3D grandes (o solver direto da 006 atende até ~25 mil GDL) | 024 | implementando |
-| 026 | mesh-sweep-3d | Malha por varredura (Hex8/Wedge6) | 022 | planejada |
+| 026 | mesh-sweep-3d | Malha por varredura (Hex8/Wedge6) de sólidos e regiões, conforme entre sólidos que se tocam; atribuições às faces dos sólidos | 019b, 022, 025 | implementando |
 | 027 | mesh-surface | Malha em superfícies curvas (espaço paramétrico) | 022 | planejada |
 
 ## v0.6 — Elementos quadráticos
@@ -131,6 +131,8 @@ tarefas da feature indicada (ou de uma nova) quando ela for especificada.
 | 021 | Roteiro manual da malha estruturada, adiado pelo mantenedor (código e testes prontos): 021 T13, com o AC-8 e o NFR-021-01: malhar uma chapa com furo dividida em quatro regiões com uma viga na borda, escolher os cantos de um disco no MESHREGION e os 30 FPS com 1 milhão de `Quad4`. O CI nas três plataformas (T90) também falta. A feature só passa a `concluída` depois deles | Uma sessão de testes manuais, antes de fechar a v0.3 |
 | 022 | Roteiro manual da malha livre, adiado pelo mantenedor (código e testes prontos): 022 T13, com o AC-9: uma chapa com furos e um enrijecedor em malha livre `Tri` e `Quad`, vizinha de uma região estruturada, o tamanho no MESHREGION e no painel. O CI nas três plataformas (T90) também falta. A feature só passa a `concluída` depois deles | Uma sessão de testes manuais, antes de fechar a v0.3 |
 | 023 | Roteiro manual da qualidade da malha, adiado pelo mantenedor (código e testes prontos): 023 T13, com o AC-9 e o NFR-023-02: uma chapa com furos em `Quad4` e um `.msh` 3D de tetraedros importado; o modo By Quality com cada métrica, o destaque, o painel, Zoom to Worst; um MESH de 1 milhão de elementos cancelado no meio; os 30 FPS. O CI nas três plataformas (T90) também falta. A feature só passa a `concluída` depois deles | Uma sessão de testes manuais, antes de fechar a v0.3 |
+| 024 | Roteiro manual da elasticidade 2D, adiado pelo mantenedor (código e testes prontos): 024 T16, com o AC-9. O CI nas três plataformas (T90) também falta. A feature só passa a `concluída` depois deles | Uma sessão de testes manuais, antes de fechar a v0.4 |
+| 025 | Roteiro manual da elasticidade 3D, adiado pelo mantenedor (código e testes prontos): 025 T16, com o AC-9: uma peça importada do Gmsh com grupos, pressão, apoio e base elástica por faces clicadas, o iterativo com o progresso e o Cancel, a superfície e o plano de corte pintados, a consulta e os 30 FPS. O CI nas três plataformas (T90) também falta. A feature só passa a `concluída` depois deles | Uma sessão de testes manuais, antes de fechar a v0.5 |
 
 ## Pós-1.0
 
