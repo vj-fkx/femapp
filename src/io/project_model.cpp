@@ -1161,6 +1161,24 @@ Decoded<core::PlaneTensor> readPlaneTensor(const JsonReader& value)
     return core::PlaneTensor{.xx = vector(0), .yy = vector(1), .xy = vector(2), .zz = vector(3)};
 }
 
+// REQ-025-26: a 3D tensor as [xx, yy, zz, xy, yz, zx].
+Json writeSolidTensor(const core::SolidTensor& tensor)
+{
+    return Json::array({writeNumber(tensor.xx), writeNumber(tensor.yy), writeNumber(tensor.zz),
+                        writeNumber(tensor.xy), writeNumber(tensor.yz), writeNumber(tensor.zx)});
+}
+
+Decoded<core::SolidTensor> readSolidTensor(const JsonReader& value)
+{
+    FEM_IO_ASSIGN(vector, readVector<6>(value));
+    return core::SolidTensor{.xx = vector(0),
+                             .yy = vector(1),
+                             .zz = vector(2),
+                             .xy = vector(3),
+                             .yz = vector(4),
+                             .zx = vector(5)};
+}
+
 Json writeTargets(const setup::Targets& targets)
 {
     std::vector<std::uint64_t> entities;
@@ -1185,6 +1203,14 @@ Json writeTargets(const setup::Targets& targets)
                 Json::array({static_cast<std::uint64_t>(edge.region), edge.loop, edge.edge}));
         }
         object["regionEdges"] = std::move(edges);
+    }
+    // REQ-025-26: [[element, face], ...], absent when empty.
+    if (!targets.faces.empty()) {
+        Json faces = Json::array();
+        for (const setup::FaceTarget& face : targets.faces) {
+            faces.push_back(Json::array({face.element, face.face}));
+        }
+        object["faces"] = std::move(faces);
     }
     return object;
 }
@@ -1238,6 +1264,25 @@ Decoded<setup::Targets> readTargets(const JsonReader& object)
             }
             targets.regionEdges.push_back(
                 {.region = geom::EntityId{region}, .loop = loop, .edge = index});
+        }
+    }
+    if (value.has("faces")) { // version 9 (REQ-025-26)
+        FEM_IO_ASSIGN(facesValue, value.at("faces"));
+        FEM_IO_ASSIGN(faces, facesValue.elements());
+        for (const JsonReader& face : faces) {
+            FEM_IO_ASSIGN(count, face.size());
+            if (count != 2) {
+                return tl::unexpected(face.error(Kind::WrongType, "expected element and face"));
+            }
+            FEM_IO_ASSIGN(elementValue, face.at(std::size_t{0}));
+            FEM_IO_ASSIGN(element, elementValue.integer<core::ExternalId>());
+            FEM_IO_ASSIGN(indexValue, face.at(std::size_t{1}));
+            FEM_IO_ASSIGN(index, indexValue.integer<int>());
+            if (element == 0 || index < 0) {
+                return tl::unexpected(face.error(Kind::Inconsistent,
+                                                 "a non-zero element id and a non-negative face"));
+            }
+            targets.faces.push_back({.element = element, .face = index});
         }
     }
     return targets;
@@ -1298,6 +1343,14 @@ Json writeAction(const setup::Action& action)
             },
             [](const core::PlaneInitialStrain& a) {
                 return writeVariant("planeInitialStrain", {{"strain", writePlaneTensor(a.strain)}});
+            },
+            // REQ-025-26.
+            [](const setup::FaceLoad& a) {
+                return writeVariant(
+                    "faceLoad", {{"kind", writeEnum(a.kind)}, {"value", writeVector<3>(a.value)}});
+            },
+            [](const core::SolidInitialStrain& a) {
+                return writeVariant("solidInitialStrain", {{"strain", writeSolidTensor(a.strain)}});
             }},
         action);
 }
@@ -1397,6 +1450,21 @@ Decoded<setup::Action> readAction(const JsonReader& value)
         core::PlaneInitialStrain action;
         FEM_IO_ASSIGN(strainValue, body.at("strain"));
         FEM_IO_ASSIGN(strain, readPlaneTensor(strainValue));
+        action.strain = strain;
+        return action;
+    }
+    if (kind == "faceLoad") {
+        setup::FaceLoad action;
+        FEM_IO_ASSIGN(loadKind, enumAt<core::FaceLoad::Kind>(body, "kind"));
+        FEM_IO_ASSIGN(number, vectorAt<3>(body, "value"));
+        action.kind = loadKind;
+        action.value = number;
+        return action;
+    }
+    if (kind == "solidInitialStrain") {
+        core::SolidInitialStrain action;
+        FEM_IO_ASSIGN(strainValue, body.at("strain"));
+        FEM_IO_ASSIGN(strain, readSolidTensor(strainValue));
         action.strain = strain;
         return action;
     }
@@ -1509,6 +1577,13 @@ Json writeItemBody(const setup::Item& item)
                                                {"axes", writeEnum(i.axes)},
                                                {"translational", writeVector<3>(i.translational)},
                                                {"rotational", writeVector<3>(i.rotational)}});
+            },
+            // REQ-025-26.
+            [](const setup::SolidAssignmentItem& i) {
+                return writeVariant(
+                    "solidAssignment",
+                    {{"targets", writeTargets(i.targets)},
+                     {"data", {{"material", i.data.material}, {"hex", writeEnum(i.data.hex)}}}});
             }},
         item);
 }
@@ -1596,7 +1671,8 @@ Decoded<setup::Item> readItem(const JsonReader& value)
     // The items with targets.
     const bool hasTargets = kind == "barAssignment" || kind == "connection" || kind == "offset" ||
                             kind == "foundation" || kind == "warpingEnd" || kind == "support" ||
-                            kind == "load" || kind == "planeAssignment" || kind == "spring";
+                            kind == "load" || kind == "planeAssignment" || kind == "spring" ||
+                            kind == "solidAssignment";
     if (!hasTargets) {
         return tl::unexpected(unknownKind(value, kind));
     }
@@ -1734,6 +1810,17 @@ Decoded<setup::Item> readItem(const JsonReader& value)
         item.axes = axes;
         item.translational = translational;
         item.rotational = rotational;
+        return item;
+    }
+    if (kind == "solidAssignment") {
+        setup::SolidAssignmentItem item;
+        item.id = id;
+        item.targets = std::move(targets);
+        FEM_IO_ASSIGN(data, body.at("data"));
+        FEM_IO_ASSIGN(material, stringAt(data, "material"));
+        FEM_IO_ASSIGN(hex, enumAt<core::HexFormulation>(data, "hex"));
+        item.data.material = std::move(material);
+        item.data.hex = hex;
         return item;
     }
     return tl::unexpected(unknownKind(value, kind));
@@ -1988,10 +2075,23 @@ Json writeDimStyle(const geom::DimStyle& style)
 
 Json writeAnalysisSettings(const setup::AnalysisSettings& settings)
 {
-    return {{"type", writeEnum(settings.type)},
-            {"tolerance", writeNumber(settings.tolerance)},
-            {"maxIterations", settings.maxIterations},
-            {"modes", settings.modes}};
+    Json object{{"type", writeEnum(settings.type)},
+                {"tolerance", writeNumber(settings.tolerance)},
+                {"maxIterations", settings.maxIterations},
+                {"modes", settings.modes}};
+    // REQ-025-26: the solver, each only when not at its default, so that
+    // the settings of earlier projects write as before.
+    const setup::AnalysisSettings defaults;
+    if (settings.solver != defaults.solver) {
+        object["solver"] = writeEnum(settings.solver);
+    }
+    if (settings.solverTolerance != defaults.solverTolerance) {
+        object["solverTolerance"] = writeNumber(settings.solverTolerance);
+    }
+    if (settings.solverIterations != defaults.solverIterations) {
+        object["solverIterations"] = settings.solverIterations;
+    }
+    return object;
 }
 
 Decoded<setup::AnalysisSettings> readAnalysisSettings(const JsonReader& value)
@@ -2000,8 +2100,29 @@ Decoded<setup::AnalysisSettings> readAnalysisSettings(const JsonReader& value)
     FEM_IO_ASSIGN(tolerance, numberAt(value, "tolerance"));
     FEM_IO_ASSIGN(maxIterations, integerAt<int>(value, "maxIterations"));
     FEM_IO_ASSIGN(modes, integerAt<int>(value, "modes"));
-    return setup::AnalysisSettings{
+    setup::AnalysisSettings settings{
         .type = type, .tolerance = tolerance, .maxIterations = maxIterations, .modes = modes};
+    if (value.has("solver")) { // version 9 (REQ-025-26)
+        FEM_IO_ASSIGN(solver, enumAt<setup::SolverChoice>(value, "solver"));
+        settings.solver = solver;
+    }
+    if (value.has("solverTolerance")) {
+        FEM_IO_ASSIGN(solverTolerance, numberAt(value, "solverTolerance"));
+        if (!(solverTolerance > 0.0)) {
+            return tl::unexpected(
+                value.errorAt("solverTolerance", Kind::Inconsistent, "a positive tolerance"));
+        }
+        settings.solverTolerance = solverTolerance;
+    }
+    if (value.has("solverIterations")) {
+        FEM_IO_ASSIGN(solverIterations, integerAt<int>(value, "solverIterations"));
+        if (solverIterations < 0) {
+            return tl::unexpected(value.errorAt("solverIterations", Kind::Inconsistent,
+                                                "a non-negative number of iterations"));
+        }
+        settings.solverIterations = solverIterations;
+    }
+    return settings;
 }
 
 Json writeDrawing(const geom::Drawing& drawing)

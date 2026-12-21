@@ -126,8 +126,33 @@ struct EnumNames<setup::EdgeLoad::Kind>
                                        std::pair{setup::EdgeLoad::Kind::Traction, "Traction"}};
 };
 
-// {"type", "tolerance", "maxIterations", "modes"}: of the document and of
-// each result.
+// Feature 025 (REQ-025-26).
+template <>
+struct EnumNames<core::HexFormulation>
+{
+    static constexpr std::array kNames{
+        std::pair{core::HexFormulation::IncompatibleModes, "IncompatibleModes"},
+        std::pair{core::HexFormulation::Standard, "Standard"}};
+};
+
+template <>
+struct EnumNames<core::FaceLoad::Kind>
+{
+    static constexpr std::array kNames{std::pair{core::FaceLoad::Kind::Pressure, "Pressure"},
+                                       std::pair{core::FaceLoad::Kind::Traction, "Traction"}};
+};
+
+template <>
+struct EnumNames<setup::SolverChoice>
+{
+    static constexpr std::array kNames{std::pair{setup::SolverChoice::Auto, "Auto"},
+                                       std::pair{setup::SolverChoice::Direct, "Direct"},
+                                       std::pair{setup::SolverChoice::Iterative, "Iterative"}};
+};
+
+// {"type", "tolerance", "maxIterations", "modes"}, and "solver",
+// "solverTolerance", "solverIterations" (version 9) when not at their
+// defaults: of the document and of each result.
 [[nodiscard]] Json writeAnalysisSettings(const setup::AnalysisSettings& settings);
 [[nodiscard]] Decoded<setup::AnalysisSettings> readAnalysisSettings(const JsonReader& value);
 

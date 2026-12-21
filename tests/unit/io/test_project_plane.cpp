@@ -120,13 +120,13 @@ core::StaticResult planeResult(const std::shared_ptr<const core::Mesh>& mesh)
     const auto nodes = static_cast<std::size_t>(mesh->nodeCount());
     const auto elements = static_cast<std::size_t>(mesh->elementCount());
     for (std::size_t n = 0; n < nodes; ++n) {
-        const double x = static_cast<double>(n);
+        const auto x = static_cast<double>(n);
         result.displacements.emplace_back(1e-3 * x, -2e-3 * x, 0.0);
         result.reactions.emplace_back(Vector3d::Zero());
         result.rotations.emplace_back(Vector3d::Zero());
         result.reactionMoments.emplace_back(Vector3d::Zero());
         result.springForces.emplace_back(n == 2 ? Vector3d(5.0, -1.0 / 3.0, 0) : Vector3d::Zero());
-        result.springMoments.emplace_back(Vector3d(0, 0, n == 2 ? 0.125 : 0.0));
+        result.springMoments.emplace_back(0.0, 0.0, n == 2 ? 0.125 : 0.0);
     }
     result.planes.resize(elements);
     result.planeGroup.assign(elements, -1);
@@ -229,7 +229,7 @@ Project planeProject()
     result->data = planeResult(mesh);
     project.results.push_back({.result = result, .current = true});
     return project;
-}
+} // NOLINT(clang-analyzer-cplusplus.NewDeleteLeaks): false positive (shared_ptr)
 
 template <typename T>
 const T& itemAs(const setup::Document& document, std::uint64_t id)
@@ -326,11 +326,11 @@ TEST_CASE("a 2D project goes to version 8 and back in both formats", "[plane][io
     if (format == ProjectFormat::Binary) {
         const auto decoded = detail::decodeBinary(file);
         REQUIRE(decoded.has_value());
-        CHECK(decoded->version == 8U);
+        CHECK(decoded->version == static_cast<std::uint32_t>(fem::io::kProjectFormatVersion));
     } else {
-        CHECK(treeOf(file).at("formatVersion") == 8);
+        CHECK(treeOf(file).at("formatVersion") == fem::io::kProjectFormatVersion);
     }
-    CHECK(fem::io::kProjectFormatVersion == 8);
+    CHECK(fem::io::kProjectFormatVersion >= 8);
 
     const auto read = fem::io::readProject(file);
     REQUIRE(read.has_value());

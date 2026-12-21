@@ -126,6 +126,13 @@ void fromVersion6(Json& tree)
 void fromVersion7(Json& /*tree*/)
 {}
 
+// Feature 025 (design §5.5, REQ-025-26): nothing to convert. The 3D items,
+// actions and face targets are absent, the solver settings take their
+// defaults and the results have no 3D stresses nor solver report: the
+// readers take them as such.
+void fromVersion8(Json& /*tree*/)
+{}
+
 } // namespace
 
 void migrate(Json& tree, int from)
@@ -134,7 +141,7 @@ void migrate(Json& tree, int from)
     // One step per version, in order, each changing the tree in place. A
     // new version must add its step here, and the frame_v1 to frame_v4
     // files of the tests must keep opening.
-    static_assert(kProjectFormatVersion == 8, "add the step to the new version below");
+    static_assert(kProjectFormatVersion == 9, "add the step to the new version below");
     if (from < 2) {
         fromVersion1(tree);
     }
@@ -155,6 +162,9 @@ void migrate(Json& tree, int from)
     }
     if (from < 8) {
         fromVersion7(tree);
+    }
+    if (from < 9) {
+        fromVersion8(tree);
     }
 }
 

@@ -22,6 +22,7 @@
 #include <Eigen/Core>
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -401,6 +402,9 @@ struct EnumNames<setup::IssueKind>
         std::pair{setup::IssueKind::UnknownLoad, "UnknownLoad"},
         std::pair{setup::IssueKind::SettlementNotHeld, "SettlementNotHeld"},
         std::pair{setup::IssueKind::TrussBuckling, "TrussBuckling"},
+        std::pair{setup::IssueKind::UnknownEdge, "UnknownEdge"},
+        std::pair{setup::IssueKind::UnmatchedFaces, "UnmatchedFaces"},
+        std::pair{setup::IssueKind::StaleFaces, "StaleFaces"},
         std::pair{setup::IssueKind::Core, "Core"}};
 };
 
@@ -1277,7 +1281,7 @@ Decoded<void> readPlaneResults(const JsonReader& value, std::size_t nodes, std::
                 plane.stress.at(k) = tensorAt(at + 4 * k);
                 plane.strain.at(k) = tensorAt(at + 4 * (4 + k));
             }
-            plane.centroidStress = tensorAt(at + 4 * 8);
+            plane.centroidStress = tensorAt(at + std::ptrdiff_t{4} * 8);
         }
     }
     if (value.has("planeGroup")) {
@@ -1300,6 +1304,143 @@ Decoded<void> readPlaneResults(const JsonReader& value, std::size_t nodes, std::
     return {};
 }
 
+// REQ-025-26 (design §5.5): the 3D results of an element, as doubles: the
+// 8 corner stresses, the 8 corner strains and the centroid stress, each
+// tensor xx, yy, zz, xy, yz, zx.
+constexpr std::size_t kSolidTensors = 17;
+constexpr std::size_t kSolidDoubles = 6 * kSolidTensors;
+
+void appendSolidTensor(std::vector<double>& values, const core::SolidTensor& t)
+{
+    values.insert(values.end(), {t.xx, t.yy, t.zz, t.xy, t.yz, t.zx});
+}
+
+core::SolidTensor solidTensorAt(const double* values)
+{
+    return {.xx = values[0],
+            .yy = values[1],
+            .zz = values[2],
+            .xy = values[3],
+            .yz = values[4],
+            .zx = values[5]};
+}
+
+bool validCorners(std::uint8_t corners)
+{
+    return corners == 0 || corners == 4 || corners == 5 || corners == 6 || corners == 8;
+}
+
+// The 3D results, their groups and the solver report: each only when it
+// holds something, so that results without 3D elements (and those of
+// version 8) give the same file as before version 9. The report goes with
+// the 3D results only: every analysis fills it, and a model of bars must
+// keep writing the file of version 8.
+void writeSolidResults(Json& object, const core::StaticResult& result)
+{
+    const bool anySolid = std::ranges::any_of(
+        result.solids, [](const core::SolidResult& s) { return s.corners != 0; });
+    if (anySolid) {
+        std::vector<std::uint8_t> corners;
+        std::vector<double> values;
+        corners.reserve(result.solids.size());
+        values.reserve(kSolidDoubles * result.solids.size());
+        for (const core::SolidResult& solid : result.solids) {
+            corners.push_back(solid.corners);
+            for (const core::SolidTensor& t : solid.stress) {
+                appendSolidTensor(values, t);
+            }
+            for (const core::SolidTensor& t : solid.strain) {
+                appendSolidTensor(values, t);
+            }
+            appendSolidTensor(values, solid.centroidStress);
+        }
+        object["solids"] = {{"corners", writeBlob<std::uint8_t>(corners)},
+                            {"tensors", writeBlob<double>(values)}};
+    }
+    if (std::ranges::any_of(result.solidGroup, [](std::int32_t g) { return g >= 0; })) {
+        object["solidGroup"] = writeBlob<std::int32_t>(result.solidGroup);
+    }
+    const core::StaticResult::SolverReport& report = result.solver;
+    if (anySolid && report.dofs > 0) {
+        object["solver"] = {{"iterative", report.iterative},
+                            {"dofs", report.dofs},
+                            {"iterations", report.iterations},
+                            {"residual", writeNumber(report.residual)},
+                            {"assembly", writeNumber(report.assembly)},
+                            {"factorization", writeNumber(report.factorization)},
+                            {"solution", writeNumber(report.solution)},
+                            {"recovery", writeNumber(report.recovery)}};
+    }
+}
+
+Decoded<double> reportNumberAt(const JsonReader& object, std::string_view key)
+{
+    FEM_IO_ASSIGN(field, object.at(key));
+    FEM_IO_ASSIGN(number, field.number());
+    if (!std::isfinite(number) || number < 0.0) {
+        return tl::unexpected(
+            object.errorAt(key, Kind::Inconsistent, "a finite non-negative number"));
+    }
+    return number;
+}
+
+Decoded<void> readSolidResults(const JsonReader& value, std::size_t elements,
+                               core::StaticResult& result)
+{
+    if (value.has("solids")) {
+        FEM_IO_ASSIGN(solids, value.at("solids"));
+        FEM_IO_ASSIGN(corners, blobAt<std::uint8_t>(solids, "corners", elements));
+        FEM_IO_ASSIGN(tensors, blobAt<double>(solids, "tensors", kSolidDoubles * elements));
+        result.solids.resize(elements);
+        for (std::size_t e = 0; e < elements; ++e) {
+            if (!validCorners(corners[e])) {
+                return tl::unexpected(
+                    solids.errorAt("corners", Kind::Inconsistent, "0, 4, 5, 6 or 8 corners"));
+            }
+            core::SolidResult& solid = result.solids[e];
+            solid.corners = corners[e];
+            const double* at = tensors.data() + kSolidDoubles * e;
+            for (std::size_t k = 0; k < 8; ++k) {
+                solid.stress.at(k) = solidTensorAt(at + 6 * k);
+                solid.strain.at(k) = solidTensorAt(at + 6 * (8 + k));
+            }
+            solid.centroidStress = solidTensorAt(at + std::ptrdiff_t{6} * 16);
+        }
+    }
+    if (value.has("solidGroup")) {
+        FEM_IO_ASSIGN(group, blobAt<std::int32_t>(value, "solidGroup", elements));
+        result.solidGroup = std::move(group);
+    }
+    if (value.has("solver")) {
+        FEM_IO_ASSIGN(solver, value.at("solver"));
+        core::StaticResult::SolverReport& report = result.solver;
+        FEM_IO_ASSIGN(iterativeValue, solver.at("iterative"));
+        FEM_IO_ASSIGN(iterative, iterativeValue.boolean());
+        FEM_IO_ASSIGN(dofsValue, solver.at("dofs"));
+        FEM_IO_ASSIGN(dofs, dofsValue.integer<std::int64_t>());
+        FEM_IO_ASSIGN(iterationsValue, solver.at("iterations"));
+        FEM_IO_ASSIGN(iterations, iterationsValue.integer<int>());
+        if (dofs < 0 || iterations < 0) {
+            return tl::unexpected(
+                solver.error(Kind::Inconsistent, "non-negative dofs and iterations"));
+        }
+        FEM_IO_ASSIGN(residual, reportNumberAt(solver, "residual"));
+        FEM_IO_ASSIGN(assembly, reportNumberAt(solver, "assembly"));
+        FEM_IO_ASSIGN(factorization, reportNumberAt(solver, "factorization"));
+        FEM_IO_ASSIGN(solution, reportNumberAt(solver, "solution"));
+        FEM_IO_ASSIGN(recovery, reportNumberAt(solver, "recovery"));
+        report.iterative = iterative;
+        report.dofs = dofs;
+        report.iterations = iterations;
+        report.residual = residual;
+        report.assembly = assembly;
+        report.factorization = factorization;
+        report.solution = solution;
+        report.recovery = recovery;
+    }
+    return {};
+}
+
 Json writeStatic(const core::StaticResult& result, ReferenceWriter& references, IsoWriter& isoBeams)
 {
     Json applied = Json::array();
@@ -1318,6 +1459,7 @@ Json writeStatic(const core::StaticResult& result, ReferenceWriter& references, 
                 {"appliedForce", std::move(applied)},
                 {"beams", writeBeams(result.beams, references, isoBeams)}};
     writePlaneResults(object, result);
+    writeSolidResults(object, result);
     return object;
 }
 
@@ -1357,6 +1499,7 @@ Decoded<core::StaticResult> readStatic(const JsonReader& value, const SavedMesh&
     result.appliedForce = applied;
     result.beams = std::move(beams);
     FEM_IO_TRY(readPlaneResults(value, nodes, elements, result));
+    FEM_IO_TRY(readSolidResults(value, elements, result));
     return result;
 }
 

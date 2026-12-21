@@ -3,6 +3,8 @@
 #include <fem/core/beam_result.hpp>
 #include <fem/core/plane.hpp>
 #include <fem/core/plane_element.hpp>
+#include <fem/core/solid.hpp>
+#include <fem/core/solid_element.hpp>
 #include <fem/io/vtu_export.hpp>
 
 #include <Eigen/Core>
@@ -258,75 +260,120 @@ struct Fields
     std::string name;
     std::span<const core::PlaneResult> planes;     // REQ-024-21: per element; may be empty
     std::span<const Eigen::Vector3d> springForces; // REQ-024-14: per node; may be empty
+    std::span<const core::SolidResult> solids;     // REQ-025-25: per element; may be empty
 };
 
-// REQ-024-21 (design §5.7): the stress components xx, yy, xy, zz and von
-// Mises of the 2D elements, at the centroid (per cell, NaN off the 2D
-// elements) and averaged at the nodes over all the 2D elements touching
-// each node (NaN at nodes without one). Averaging per assignment is what the
-// result view does; one value per node here mixes them, as "nodal average".
-struct PlaneColumns
+// REQ-024-21 (design 024 §5.7), REQ-025-25 (design 025 §5.6): the stress
+// components and von Mises of the 2D and 3D elements, at the centroid (per
+// cell, NaN on the cells without the component) and averaged at the nodes
+// over the elements with the component touching each node (NaN at nodes
+// without one). The 2D and 3D elements share the arrays: "stress xx, yy,
+// xy, zz" and "von Mises" without 3D results (as in 024), "stress xx, yy,
+// zz, xy, yz, zx" and "von Mises" with them (2D cells NaN in yz and zx).
+// Averaging per assignment is what the result view does; one value per node
+// here mixes them, as "nodal average".
+struct StressColumns
 {
-    std::array<std::vector<double>, 5> cells;
-    std::array<std::vector<double>, 5> nodes;
+    std::vector<std::string_view> names;
+    std::vector<std::vector<double>> cells;
+    std::vector<std::vector<double>> nodes;
 };
 
-std::array<double, 5> componentsOf(const core::PlaneTensor& t)
+constexpr std::array<std::string_view, 5> kPlaneNames{"stress xx", "stress yy", "stress xy",
+                                                      "stress zz", "von Mises"};
+constexpr std::array<std::string_view, 7> kSolidNames{
+    "stress xx", "stress yy", "stress zz", "stress xy", "stress yz", "stress zx", "von Mises"};
+constexpr double kNaN = std::numeric_limits<double>::quiet_NaN();
+
+// The values of a tensor in the columns of `solidLayout`.
+std::array<double, 7> componentsOf(const core::PlaneTensor& t, bool solidLayout)
 {
-    return {t.xx, t.yy, t.xy, t.zz, core::vonMises(t)};
+    if (solidLayout) {
+        return {t.xx, t.yy, t.zz, t.xy, kNaN, kNaN, core::vonMises(t)};
+    }
+    return {t.xx, t.yy, t.xy, t.zz, core::vonMises(t), kNaN, kNaN};
 }
 
-std::optional<PlaneColumns> planeColumnsOf(const core::Mesh& mesh,
-                                           std::span<const core::PlaneResult> planes)
+std::array<double, 7> componentsOf(const core::SolidTensor& t)
+{
+    return {t.xx, t.yy, t.zz, t.xy, t.yz, t.zx, core::vonMises(t)};
+}
+
+std::optional<StressColumns> stressColumnsOf(const core::Mesh& mesh,
+                                             std::span<const core::PlaneResult> planes,
+                                             std::span<const core::SolidResult> solids)
 {
     const auto cells = static_cast<std::size_t>(mesh.elementCount());
     const auto nodeCount = static_cast<std::size_t>(mesh.nodeCount());
-    const std::size_t count = std::min(planes.size(), cells);
-    if (std::none_of(planes.begin(), planes.begin() + static_cast<std::ptrdiff_t>(count),
-                     [](const core::PlaneResult& p) { return p.corners != 0; })) {
+    const std::size_t planeCount = std::min(planes.size(), cells);
+    const std::size_t solidCount = std::min(solids.size(), cells);
+    const bool anyPlane =
+        std::any_of(planes.begin(), planes.begin() + static_cast<std::ptrdiff_t>(planeCount),
+                    [](const core::PlaneResult& p) { return p.corners != 0; });
+    const bool anySolid =
+        std::any_of(solids.begin(), solids.begin() + static_cast<std::ptrdiff_t>(solidCount),
+                    [](const core::SolidResult& p) { return p.corners != 0; });
+    if (!anyPlane && !anySolid) {
         return std::nullopt;
     }
-    constexpr double kNaN = std::numeric_limits<double>::quiet_NaN();
-    PlaneColumns columns;
-    std::array<std::vector<double>, 5> sums;
-    for (std::size_t k = 0; k < 5; ++k) {
-        columns.cells.at(k).assign(cells, kNaN);
-        sums.at(k).assign(nodeCount, 0.0);
+    StressColumns columns;
+    if (anySolid) {
+        columns.names.assign(kSolidNames.begin(), kSolidNames.end());
+    } else {
+        columns.names.assign(kPlaneNames.begin(), kPlaneNames.end());
     }
-    std::vector<int> touching(nodeCount, 0);
-    for (std::size_t e = 0; e < count; ++e) {
+    const std::size_t width = columns.names.size();
+    columns.cells.assign(width, std::vector<double>(cells, kNaN));
+    std::vector<std::vector<double>> sums(width, std::vector<double>(nodeCount, 0.0));
+    std::vector<std::vector<int>> touching(width, std::vector<int>(nodeCount, 0));
+    // Adds one element: its centroid values and those of its corners.
+    // The columns a 2D element has no value for (yz and zx of the 3D layout).
+    const auto planeHas = [anySolid](std::size_t k) { return !anySolid || (k != 4 && k != 5); };
+    const auto solidHas = [](std::size_t /*k*/) { return true; };
+    const auto add = [&](std::size_t e, const std::array<double, 7>& centroid, std::size_t corners,
+                         const auto& has, const auto& cornerValues) {
+        for (std::size_t k = 0; k < width; ++k) {
+            columns.cells[k][e] = centroid.at(k);
+        }
+        const auto nodes = mesh.elementNodes(static_cast<core::ElementIndex>(e));
+        const std::size_t count = std::min(corners, nodes.size());
+        for (std::size_t c = 0; c < count; ++c) {
+            const auto node = static_cast<std::size_t>(nodes[c]);
+            const std::array<double, 7> values = cornerValues(c);
+            for (std::size_t k = 0; k < width; ++k) {
+                if (has(k)) {
+                    sums[k][node] += values.at(k);
+                    ++touching[k][node];
+                }
+            }
+        }
+    };
+    for (std::size_t e = 0; e < planeCount; ++e) {
         const core::PlaneResult& plane = planes[e];
         if (plane.corners == 0) {
             continue;
         }
-        const auto centroid = componentsOf(plane.centroidStress);
-        for (std::size_t k = 0; k < 5; ++k) {
-            columns.cells.at(k)[e] = centroid.at(k);
-        }
-        const auto nodes = mesh.elementNodes(static_cast<core::ElementIndex>(e));
-        const std::size_t corners = std::min<std::size_t>(plane.corners, nodes.size());
-        for (std::size_t c = 0; c < corners; ++c) {
-            const auto node = static_cast<std::size_t>(nodes[c]);
-            const auto values = componentsOf(plane.stress.at(c));
-            for (std::size_t k = 0; k < 5; ++k) {
-                sums.at(k)[node] += values.at(k);
-            }
-            ++touching[node];
-        }
+        add(e, componentsOf(plane.centroidStress, anySolid), plane.corners, planeHas,
+            [&](std::size_t c) { return componentsOf(plane.stress.at(c), anySolid); });
     }
-    for (std::size_t k = 0; k < 5; ++k) {
-        columns.nodes.at(k).assign(nodeCount, kNaN);
+    for (std::size_t e = 0; e < solidCount; ++e) {
+        const core::SolidResult& solid = solids[e];
+        if (solid.corners == 0) {
+            continue;
+        }
+        add(e, componentsOf(solid.centroidStress), solid.corners, solidHas,
+            [&](std::size_t c) { return componentsOf(solid.stress.at(c)); });
+    }
+    columns.nodes.assign(width, std::vector<double>(nodeCount, kNaN));
+    for (std::size_t k = 0; k < width; ++k) {
         for (std::size_t n = 0; n < nodeCount; ++n) {
-            if (touching[n] > 0) {
-                columns.nodes.at(k)[n] = sums.at(k)[n] / touching[n];
+            if (touching[k][n] > 0) {
+                columns.nodes[k][n] = sums[k][n] / touching[k][n];
             }
         }
     }
     return columns;
 }
-
-constexpr std::array<std::string_view, 5> kPlaneNames{"stress xx", "stress yy", "stress xy",
-                                                      "stress zz", "von Mises"};
 
 // Per node, 3 components; 0 where the vector is shorter than the mesh.
 std::vector<double> vectorsOf(std::span<const Eigen::Vector3d> values, int nodeCount)
@@ -349,8 +396,8 @@ std::string vtuOf(const core::Mesh& mesh, const Fields& fields, setup::UnitSyste
     const std::string moment = " [" + setup::unitLabel(units, setup::quantity::kMoment) + "]";
     const std::string length = " [" + setup::unitLabel(units, setup::quantity::kLength) + "]";
     const std::string stress = " [" + setup::unitLabel(units, setup::quantity::kStress) + "]";
-    const std::optional<PlaneColumns> planeColumns =
-        fields.result ? planeColumnsOf(mesh, fields.planes) : std::nullopt;
+    const std::optional<StressColumns> stressColumns =
+        fields.result ? stressColumnsOf(mesh, fields.planes, fields.solids) : std::nullopt;
 
     std::string xml = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
                       "<VTKFile type=\"UnstructuredGrid\" version=\"1.0\" "
@@ -389,11 +436,12 @@ std::string vtuOf(const core::Mesh& mesh, const Fields& fields, setup::UnitSyste
             dataArray<double>(xml, "Float64", "spring force" + force, 3,
                               vectorsOf(fields.springForces, nodeCount));
         }
-        if (planeColumns) {
-            for (std::size_t k = 0; k < kPlaneNames.size(); ++k) {
+        if (stressColumns) {
+            for (std::size_t k = 0; k < stressColumns->names.size(); ++k) {
                 dataArray<double>(xml, "Float64",
-                                  std::string(kPlaneNames.at(k)) + stress + " (nodal average)", 1,
-                                  planeColumns->nodes.at(k));
+                                  std::string(stressColumns->names[k]) + stress +
+                                      " (nodal average)",
+                                  1, stressColumns->nodes[k]);
             }
         }
     }
@@ -450,10 +498,10 @@ std::string vtuOf(const core::Mesh& mesh, const Fields& fields, setup::UnitSyste
                                   column);
             }
         }
-        if (planeColumns) {
-            for (std::size_t k = 0; k < kPlaneNames.size(); ++k) {
-                dataArray<double>(xml, "Float64", std::string(kPlaneNames.at(k)) + stress, 1,
-                                  planeColumns->cells.at(k));
+        if (stressColumns) {
+            for (std::size_t k = 0; k < stressColumns->names.size(); ++k) {
+                dataArray<double>(xml, "Float64", std::string(stressColumns->names[k]) + stress, 1,
+                                  stressColumns->cells[k]);
             }
         }
     }
@@ -622,7 +670,8 @@ Fields fieldsOf(const core::StaticResult& result)
             .current = true,
             .name = {},
             .planes = result.planes,
-            .springForces = result.springForces};
+            .springForces = result.springForces,
+            .solids = result.solids};
 }
 
 } // namespace
