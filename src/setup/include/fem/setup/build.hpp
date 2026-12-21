@@ -53,7 +53,13 @@ enum class IssueKind : std::uint8_t {
     SettlementNotHeld, // a settlement on a dof that no support holds
     TrussBuckling,     // REQ-010-10: trusses do not buckle between their nodes
     UnknownEdge,       // REQ-024-10: a region edge that its region no longer has
-    Core               // an issue of core::validate (REQ-010-21)
+    Core,              // an issue of core::validate (REQ-010-21)
+    // REQ-025-10 (warning): elements of a surface group that match no face
+    // of a 3D element; detail "<count>:<group name>" (the count before the
+    // first ':').
+    UnmatchedFaces,
+    // REQ-025-14: faces picked on another mesh (as StaleSelection).
+    StaleFaces
 };
 
 // REQ-010-20: a problem of the build, with the item involved when there is
@@ -79,13 +85,15 @@ struct BuildResult
                                      const MeshContext& mesh, LoadSelection load);
 
 // REQ-010-21: the issues of the build, then those of core::validate on the
-// model built (kind Core, without an item); without a mesh, only NoMesh.
+// model built (kind Core, without an item; REQ-025-08: the core's warnings
+// with Severity::Warning); without a mesh, only NoMesh.
 [[nodiscard]] std::vector<BuildIssue> checkModel(const Document& document,
                                                  const geom::Drawing& drawing,
                                                  const MeshContext& mesh, LoadSelection load);
 
 // REQ-010-13, 14: the state of the targets of an item, for the tree.
 // REQ-024-10: UnknownEdge, a region edge its region no longer has.
+// REQ-025-14: picked faces of another mesh are a StaleSelection.
 enum class TargetState : std::uint8_t {
     Valid,
     MissingEntity,

@@ -89,7 +89,8 @@ bool assignable(const Item& item)
            std::holds_alternative<WarpingEndItem>(item) ||
            std::holds_alternative<SupportItem>(item) ||
            std::holds_alternative<PlaneAssignmentItem>(item) ||
-           std::holds_alternative<SpringItem>(item);
+           std::holds_alternative<SpringItem>(item) ||
+           std::holds_alternative<SolidAssignmentItem>(item);
 }
 
 // Whether `existing` competes with `fresh` for the same targets: the same
@@ -126,6 +127,7 @@ public:
         m_elements.insert(t.elements.begin(), t.elements.end());
         m_nodes.insert(t.nodes.begin(), t.nodes.end());
         m_edges = t.regionEdges;
+        m_faces = t.faces;
     }
 
     // `t` without these targets; picked elements and nodes only from the
@@ -161,6 +163,12 @@ public:
                 out.regionEdges.push_back(e);
             }
         }
+        // REQ-025-14: picked faces, like picked elements.
+        for (const FaceTarget& f : t.faces) {
+            if (!same || std::ranges::find(m_faces, f) == m_faces.end()) {
+                out.faces.push_back(f);
+            }
+        }
         return out;
     }
 
@@ -170,6 +178,7 @@ private:
     std::unordered_set<core::ExternalId> m_elements;
     std::unordered_set<core::ExternalId> m_nodes;
     std::vector<RegionEdgeTarget> m_edges;
+    std::vector<FaceTarget> m_faces;
     std::uint64_t m_generation = 0;
 };
 
@@ -274,6 +283,15 @@ EditResult changeItem(const Document& document, const Item& item)
                 edit.added.emplace_back(std::move(renamed));
                 continue;
             }
+            // REQ-025-06: and the 3D assignments.
+            if (const auto* solid = std::get_if<SolidAssignmentItem>(&other);
+                solid != nullptr && material && solid->data.material == before) {
+                SolidAssignmentItem renamed = *solid;
+                renamed.data.material = after;
+                edit.removed.push_back(other);
+                edit.added.emplace_back(std::move(renamed));
+                continue;
+            }
             const auto* bars = std::get_if<BarAssignment>(&other);
             if (bars == nullptr ||
                 (material ? bars->data.material : bars->data.section) != before) {
@@ -305,6 +323,10 @@ EditResult removeItem(const Document& document, ItemId id)
         } else if (const auto* plane = std::get_if<PlaneAssignmentItem>(&other)) {
             if (std::holds_alternative<MaterialItem>(*item) && plane->data.material == name) {
                 uses.push_back(plane->id);
+            }
+        } else if (const auto* solid = std::get_if<SolidAssignmentItem>(&other)) {
+            if (std::holds_alternative<MaterialItem>(*item) && solid->data.material == name) {
+                uses.push_back(solid->id);
             }
         } else if (const auto* combination = std::get_if<Combination>(&other)) {
             if (std::holds_alternative<LoadCase>(*item) &&

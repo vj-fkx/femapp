@@ -45,6 +45,17 @@ struct RegionEdgeTarget
     friend bool operator==(const RegionEdgeTarget&, const RegionEdgeTarget&) = default;
 };
 
+// REQ-025-09: face `face` (as in core::elementFaces) of the 3D element
+// `element` of the mesh of the targets' `meshGeneration` (stale after a new
+// mesh, like picked elements, REQ-025-14).
+struct FaceTarget
+{
+    core::ExternalId element = 0;
+    int face = 0;
+
+    friend bool operator==(const FaceTarget&, const FaceTarget&) = default;
+};
+
 // REQ-010-11, 12: what an item acts on, never mesh numbers alone:
 // drawing entities, mesh groups, and elements and nodes picked in the mesh
 // of `meshGeneration` (REQ-010-13).
@@ -56,11 +67,12 @@ struct Targets
     std::vector<core::ExternalId> nodes;
     std::uint64_t meshGeneration = 0;
     std::vector<RegionEdgeTarget> regionEdges; // REQ-024-10
+    std::vector<FaceTarget> faces;             // REQ-025-09
 
     [[nodiscard]] bool empty() const noexcept
     {
         return entities.empty() && groups.empty() && elements.empty() && nodes.empty() &&
-               regionEdges.empty();
+               regionEdges.empty() && faces.empty();
     }
     friend bool operator==(const Targets&, const Targets&) = default;
 };
@@ -148,6 +160,15 @@ struct PlaneAssignmentItem
     core::PlaneAssignment data;
 };
 
+// REQ-025-06: what 3D elements (groups of dimension 3, picked elements) are
+// made of.
+struct SolidAssignmentItem
+{
+    ItemId id{};
+    Targets targets;
+    core::SolidAssignment data;
+};
+
 // REQ-024-14: springs to the ground, like a support (not in a load case):
 // on nodes (points, nodes, the nodes of entities), force per length and
 // moment per radian; on region edges, force per length per length, in
@@ -169,6 +190,26 @@ struct SpringItem
 {
     return !spring.targets.regionEdges.empty();
 }
+
+// REQ-025-13: a spring with faces among its targets (faces, or groups of
+// dimension 2 of a mesh with 3D elements) is a spring on faces: the
+// translational x, y, z in `axes` (NormalTangent: x normal, y tangential),
+// force/length^3. Only the picked faces are checked here; build.cpp also
+// treats surface groups.
+[[nodiscard]] inline bool onFaces(const SpringItem& spring) noexcept
+{
+    return !spring.targets.faces.empty();
+}
+
+// REQ-025-11: a uniform pressure (value.x(), positive inward) or traction
+// (global, force per area) on faces of 3D elements.
+struct FaceLoad
+{
+    core::FaceLoad::Kind kind = core::FaceLoad::Kind::Pressure;
+    Eigen::Vector3d value = Eigen::Vector3d::Zero();
+
+    friend bool operator==(const FaceLoad&, const FaceLoad&) = default;
+};
 
 // REQ-024-11: a pressure (positive pushing into the region; start.x() is p)
 // or a traction (force per area, in `axes`) on region edges, uniform or
@@ -199,7 +240,8 @@ struct SelfWeight
 
 using Action = std::variant<core::NodalForce, core::DistributedLoad, core::ConcentratedLoad,
                             SelfWeight, core::TemperatureChange, core::TemperatureGradient,
-                            core::InitialStrain, Settlement, EdgeLoad, core::PlaneInitialStrain>;
+                            core::InitialStrain, Settlement, EdgeLoad, core::PlaneInitialStrain,
+                            FaceLoad, core::SolidInitialStrain>;
 
 struct LoadCase
 {
@@ -229,7 +271,7 @@ struct Combination
 
 using Item = std::variant<MaterialItem, SectionItem, BarAssignment, ConnectionItem, OffsetItem,
                           FoundationItem, WarpingEndItem, SupportItem, LoadCase, LoadItem,
-                          Combination, PlaneAssignmentItem, SpringItem>;
+                          Combination, PlaneAssignmentItem, SpringItem, SolidAssignmentItem>;
 
 [[nodiscard]] ItemId idOf(const Item& item);
 // The targets of an item, or null for items without (materials, sections,

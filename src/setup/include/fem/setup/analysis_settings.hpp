@@ -8,6 +8,9 @@ namespace fem::setup {
 // for every case. Apart from analysis.hpp, which needs the document.
 enum class AnalysisType : std::uint8_t { Linear, SecondOrder, Buckling };
 
+// REQ-025-17: the linear solver (core::SolverKind, same order).
+enum class SolverChoice : std::uint8_t { Auto, Direct, Iterative };
+
 // The defaults are those of the core (SecondOrderOptions, BucklingOptions).
 struct AnalysisSettings
 {
@@ -15,6 +18,10 @@ struct AnalysisSettings
     double tolerance = 1e-8; // second order
     int maxIterations = 50;  // second order
     int modes = 1;           // buckling
+    // REQ-025-16, 17: the linear solver; Auto lets the analysis choose.
+    SolverChoice solver = SolverChoice::Auto;
+    double solverTolerance = 1e-8;
+    int solverIterations = 0; // 0: automatic
     friend bool operator==(const AnalysisSettings&, const AnalysisSettings&) = default;
 };
 

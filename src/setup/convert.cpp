@@ -1,5 +1,6 @@
 #include <fem/setup/convert.hpp>
 
+#include <algorithm>
 #include <cstddef>
 #include <optional>
 #include <type_traits>
@@ -12,8 +13,9 @@ namespace {
 namespace q = quantity;
 
 // The quantities that only appear here (design §5.1).
-constexpr Quantity kWarpingSpring{.force = 1, .length = 3}; // B = kw * psi, psi in 1/L
-constexpr Quantity kPerLength{.length = -1};                // the warping dof psi
+constexpr Quantity kWarpingSpring{.force = 1, .length = 3};  // B = kw * psi, psi in 1/L
+constexpr Quantity kPerLength{.length = -1};                 // the warping dof psi
+constexpr Quantity kSpringPerArea{.force = 1, .length = -3}; // REQ-025-13: F / L^2 / L
 
 class Converter
 {
@@ -162,12 +164,16 @@ void convertAction(Action& action, const Converter& c)
                 c(a.alongY, q::kGradient);
                 c(a.alongZ, q::kGradient);
             } else if constexpr (std::is_same_v<T, core::InitialStrain> ||
-                                 std::is_same_v<T, core::PlaneInitialStrain>) {
+                                 std::is_same_v<T, core::PlaneInitialStrain> ||
+                                 std::is_same_v<T, core::SolidInitialStrain>) {
                 // A strain has no unit.
             } else if constexpr (std::is_same_v<T, EdgeLoad>) {
                 // REQ-024-11: a pressure or a traction, force per area.
                 c(a.start, q::kStress);
                 c(a.end, q::kStress);
+            } else if constexpr (std::is_same_v<T, FaceLoad>) {
+                // REQ-025-11: a pressure or a traction, force per area.
+                c(a.value, q::kStress);
             } else if constexpr (std::is_same_v<T, Settlement>) {
                 switch (a.dof) {
                 case core::DofType::U:
@@ -236,7 +242,14 @@ void convertItem(Item& item, UnitSystem from, UnitSystem to)
                 c(i.data.thickness, q::kLength);
             } else if constexpr (std::is_same_v<T, SpringItem>) {
                 // REQ-024-14: on edges F / L / L; on nodes F / L and F L / rad.
-                c(i.translational, onEdges(i) ? q::kSpringPerLength : q::kForcePerLength);
+                // REQ-025-13: on faces (picked, or surface groups) F / L^3.
+                const bool faces =
+                    onFaces(i) || std::ranges::any_of(i.targets.groups, [](const GroupTarget& g) {
+                        return g.dimension == 2;
+                    });
+                c(i.translational, faces        ? kSpringPerArea
+                                   : onEdges(i) ? q::kSpringPerLength
+                                                : q::kForcePerLength);
                 c(i.rotational, q::kRotationalSpring);
             }
             // BarAssignment (a direction and an angle), SupportItem, LoadCase

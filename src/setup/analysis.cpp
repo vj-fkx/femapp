@@ -16,7 +16,12 @@ namespace {
 core::Expected<CoreResult> analyse(const core::Model& model, const AnalysisSettings& settings,
                                    const core::RunControl& control)
 {
-    const core::StaticOptions base{.threads = 0, .control = control};
+    // REQ-025-17: the linear solver of the settings (the same order).
+    const core::StaticOptions base{.threads = 0,
+                                   .control = control,
+                                   .solver = static_cast<core::SolverKind>(settings.solver),
+                                   .tolerance = settings.solverTolerance,
+                                   .maxIterations = settings.solverIterations};
     switch (settings.type) {
     case AnalysisType::SecondOrder:
         return core::runSecondOrderStatic(model, {.base = base,

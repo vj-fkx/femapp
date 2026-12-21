@@ -1,6 +1,7 @@
 #include "detail/check.hpp"
 
 #include <fem/core/element_type.hpp>
+#include <fem/core/mesh_surface.hpp>
 #include <fem/core/static_analysis.hpp>
 #include <fem/geom/curve.hpp>
 #include <fem/geom/curve_algorithms.hpp>
@@ -155,6 +156,18 @@ public:
 
     [[nodiscard]] const core::Mesh& mesh() const { return *m_context.mesh; }
     [[nodiscard]] bool hasMap() const { return m_context.map != nullptr; }
+    // REQ-025-07: whether the mesh has 3D elements.
+    [[nodiscard]] bool hasSolids() const { return m_context.mesh->dimension() == 3; }
+
+    // REQ-025-09, 10 (design §5.3): the faces of the 3D elements by their
+    // vertices, made once, when first needed.
+    [[nodiscard]] const core::FaceIndex& faceIndex() const
+    {
+        if (!m_faces) {
+            m_faces = std::make_unique<core::FaceIndex>(*m_context.mesh);
+        }
+        return *m_faces;
+    }
     [[nodiscard]] std::uint64_t generation() const { return m_context.generation; }
 
     [[nodiscard]] const std::vector<core::ExternalId>* elementsOf(geom::EntityId id) const
@@ -224,6 +237,7 @@ public:
 
 private:
     const MeshContext& m_context;
+    mutable std::unique_ptr<core::FaceIndex> m_faces;
     std::map<EdgeKey, std::vector<core::NodeIndex>> m_edgeNodes;
     mutable std::unordered_map<std::uint64_t, std::vector<BorderSide>> m_borderSides;
     std::unordered_map<std::uint64_t, std::vector<core::ExternalId>> m_elements;
@@ -314,7 +328,62 @@ public:
                 }
             }
         }
+        // REQ-025-12 (design §5.3): the vertex nodes of picked faces (the
+        // nodes of surface groups are those of their 2D elements, above).
+        for (const core::FaceRef& face : pickedFaces(targets, item)) {
+            for (const core::NodeIndex n : core::faceNodes(mesh, face)) {
+                out.insert(mesh.nodeId(n));
+            }
+        }
         return {out.begin(), out.end()};
+    }
+
+    // REQ-025-09, 10 (design §5.3): the faces of 3D elements of `targets`,
+    // each once: the picked faces and those matched by the 2D elements of
+    // surface groups (groups of dimension 2); the elements of a group that
+    // match no face give an UnmatchedFaces warning with their count.
+    [[nodiscard]] std::vector<core::ElementFace> faces(const Targets& targets, ItemId item) const
+    {
+        const core::Mesh& mesh = m_index.mesh();
+        std::vector<core::ElementFace> out;
+        std::set<std::pair<core::ExternalId, int>> seen;
+        const auto add = [&](const core::FaceRef& face) {
+            const core::ElementFace f{.element = mesh.elementId(face.element), .face = face.face};
+            if (seen.insert({f.element, f.face}).second) {
+                out.push_back(f);
+            }
+        };
+        for (const GroupTarget& g : targets.groups) {
+            if (g.dimension != 2) {
+                continue;
+            }
+            const core::Group* group = this->group(g, item);
+            if (group == nullptr) {
+                continue;
+            }
+            std::size_t unmatched = 0;
+            for (const core::ElementIndex e : group->elements) {
+                const core::ElementTypeInfo& info = core::elementTypeInfo(mesh.elementType(e));
+                if (info.dimension != 2) {
+                    continue;
+                }
+                const auto vertices =
+                    mesh.elementNodes(e).first(static_cast<std::size_t>(info.vertexCount));
+                if (const auto face = m_index.faceIndex().find(vertices)) {
+                    add(*face);
+                } else {
+                    ++unmatched;
+                }
+            }
+            if (unmatched > 0) {
+                issue(IssueKind::UnmatchedFaces, item, std::to_string(unmatched) + ':' + g.name,
+                      Severity::Warning);
+            }
+        }
+        for (const core::FaceRef& face : pickedFaces(targets, item)) {
+            add(face);
+        }
+        return out;
     }
 
     // REQ-024-10 (design §5.4): the nodes of a region edge on this mesh;
@@ -395,6 +464,34 @@ private:
             issue(IssueKind::MissingGroup, item, g.name);
         }
         return found;
+    }
+
+    // REQ-025-09, 14: the picked faces on this mesh; none, with StaleFaces,
+    // when picked on another, and MissingElement for an element that is not
+    // a 3D element of the mesh with that face.
+    [[nodiscard]] std::vector<core::FaceRef> pickedFaces(const Targets& targets, ItemId item) const
+    {
+        std::vector<core::FaceRef> out;
+        if (targets.faces.empty()) {
+            return out;
+        }
+        if (targets.meshGeneration != m_index.generation()) {
+            issue(IssueKind::StaleFaces, item, {});
+            return out;
+        }
+        const core::Mesh& mesh = m_index.mesh();
+        for (const FaceTarget& t : targets.faces) {
+            const auto e = mesh.findElement(t.element);
+            const auto count =
+                e ? core::elementFaces(core::elementTypeInfo(mesh.elementType(*e)).family).size()
+                  : 0;
+            if (!e || t.face < 0 || static_cast<std::size_t>(t.face) >= count) {
+                issue(IssueKind::MissingElement, item, std::to_string(t.element));
+                continue;
+            }
+            out.push_back({.element = *e, .face = static_cast<std::uint8_t>(t.face)});
+        }
+        return out;
     }
 
     [[nodiscard]] bool fresh(const Targets& targets, ItemId item) const
@@ -478,8 +575,10 @@ BuildResult buildModel(const Document& document, const geom::Drawing& drawing,
     std::map<std::pair<core::ExternalId, core::DofType>, double> restrained;
     std::map<std::pair<core::ExternalId, core::DofType>, ItemId> settledBy;
     // The elements of the bar assignments (REQ-024-10: the others on region
-    // borders are inactive).
+    // borders are inactive), and of all the assignments (REQ-025-07: in a
+    // mesh with 3D elements, the 2D and line elements without are inactive).
     std::unordered_set<core::ExternalId> barElements;
+    std::unordered_set<core::ExternalId> assigned;
 
     // REQ-024-10, 11, 14 (design §5.4): the sides of the region edges of
     // `targets`, each once, and the fractions s along its edge of their two
@@ -534,6 +633,7 @@ BuildResult buildModel(const Document& document, const geom::Drawing& drawing,
                     }
                     auto ids = resolve.elements(i.targets, i.id);
                     barElements.insert(ids.begin(), ids.end());
+                    assigned.insert(ids.begin(), ids.end());
                     if (known && !ids.empty()) {
                         core::Assignment a = i.data;
                         a.elements = elementIds(std::move(ids));
@@ -571,14 +671,43 @@ BuildResult buildModel(const Document& document, const geom::Drawing& drawing,
                         resolve.issue(IssueKind::UnknownMaterial, i.id, i.data.material);
                     }
                     auto ids = resolve.elements(i.targets, i.id);
+                    assigned.insert(ids.begin(), ids.end());
                     if (known && !ids.empty()) {
                         core::PlaneAssignment a = i.data;
                         a.elements = elementIds(std::move(ids));
                         model.planeAssignments.push_back(std::move(a));
                     }
+                } else if constexpr (std::is_same_v<T, SolidAssignmentItem>) {
+                    // REQ-025-06: groups of dimension 3 and picked elements.
+                    const bool known = materials.contains(i.data.material);
+                    if (!known) {
+                        resolve.issue(IssueKind::UnknownMaterial, i.id, i.data.material);
+                    }
+                    auto ids = resolve.elements(i.targets, i.id);
+                    assigned.insert(ids.begin(), ids.end());
+                    if (known && !ids.empty()) {
+                        core::SolidAssignment a = i.data;
+                        a.elements = elementIds(std::move(ids));
+                        model.solidAssignments.push_back(std::move(a));
+                    }
                 } else if constexpr (std::is_same_v<T, SpringItem>) {
+                    // REQ-025-13: on faces (picked, or surface groups of a
+                    // mesh with 3D elements), force per area per length.
+                    const bool surfaceGroups =
+                        index.hasSolids() &&
+                        std::ranges::any_of(i.targets.groups,
+                                            [](const GroupTarget& g) { return g.dimension == 2; });
                     // REQ-024-14: on region edges, or on nodes (onEdges()).
-                    if (onEdges(i)) {
+                    if (onFaces(i) || surfaceGroups) {
+                        core::FaceSpring spring{.faces = resolve.faces(i.targets, i.id),
+                                                .axes = i.axes == core::EdgeAxes::NormalTangent
+                                                            ? core::FaceAxes::NormalTangent
+                                                            : core::FaceAxes::Global,
+                                                .stiffness = i.translational};
+                        if (!spring.faces.empty()) {
+                            model.faceSprings.push_back(std::move(spring));
+                        }
+                    } else if (onEdges(i)) {
                         core::EdgeSpring spring{.sides = {},
                                                 .axes = i.axes,
                                                 .stiffness = i.translational.template head<2>()};
@@ -671,6 +800,15 @@ BuildResult buildModel(const Document& document, const geom::Drawing& drawing,
                             if (!e.sides.empty()) {
                                 model.edgeLoads.push_back(std::move(e));
                             }
+                        } else if constexpr (std::is_same_v<A, FaceLoad>) {
+                            // REQ-025-11: to the faces of the targets; a
+                            // pressure is value.x(), positive inward.
+                            core::FaceLoad e{.faces = resolve.faces(l->targets, l->id),
+                                             .kind = a.kind,
+                                             .value = f * a.value};
+                            if (!e.faces.empty()) {
+                                model.faceLoads.push_back(std::move(e));
+                            }
                         } else {
                             auto ids = resolve.elements(l->targets, l->id);
                             if (ids.empty()) {
@@ -704,6 +842,14 @@ BuildResult buildModel(const Document& document, const geom::Drawing& drawing,
                                 e.strain.xy *= f;
                                 e.strain.zz *= f;
                                 model.planeInitialStrains.push_back(std::move(e));
+                            } else if constexpr (std::is_same_v<A, core::SolidInitialStrain>) {
+                                e.strain.xx *= f;
+                                e.strain.yy *= f;
+                                e.strain.zz *= f;
+                                e.strain.xy *= f;
+                                e.strain.yz *= f;
+                                e.strain.zx *= f;
+                                model.solidInitialStrains.push_back(std::move(e));
                             }
                         }
                     },
@@ -717,7 +863,17 @@ BuildResult buildModel(const Document& document, const geom::Drawing& drawing,
 
     // REQ-024-10: the line elements without a bar assignment whose nodes
     // are all on region borders take no part (no stiffness, no error).
-    if (mesh.map) {
+    // REQ-025-07 (design §5.3): in a mesh with 3D elements, the 2D and line
+    // elements without an assignment only carry targets.
+    if (index.hasSolids()) {
+        const core::Mesh& m = *mesh.mesh;
+        for (core::ElementIndex e = 0; e < m.elementCount(); ++e) {
+            const int dimension = core::elementTypeInfo(m.elementType(e)).dimension;
+            if ((dimension == 1 || dimension == 2) && !assigned.contains(m.elementId(e))) {
+                model.inactive.ids.push_back(m.elementId(e));
+            }
+        }
+    } else if (mesh.map) {
         const core::Mesh& m = *mesh.mesh;
         for (core::ElementIndex e = 0; e < m.elementCount(); ++e) {
             if (core::elementTypeInfo(m.elementType(e)).dimension != 1 ||
@@ -749,9 +905,10 @@ namespace detail {
 void addCoreIssues(BuildResult& built)
 {
     // The core's own validation of the model built. Its issues name elements
-    // and nodes, not items of the document.
+    // and nodes, not items of the document. REQ-025-08: its warnings do not
+    // keep the model from being solved.
     for (core::ModelIssue& issue : core::validate(built.model)) {
-        built.issues.push_back({.severity = Severity::Error,
+        built.issues.push_back({.severity = issue.warning ? Severity::Warning : Severity::Error,
                                 .kind = IssueKind::Core,
                                 .item = std::nullopt,
                                 .detail = std::move(issue.message)});
@@ -778,7 +935,7 @@ TargetState targetState(const Targets& targets, const geom::Drawing& drawing,
             return TargetState::MissingEntity;
         }
     }
-    if ((!targets.elements.empty() || !targets.nodes.empty()) &&
+    if ((!targets.elements.empty() || !targets.nodes.empty() || !targets.faces.empty()) &&
         targets.meshGeneration != mesh.generation) {
         return TargetState::StaleSelection;
     }
