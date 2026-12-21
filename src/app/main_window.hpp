@@ -8,6 +8,7 @@
 
 #include <fem/core/mesh_surface.hpp>
 #include <fem/geom/cad_exchange.hpp>
+#include <fem/geom/drawing.hpp>
 #include <fem/io/project.hpp>
 #include <fem/render/display_options.hpp>
 #include <fem/render/region_edge_pick.hpp>
@@ -282,12 +283,32 @@ private:
     // REQ-025-09: the pick of faces: clicks choose them (Shift or Ctrl
     // adds), extended to the neighbours within the angle when that option
     // is on; Enter confirms and runs `then` (if any), Esc cancels.
+    // REQ-026-21: a face of a solid or of a swept region is chosen whole, on
+    // the drawing or on the mesh made from it; the element faces and the
+    // angle are for the other meshes.
     void startFacePick(std::function<void()> then = {});
     void finishFacePick(bool confirmed);
     void faceClicked(const core::FaceRef& face, bool additive);
+    void solidFaceClicked(quint64 solid, int face, bool additive);
+    void chooseSolidFace(const setup::SolidFaceTarget& face, bool additive);
+    // The face of a solid or of a swept region an element face is on: none
+    // when it comes from no solid; kLostFace when the drawing has changed
+    // since and the face cannot be told.
+    [[nodiscard]] std::optional<setup::SolidFaceTarget>
+    solidFaceOf(const core::FaceRef& face) const;
+    [[nodiscard]] bool hasChosenFaces() const noexcept;
+    void clearChosenFaces();
+    // REQ-026-23: drops the faces chosen of the solids that changed.
+    void drawingMoved();
     void showChosenFaces();
+    // The highlight: the faces chosen, or else those of the item selected in
+    // the tree.
+    void showFaceHighlight();
+    [[nodiscard]] std::vector<setup::SolidFaceTarget> facesOfItem(const QModelIndex& index) const;
+    [[nodiscard]] std::vector<Eigen::Vector3d>
+    solidFaceTriangles(const setup::SolidFaceTarget& face) const;
     // Runs `command` on the faces chosen (or, with none, on the surface
-    // groups of the mesh, if it has some), or picks faces first.
+    // groups of an imported mesh, if it has some), or picks faces first.
     void onFaces(const std::function<void()>& command);
     void chooseFacePickAngle();
     // REQ-010-09: the local axes shown, of the selection or of all.
@@ -303,7 +324,9 @@ private:
     void selectItem(setup::ItemId id);
     // REQ-010-12: the targets of the viewport selection.
     // REQ-024-06, 12: `withRegions` keeps the regions of the selection.
-    [[nodiscard]] setup::Targets selectedTargets(bool withRegions = false) const;
+    // REQ-026-20: `withSolids` the solids and the swept regions.
+    [[nodiscard]] setup::Targets selectedTargets(bool withRegions = false,
+                                                 bool withSolids = false) const;
     // REQ-024-10: the region edges chosen, as targets.
     [[nodiscard]] setup::Targets edgeTargets() const;
     // REQ-025-09: the faces chosen, as targets.
@@ -488,6 +511,16 @@ private:
     // REQ-025-09: the faces chosen (of the current mesh), the pick running,
     // what runs when it is confirmed, and the extension by angle (degrees).
     std::vector<core::FaceRef> m_chosenFaces;
+    // REQ-026-21: the faces of solids and swept regions chosen, with the
+    // shape the solid had: they outlive a new mesh, not a change of the solid.
+    struct ChosenSolidFace
+    {
+        setup::SolidFaceTarget target;
+        std::shared_ptr<const geom::SolidShape> shape;
+    };
+    std::vector<ChosenSolidFace> m_chosenSolidFaces;
+    // The faces of the item selected in the tree.
+    std::vector<setup::SolidFaceTarget> m_itemFaces;
     bool m_pickingFaces = false;
     std::function<void()> m_afterFacePick;
     QAction* m_extendFaces = nullptr;

@@ -67,7 +67,8 @@ QString text(const std::string& s)
 int targetCount(const setup::Targets& t)
 {
     return static_cast<int>(t.entities.size() + t.groups.size() + t.elements.size() +
-                            t.nodes.size() + t.regionEdges.size() + t.faces.size());
+                            t.nodes.size() + t.regionEdges.size() + t.faces.size() +
+                            t.solidFaces.size());
 }
 
 } // namespace
@@ -451,6 +452,8 @@ QVariant ModelTree::data(const QModelIndex& index, int role) const
             return tr("A group of its targets is not in the mesh.");
         case setup::TargetState::UnknownEdge:
             return tr("A region edge of its targets is not in its region any more.");
+        case setup::TargetState::UnknownSolidFace:
+            return tr("A face of its targets is not in its solid any more.");
         }
         return {};
     case Qt::DecorationRole:

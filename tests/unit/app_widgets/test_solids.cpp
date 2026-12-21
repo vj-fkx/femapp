@@ -10,6 +10,7 @@
 #include "main_window.hpp"
 #include "model_controller.hpp"
 #include "project_session.hpp"
+#include "property_panel.hpp"
 #include "widgets_application.hpp"
 
 #include <fem/geom/commands.hpp>
@@ -18,7 +19,14 @@
 #include <fem/render/viewport.hpp>
 
 #include <QAction>
+#include <QComboBox>
+#include <QCoreApplication>
+#include <QElapsedTimer>
+#include <QEvent>
+#include <QEventLoop>
+#include <QFormLayout>
 #include <QLabel>
+#include <QLineEdit>
 #include <QMenu>
 #include <QPlainTextEdit>
 #include <QString>
@@ -30,8 +38,10 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdint>
 #include <initializer_list>
 #include <memory>
+#include <optional>
 #include <variant>
 #include <vector>
 
@@ -231,14 +241,12 @@ TEST_CASE("the edges picked by FILLETEDGE are shown", "[app][solid]")
     CHECK(w.viewport->drawingPreview().ghosts.empty());
 }
 
-// T29 (REQ-019b-10, 24): the solids are left out of the assignments and of
-// MESH, with a warning; a new solid leaves the mesh out of date; EXTRUDE
-// keeps a profile with an assignment.
-TEST_CASE("the solids stay out of the model and of the mesh", "[app][solid][mesh]")
+// T29 (REQ-019b-10): a new solid leaves the mesh out of date. REQ-026-01, 16
+// (in place of REQ-019b-24): MESH meshes the solids with the bars.
+TEST_CASE("MESH meshes the solids with the bars", "[app][solid][mesh][sweep]")
 {
     const Window w;
     w.type({"LINE", "0,5", "4,5", ""});
-    const EntityId line = w.last();
     // The project's mesh was in step with this drawing.
     const geom::Drawing drawing = w.drafting->drawing();
     w.drafting->restore(drawing, true);
@@ -247,14 +255,37 @@ TEST_CASE("the solids stay out of the model and of the mesh", "[app][solid][mesh
     const EntityId box = w.box();
     CHECK(w.history().contains(fem::app::meshOutOfDate()));
 
-    const std::vector both{line, box};
-    CHECK(w.model->targetsFrom(both, {}).entities == std::vector{line});
-    CHECK(w.model->targetsFrom(std::vector{box}, {}).entities.empty());
+    // A structured start face, so that the counts are known.
+    w.viewport->setDrawingSelection(std::vector{box});
+    w.type({"MESHSOLID", "M", "S", ""});
+    REQUIRE_FALSE(w.drafting->isCommandActive());
+    REQUIRE(std::get<geom::SolidEntity>(w.drafting->drawing().find(box)->shape).mesh.method ==
+            geom::RegionMethod::Structured);
 
-    w.type({"MESH", ""});
-    CHECK(w.history().contains(fem::app::solidsIgnored(1)));
-    CHECK(fem::app::solidsIgnored(2) != fem::app::regionsIgnored(2));
+    int nodes = -1;
+    int elements = -1;
+    QObject::connect(w.drafting, &DraftingController::meshGenerated, w.drafting,
+                     [&](int n, int e, int /*groups*/) {
+                         nodes = n;
+                         elements = e;
+                     });
+    w.type({"MESH", "1"});
+    QElapsedTimer timer;
+    timer.start();
+    while (elements < 0 && timer.elapsed() < 30000) {
+        QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
+    }
+    // 4 Line2 with 5 nodes; 4 x 2 x 2 Hex8 with 5 x 3 x 3 nodes.
+    CHECK(elements == 4 + 16);
+    CHECK(nodes == 5 + 45);
+    CHECK(w.history().contains(QStringLiteral("Elements: 4 Line2, 16 Hex8.")));
+    CHECK(w.history().contains(
+        QStringLiteral(" %1: extrusion, 2 layer(s), 16 Hex8, worst scaled Jacobian 1.")
+            .arg(static_cast<std::uint64_t>(box))));
 }
+
+// T29 (REQ-019b-24, REQ-026-20): how a solid enters the targets of an item is
+// tested in test_sweep_ui.cpp.
 
 TEST_CASE("EXTRUDE keeps a profile with an assignment", "[app][solid]")
 {
@@ -282,8 +313,8 @@ TEST_CASE("EXTRUDE keeps a profile with an assignment", "[app][solid]")
         DraftingController::messageText({.id = geom::MessageId::RegionSourcesKept, .count = 1})));
 }
 
-// T30 (REQ-019b-23): the fields of a solid, read only but the layer and the
-// color; mixed with a line, the common fields only.
+// T30 (REQ-019b-23, REQ-026-17): the fields of a solid, read only but the
+// layer, the color and the mesh options; mixed with a line, the common fields only.
 TEST_CASE("the properties of a solid", "[app][solid][properties]")
 {
     const Window w;
@@ -300,25 +331,101 @@ TEST_CASE("the properties of a solid", "[app][solid][properties]")
     CHECK(labels == QStringList{QStringLiteral("Type"), QStringLiteral("Layer"),
                                 QStringLiteral("Color"), QStringLiteral("Volume"),
                                 QStringLiteral("Surface area"), QStringLiteral("Faces"),
-                                QStringLiteral("Centroid")});
+                                QStringLiteral("Centroid"), QStringLiteral("Mesh size"),
+                                QStringLiteral("Mesh element"), QStringLiteral("Start face mesh"),
+                                QStringLiteral("Layers"), QStringLiteral("Layer grading"),
+                                QStringLiteral("Sweep mode"), QStringLiteral("Sweep direction")});
     CHECK(fieldOf(fields, QStringLiteral("Type"))->text == QStringLiteral("Solid"));
     CHECK(fieldOf(fields, QStringLiteral("Faces"))->text == QStringLiteral("6"));
     CHECK(std::abs(fieldOf(fields, QStringLiteral("Volume"))->text.toDouble() - 16.0) < 1e-6);
     CHECK(std::abs(fieldOf(fields, QStringLiteral("Surface area"))->text.toDouble() - 40.0) < 1e-6);
     CHECK(fieldOf(fields, QStringLiteral("Centroid"))->text == QStringLiteral("(2, 0, 1)"));
-    // Only the layer and the color are edited.
+    // Only the layer, the color and the mesh options are edited.
     for (const auto& field : fields) {
         INFO(field.label.toStdString());
         const bool editable = field.role != fem::app::EntityFieldRole::Data;
         CHECK(editable ==
               (field.label == QStringLiteral("Layer") || field.label == QStringLiteral("Color") ||
-               field.label == QStringLiteral("Type")));
+               field.label == QStringLiteral("Type") ||
+               field.role == fem::app::EntityFieldRole::MeshOption));
     }
 
     // Mixed with a line: Type, Layer and Color only.
     w.type({"LINE", "0,5", "4,5", ""});
     const std::vector both{w.last(), box};
     CHECK(fem::app::entityFieldsOf(drawing, both).size() == 3);
+}
+
+// Feature 026, T16 (REQ-026-17, 18): the panel edits the mesh options of the
+// solid selected, each change one undo step, and restores what it refuses.
+TEST_CASE("the panel edits the mesh options of a solid", "[app][solid][properties][sweep]")
+{
+    const Window w;
+    const EntityId box = w.box();
+    auto* panel = w.window->findChild<fem::app::PropertyPanel*>();
+    REQUIRE(panel != nullptr);
+    panel->showItem(std::nullopt);
+    panel->showEntities({box});
+    // The editor of a row of the form shown; the old forms are deleted later.
+    const auto editor = [&](const char* label) -> QWidget* {
+        QCoreApplication::processEvents();
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        for (const auto* form : panel->findChildren<QFormLayout*>()) {
+            for (int row = 0; row < form->rowCount(); ++row) {
+                auto* name = form->itemAt(row, QFormLayout::LabelRole);
+                const auto* shown =
+                    name != nullptr ? qobject_cast<const QLabel*>(name->widget()) : nullptr;
+                if (shown != nullptr && shown->text() == QString::fromLatin1(label)) {
+                    return form->itemAt(row, QFormLayout::FieldRole)->widget();
+                }
+            }
+        }
+        return nullptr;
+    };
+    const auto line = [&](const char* label) {
+        auto* found = qobject_cast<QLineEdit*>(editor(label));
+        REQUIRE(found != nullptr);
+        return found;
+    };
+    const auto type = [&](const char* label, const char* text) {
+        QLineEdit* field = line(label);
+        field->setText(QString::fromLatin1(text));
+        emit field->editingFinished();
+    };
+    const auto combo = [&](const char* label) {
+        auto* found = qobject_cast<QComboBox*>(editor(label));
+        REQUIRE(found != nullptr);
+        return found;
+    };
+    const auto options = [&]() -> const geom::SolidMeshOptions& {
+        return std::get<geom::SolidEntity>(w.drafting->drawing().find(box)->shape).mesh;
+    };
+    auto* undo = w.drafting->undoStack();
+    const int steps = undo->count();
+    type("Layers", "5");
+    CHECK(options().layers.count == 5);
+    CHECK(undo->count() == steps + 1);
+    CHECK(line("Layers")->text() == QStringLiteral("5"));
+    emit line("Layers")->editingFinished(); // nothing new
+    CHECK(undo->count() == steps + 1);
+    type("Mesh size", "-1");
+    CHECK(undo->count() == steps + 1);
+    CHECK(line("Mesh size")->text() == QStringLiteral("Auto"));
+
+    // A box is no revolution: refused and restored.
+    QComboBox* mode = combo("Sweep mode");
+    mode->setCurrentIndex(2);
+    emit mode->activated(2);
+    CHECK(undo->count() == steps + 1);
+    CHECK(combo("Sweep mode")->currentIndex() == 0);
+    emit combo("Start face mesh")->activated(1);
+    CHECK(options().method == geom::RegionMethod::Structured);
+    CHECK(undo->count() == steps + 2);
+    undo->undo();
+    CHECK(options().method == geom::RegionMethod::Free);
+    undo->undo();
+    CHECK_FALSE(options().layers.count.has_value());
+    CHECK(line("Layers")->text() == QStringLiteral("Auto"));
 }
 
 // T31 (REQ-019b-18, 28 to 30): the menus of the solids start their

@@ -3,6 +3,7 @@
 // Feature 009 (REQ-009-12 to 16): the words of the MESH command, apart from
 // the controller so that they can be tested without widgets.
 
+#include <fem/geom/drawing.hpp>
 #include <fem/mesher/drawing_mesher.hpp>
 #include <fem/mesher/line_mesher.hpp>
 
@@ -40,7 +41,7 @@ struct MeshSize
 [[nodiscard]] QString regionsIgnored(int count);
 // REQ-G-05: Esc while the drawing is being meshed.
 [[nodiscard]] QString meshCancelling();
-// REQ-019b-24: `count` solids left out of a MESH or an assignment.
+// REQ-026-20: `count` solids left out of an assignment that they do not take.
 [[nodiscard]] QString solidsIgnored(int count);
 
 // REQ-009-11, 13: the report, its first line the counts, then one line per
@@ -53,10 +54,17 @@ struct MeshSize
 // REQ-021-17: the report of the regions and the bars: the counts, the
 // elements by type, the bars' lines (as above, without their counts), one
 // line per region meshed up to `maxRegions`, the regions left out, the bars
-// and points not linked, the bar ends a node was moved to.
+// and points not linked, the bar ends a node was moved to. REQ-026-04, 16,
+// 19: then the solids and the swept regions: how many and the worst quality,
+// one line each meshed and each left out, up to `maxRegions` of each, and
+// what touches one without being tied to it. `drawing` tells a solid from a
+// region ("Entity" without it).
 [[nodiscard]] QStringList meshReportLines(const mesher::DrawingMeshReport& report,
-                                          int maxRegions = 20);
-// REQ-021-10, 11, 18: why the drawing could not be meshed.
-[[nodiscard]] QStringList meshErrorLines(const mesher::DrawingMeshError& error);
+                                          int maxRegions = 20,
+                                          const geom::Drawing* drawing = nullptr);
+// REQ-021-10, 11, 18: why the drawing could not be meshed. REQ-026-15: the
+// conflicts of the solids, up to `maxItems`, with where and what to do.
+[[nodiscard]] QStringList meshErrorLines(const mesher::DrawingMeshError& error,
+                                         const geom::Drawing* drawing = nullptr, int maxItems = 20);
 
 } // namespace fem::app

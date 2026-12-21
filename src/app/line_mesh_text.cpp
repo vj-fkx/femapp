@@ -1,11 +1,20 @@
 #include "line_mesh_text.hpp"
 
+#include "check_issues.hpp"
+
 #include <fem/geom/command_input.hpp>
+#include <fem/geom/region.hpp>
+#include <fem/geom/solid.hpp>
 
 #include <QCoreApplication>
 
+#include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdint>
+#include <span>
+#include <string_view>
+#include <utility>
 #include <variant>
 #include <vector>
 
@@ -113,8 +122,7 @@ QString meshCancelling()
 
 QString solidsIgnored(int count)
 {
-    return LineMeshText::tr("%n solid(s) ignored: solids are not meshed nor assigned yet.", nullptr,
-                            count);
+    return LineMeshText::tr("%n solid(s) ignored: this is not assigned to solids.", nullptr, count);
 }
 
 QStringList meshReportLines(const mesher::LineMeshReport& report, int maxSplits)
@@ -213,16 +221,12 @@ QString leftOutText(mesher::RegionLeftOut reason)
     return {};
 }
 
-} // namespace
-
-QStringList meshReportLines(const mesher::DrawingMeshReport& report, int maxRegions)
+// "4 Line2, 8 Quad4"; empty without elements.
+QString typesText(const std::array<int, core::kElementTypeCount>& counts)
 {
-    QStringList lines;
-    lines.append(
-        LineMeshText::tr("Mesh: %1 nodes, %2 elements.").arg(report.nodes).arg(report.elements));
     QStringList types;
     for (int t = 0; t < core::kElementTypeCount; ++t) {
-        const int count = report.elementsByType[static_cast<std::size_t>(t)];
+        const int count = counts[static_cast<std::size_t>(t)];
         if (count > 0) {
             const std::string_view name =
                 core::elementTypeInfo(static_cast<core::ElementType>(t)).name;
@@ -230,8 +234,126 @@ QStringList meshReportLines(const mesher::DrawingMeshReport& report, int maxRegi
                 QString::fromUtf8(name.data(), static_cast<qsizetype>(name.size()))));
         }
     }
-    if (!types.isEmpty()) {
-        lines.append(LineMeshText::tr("Elements: %1.").arg(types.join(QStringLiteral(", "))));
+    return types.join(QStringLiteral(", "));
+}
+
+// "Solid 5", "Region 7": what the entity is in `drawing`.
+QString named(geom::EntityId entity, const geom::Drawing* drawing)
+{
+    const geom::Entity* found = drawing != nullptr ? drawing->find(entity) : nullptr;
+    if (found != nullptr && geom::isSolid(*found)) {
+        return LineMeshText::tr("Solid %1").arg(id(entity));
+    }
+    if (found != nullptr && geom::isRegion(*found)) {
+        return LineMeshText::tr("Region %1").arg(id(entity));
+    }
+    return LineMeshText::tr("Entity %1").arg(id(entity));
+}
+
+// "  ... and n more." when a list was cut at `max`.
+void appendMore(QStringList& lines, std::size_t count, int max)
+{
+    if (const int more = static_cast<int>(count) - max; more > 0) {
+        lines.append(LineMeshText::tr("  ... and %n more.", nullptr, more));
+    }
+}
+
+// The first `max` of `list`.
+template <typename T>
+std::span<const T> firstOf(const std::vector<T>& list, int max)
+{
+    return std::span(list).first(std::min(list.size(), static_cast<std::size_t>(max)));
+}
+
+// REQ-026-04: the solids and swept regions without a mesh, and why.
+void appendLeftOut(QStringList& lines,
+                   const std::vector<std::pair<geom::EntityId, mesher::SweepLeftOut>>& leftOut,
+                   int max, const geom::Drawing* drawing)
+{
+    for (const auto& [entity, reason] : firstOf(leftOut, max)) {
+        lines.append(LineMeshText::tr("  %1 not meshed: %2.")
+                         .arg(named(entity, drawing), sweepLeftOutText(reason)));
+    }
+    appendMore(lines, leftOut.size(), max);
+}
+
+// REQ-026-04, 16, 19
+void appendSweeps(QStringList& lines, const mesher::SweepReport& report, int max,
+                  const geom::Drawing* drawing)
+{
+    const auto quality = [](double value) { return QString::number(value, 'g', 3); };
+    if (!report.meshed.empty() || !report.leftOut.empty()) {
+        lines.append(LineMeshText::tr("Solids and swept regions: %1 meshed, %2 not meshed.")
+                         .arg(report.meshed.size())
+                         .arg(report.leftOut.size()));
+    }
+    if (!report.meshed.empty()) {
+        // The worst one may be past the lines below.
+        const auto worst =
+            std::ranges::min_element(report.meshed, {}, &mesher::SweepSummary::minQuality);
+        lines.append(LineMeshText::tr("Worst scaled Jacobian of them: %1, in %2.")
+                         .arg(quality(worst->minQuality), named(worst->id, drawing)));
+    }
+    for (const mesher::SweepSummary& s : firstOf(report.meshed, max)) {
+        QString line =
+            LineMeshText::tr("  %1: %2, %3, %4, worst scaled Jacobian %5.")
+                .arg(named(s.id, drawing),
+                     s.kind == geom::SweepKind::Extrusion ? LineMeshText::tr("extrusion")
+                                                          : LineMeshText::tr("revolution"),
+                     LineMeshText::tr("%n layer(s)", nullptr, s.layers),
+                     typesText(s.elementsByType), quality(s.minQuality));
+        if (s.propagated) {
+            line += QLatin1Char(' ') + LineMeshText::tr("Its mesh was set by a neighbour.");
+        }
+        lines.append(line);
+    }
+    appendMore(lines, report.meshed.size(), max);
+    appendLeftOut(lines, report.leftOut, max, drawing);
+    if (!report.touching.empty()) {
+        const auto shown = firstOf(report.touching, max);
+        lines.append(LineMeshText::tr("Touching a solid but not tied to it: entities %1.")
+                         .arg(ids({shown.begin(), shown.end()})));
+        appendMore(lines, report.touching.size(), max);
+    }
+}
+
+// REQ-026-15: the two of a conflict, where, and what to do.
+QString conflictText(const mesher::SweepConflict& c, const geom::Drawing* drawing)
+{
+    QString text;
+    switch (c.kind) {
+    case mesher::SweepConflict::Kind::Overlap:
+        text = LineMeshText::tr("  %1 and %2 overlap at %3: join them with UNION, or cut one with "
+                                "the other with SUBTRACT.");
+        break;
+    case mesher::SweepConflict::Kind::PartialContact:
+        text = LineMeshText::tr("  %1 and %2 touch in only part of a face at %3: cut the larger "
+                                "one with SLICE along the contact, or join them with UNION.");
+        break;
+    case mesher::SweepConflict::Kind::Divisions:
+        text = LineMeshText::tr("  %1 and %2 have different divisions on a common edge at %3: "
+                                "give them the same number of layers or divisions, or set one "
+                                "back to Auto.");
+        break;
+    case mesher::SweepConflict::Kind::Modes:
+        text = LineMeshText::tr("  %1 and %2 have no sweeps that give the same mesh on their "
+                                "common face at %3: change their sweep modes with MESHSOLID, cut "
+                                "them with SLICE, or join them with UNION.");
+        break;
+    }
+    return text.arg(named(c.first, drawing), named(c.second, drawing), point(c.at));
+}
+
+} // namespace
+
+QStringList meshReportLines(const mesher::DrawingMeshReport& report, int maxRegions,
+                            const geom::Drawing* drawing)
+{
+    QStringList lines;
+    lines.append(
+        LineMeshText::tr("Mesh: %1 nodes, %2 elements.").arg(report.nodes).arg(report.elements));
+    if (const QString types = typesText(report.elementsByType); !types.isEmpty()) {
+        lines.append(LineMeshText::tr("Elements: %1.").arg(types));
     }
     // The bars' lines, without their counts (the first line).
     QStringList bars = meshReportLines(report.lines, 20);
@@ -286,10 +408,12 @@ QStringList meshReportLines(const mesher::DrawingMeshReport& report, int maxRegi
         lines.append(LineMeshText::tr("%n region node(s) moved to the end of a bar.", nullptr,
                                       static_cast<int>(r.snapped.size())));
     }
+    appendSweeps(lines, report.sweeps, maxRegions, drawing);
     return lines;
 }
 
-QStringList meshErrorLines(const mesher::DrawingMeshError& error)
+QStringList meshErrorLines(const mesher::DrawingMeshError& error, const geom::Drawing* drawing,
+                           int maxItems)
 {
     using Kind = mesher::DrawingMeshError::Kind;
     QStringList lines;
@@ -300,6 +424,7 @@ QStringList meshErrorLines(const mesher::DrawingMeshError& error)
             lines.append(LineMeshText::tr("  Region %1 not meshed: %2.")
                              .arg(id(region), leftOutText(reason)));
         }
+        appendLeftOut(lines, error.sweepsLeftOut, maxItems, drawing); // REQ-026-04
         break;
     case Kind::Lines:
         return meshErrorLines(error.lines);
@@ -334,6 +459,15 @@ QStringList meshErrorLines(const mesher::DrawingMeshError& error)
                                           "at %3.")
                              .arg(id(c.first), id(c.second), point(c.at)));
         }
+        break;
+    case Kind::Sweeps: // REQ-026-15
+        lines.append(LineMeshText::tr("Could not mesh the drawing: %n conflict(s) between solids "
+                                      "or swept regions.",
+                                      nullptr, static_cast<int>(error.sweepConflicts.size())));
+        for (const mesher::SweepConflict& c : firstOf(error.sweepConflicts, maxItems)) {
+            lines.append(conflictText(c, drawing));
+        }
+        appendMore(lines, error.sweepConflicts.size(), maxItems);
         break;
     }
     return lines;

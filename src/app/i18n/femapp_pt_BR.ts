@@ -827,6 +827,26 @@
         <source>Largest angle between the normals of neighbouring faces (degrees):</source>
         <translation>Maior ângulo entre as normais de faces vizinhas (graus):</translation>
     </message>
+    <message>
+        <source>Region S&amp;weep</source>
+        <translation>&amp;Varredura de Regiões</translation>
+    </message>
+    <message>
+        <source>Set the size, the element, the layers and the sweep of the mesh of solids (MESHSOLID)</source>
+        <translation>Define o tamanho, o elemento, as camadas e a varredura da malha dos sólidos (MESHSOLID)</translation>
+    </message>
+    <message>
+        <source>Solid &amp;Mesh Options</source>
+        <translation>Opções de &amp;Malha dos Sólidos</translation>
+    </message>
+    <message>
+        <source>Sweep regions into 3D elements when they are meshed, by extrusion or revolution (MESHSWEEP)</source>
+        <translation>Varre as regiões em elementos 3D ao malhar, por extrusão ou revolução (MESHSWEEP)</translation>
+    </message>
+    <message>
+        <source>There are no solids nor 3D elements to pick faces of.</source>
+        <translation>Não há sólidos nem elementos 3D para escolher faces.</translation>
+    </message>
 </context>
 <context>
     <name>fem::render::Viewport</name>
@@ -1113,6 +1133,157 @@
     <message>
         <source>Structured (S)</source>
         <translation>Estruturada (S)</translation>
+    </message>
+    <message numerus="yes">
+        <source>%n region(s) left out: the axis crosses them.</source>
+        <translation>
+            <numerusform>%n região deixada de fora: o eixo a atravessa.</numerusform>
+            <numerusform>%n regiões deixadas de fora: o eixo as atravessa.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%n region(s) left out: the axis is not in their plane.</source>
+        <translation>
+            <numerusform>%n região deixada de fora: o eixo não está no plano dela.</numerusform>
+            <numerusform>%n regiões deixadas de fora: o eixo não está no plano delas.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%n region(s) left out: the direction lies in their plane.</source>
+        <translation>
+            <numerusform>%n região deixada de fora: a direção está no plano dela.</numerusform>
+            <numerusform>%n regiões deixadas de fora: a direção está no plano delas.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%n solid(s) that cannot be swept that way.</source>
+        <translation>
+            <numerusform>%n sólido que não pode ser varrido desse modo.</numerusform>
+            <numerusform>%n sólidos que não podem ser varridos desse modo.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%n solid(s) that cannot be swept: cut them into simpler parts with SLICE.</source>
+        <translation>
+            <numerusform>%n sólido que não pode ser varrido: corte-o em partes mais simples com o SLICE.</numerusform>
+            <numerusform>%n sólidos que não podem ser varridos: corte-os em partes mais simples com o SLICE.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>Assigned faces of %n solid(s) no longer exist: assign them again: %1</source>
+        <translation>
+            <numerusform>Faces com atribuição de %n sólido não existem mais: atribua de novo: %1</numerusform>
+            <numerusform>Faces com atribuição de %n sólidos não existem mais: atribua de novo: %1</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Both ends (B)</source>
+        <translation>Nas duas pontas (B)</translation>
+    </message>
+    <message>
+        <source>Choose how the solid is swept (Enter keeps it)</source>
+        <translation>Escolha como o sólido é varrido (Enter mantém)</translation>
+    </message>
+    <message>
+        <source>Choose the element (Enter keeps it)</source>
+        <translation>Escolha o elemento (Enter mantém)</translation>
+    </message>
+    <message>
+        <source>Choose the sweep &lt;exit&gt;</source>
+        <translation>Escolha a varredura &lt;sair&gt;</translation>
+    </message>
+    <message>
+        <source>Choose where the layers get thin (Enter keeps it)</source>
+        <translation>Escolha onde as camadas ficam finas (Enter mantém)</translation>
+    </message>
+    <message>
+        <source>Element (E)</source>
+        <translation>Elemento (E)</translation>
+    </message>
+    <message>
+        <source>Enter the number of layers (Enter keeps it)</source>
+        <translation>Informe o número de camadas (Enter mantém)</translation>
+    </message>
+    <message>
+        <source>Enter the ratio of the thickest layer to the thinnest</source>
+        <translation>Informe a razão entre a camada mais grossa e a mais fina</translation>
+    </message>
+    <message>
+        <source>Extrusion (E)</source>
+        <translation>Extrusão (E)</translation>
+    </message>
+    <message>
+        <source>Grading (G)</source>
+        <translation>Graduação (G)</translation>
+    </message>
+    <message>
+        <source>Hexahedra (H)</source>
+        <translation>Hexaedros (H)</translation>
+    </message>
+    <message>
+        <source>Layers (L)</source>
+        <translation>Camadas (L)</translation>
+    </message>
+    <message numerus="yes">
+        <source>Mesh options of %n solid(s) set.</source>
+        <translation>
+            <numerusform>Opções de malha de %n sólido definidas.</numerusform>
+            <numerusform>Opções de malha de %n sólidos definidas.</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>None (N)</source>
+        <translation>Nenhuma (N)</translation>
+    </message>
+    <message>
+        <source>Pick the first point of the sweep direction</source>
+        <translation>Indique o primeiro ponto da direção da varredura</translation>
+    </message>
+    <message>
+        <source>Prisms (P)</source>
+        <translation>Prismas (P)</translation>
+    </message>
+    <message>
+        <source>Requires a number of 1 or more.</source>
+        <translation>É preciso um número maior ou igual a 1.</translation>
+    </message>
+    <message>
+        <source>Revolution (R)</source>
+        <translation>Revolução (R)</translation>
+    </message>
+    <message>
+        <source>Select solids</source>
+        <translation>Selecione os sólidos</translation>
+    </message>
+    <message>
+        <source>Start (S)</source>
+        <translation>No início (S)</translation>
+    </message>
+    <message>
+        <source>End (E)</source>
+        <translation>No fim (E)</translation>
+    </message>
+    <message numerus="yes">
+        <source>Sweep of %n region(s) removed.</source>
+        <translation>
+            <numerusform>Varredura de %n região removida.</numerusform>
+            <numerusform>Varredura de %n regiões removida.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>Sweep of %n region(s) set.</source>
+        <translation>
+            <numerusform>Varredura de %n região definida.</numerusform>
+            <numerusform>Varredura de %n regiões definida.</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>remove the sweep (X)</source>
+        <translation>remover a varredura (X)</translation>
+    </message>
+    <message>
+        <source>sWeep (W)</source>
+        <translation>Varredura (W)</translation>
     </message>
 </context>
 <context>
@@ -1626,6 +1797,87 @@
         <source>The mesh was cancelled; the mesh shown is unchanged.</source>
         <translation>A malha foi cancelada; a malha exibida não mudou.</translation>
     </message>
+    <message>
+        <source>  %1 and %2 have different divisions on a common edge at %3: give them the same number of layers or divisions, or set one back to Auto.</source>
+        <translation>  %1 e %2 têm divisões diferentes numa aresta comum em %3: dê aos dois o mesmo número de camadas ou divisões, ou volte um deles para Auto.</translation>
+    </message>
+    <message>
+        <source>  %1 and %2 have no sweeps that give the same mesh on their common face at %3: change their sweep modes with MESHSOLID, cut them with SLICE, or join them with UNION.</source>
+        <translation>  %1 e %2 não têm varreduras que deem a mesma malha na face comum em %3: mude os modos de varredura com o MESHSOLID, corte-os com o SLICE ou una-os com o UNION.</translation>
+    </message>
+    <message>
+        <source>  %1 and %2 overlap at %3: join them with UNION, or cut one with the other with SUBTRACT.</source>
+        <translation>  %1 e %2 se atravessam em %3: una-os com o UNION ou corte um com o outro com o SUBTRACT.</translation>
+    </message>
+    <message>
+        <source>  %1 and %2 touch in only part of a face at %3: cut the larger one with SLICE along the contact, or join them with UNION.</source>
+        <translation>  %1 e %2 se tocam só em parte de uma face em %3: corte o maior com o SLICE ao longo do contato ou una-os com o UNION.</translation>
+    </message>
+    <message>
+        <source>  %1 not meshed: %2.</source>
+        <translation>  %1 sem malha: %2.</translation>
+    </message>
+    <message>
+        <source>  %1: %2, %3, %4, worst scaled Jacobian %5.</source>
+        <translation>  %1: %2, %3, %4, pior jacobiano escalado %5.</translation>
+    </message>
+    <message numerus="yes">
+        <source>%n layer(s)</source>
+        <translation>
+            <numerusform>%n camada</numerusform>
+            <numerusform>%n camadas</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%n solid(s) ignored: this is not assigned to solids.</source>
+        <translation>
+            <numerusform>%n sólido ignorado: isto não se atribui a sólidos.</numerusform>
+            <numerusform>%n sólidos ignorados: isto não se atribui a sólidos.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>Could not mesh the drawing: %n conflict(s) between solids or swept regions.</source>
+        <translation>
+            <numerusform>Não foi possível malhar o desenho: %n conflito entre sólidos ou regiões com varredura.</numerusform>
+            <numerusform>Não foi possível malhar o desenho: %n conflitos entre sólidos ou regiões com varredura.</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Entity %1</source>
+        <translation>Entidade %1</translation>
+    </message>
+    <message>
+        <source>Its mesh was set by a neighbour.</source>
+        <translation>A malha foi definida por um vizinho.</translation>
+    </message>
+    <message>
+        <source>Region %1</source>
+        <translation>Região %1</translation>
+    </message>
+    <message>
+        <source>Solid %1</source>
+        <translation>Sólido %1</translation>
+    </message>
+    <message>
+        <source>Solids and swept regions: %1 meshed, %2 not meshed.</source>
+        <translation>Sólidos e regiões com varredura: %1 com malha, %2 sem malha.</translation>
+    </message>
+    <message>
+        <source>Touching a solid but not tied to it: entities %1.</source>
+        <translation>Tocam um sólido, mas não estão ligadas a ele: entidades %1.</translation>
+    </message>
+    <message>
+        <source>Worst scaled Jacobian of them: %1, in %2.</source>
+        <translation>Pior jacobiano escalado entre eles: %1, em %2.</translation>
+    </message>
+    <message>
+        <source>extrusion</source>
+        <translation>extrusão</translation>
+    </message>
+    <message>
+        <source>revolution</source>
+        <translation>revolução</translation>
+    </message>
 </context>
 <context>
     <name>fem::app::FieldText</name>
@@ -1789,6 +2041,98 @@
         <source>Hex8 formulation</source>
         <translation>Formulação do Hex8</translation>
     </message>
+    <message>
+        <source>A height or x, y, z</source>
+        <translation>Uma altura ou x, y, z</translation>
+    </message>
+    <message>
+        <source>Auto or a length</source>
+        <translation>Auto ou um comprimento</translation>
+    </message>
+    <message>
+        <source>Auto or a whole number</source>
+        <translation>Auto ou um número inteiro</translation>
+    </message>
+    <message>
+        <source>Auto or x, y, z</source>
+        <translation>Auto ou x, y, z</translation>
+    </message>
+    <message>
+        <source>Axis direction</source>
+        <translation>Direção do eixo</translation>
+    </message>
+    <message>
+        <source>Axis point</source>
+        <translation>Ponto do eixo</translation>
+    </message>
+    <message>
+        <source>Both</source>
+        <translation>As duas</translation>
+    </message>
+    <message>
+        <source>Degrees, up to 360</source>
+        <translation>Graus, até 360</translation>
+    </message>
+    <message>
+        <source>Extrusion</source>
+        <translation>Extrusão</translation>
+    </message>
+    <message>
+        <source>Hexahedra</source>
+        <translation>Hexaedros</translation>
+    </message>
+    <message>
+        <source>Largest over smallest, 1 or more</source>
+        <translation>A maior sobre a menor, 1 ou mais</translation>
+    </message>
+    <message>
+        <source>Layer grading</source>
+        <translation>Graduação das camadas</translation>
+    </message>
+    <message>
+        <source>Layer ratio</source>
+        <translation>Razão das camadas</translation>
+    </message>
+    <message>
+        <source>Layers</source>
+        <translation>Camadas</translation>
+    </message>
+    <message>
+        <source>None</source>
+        <translation>Nenhuma</translation>
+    </message>
+    <message>
+        <source>Prisms</source>
+        <translation>Prismas</translation>
+    </message>
+    <message>
+        <source>Revolution</source>
+        <translation>Revolução</translation>
+    </message>
+    <message>
+        <source>Start face mesh</source>
+        <translation>Malha da face de partida</translation>
+    </message>
+    <message>
+        <source>Sweep angle</source>
+        <translation>Ângulo da varredura</translation>
+    </message>
+    <message>
+        <source>Sweep direction</source>
+        <translation>Direção da varredura</translation>
+    </message>
+    <message>
+        <source>Sweep height</source>
+        <translation>Altura da varredura</translation>
+    </message>
+    <message>
+        <source>Sweep mode</source>
+        <translation>Modo de varredura</translation>
+    </message>
+    <message>
+        <source>Sweep</source>
+        <translation>Varredura</translation>
+    </message>
 </context>
 <context>
     <name>fem::app::QualityText</name>
@@ -1843,6 +2187,10 @@
     <message>
         <source> (poor)</source>
         <translation> (ruim)</translation>
+    </message>
+    <message>
+        <source>Meshing solids %1 of %2…</source>
+        <translation>Malhando sólidos %1 de %2…</translation>
     </message>
 </context>
 <context>
@@ -2036,6 +2384,10 @@ Ruins: %4, invertidos: %5</translation>
     <message>
         <source>A region edge of its targets is not in its region any more.</source>
         <translation>Uma borda de região dos seus alvos não está mais na sua região.</translation>
+    </message>
+    <message>
+        <source>A face of its targets is not in its solid any more.</source>
+        <translation>Uma face dos alvos não está mais no sólido.</translation>
     </message>
 </context>
 <context>
@@ -2426,6 +2778,17 @@ Ruins: %4, invertidos: %5</translation>
         <source>The faces were picked on another mesh: pick them again.</source>
         <translation>As faces foram escolhidas em outra malha: escolha-as de novo.</translation>
     </message>
+    <message numerus="yes">
+        <source>%n face(s)</source>
+        <translation>
+            <numerusform>%n face</numerusform>
+            <numerusform>%n faces</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Click faces of the solids or of the mesh (Shift or Ctrl adds to them); Enter to confirm, Esc to cancel.</source>
+        <translation>Clique nas faces dos sólidos ou da malha (Shift ou Ctrl acrescenta); Enter confirma, Esc cancela.</translation>
+    </message>
 </context>
 <context>
     <name>fem::app::AnalysisSettingsDialog</name>
@@ -2611,6 +2974,65 @@ Ruins: %4, invertidos: %5</translation>
     <message>
         <source> (cancelled)</source>
         <translation> (cancelada)</translation>
+    </message>
+</context>
+<context>
+    <name>CheckIssues</name>
+    <message>
+        <source>A face of the solid or swept region %1 was lost when it was edited: pick the faces again.</source>
+        <translation>Uma face do sólido ou da região com varredura %1 se perdeu numa edição: escolha as faces de novo.</translation>
+    </message>
+    <message>
+        <source>The region %1 is swept: its 2D assignments have no effect.</source>
+        <translation>A região %1 tem varredura: as atribuições 2D dela não têm efeito.</translation>
+    </message>
+    <message>
+        <source>The solid or swept region %1 has no face %2: pick the faces again.</source>
+        <translation>O sólido ou a região com varredura %1 não tem a face %2: escolha as faces de novo.</translation>
+    </message>
+    <message>
+        <source>The solid or swept region %1 has no mesh.</source>
+        <translation>O sólido ou a região com varredura %1 não tem malha.</translation>
+    </message>
+    <message>
+        <source>The solid or swept region %1 has no mesh: %2.</source>
+        <translation>O sólido ou a região com varredura %1 não tem malha: %2.</translation>
+    </message>
+    <message>
+        <source>elements would be inverted; change the mesh size, or cut it with SLICE</source>
+        <translation>haveria elementos invertidos; mude o tamanho da malha ou corte com o SLICE</translation>
+    </message>
+    <message>
+        <source>it cannot be swept in the mode or direction chosen; set them back to Auto, or cut it with SLICE</source>
+        <translation>não pode ser varrido no modo ou na direção escolhidos; volte-os para Auto ou corte com o SLICE</translation>
+    </message>
+    <message>
+        <source>it is neither a straight extrusion nor a revolution; cut it with SLICE into parts that are</source>
+        <translation>não é uma extrusão reta nem uma revolução; corte com o SLICE em partes que sejam</translation>
+    </message>
+    <message>
+        <source>its geometry could not be read; cut it with SLICE into simpler parts</source>
+        <translation>não foi possível ler a geometria; corte com o SLICE em partes mais simples</translation>
+    </message>
+    <message>
+        <source>its start face could not be meshed; change the mesh size</source>
+        <translation>não foi possível malhar a face de partida; mude o tamanho da malha</translation>
+    </message>
+    <message>
+        <source>its sweep direction is in its own plane</source>
+        <translation>a direção da varredura está no próprio plano</translation>
+    </message>
+    <message>
+        <source>its sweep has no height or no angle</source>
+        <translation>a varredura não tem altura ou ângulo</translation>
+    </message>
+    <message>
+        <source>the axis of its sweep crosses it</source>
+        <translation>o eixo da varredura a atravessa</translation>
+    </message>
+    <message>
+        <source>the axis of its sweep is not in its plane</source>
+        <translation>o eixo da varredura não está no plano dela</translation>
     </message>
 </context>
 </TS>

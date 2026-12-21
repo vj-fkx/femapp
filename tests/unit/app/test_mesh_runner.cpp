@@ -1,6 +1,8 @@
 #include "mesh_runner.hpp"
 #include "test_application.hpp"
 
+#include <fem/geom/solid.hpp>
+#include <fem/geom/ucs.hpp>
 #include <fem/mesher/mesh_quality.hpp>
 
 #include <QCoreApplication>
@@ -321,4 +323,45 @@ TEST_CASE("a cancelled run keeps nothing", "[app][mesh][cancel]")
     Outcome again;
     waitFor(job, again);
     CHECK(again.finished);
+}
+
+TEST_CASE("the runner meshes solids and tells their stage", "[app][mesh][progress][sweep]")
+{
+    // REQ-026-12, 19: a hundred blocks apart, polled all the time.
+    application();
+    Drawing drawing;
+    for (int i = 0; i < 100; ++i) {
+        auto box =
+            fem::geom::makeBox(fem::geom::WorkPlane{}, Vec3(3.0 * i, 0, 0), Vec3(1, 1, 1), 1e-9);
+        REQUIRE(box.has_value());
+        box->mesh.method = fem::geom::RegionMethod::Structured;
+        DrawingEdit edit;
+        edit.added.push_back(Entity{.id = drawing.nextId(), .shape = *box});
+        drawing.apply(edit);
+    }
+    fem::app::MeshRunner job;
+    REQUIRE(job.start(drawing, sized(0.1)));
+    std::vector<fem::app::MeshRunner::Progress> reads;
+    QTimer poll;
+    QObject::connect(&poll, &QTimer::timeout, [&] { reads.push_back(job.progress()); });
+    poll.start(1);
+    Outcome outcome;
+    waitFor(job, outcome);
+    poll.stop();
+    REQUIRE(outcome.finished);
+    // 100 blocks of 10 x 10 x 10.
+    CHECK(outcome.report.elements == 100000);
+    CHECK(outcome.report.sweeps.meshed.size() == 100);
+    bool solids = false;
+    for (std::size_t k = 0; k < reads.size(); ++k) {
+        CHECK((k == 0 || reads[k].fraction >= reads[k - 1].fraction));
+        if (reads[k].stage == MeshStage::Solids && reads[k].total > 0) {
+            solids = true;
+            CHECK(reads[k].total == 100);
+            CHECK(reads[k].done <= 100);
+            CHECK(reads[k].fraction <= 0.80);
+        }
+    }
+    CHECK(solids);
+    CHECK(job.progress().fraction == 1.0);
 }

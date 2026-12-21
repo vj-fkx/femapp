@@ -8,9 +8,12 @@
 #include <fem/geom/dim_style.hpp>
 #include <fem/geom/dimension.hpp>
 #include <fem/geom/measure.hpp>
+#include <fem/geom/mesh_options.hpp>
 #include <fem/geom/region.hpp>
 #include <fem/geom/region_corners.hpp>
 #include <fem/geom/solid.hpp>
+#include <fem/geom/sweep.hpp>
+#include <fem/geom/ucs.hpp>
 #include <fem/setup/actions.hpp>
 
 #include <QCoreApplication>
@@ -20,6 +23,8 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <functional>
+#include <iterator>
 #include <memory>
 #include <numbers>
 #include <optional>
@@ -1311,6 +1316,510 @@ EntityField colorField(const std::vector<const geom::Entity*>& entities)
     return field;
 }
 
+// "Auto", in English or in the language of the user.
+bool isAuto(const QString& typed)
+{
+    return typed.compare(QStringLiteral("auto"), Qt::CaseInsensitive) == 0 ||
+           typed.compare(FieldText::tr("Auto"), Qt::CaseInsensitive) == 0;
+}
+
+// Feature 026 (REQ-026-17, 18): the mesh options of solids and the sweep of
+// regions, each field with its own edit.
+
+// A finite number, with the decimal point.
+std::optional<double> numberIn(const QString& typed)
+{
+    bool ok = false;
+    const double value = QLocale::c().toDouble(typed.trimmed(), &ok);
+    return ok && std::isfinite(value) ? std::optional(value) : std::nullopt;
+}
+
+// "x, y, z" or "x, y" (z = 0), with or without parentheses.
+std::optional<geom::Vec3> vectorIn(const QString& typed)
+{
+    static const QRegularExpression kSeparator(QStringLiteral(R"(\s*[,;]\s*|\s+)"));
+    QString inner = typed.trimmed();
+    if (inner.startsWith(QLatin1Char('(')) && inner.endsWith(QLatin1Char(')'))) {
+        inner = inner.mid(1, inner.size() - 2).trimmed();
+    }
+    const QStringList parts = inner.split(kSeparator);
+    if (parts.size() != 2 && parts.size() != 3) {
+        return std::nullopt;
+    }
+    geom::Vec3 v = geom::Vec3::Zero();
+    for (int k = 0; k < parts.size(); ++k) {
+        const auto value = numberIn(parts[k]);
+        if (!value) {
+            return std::nullopt;
+        }
+        v(k) = *value;
+    }
+    return v;
+}
+
+// A vector shown without the rounding of the turns of the UCS ("1e-17",
+// "-0").
+QString cleanVectorText(geom::Vec3 v)
+{
+    const double small = 1e-14 * v.cwiseAbs().maxCoeff();
+    for (int k = 0; k < 3; ++k) {
+        if (std::abs(v(k)) <= small) {
+            v(k) = 0.0;
+        }
+    }
+    return pointText(v);
+}
+
+// A vector of the WCS in the axes of `ucs`.
+geom::Vec3 directionToLocal(const geom::Ucs& ucs, const geom::Vec3& v)
+{
+    return {v.dot(ucs.x), v.dot(ucs.y), v.dot(ucs.z())};
+}
+
+geom::DrawingEdit changeMesh(const geom::Drawing& drawing, std::span<const geom::EntityId> ids,
+                             const std::function<void(geom::SolidMeshOptions&)>& change)
+{
+    return geom::changeSolidMesh(drawing, ids, change);
+}
+
+geom::DrawingEdit changeMesh(const geom::Drawing& drawing, std::span<const geom::EntityId> ids,
+                             const std::function<void(geom::RegionMeshOptions&)>& change)
+{
+    return geom::changeRegionMesh(drawing, ids, change);
+}
+
+// Whether what an edit leaves is valid.
+using EditCheck = std::function<bool(const geom::Drawing&, const geom::DrawingEdit&)>;
+
+// REQ-026-17: every solid has a sweep in its mode and direction.
+bool solidsAllow(const geom::Drawing& /*drawing*/, const geom::DrawingEdit& edit)
+{
+    return std::ranges::all_of(edit.added, [](const geom::Entity& entity) {
+        return geom::allowedSweeps(std::get<geom::SolidEntity>(entity.shape)).has_value();
+    });
+}
+
+// REQ-026-05: every region with a sweep can be swept.
+bool regionsAllow(const geom::Drawing& drawing, const geom::DrawingEdit& edit)
+{
+    return std::ranges::all_of(edit.added, [&](const geom::Entity& entity) {
+        const auto& region = std::get<geom::RegionEntity>(entity.shape);
+        return !region.mesh.sweep || geom::regionSweep(region, drawing.tolerance()).has_value();
+    });
+}
+
+// The fields of the options O (SolidMeshOptions or RegionMeshOptions) of the
+// entities selected: the common value, or empty when they differ.
+template <typename O>
+class MeshOptionFields
+{
+public:
+    MeshOptionFields(std::vector<O> options, std::vector<EntityField>& out)
+        : m_options(std::move(options))
+        , m_out(out)
+    {}
+
+    [[nodiscard]] const std::vector<O>& options() const { return m_options; }
+
+    EntityField& choice(const QString& label, const QStringList& choices,
+                        const std::function<int(const O&)>& get,
+                        const std::function<void(O&, int)>& set)
+    {
+        EntityField field{.label = label, .role = EntityFieldRole::MeshOption};
+        field.choices = choices;
+        field.current = common(shown<int>(get)).value_or(-1);
+        const auto count = static_cast<int>(choices.size());
+        field.choose = [set, count](const geom::Drawing& drawing,
+                                    std::span<const geom::EntityId> ids,
+                                    int index) -> std::optional<geom::DrawingEdit> {
+            if (index < 0 || index >= count) {
+                return std::nullopt;
+            }
+            return changeMesh(drawing, ids, [&](O& o) { set(o, index); });
+        };
+        m_out.push_back(std::move(field));
+        return m_out.back();
+    }
+
+    // `set` returns false for a text it refuses.
+    void text(const QString& label, const QString& hint, setup::Quantity quantity,
+              const std::function<QString(const O&)>& get,
+              const std::function<bool(O&, const QString&)>& set, const EditCheck& check = {})
+    {
+        EntityField field{
+            .label = label, .role = EntityFieldRole::MeshOption, .quantity = quantity};
+        field.text = common(shown<QString>(get)).value_or(QString());
+        field.hint = hint;
+        field.type = [set, check](const geom::Drawing& drawing, std::span<const geom::EntityId> ids,
+                                  const QString& typed) -> std::optional<geom::DrawingEdit> {
+            bool valid = true;
+            geom::DrawingEdit edit =
+                changeMesh(drawing, ids, [&](O& o) { valid = set(o, typed) && valid; });
+            if (!valid || (check && !check(drawing, edit))) {
+                return std::nullopt;
+            }
+            return edit;
+        };
+        m_out.push_back(std::move(field));
+    }
+
+private:
+    template <typename T>
+    std::vector<T> shown(const std::function<T(const O&)>& get) const
+    {
+        std::vector<T> values;
+        values.reserve(m_options.size());
+        for (const O& o : m_options) {
+            values.push_back(get(o));
+        }
+        return values;
+    }
+
+    std::vector<O> m_options;
+    std::vector<EntityField>& m_out;
+};
+
+QStringList volumeElementNames()
+{
+    return {FieldText::tr("Hexahedra"), FieldText::tr("Prisms")};
+}
+
+// REQ-026-08: the layers, their grading and, when some are graded, its
+// ratio.
+template <typename O>
+void layerFields(MeshOptionFields<O>& f, const std::function<geom::LayerOptions&(O&)>& at)
+{
+    const auto of = [at](const O& o) {
+        O copy = o;
+        return at(copy);
+    };
+    f.text(
+        FieldText::tr("Layers"), FieldText::tr("Auto or a whole number"), {},
+        [of](const O& o) {
+            const auto count = of(o).count;
+            return count ? QString::number(*count) : FieldText::tr("Auto");
+        },
+        [at](O& o, const QString& typed) {
+            if (isAuto(typed)) {
+                at(o).count.reset();
+                return true;
+            }
+            bool ok = false;
+            const int count = typed.toInt(&ok);
+            if (!ok || count < 1) {
+                return false;
+            }
+            at(o).count = count;
+            return true;
+        });
+    f.choice(
+        FieldText::tr("Layer grading"),
+        {FieldText::tr("None"), FieldText::tr("Start"), FieldText::tr("End"),
+         FieldText::tr("Both")},
+        [of](const O& o) { return static_cast<int>(of(o).grading); },
+        [at](O& o, int index) { at(o).grading = static_cast<geom::LayerOptions::Grading>(index); });
+    if (std::ranges::all_of(f.options(), [of](const O& o) {
+            return of(o).grading == geom::LayerOptions::Grading::None;
+        })) {
+        return;
+    }
+    f.text(
+        FieldText::tr("Layer ratio"), FieldText::tr("Largest over smallest, 1 or more"), {},
+        [of](const O& o) { return formatNumber(of(o).ratio); },
+        [at](O& o, const QString& typed) {
+            const auto ratio = numberIn(typed);
+            if (!ratio || *ratio < 1.0) {
+                return false;
+            }
+            at(o).ratio = *ratio;
+            return true;
+        });
+}
+
+// REQ-026-17: the mesh options of solids. The direction is shown and typed
+// in the axes of `ucs`.
+void solidMeshFields(std::vector<EntityField>& out, const std::vector<const geom::Entity*>& solids,
+                     const geom::Ucs& ucs)
+{
+    using O = geom::SolidMeshOptions;
+    std::vector<O> options;
+    options.reserve(solids.size());
+    for (const geom::Entity* entity : solids) {
+        options.push_back(std::get<geom::SolidEntity>(entity->shape).mesh);
+    }
+    MeshOptionFields<O> f(std::move(options), out);
+    f.text(
+        FieldText::tr("Mesh size"), FieldText::tr("Auto or a length"), q::kLength,
+        [](const O& o) { return o.size ? formatNumber(*o.size) : FieldText::tr("Auto"); },
+        [](O& o, const QString& typed) {
+            if (isAuto(typed)) {
+                o.size.reset();
+                return true;
+            }
+            const auto size = numberIn(typed);
+            if (!size || *size <= 0.0) {
+                return false;
+            }
+            o.size = size;
+            return true;
+        });
+    f.choice(
+        FieldText::tr("Mesh element"), volumeElementNames(),
+        [](const O& o) { return o.element == geom::RegionElement::Quad ? 0 : 1; },
+        [](O& o, int index) {
+            o.element = index == 0 ? geom::RegionElement::Quad : geom::RegionElement::Tri;
+        });
+    f.choice(
+        FieldText::tr("Start face mesh"), {FieldText::tr("Free"), FieldText::tr("Structured")},
+        [](const O& o) { return o.method == geom::RegionMethod::Free ? 0 : 1; },
+        [](O& o, int index) {
+            o.method = index == 0 ? geom::RegionMethod::Free : geom::RegionMethod::Structured;
+        });
+    layerFields<O>(f, [](O& o) -> geom::LayerOptions& { return o.layers; });
+
+    // The modes: Auto, then those of SweepKind.
+    EntityField& mode =
+        f.choice(FieldText::tr("Sweep mode"),
+                 {FieldText::tr("Auto"), FieldText::tr("Extrusion"), FieldText::tr("Revolution")},
+                 [](const O& o) { return o.mode ? 1 + static_cast<int>(*o.mode) : 0; }, {});
+    mode.choose = [](const geom::Drawing& drawing, std::span<const geom::EntityId> ids,
+                     int index) -> std::optional<geom::DrawingEdit> {
+        if (index < 0 || index > 2) {
+            return std::nullopt;
+        }
+        if (index == 0) {
+            return geom::changeSolidMesh(drawing, ids, [](O& o) { o.mode.reset(); });
+        }
+        // A direction of the other mode does not hold this one back: it
+        // goes back to Auto.
+        for (const bool keepDirection : {true, false}) {
+            geom::DrawingEdit edit = geom::changeSolidMesh(drawing, ids, [&](O& o) {
+                o.mode = static_cast<geom::SweepKind>(index - 1);
+                if (!keepDirection) {
+                    o.direction.reset();
+                }
+            });
+            if (solidsAllow(drawing, edit)) {
+                return edit;
+            }
+        }
+        return std::nullopt;
+    };
+    f.text(
+        FieldText::tr("Sweep direction"), FieldText::tr("Auto or x, y, z"), {},
+        [ucs](const O& o) {
+            return o.direction ? cleanVectorText(directionToLocal(ucs, *o.direction))
+                               : FieldText::tr("Auto");
+        },
+        [ucs](O& o, const QString& typed) {
+            if (isAuto(typed)) {
+                o.direction.reset();
+                return true;
+            }
+            const auto v = vectorIn(typed);
+            if (!v || !(v->norm() > 0.0)) {
+                return false;
+            }
+            o.direction = ucs.directionToWorld(*v).normalized();
+            return true;
+        },
+        [](const geom::Drawing& drawing, const geom::DrawingEdit& edit) {
+            // Auto is always allowed.
+            const bool automatic = std::ranges::all_of(edit.added, [](const geom::Entity& entity) {
+                return !std::get<geom::SolidEntity>(entity.shape).mesh.direction;
+            });
+            return automatic || solidsAllow(drawing, edit);
+        });
+}
+
+// REQ-026-05, 18: the sweep a region gets when the user picks a kind: a
+// tenth of the diagonal of its box (one digit) along its normal, or a full
+// turn about the left edge of its box. The box is in the axes of the UCS
+// when the region lies in its plane.
+std::optional<geom::RegionSweep>
+defaultSweep(const geom::Drawing& drawing, const geom::RegionEntity& region, geom::SweepKind kind)
+{
+    const double tol = drawing.tolerance();
+    const geom::WorkPlane frame = geom::massPropFrame(region, drawing.currentUcs(), tol);
+    const auto properties = geom::areaProperties(std::span(&region, 1), frame, tol);
+    if (!properties) {
+        return std::nullopt;
+    }
+    const geom::Box& box = properties->box;
+    geom::RegionSweep sweep{.kind = kind};
+    if (kind == geom::SweepKind::Extrusion) {
+        const double tenth = (box.max - box.min).norm() / 10.0;
+        sweep.vector = QString::number(tenth, 'g', 1).toDouble() * region.normal.normalized();
+    } else {
+        sweep.axisPoint = frame.origin + box.min.x() * frame.axes.x + box.min.y() * frame.axes.y;
+        sweep.axisDirection = frame.axes.y;
+        sweep.angle = 2.0 * std::numbers::pi;
+    }
+    return sweep;
+}
+
+// The mesh options of each region of `ids` through `change`, which also sees
+// the region; the edit only when each can be swept as it is left.
+std::optional<geom::DrawingEdit>
+sweepEdit(const geom::Drawing& drawing, std::span<const geom::EntityId> ids,
+          const std::function<void(const geom::RegionEntity&, geom::RegionMeshOptions&)>& change)
+{
+    geom::DrawingEdit edit;
+    for (const geom::EntityId& id : ids) {
+        const geom::Entity* entity = drawing.find(id);
+        if (entity == nullptr || !geom::isRegion(*entity)) {
+            continue;
+        }
+        const auto& region = std::get<geom::RegionEntity>(entity->shape);
+        geom::DrawingEdit one = geom::changeRegionMesh(
+            drawing, std::span(&id, 1), [&](geom::RegionMeshOptions& o) { change(region, o); });
+        std::ranges::move(one.removed, std::back_inserter(edit.removed));
+        std::ranges::move(one.added, std::back_inserter(edit.added));
+    }
+    if (!regionsAllow(drawing, edit)) {
+        return std::nullopt;
+    }
+    return edit;
+}
+
+// The kind picked for the regions of `ids`: 0 for none, then as SweepKind.
+std::optional<geom::DrawingEdit> sweepKindEdit(const geom::Drawing& drawing,
+                                               std::span<const geom::EntityId> ids, int index)
+{
+    using O = geom::RegionMeshOptions;
+    if (index < 0 || index > 2) {
+        return std::nullopt;
+    }
+    if (index == 0) {
+        return geom::changeRegionMesh(drawing, ids, [](O& o) { o.sweep.reset(); });
+    }
+    const auto kind = static_cast<geom::SweepKind>(index - 1);
+    bool made = true;
+    auto edit = sweepEdit(drawing, ids, [&](const geom::RegionEntity& region, O& o) {
+        if (o.sweep && o.sweep->kind == kind) {
+            return;
+        }
+        auto sweep = defaultSweep(drawing, region, kind);
+        if (!sweep) {
+            made = false;
+            return;
+        }
+        if (o.sweep) {
+            sweep->layers = o.sweep->layers;
+        }
+        o.sweep = sweep;
+    });
+    return made ? std::move(edit) : std::nullopt;
+}
+
+// REQ-026-05: the height of an extrusion along the normal, or its vector in
+// the axes of `ucs` when it is oblique.
+QString sweepVectorText(const geom::RegionEntity& region, const geom::Ucs& ucs)
+{
+    const geom::Vec3& v = region.mesh.sweep->vector; // NOLINT(bugprone-unchecked-optional-access)
+    const geom::Vec3 normal = region.normal.normalized();
+    const double height = v.dot(normal);
+    return (v - height * normal).norm() <= 1e-12 * v.norm()
+               ? formatNumber(height)
+               : cleanVectorText(directionToLocal(ucs, v));
+}
+
+// REQ-026-05, 18: the sweep of regions; its data when all have the same
+// kind, the layers when all have one.
+void sweepFields(std::vector<EntityField>& out, const std::vector<const geom::Entity*>& regions,
+                 const geom::Ucs& ucs)
+{
+    using O = geom::RegionMeshOptions;
+    std::vector<O> options;
+    std::vector<int> kinds;
+    std::vector<QString> vectors;
+    for (const geom::Entity* entity : regions) {
+        const auto& region = std::get<geom::RegionEntity>(entity->shape);
+        options.push_back(region.mesh);
+        kinds.push_back(region.mesh.sweep ? 1 + static_cast<int>(region.mesh.sweep->kind) : 0);
+        vectors.push_back(region.mesh.sweep ? sweepVectorText(region, ucs) : QString());
+    }
+    MeshOptionFields<O> f(std::move(options), out);
+    const std::optional<int> kind = common(kinds);
+    EntityField& sweep =
+        f.choice(FieldText::tr("Sweep"),
+                 {FieldText::tr("None"), FieldText::tr("Extrusion"), FieldText::tr("Revolution")},
+                 [](const O& o) { return o.sweep ? 1 + static_cast<int>(o.sweep->kind) : 0; }, {});
+    sweep.choose = sweepKindEdit;
+    if (std::ranges::find(kinds, 0) != kinds.end()) {
+        return;
+    }
+    if (kind == 1) {
+        // The height needs the normal of each region.
+        EntityField field{.label = FieldText::tr("Sweep height"),
+                          .role = EntityFieldRole::MeshOption,
+                          .quantity = q::kLength};
+        field.text = common(vectors).value_or(QString());
+        field.hint = FieldText::tr("A height or x, y, z");
+        field.type = [ucs](const geom::Drawing& drawing, std::span<const geom::EntityId> ids,
+                           const QString& typed) -> std::optional<geom::DrawingEdit> {
+            const auto height = numberIn(typed);
+            const auto vector = vectorIn(typed);
+            if (!height && !vector) {
+                return std::nullopt;
+            }
+            return sweepEdit(drawing, ids, [&](const geom::RegionEntity& region, O& o) {
+                if (o.sweep) {
+                    o.sweep->vector = height ? *height * region.normal.normalized()
+                                             : ucs.directionToWorld(*vector);
+                }
+            });
+        };
+        out.push_back(std::move(field));
+    }
+    // NOLINTBEGIN(bugprone-unchecked-optional-access): all have a sweep here.
+    if (kind == 2) {
+        const QString coordinates = QStringLiteral("x, y, z");
+        f.text(
+            FieldText::tr("Axis point"), coordinates, q::kLength,
+            [ucs](const O& o) { return cleanVectorText(ucs.toLocal(o.sweep->axisPoint)); },
+            [ucs](O& o, const QString& typed) {
+                const auto p = vectorIn(typed);
+                if (!p || !o.sweep) {
+                    return false;
+                }
+                o.sweep->axisPoint = ucs.toWorld(*p);
+                return true;
+            },
+            regionsAllow);
+        f.text(
+            FieldText::tr("Axis direction"), coordinates, {},
+            [ucs](const O& o) {
+                return cleanVectorText(directionToLocal(ucs, o.sweep->axisDirection));
+            },
+            [ucs](O& o, const QString& typed) {
+                const auto v = vectorIn(typed);
+                if (!v || !(v->norm() > 0.0) || !o.sweep) {
+                    return false;
+                }
+                o.sweep->axisDirection = ucs.directionToWorld(*v).normalized();
+                return true;
+            },
+            regionsAllow);
+        f.text(
+            FieldText::tr("Sweep angle"), FieldText::tr("Degrees, up to 360"), {},
+            [](const O& o) { return degreesText(o.sweep->angle); },
+            [](O& o, const QString& typed) {
+                QString digits = typed;
+                digits.remove(QStringLiteral("°"));
+                const auto degrees = numberIn(digits);
+                if (!degrees || !(*degrees > 0.0) || *degrees > 360.0 || !o.sweep) {
+                    return false;
+                }
+                o.sweep->angle = *degrees / 180.0 * std::numbers::pi;
+                return true;
+            },
+            regionsAllow);
+    }
+    layerFields<O>(f, [](O& o) -> geom::LayerOptions& { return o.sweep->layers; });
+    // NOLINTEND(bugprone-unchecked-optional-access)
+}
+
 } // namespace
 
 std::vector<EntityField> entityFieldsOf(const geom::Drawing& drawing,
@@ -1427,11 +1936,20 @@ std::vector<EntityField> entityFieldsOf(const geom::Drawing& drawing,
                           .text = common(divisions).value_or(QString())});
         EntityField element{.label = FieldText::tr("Mesh element"),
                             .role = EntityFieldRole::MeshElement};
-        element.choices = {FieldText::tr("Quad"), FieldText::tr("Tri")};
+        // REQ-026-05: the elements of a swept region are 3D.
+        const bool allSwept = std::ranges::all_of(entities, [](const geom::Entity* e) {
+            return std::get<geom::RegionEntity>(e->shape).mesh.sweep.has_value();
+        });
+        element.choices = allSwept ? volumeElementNames()
+                                   : QStringList{FieldText::tr("Quad"), FieldText::tr("Tri")};
         if (const auto shared = common(elements)) {
             element.current = *shared == geom::RegionElement::Quad ? 0 : 1;
         }
         fields.push_back(std::move(element));
+        sweepFields(fields, entities, drawing.currentUcs()); // REQ-026-18
+    }
+    if (oneKind && geom::isSolid(*entities.front())) {
+        solidMeshFields(fields, entities, drawing.currentUcs()); // REQ-026-17
     }
     return fields;
 }
@@ -1473,8 +1991,7 @@ std::optional<geom::DrawingEdit> regionSizeEdit(const geom::Drawing& drawing,
         return geom::DrawingEdit{};
     }
     std::optional<double> size;
-    if (typed.compare(QStringLiteral("auto"), Qt::CaseInsensitive) != 0 &&
-        typed.compare(FieldText::tr("Auto"), Qt::CaseInsensitive) != 0) {
+    if (!isAuto(typed)) {
         bool ok = false;
         const double value = QLocale::c().toDouble(typed, &ok);
         if (!ok || !std::isfinite(value) || value <= 0.0) {
@@ -1495,8 +2012,7 @@ std::optional<geom::DrawingEdit> regionDivisionsEdit(const geom::Drawing& drawin
         return geom::DrawingEdit{};
     }
     std::optional<std::array<int, 2>> divisions;
-    if (typed.compare(QStringLiteral("auto"), Qt::CaseInsensitive) != 0 &&
-        typed.compare(FieldText::tr("Auto"), Qt::CaseInsensitive) != 0) {
+    if (!isAuto(typed)) {
         static const QRegularExpression kPair(
             QStringLiteral(R"(^\s*(\d+)\s*(?:[xX\x{00D7},;]|\s)\s*(\d+)\s*$)"));
         const QRegularExpressionMatch match = kPair.match(typed);
@@ -1516,6 +2032,20 @@ std::optional<geom::DrawingEdit> regionDivisionsEdit(const geom::Drawing& drawin
                           [&](geom::RegionMeshOptions& options) { options.divisions = divisions; });
 }
 
+std::optional<geom::DrawingEdit> meshOptionTextEdit(const geom::Drawing& drawing,
+                                                    std::span<const geom::EntityId> ids,
+                                                    const EntityField& field, const QString& text)
+{
+    if (!field.type) {
+        return std::nullopt;
+    }
+    const QString typed = text.trimmed();
+    if (typed == field.text) {
+        return geom::DrawingEdit{};
+    }
+    return field.type(drawing, ids, typed.isEmpty() ? FieldText::tr("Auto") : typed);
+}
+
 geom::DrawingEdit dimTextEdit(const geom::Drawing& drawing, std::span<const geom::EntityId> ids,
                               const QString& text)
 {
@@ -1528,6 +2058,9 @@ std::optional<geom::DrawingEdit> entityChoiceEdit(const geom::Drawing& drawing,
 {
     if (index < 0) {
         return std::nullopt;
+    }
+    if (field.choose) {
+        return field.choose(drawing, ids, index); // REQ-026-18
     }
     const auto at = static_cast<std::size_t>(index);
     if (field.role == EntityFieldRole::Layer && at < field.layers.size()) {

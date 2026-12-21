@@ -63,9 +63,11 @@ QListWidget* addTargets(QDialog& dialog, QVBoxLayout* layout, const setup::Targe
 {
     if (!targets.empty()) {
         QString what;
-        if (!targets.faces.empty()) {
-            // REQ-025-09: the faces chosen.
-            what = Text::tr("%1 chosen").arg(meshFacesText(static_cast<int>(targets.faces.size())));
+        if (!targets.faces.empty() || !targets.solidFaces.empty()) {
+            // REQ-025-09, REQ-026-21: the faces chosen.
+            what = Text::tr("%1 chosen")
+                       .arg(facesText(static_cast<int>(targets.solidFaces.size()),
+                                      static_cast<int>(targets.faces.size())));
         } else if (!targets.regionEdges.empty()) {
             // REQ-024-10: the region edges chosen.
             what = Text::tr("%1 chosen")

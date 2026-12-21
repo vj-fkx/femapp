@@ -162,10 +162,19 @@ QString meshFacesText(int count)
     return SolidText::tr("%n mesh face(s)", nullptr, count);
 }
 
+QString facesText(int ofSolids, int ofMesh)
+{
+    if (ofSolids == 0) {
+        return meshFacesText(ofMesh);
+    }
+    const QString solids = SolidText::tr("%n face(s)", nullptr, ofSolids);
+    return ofMesh == 0 ? solids : solids + QStringLiteral(", ") + meshFacesText(ofMesh);
+}
+
 QString pickFacesPrompt()
 {
-    return SolidText::tr("Click faces of the mesh (Shift or Ctrl adds to them); Enter to confirm, "
-                         "Esc to cancel.");
+    return SolidText::tr("Click faces of the solids or of the mesh (Shift or Ctrl adds to them); "
+                         "Enter to confirm, Esc to cancel.");
 }
 
 QString unmatchedFacesText(const QString& detail)

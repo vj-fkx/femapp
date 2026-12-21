@@ -2,6 +2,9 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <set>
+#include <string>
+#include <utility>
 #include <vector>
 
 // Feature 010, T22: REQ-010-21. The texts of the check and the elements
@@ -89,4 +92,45 @@ TEST_CASE("the text of each problem of the build", "[app][check]")
                                       .item = {},
                                       .detail = "The element 3 has zero length."};
     CHECK(fem::app::issueText(core) == QStringLiteral("The element 3 has zero length."));
+}
+
+// Feature 026, T17 (REQ-026-04, 23 to 25): the problems of the solids.
+TEST_CASE("the texts of the problems of the solids", "[app][check][sweep]")
+{
+    using K = fem::setup::IssueKind;
+    const auto text = [](K kind, std::string detail) {
+        return fem::app::issueText({.severity = fem::setup::Severity::Error,
+                                    .kind = kind,
+                                    .item = {},
+                                    .detail = std::move(detail)})
+            .toStdString();
+    };
+    CHECK(text(K::SolidNotMeshed, "12") == "The solid or swept region 12 has no mesh.");
+    // 5: AxisCrosses.
+    CHECK(text(K::SolidNotMeshed, "12:5") ==
+          "The solid or swept region 12 has no mesh: the axis of its sweep crosses it.");
+    // A number this version does not know: without the reason.
+    CHECK(text(K::SolidNotMeshed, "12:77") == "The solid or swept region 12 has no mesh.");
+    CHECK(text(K::UnknownSolidFace, "12") ==
+          "A face of the solid or swept region 12 was lost when it was edited: pick the faces "
+          "again.");
+    CHECK(text(K::UnknownSolidFace, "12:9") ==
+          "The solid or swept region 12 has no face 9: pick the faces again.");
+    CHECK(text(K::IgnoredBySweep, "3") ==
+          "The region 3 is swept: its 2D assignments have no effect.");
+}
+
+TEST_CASE("each reason a solid is left out has its text", "[app][check][sweep]")
+{
+    using R = fem::mesher::SweepLeftOut;
+    std::set<QString> texts;
+    for (const R reason :
+         {R::NotSweepable, R::ModeNotAvailable, R::ZeroSize, R::DirectionInPlane, R::AxisOutOfPlane,
+          R::AxisCrosses, R::Failed, R::SectionFailed, R::Inverted}) {
+        texts.insert(fem::app::sweepLeftOutText(reason));
+    }
+    CHECK(texts.size() == 9);
+    CHECK_FALSE(texts.contains(QString()));
+    // REQ-026-04: the hint to cut it.
+    CHECK(fem::app::sweepLeftOutText(R::NotSweepable).contains(QStringLiteral("SLICE")));
 }

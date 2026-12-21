@@ -1,7 +1,13 @@
 #include "line_mesh_text.hpp"
 
+#include <fem/geom/solid.hpp>
+#include <fem/geom/ucs.hpp>
+#include <fem/mesher/drawing_mesher.hpp>
+
 #include <catch2/catch_test_macros.hpp>
 
+#include <cstddef>
+#include <cstdint>
 #include <string>
 
 // Feature 009, T12 (REQ-009-11 to 14): the input and the words of the MESH
@@ -101,4 +107,168 @@ TEST_CASE("why a drawing could not be meshed", "[app][mesh]")
     REQUIRE(lines.size() == 2);
     CHECK(text(lines[0]).find("1 pair") != std::string::npos);
     CHECK(text(lines[1]) == "  Entities 12 and 15 overlap from (2, 0, 0) to (3, 0, 0).");
+}
+
+// Feature 026, T17 (REQ-026-04, 15, 16, 19): the solids and the swept regions
+// in the report and in the errors of MESH.
+
+namespace {
+
+using fem::mesher::SweepConflict;
+using fem::mesher::SweepLeftOut;
+using fem::mesher::SweepSummary;
+
+SweepSummary summary(EntityId id, int hexahedra, double quality)
+{
+    SweepSummary s{.id = id, .layers = 4, .minQuality = quality};
+    s.elementsByType[static_cast<std::size_t>(fem::core::ElementType::Hex8)] = hexahedra;
+    return s;
+}
+
+// A drawing with a box and a square region.
+struct SolidAndRegion
+{
+    fem::geom::Drawing drawing;
+    EntityId solid{};
+    EntityId region{};
+
+    SolidAndRegion()
+    {
+        namespace g = fem::geom;
+        auto box = g::makeBox(g::WorkPlane{}, Vec3::Zero(), Vec3(1, 1, 1), 1e-9);
+        REQUIRE(box.has_value());
+        solid = add(*box);
+        const auto side = [](const Vec3& a, const Vec3& b) {
+            return g::RegionEdge{.shape = g::LineEntity{.start = a, .end = b}};
+        };
+        region = add(g::RegionEntity{
+            .loops = {{side(Vec3(5, 0, 0), Vec3(6, 0, 0)), side(Vec3(6, 0, 0), Vec3(6, 1, 0)),
+                       side(Vec3(6, 1, 0), Vec3(5, 1, 0)), side(Vec3(5, 1, 0), Vec3(5, 0, 0))}}});
+    }
+
+    [[nodiscard]] std::string solidName() const { return "Solid " + number(solid); }
+    [[nodiscard]] std::string regionName() const { return "Region " + number(region); }
+
+private:
+    static std::string number(EntityId id)
+    {
+        return std::to_string(static_cast<std::uint64_t>(id));
+    }
+
+    EntityId add(fem::geom::EntityShape shape)
+    {
+        const EntityId id = drawing.nextId();
+        fem::geom::DrawingEdit edit;
+        edit.added.push_back({.id = id, .shape = std::move(shape)});
+        drawing.apply(edit);
+        return id;
+    }
+};
+
+} // namespace
+
+TEST_CASE("the report of the solids and swept regions", "[app][mesh][sweep]")
+{
+    const SolidAndRegion d;
+    fem::mesher::DrawingMeshReport report;
+    // Without solids nothing is added.
+    const auto before = fem::app::meshReportLines(report, 20, &d.drawing).size();
+
+    const SweepSummary first = summary(d.solid, 24, 0.98765);
+    SweepSummary second = summary(d.region, 2, 0.5);
+    second.kind = fem::geom::SweepKind::Revolution;
+    second.layers = 12;
+    second.elementsByType[static_cast<std::size_t>(fem::core::ElementType::Wedge6)] = 6;
+    second.propagated = true;
+    report.sweeps.meshed = {first, second};
+    report.sweeps.leftOut = {{EntityId{99}, SweepLeftOut::NotSweepable}};
+    report.sweeps.touching = {EntityId{7}, EntityId{8}};
+    const QStringList lines = fem::app::meshReportLines(report, 20, &d.drawing).mid(before);
+    REQUIRE(lines.size() == 6);
+    CHECK(text(lines[0]) == "Solids and swept regions: 2 meshed, 1 not meshed.");
+    CHECK(text(lines[1]) == "Worst scaled Jacobian of them: 0.5, in " + d.regionName() + ".");
+    CHECK(text(lines[2]) ==
+          "  " + d.solidName() + ": extrusion, 4 layer(s), 24 Hex8, worst scaled Jacobian 0.988.");
+    CHECK(text(lines[3]).starts_with("  " + d.regionName() + ": revolution, 12 layer(s), "));
+    CHECK(text(lines[3]).find("2 Hex8") != std::string::npos);
+    CHECK(text(lines[3]).find("6 Wedge6") != std::string::npos);
+    CHECK(text(lines[3]).ends_with("worst scaled Jacobian 0.5. Its mesh was set by a neighbour."));
+    CHECK(text(lines[4]) == "  Entity 99 not meshed: it is neither a straight extrusion nor a "
+                            "revolution; cut it with SLICE into parts that are.");
+    CHECK(text(lines[5]) == "Touching a solid but not tied to it: entities 7, 8.");
+
+    // Without the drawing the names are neutral.
+    CHECK(text(fem::app::meshReportLines(report).at(before + 2)).starts_with("  Entity "));
+}
+
+TEST_CASE("the report of many solids is summarized", "[app][mesh][sweep]")
+{
+    fem::mesher::DrawingMeshReport report;
+    const auto before = fem::app::meshReportLines(report).size();
+    for (std::uint64_t k = 1; k <= 1000; ++k) {
+        report.sweeps.meshed.push_back(summary(EntityId{k}, 8, k == 700 ? 0.25 : 1.0));
+        report.sweeps.leftOut.emplace_back(EntityId{5000 + k}, SweepLeftOut::Failed);
+        report.sweeps.touching.push_back(EntityId{9000 + k});
+    }
+    const QStringList lines = fem::app::meshReportLines(report).mid(before);
+    // Two of counts, 20 and the rest of the meshed and of the left out, and
+    // those that touch with the rest.
+    REQUIRE(lines.size() == 2 + 21 + 21 + 2);
+    CHECK(text(lines[0]) == "Solids and swept regions: 1000 meshed, 1000 not meshed.");
+    // The worst one, past the lines shown.
+    CHECK(text(lines[1]) == "Worst scaled Jacobian of them: 0.25, in Entity 700.");
+    CHECK(text(lines[22]) == "  ... and 980 more.");
+    CHECK(text(lines[43]) == "  ... and 980 more.");
+    CHECK(lines[44].count(QLatin1Char(',')) == 19);
+    CHECK(text(lines[45]) == "  ... and 980 more.");
+}
+
+TEST_CASE("why solids cannot be meshed together", "[app][mesh][sweep]")
+{
+    const SolidAndRegion d;
+    fem::mesher::DrawingMeshError error{.kind = fem::mesher::DrawingMeshError::Kind::Sweeps};
+    using K = SweepConflict::Kind;
+    for (const K kind : {K::Overlap, K::PartialContact, K::Divisions, K::Modes}) {
+        error.sweepConflicts.push_back(
+            {.kind = kind, .first = d.solid, .second = d.region, .at = Vec3(1.0, 0.5, 2.0)});
+    }
+    const QStringList lines = fem::app::meshErrorLines(error, &d.drawing);
+    REQUIRE(lines.size() == 5);
+    CHECK(text(lines[0]) ==
+          "Could not mesh the drawing: 4 conflict(s) between solids or swept regions.");
+    // Which two, where and what to do.
+    for (int k = 1; k < 5; ++k) {
+        INFO(text(lines[k]));
+        CHECK(text(lines[k]).starts_with("  " + d.solidName() + " and " + d.regionName() + " "));
+        CHECK(lines[k].contains(QStringLiteral(" at (1, 0.5, 2): ")));
+    }
+    CHECK(lines[1].contains(QStringLiteral("overlap")));
+    CHECK(lines[1].contains(QStringLiteral("UNION")));
+    CHECK(lines[2].contains(QStringLiteral("SLICE")));
+    CHECK(lines[2].contains(QStringLiteral("UNION")));
+    CHECK(lines[3].contains(QStringLiteral("same number of layers or divisions")));
+    CHECK(lines[4].contains(QStringLiteral("MESHSOLID")));
+    CHECK(lines[4].contains(QStringLiteral("SLICE")));
+
+    // Many: the first 20.
+    error.sweepConflicts.resize(1);
+    error.sweepConflicts.resize(50);
+    const QStringList many = fem::app::meshErrorLines(error);
+    REQUIRE(many.size() == 1 + 20 + 1);
+    CHECK(text(many.back()) == "  ... and 30 more.");
+}
+
+TEST_CASE("nothing to mesh tells why each solid was left out", "[app][mesh][sweep]")
+{
+    const SolidAndRegion d;
+    fem::mesher::DrawingMeshError error{.kind = fem::mesher::DrawingMeshError::Kind::Nothing};
+    error.sweepsLeftOut = {{d.solid, SweepLeftOut::ModeNotAvailable}};
+    const QStringList lines = fem::app::meshErrorLines(error, &d.drawing);
+    REQUIRE(lines.size() == 2);
+    CHECK(text(lines[0]) == "Could not mesh the drawing: there is nothing to mesh.");
+    CHECK(text(lines[1]) == "  " + d.solidName() +
+                                " not meshed: it cannot be swept in the mode or direction chosen; "
+                                "set them back to Auto, or cut it with SLICE.");
+    error.sweepsLeftOut.assign(1000, {d.solid, SweepLeftOut::NotSweepable});
+    CHECK(fem::app::meshErrorLines(error, &d.drawing).size() == 1 + 20 + 1);
 }

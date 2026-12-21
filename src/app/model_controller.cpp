@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <utility>
+#include <variant>
 #include <vector>
 
 namespace fem::app {
@@ -111,10 +112,12 @@ void ModelController::push(setup::DocumentEdit edit, const QString& text)
     m_undo->push(new DocumentUndoCommand(*this, std::move(edit), text));
 }
 
-setup::FollowReport ModelController::followEntities(std::span<const geom::Derivation> derived,
-                                                    QUndoCommand* parent)
+setup::FollowReport
+ModelController::followEntities(std::span<const geom::Derivation> derived,
+                                std::span<const std::pair<geom::EntityId, geom::EntityId>> copies,
+                                QUndoCommand* parent)
 {
-    setup::Followed followed = setup::followEntities(m_document, derived, &m_drawing);
+    setup::Followed followed = setup::followEntities(m_document, derived, &m_drawing, copies);
     if (!followed.edit.empty()) {
         // NOLINTNEXTLINE(cppcoreguidelines-owning-memory): owned by its parent.
         new DocumentUndoCommand(*this, std::move(followed.edit), tr("targets"), parent);
@@ -124,17 +127,23 @@ setup::FollowReport ModelController::followEntities(std::span<const geom::Deriva
 
 setup::Targets ModelController::targetsFrom(std::span<const geom::EntityId> entities,
                                             const render::SelectionItems& picked, bool withRegions,
-                                            std::span<const core::FaceRef> faces) const
+                                            std::span<const core::FaceRef> faces,
+                                            bool withSolids) const
 {
     setup::Targets targets;
     if (!entities.empty()) {
         // REQ-018-18, REQ-019-28, REQ-019b-24: the dimensions, the regions
-        // and the solids of the selection are left out.
+        // and the solids of the selection are left out, but where they are
+        // taken (REQ-024-06, REQ-026-20).
+        const auto taken = [&](const geom::Entity& entity) {
+            if (const auto* region = std::get_if<geom::RegionEntity>(&entity.shape)) {
+                return withRegions || (withSolids && region->mesh.sweep.has_value());
+            }
+            return geom::isSolid(entity) ? withSolids : !geom::isDimension(entity);
+        };
         for (const geom::EntityId id : entities) {
             const geom::Entity* entity = m_drawing.find(id);
-            if (entity == nullptr ||
-                (!geom::isDimension(*entity) && (withRegions || !geom::isRegion(*entity)) &&
-                 !geom::isSolid(*entity))) {
+            if (entity == nullptr || taken(*entity)) {
                 targets.entities.push_back(id);
             }
         }
@@ -177,12 +186,20 @@ bool ModelController::meshHasSolids() const
     return false;
 }
 
+bool ModelController::meshInStep() const noexcept
+{
+    return m_mesh.mesh && m_mesh.drawingRevision &&
+           *m_mesh.drawingRevision == m_drawing.geometryRevision();
+}
+
 bool ModelController::hasAssignment(geom::EntityId entity) const
 {
     return std::ranges::any_of(m_document.items(), [entity](const setup::Item& item) {
         const setup::Targets* targets = setup::targetsOf(item);
         return targets != nullptr &&
-               std::ranges::find(targets->entities, entity) != targets->entities.end();
+               (std::ranges::find(targets->entities, entity) != targets->entities.end() ||
+                std::ranges::find(targets->solidFaces, entity, &setup::SolidFaceTarget::solid) !=
+                    targets->solidFaces.end());
     });
 }
 
@@ -322,8 +339,7 @@ io::Project ModelController::snapshot() const
         project.mesh = 0;
     }
     project.meshGeneration = m_mesh.generation;
-    project.meshCurrent = m_mesh.mesh && m_mesh.drawingRevision &&
-                          *m_mesh.drawingRevision == m_drawing.geometryRevision();
+    project.meshCurrent = meshInStep();
     const setup::AnalysedState now = state();
     for (const setup::AnalysisResult& result : m_results.all()) {
         const bool known =

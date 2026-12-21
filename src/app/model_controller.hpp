@@ -27,6 +27,7 @@
 #include <memory>
 #include <optional>
 #include <span>
+#include <utility>
 
 class QUndoCommand;
 class QUndoStack;
@@ -60,11 +61,14 @@ public:
     // pushed.
     bool push(const setup::EditResult& edit, const QString& text);
     void push(setup::DocumentEdit edit, const QString& text);
-    // REQ-017-29 to 32 (design §5.8): the targets after a drawing edit with
-    // these derivations, as a child of `parent` (applied by its first redo),
-    // when any changes; the report of what to warn about.
-    setup::FollowReport followEntities(std::span<const geom::Derivation> derived,
-                                       QUndoCommand* parent);
+    // REQ-017-29 to 32 (design §5.8), REQ-026-23: the targets after a drawing
+    // edit with these derivations and copies (original, copy), as a child of
+    // `parent` (applied by its first redo), when any changes; the report of
+    // what to warn about.
+    setup::FollowReport
+    followEntities(std::span<const geom::Derivation> derived,
+                   std::span<const std::pair<geom::EntityId, geom::EntityId>> copies,
+                   QUndoCommand* parent);
 
     // REQ-010-05: section `id` becomes the solid polygon of the closed
     // polylines `entities` of the drawing (the largest the outline, the
@@ -79,13 +83,20 @@ public:
     // assignments and of their loads).
     // REQ-025-09: `faces` (internal indices of the current mesh) go in as
     // face targets, by the external ids of their elements.
+    // REQ-026-20: `withSolids` keeps the solids and the swept regions (the
+    // targets of 3D assignments and of their loads).
     [[nodiscard]] setup::Targets targetsFrom(std::span<const geom::EntityId> entities,
                                              const render::SelectionItems& picked,
                                              bool withRegions = false,
-                                             std::span<const core::FaceRef> faces = {}) const;
+                                             std::span<const core::FaceRef> faces = {},
+                                             bool withSolids = false) const;
+    // REQ-026-22: whether the current mesh is of the drawing as it is now, so
+    // that the numbers of the solids' faces in its map hold.
+    [[nodiscard]] bool meshInStep() const noexcept;
     // Whether the current mesh has 3D elements (feature 025).
     [[nodiscard]] bool meshHasSolids() const;
-    // REQ-019-15: whether an item of the model has the entity as a target.
+    // REQ-019-15: whether an item of the model has the entity, or a face of
+    // it (REQ-026-22), as a target.
     [[nodiscard]] bool hasAssignment(geom::EntityId entity) const;
     // The groups of dimension `dimension` of the current mesh.
     [[nodiscard]] std::vector<setup::GroupTarget> meshGroups(int dimension) const;

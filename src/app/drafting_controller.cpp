@@ -600,11 +600,6 @@ void DraftingController::enterMeshSize(const QString& text)
     }
     if (m_meshJob->start(*m_drawing, options)) {
         m_commandLine->appendHistory(meshStarted());
-        // REQ-019b-24: the solids are not meshed.
-        const auto solids = std::ranges::count_if(m_drawing->entities(), geom::isSolid);
-        if (solids > 0) {
-            m_commandLine->appendHistory(solidsIgnored(static_cast<int>(solids)));
-        }
     } else {
         m_commandLine->appendHistory(meshAlreadyRunning());
     }
@@ -803,7 +798,7 @@ void DraftingController::sync()
     bool finished = false;
     for (geom::DrawingEdit& edit : m_session.takeFinishedEdits()) {
         finished = true;
-        if (edit.derived.empty() || !m_follow) {
+        if ((edit.derived.empty() && edit.copies.empty()) || !m_follow) {
             // NOLINTNEXTLINE(cppcoreguidelines-owning-memory): the stack takes it.
             m_undo->push(new DrawingUndoCommand(*m_drawing, std::move(edit), tr("drafting"), true));
             continue;
@@ -811,9 +806,10 @@ void DraftingController::sync()
         // REQ-017-32: the drawing and the targets in one step.
         auto parent = std::make_unique<QUndoCommand>(tr("drafting"));
         const std::vector<geom::Derivation> derived = edit.derived;
+        const std::vector<std::pair<geom::EntityId, geom::EntityId>> copies = edit.copies;
         // NOLINTNEXTLINE(cppcoreguidelines-owning-memory): owned by its parent.
         new DrawingUndoCommand(*m_drawing, std::move(edit), tr("drafting"), true, parent.get());
-        const setup::FollowReport followed = m_follow(derived, parent.get());
+        const setup::FollowReport followed = m_follow(derived, copies, parent.get());
         m_undo->push(parent.release());
         report(followed);
     }
@@ -916,6 +912,13 @@ void DraftingController::report(const setup::FollowReport& report)
             tr("Split bars with end connections, offsets or warping ends, now at the ends of "
                "each piece; check them: %1")
                 .arg(ids(report.endDetails)));
+    }
+    if (!report.lostFaces.empty()) {
+        // REQ-026-23
+        m_commandLine->appendHistory(
+            tr("Assigned faces of %n solid(s) no longer exist: assign them again: %1", nullptr,
+               static_cast<int>(report.lostFaces.size()))
+                .arg(ids(report.lostFaces)));
     }
 }
 
@@ -1410,6 +1413,34 @@ QString DraftingController::promptIdText(geom::PromptId id)
     case geom::PromptId::MeshSize:
         text = tr("Enter the element size (Enter keeps it)");
         break;
+    // REQ-026-18: MESHSOLID and MESHSWEEP.
+    case geom::PromptId::SelectSolids:
+        text = tr("Select solids");
+        break;
+    case geom::PromptId::MeshSolidOption:
+        text = tr("Choose an option <exit>");
+        break;
+    case geom::PromptId::MeshSolidElement:
+        text = tr("Choose the element (Enter keeps it)");
+        break;
+    case geom::PromptId::MeshLayers:
+        text = tr("Enter the number of layers (Enter keeps it)");
+        break;
+    case geom::PromptId::MeshGrading:
+        text = tr("Choose where the layers get thin (Enter keeps it)");
+        break;
+    case geom::PromptId::MeshGradingRatio:
+        text = tr("Enter the ratio of the thickest layer to the thinnest");
+        break;
+    case geom::PromptId::MeshSweepMode:
+        text = tr("Choose how the solid is swept (Enter keeps it)");
+        break;
+    case geom::PromptId::SweepDirectionStart:
+        text = tr("Pick the first point of the sweep direction");
+        break;
+    case geom::PromptId::MeshSweepOption:
+        text = tr("Choose the sweep <exit>");
+        break;
     }
     return text;
 }
@@ -1679,6 +1710,27 @@ QString DraftingController::messageText(const geom::Message& message, const Meas
         return tr("Requires a whole number of 1 or more.");
     case geom::MessageId::BadSize:
         return tr("Requires a number greater than 0.");
+    // REQ-026-05, 17, 18: MESHSOLID and MESHSWEEP.
+    case geom::MessageId::SolidMeshOptionsSet:
+        return tr("Mesh options of %n solid(s) set.", nullptr, message.count);
+    case geom::MessageId::SolidsNotSweepable:
+        return tr("%n solid(s) that cannot be swept: cut them into simpler parts with SLICE.",
+                  nullptr, message.count);
+    case geom::MessageId::SweepModeMissing:
+        return tr("%n solid(s) that cannot be swept that way.", nullptr, message.count);
+    case geom::MessageId::SweepsSet:
+        return tr("Sweep of %n region(s) set.", nullptr, message.count);
+    case geom::MessageId::SweepsRemoved:
+        return tr("Sweep of %n region(s) removed.", nullptr, message.count);
+    case geom::MessageId::SweepDirectionInPlane:
+        return tr("%n region(s) left out: the direction lies in their plane.", nullptr,
+                  message.count);
+    case geom::MessageId::SweepAxisOutOfPlane:
+        return tr("%n region(s) left out: the axis is not in their plane.", nullptr, message.count);
+    case geom::MessageId::SweepAxisCrosses:
+        return tr("%n region(s) left out: the axis crosses them.", nullptr, message.count);
+    case geom::MessageId::BadGradingRatio:
+        return tr("Requires a number of 1 or more.");
     case geom::MessageId::MeshOptionsSet:
         return tr("Mesh options of %n region(s) set.", nullptr, message.count);
     case geom::MessageId::MeshRegionHoles:
@@ -1869,6 +1921,32 @@ QString DraftingController::optionText(geom::OptionId option)
         return tr("Free (F)");
     case geom::OptionId::Structured:
         return tr("Structured (S)");
+    case geom::OptionId::Element:
+        return tr("Element (E)");
+    case geom::OptionId::Layers:
+        return tr("Layers (L)");
+    case geom::OptionId::Grading:
+        return tr("Grading (G)");
+    case geom::OptionId::SweepMode:
+        return tr("sWeep (W)");
+    case geom::OptionId::Hexahedra:
+        return tr("Hexahedra (H)");
+    case geom::OptionId::Prisms:
+        return tr("Prisms (P)");
+    case geom::OptionId::GradeNone:
+        return tr("None (N)");
+    case geom::OptionId::GradeStart:
+        return tr("Start (S)");
+    case geom::OptionId::GradeEnd:
+        return tr("End (E)");
+    case geom::OptionId::GradeBoth:
+        return tr("Both ends (B)");
+    case geom::OptionId::Extrusion:
+        return tr("Extrusion (E)");
+    case geom::OptionId::Revolution:
+        return tr("Revolution (R)");
+    case geom::OptionId::RemoveSweep:
+        return tr("remove the sweep (X)");
     }
     return {};
 }

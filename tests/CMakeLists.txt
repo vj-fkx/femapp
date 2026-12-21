@@ -138,6 +138,10 @@ femapp_add_test(geom SOURCES
     test_stroke_font.cpp
     test_transform.cpp
     test_trim_extend.cpp
+    test_sweep.cpp
+    test_solid_faces_follow.cpp
+    test_mesh_solid_command.cpp
+    test_mesh_sweep_command.cpp
     test_ucs.cpp
     test_ucs_commands.cpp)
 # 015: the private headers of geom (detail/) are tested directly.
@@ -181,6 +185,11 @@ femapp_add_test(mesher SOURCES
     test_mesh_quality.cpp
     test_predicates.cpp
     test_size_field.cpp
+    test_sweep_volume.cpp
+    test_sweep_plan.cpp
+    test_sweep_mesher.cpp
+    test_sweep_check.cpp
+    test_drawing_mesher_sweep.cpp
     test_transfinite.cpp)
 # 021: the anchors of the bars (src/mesher/detail/line_anchors.hpp).
 target_include_directories(test_mesher PRIVATE "${PROJECT_SOURCE_DIR}/src/mesher")
@@ -197,6 +206,8 @@ femapp_add_test(setup SOURCES
     test_editing.cpp
     test_follow_entities.cpp
     test_library.cpp
+    test_solid_faces.cpp
+    test_sweep_benchmarks.cpp
     test_units.cpp)
 # 016: the curved frame against the arc reference of 008b (tests/unit/core).
 target_include_directories(test_setup PRIVATE "${PROJECT_SOURCE_DIR}/src/setup"
@@ -219,6 +230,7 @@ femapp_add_test(io SOURCES
     test_project_v3.cpp
     test_project_v4.cpp
     test_project_v5.cpp
+    test_project_v10.cpp
     test_surface_of_samples.cpp
     test_text_format.cpp
     test_vtu_export.cpp)
@@ -230,6 +242,7 @@ femapp_add_test(render SOURCES
     test_plane_scene.cpp
     test_region_edge_pick.cpp
     test_cut_scene.cpp
+    test_solid_face_pick.cpp
     test_solid_scene.cpp
     test_axis_gizmo_mesh.cpp
     test_backend.cpp
@@ -417,6 +430,11 @@ add_executable(bench_elasticity_3d perf/bench_elasticity_3d.cpp)
 target_link_libraries(bench_elasticity_3d PRIVATE fem::core)
 femapp_set_warnings(bench_elasticity_3d)
 
+# NFR-026-01: the swept meshes, run by hand on a Release build.
+add_executable(bench_sweep perf/bench_sweep.cpp)
+target_link_libraries(bench_sweep PRIVATE fem::mesher)
+femapp_set_warnings(bench_sweep)
+
 # NFR-007-02: truss analysis benchmark, run by hand on a Release build.
 add_executable(bench_truss perf/bench_truss.cpp)
 target_link_libraries(bench_truss PRIVATE fem::core)
@@ -577,6 +595,7 @@ get_property(FEMAPP_APP_SOURCES GLOBAL PROPERTY FEMAPP_APP_SOURCES)
 add_executable(test_app_widgets
     unit/app_widgets/test_plane_ui.cpp
     unit/app_widgets/test_solid_ui.cpp
+    unit/app_widgets/test_sweep_ui.cpp
     unit/app_widgets/test_solid_i18n.cpp
     unit/app_widgets/test_cad_import.cpp
     unit/app_widgets/test_drafting_commands.cpp

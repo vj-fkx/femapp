@@ -144,8 +144,17 @@ enum class EntityFieldRole : std::uint8_t {
     MeshElement,
     MeshDivisions,
     MeshMethod, // REQ-022-16: Free or Structured
-    MeshSize    // REQ-022-16: a length or "Auto"
+    MeshSize,   // REQ-022-16: a length or "Auto"
+    // REQ-026-17, 18: a mesh option of solids or a sweep of regions; the
+    // field has its own edit, `choose` (a choice) or `type` (a text).
+    MeshOption
 };
+
+// REQ-026-18: the edit of the entities `ids` of `drawing`; nullopt when the
+// text or the choice is refused.
+template <typename Value>
+using EntityFieldEdit = std::function<std::optional<geom::DrawingEdit>(
+    const geom::Drawing& drawing, std::span<const geom::EntityId> ids, Value value)>;
 
 struct EntityField
 {
@@ -165,6 +174,10 @@ struct EntityField
     std::vector<std::optional<geom::Color>> colors{};
     // DimStyle: the style of each choice.
     std::vector<geom::DimStyleId> styles{};
+    // MeshOption: one of the two; `hint` says what may be typed.
+    QString hint{};
+    EntityFieldEdit<const QString&> type{};
+    EntityFieldEdit<int> choose{};
     // NOLINTEND(readability-redundant-member-init)
     int otherIndex = -1;
 };
@@ -178,9 +191,10 @@ struct EntityField
 [[nodiscard]] std::vector<EntityField> entityFieldsOf(const geom::Drawing& drawing,
                                                       std::span<const geom::EntityId> ids);
 
-// REQ-016-27: the edit of picking the choice `index` of a Layer, Color or
-// DimStyle field for the entities of `ids` (an empty edit when nothing
-// changes); none for "Other..." or an index out of range.
+// REQ-016-27: the edit of picking the choice `index` of a Layer, Color,
+// DimStyle or mesh field for the entities of `ids` (an empty edit when nothing
+// changes); none for "Other..." or an index out of range, or when an entity
+// does not allow it (REQ-026-17: the sweep mode of a solid).
 [[nodiscard]] std::optional<geom::DrawingEdit> entityChoiceEdit(const geom::Drawing& drawing,
                                                                 std::span<const geom::EntityId> ids,
                                                                 const EntityField& field,
@@ -197,6 +211,12 @@ struct EntityField
 [[nodiscard]] std::optional<geom::DrawingEdit>
 regionDivisionsEdit(const geom::Drawing& drawing, std::span<const geom::EntityId> ids,
                     const QString& text);
+// REQ-026-18: the edit of typing `text` in a MeshOption field: nothing when
+// it is what the field shows; empty over a common value is "Auto" where the
+// field allows it; nullopt when it is refused.
+[[nodiscard]] std::optional<geom::DrawingEdit>
+meshOptionTextEdit(const geom::Drawing& drawing, std::span<const geom::EntityId> ids,
+                   const EntityField& field, const QString& text);
 // REQ-018-17: the edit of typing `text` for the dimensions among `ids`.
 [[nodiscard]] geom::DrawingEdit
 dimTextEdit(const geom::Drawing& drawing, std::span<const geom::EntityId> ids, const QString& text);

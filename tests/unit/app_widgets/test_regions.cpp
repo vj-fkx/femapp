@@ -370,7 +370,9 @@ TEST_CASE("the properties of a region", "[app][region][properties]")
                                 // REQ-021-21, REQ-022-16: the mesh options.
                                 QStringLiteral("Mesh method"), QStringLiteral("Mesh size"),
                                 QStringLiteral("Mesh corners"), QStringLiteral("Mesh divisions"),
-                                QStringLiteral("Mesh element")});
+                                QStringLiteral("Mesh element"),
+                                // REQ-026-18: the sweep.
+                                QStringLiteral("Sweep")});
     CHECK(fieldOf(fields, QStringLiteral("Type"))->text == QStringLiteral("Region"));
     CHECK(fieldOf(fields, QStringLiteral("Holes"))->text == QStringLiteral("1"));
     const double hole = 0.25 * std::numbers::pi;

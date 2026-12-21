@@ -39,14 +39,18 @@
 #include "ucs_panel.hpp"
 
 #include <fem/core/version.hpp>
+#include <fem/geom/sweep.hpp>
 #include <fem/io/vtu_export.hpp>
+#include <fem/mesher/line_mesher.hpp>
 #include <fem/render/camera.hpp>
 #include <fem/render/display_options.hpp>
 #include <fem/render/face_pick.hpp>
 #include <fem/render/mesh_scene.hpp>
 #include <fem/render/selection.hpp>
+#include <fem/render/solid_face_pick.hpp>
 #include <fem/render/viewport.hpp>
 #include <fem/setup/editing.hpp>
+#include <fem/setup/surface_groups.hpp>
 #include <fem/setup/units.hpp>
 
 #include <QAction>
@@ -91,6 +95,7 @@
 #include <QVBoxLayout>
 #include <QWidget>
 
+#include <Eigen/Geometry>
 #include <algorithm>
 #include <array>
 #include <chrono>
@@ -118,6 +123,15 @@ constexpr int kPercent = 100;
 
 const QString kBinarySuffix = QStringLiteral(".femapp");
 const QString kTextSuffix = QStringLiteral(".femapp.json");
+
+// The shape of the solid `id`; null when it is no solid of the drawing.
+std::shared_ptr<const geom::SolidShape> shapeOf(const geom::Drawing& drawing, geom::EntityId id)
+{
+    const geom::Entity* entity = drawing.find(id);
+    const auto* solid =
+        entity != nullptr ? std::get_if<geom::SolidEntity>(&entity->shape) : nullptr;
+    return solid != nullptr ? solid->shape : nullptr;
+}
 
 // The questions asked with the dialogs of Qt.
 class DialogPrompts : public ProjectPrompts
@@ -892,11 +906,21 @@ void MainWindow::createModelMenu()
     // REQ-025-09: the faces clicked while they are picked; a new mesh drops
     // the faces chosen on the one before.
     connect(m_viewport, &render::Viewport::faceClicked, this, &MainWindow::faceClicked);
+    connect(m_viewport, &render::Viewport::solidFaceClicked, this, &MainWindow::solidFaceClicked);
     connect(m_model, &ModelController::meshChanged, this, [this] {
         if (!m_chosenFaces.empty()) {
             m_chosenFaces.clear();
             showChosenFaces();
+        } else {
+            showFaceHighlight();
         }
+    });
+    connect(m_drafting->undoStack(), &QUndoStack::indexChanged, this, &MainWindow::drawingMoved);
+    // Another project: its solids may have the same ids.
+    connect(m_drafting, &DraftingController::drawingRestored, this, [this] {
+        m_itemFaces.clear();
+        clearChosenFaces();
+        showFaceHighlight();
     });
     m_model->rebuildSymbols();
 }
@@ -956,6 +980,11 @@ void MainWindow::createAnalysisMenu()
         m_resultsDock->raise();
     });
     m_drafting->setEscapeHandler([this] {
+        // The faces of the item selected go with the selection.
+        if (!m_itemFaces.empty()) {
+            m_itemFaces.clear();
+            showFaceHighlight();
+        }
         if (!m_analysis->isRunning()) {
             return false;
         }
@@ -1458,17 +1487,19 @@ void MainWindow::addLoad(LoadKind kind, const QString& title, std::optional<setu
     // REQ-024-11, 12: the region edges chosen; the regions for a temperature
     // or a plane initial strain.
     const bool withRegions = kind == LoadKind::Temperature || kind == LoadKind::PlaneInitialStrain;
+    // REQ-026-20: the solids and the swept regions, likewise.
+    const bool withSolids = kind == LoadKind::Temperature || kind == LoadKind::SolidInitialStrain;
     // REQ-025-11, 12: the faces chosen, for a face load, a nodal force or a
     // settlement.
     const bool withFaces =
-        loadOnFaces(kind) || (loadOnNodes(kind) && !m_chosenFaces.empty() && !m_pickingFaces);
+        loadOnFaces(kind) || (loadOnNodes(kind) && hasChosenFaces() && !m_pickingFaces);
     setup::Targets targets;
     if (loadOnEdges(kind)) {
         targets = edgeTargets();
     } else if (withFaces) {
         targets = faceTargets();
     } else if (needsTargets) {
-        targets = selectedTargets(withRegions);
+        targets = selectedTargets(withRegions, withSolids);
     }
     std::vector<setup::GroupTarget> groups;
     if (loadOnNodes(kind)) {
@@ -1498,9 +1529,8 @@ void MainWindow::addLoad(LoadKind kind, const QString& title, std::optional<setu
         m_chosenEdges.clear();
         showChosenEdges();
     }
-    if (withFaces && !m_chosenFaces.empty()) {
-        m_chosenFaces.clear();
-        showChosenFaces();
+    if (withFaces) {
+        clearChosenFaces();
     }
 }
 
@@ -1541,7 +1571,7 @@ void MainWindow::assignDetail(const QString& title, setup::Item item, int dimens
     const bool onEdges = support && !m_chosenEdges.empty();
     // REQ-025-12: a support on the faces chosen, if any; the surface groups
     // offered with the groups of points.
-    const bool onFaces = support && !onEdges && !m_chosenFaces.empty();
+    const bool onFaces = support && !onEdges && hasChosenFaces();
     if (onEdges) {
         *targets = edgeTargets();
     } else if (onFaces) {
@@ -1555,8 +1585,7 @@ void MainWindow::assignDetail(const QString& title, setup::Item item, int dimens
         showChosenEdges();
     }
     if (onFaces) {
-        m_chosenFaces.clear();
-        showChosenFaces();
+        clearChosenFaces();
     }
 }
 
@@ -1705,9 +1734,10 @@ setup::Targets MainWindow::edgeTargets() const
 
 void MainWindow::assignSolids()
 {
-    // REQ-025-06: the 3D elements picked, else the volume groups checked.
+    // REQ-025-06, REQ-026-20: the solids and swept regions selected, or the 3D
+    // elements picked, else the volume groups checked.
     setup::SolidAssignmentItem item = newSolidAssignment(m_model->document());
-    item.targets = selectedTargets();
+    item.targets = selectedTargets(false, true);
     assignItem(tr("Assign solids"), std::move(item), 3, tr("assign solids"));
 }
 
@@ -1716,10 +1746,7 @@ void MainWindow::assignFaceSprings()
     // REQ-025-13: on the faces chosen, else on the surface groups checked.
     setup::SpringItem item{.id = {}, .targets = faceTargets()};
     assignItem(faceSpringText(), std::move(item), 2, tr("assign springs"), true);
-    if (!m_chosenFaces.empty()) {
-        m_chosenFaces.clear();
-        showChosenFaces();
-    }
+    clearChosenFaces();
 }
 
 void MainWindow::onFaces(const std::function<void()>& command)
@@ -1727,7 +1754,9 @@ void MainWindow::onFaces(const std::function<void()>& command)
     if (m_pickingFaces) {
         return;
     }
-    if (!m_chosenFaces.empty() || !m_model->meshGroups(2).empty()) {
+    // The 2D groups of a mesh of the drawing are of its regions, not of faces
+    // of 3D elements.
+    if (hasChosenFaces() || (!m_model->mesh().map && !m_model->meshGroups(2).empty())) {
         command();
         return;
     }
@@ -1739,8 +1768,10 @@ void MainWindow::startFacePick(std::function<void()> then)
     if (m_viewport.isNull()) {
         return;
     }
-    if (!m_model->meshHasSolids()) {
-        statusBar()->showMessage(tr("The mesh has no 3D elements to pick faces of."), 5000);
+    // REQ-026-21, 22: the solids of the drawing do not wait for a mesh.
+    if (!m_model->meshHasSolids() &&
+        std::ranges::none_of(m_model->drawing().entities(), geom::isSolid)) {
+        statusBar()->showMessage(tr("There are no solids nor 3D elements to pick faces of."), 5000);
         return;
     }
     m_afterFacePick = std::move(then);
@@ -1763,9 +1794,10 @@ void MainWindow::finishFacePick(bool confirmed)
     m_afterFacePick = {};
     if (!confirmed) {
         m_chosenFaces.clear();
+        m_chosenSolidFaces.clear();
     }
     showChosenFaces();
-    if (confirmed && then && !m_chosenFaces.empty()) {
+    if (confirmed && then && hasChosenFaces()) {
         then();
     }
 }
@@ -1777,6 +1809,14 @@ void MainWindow::faceClicked(const core::FaceRef& face, bool additive)
     }
     const core::Mesh& mesh = *m_model->mesh().mesh;
     if (face.element < 0 || face.element >= mesh.elementCount()) {
+        return;
+    }
+    if (const auto solidFace = solidFaceOf(face)) {
+        if (solidFace->face == setup::kLostFace) {
+            statusBar()->showMessage(meshOutOfDate(), 5000);
+            return;
+        }
+        chooseSolidFace(*solidFace, additive);
         return;
     }
     std::vector<core::FaceRef> clicked{face};
@@ -1794,6 +1834,7 @@ void MainWindow::faceClicked(const core::FaceRef& face, bool additive)
     const bool chosen = std::ranges::find(m_chosenFaces, face) != m_chosenFaces.end();
     if (!additive) {
         m_chosenFaces = clicked;
+        m_chosenSolidFaces.clear();
     } else if (chosen) {
         std::erase_if(m_chosenFaces, [&clicked](const core::FaceRef& f) {
             return std::ranges::find(clicked, f) != clicked.end();
@@ -1808,21 +1849,190 @@ void MainWindow::faceClicked(const core::FaceRef& face, bool additive)
     showChosenFaces();
 }
 
+std::optional<setup::SolidFaceTarget> MainWindow::solidFaceOf(const core::FaceRef& face) const
+{
+    const setup::MeshContext& context = m_model->mesh();
+    if (!context.map || !context.mesh) {
+        return std::nullopt;
+    }
+    const auto& origins = context.map->solidFaces;
+    const auto origin = std::ranges::find_if(origins, [&face](const mesher::SolidFaceOrigin& o) {
+        return std::ranges::find(o.faces, face) != o.faces.end();
+    });
+    if (origin == origins.end()) {
+        return std::nullopt;
+    }
+    setup::SolidFaceTarget target{.solid = origin->solid, .face = origin->face};
+    if (m_model->meshInStep()) {
+        return target;
+    }
+    // The drawing changed after MESH: a cut or a boolean numbers the faces of
+    // the solid anew, so the number in the map may be of another one. The face
+    // where the element face lies, if the solid is still there; the numbers of
+    // a region stay while it is swept.
+    target.face = setup::kLostFace;
+    const geom::Entity* entity = m_model->drawing().find(origin->solid);
+    if (entity == nullptr) {
+        return target;
+    }
+    if (const auto* region = std::get_if<geom::RegionEntity>(&entity->shape)) {
+        if (region->mesh.sweep) {
+            target.face = origin->face;
+        }
+        return target;
+    }
+    const auto* solid = std::get_if<geom::SolidEntity>(&entity->shape);
+    const std::array<core::FaceRef, 1> one{face};
+    const std::vector<Eigen::Vector3d> t = render::faceTriangles(*context.mesh, one);
+    if (solid == nullptr || t.size() < 3) {
+        return target;
+    }
+    // Straight at the middle of its first triangle, from half its size away
+    // on the outer side.
+    const Eigen::Vector3d at = (t[0] + t[1] + t[2]) / 3.0;
+    Eigen::Vector3d inside = Eigen::Vector3d::Zero();
+    const auto nodes = context.mesh->elementNodes(face.element);
+    for (const core::NodeIndex n : nodes) {
+        inside += context.mesh->nodeCoordinates(n) / static_cast<double>(nodes.size());
+    }
+    Eigen::Vector3d inward = (t[1] - t[0]).cross(t[2] - t[0]).normalized();
+    if (inward.dot(inside - at) < 0.0) {
+        inward = -inward;
+    }
+    const double reach = 0.5 * (t[1] - t[0]).norm();
+    const auto hit =
+        geom::nearestFace(*solid, geom::Ray{.origin = at - reach * inward, .direction = inward});
+    if (hit && hit->t <= 2.0 * reach) {
+        target.face = hit->face;
+    }
+    return target;
+}
+
+void MainWindow::solidFaceClicked(quint64 solid, int face, bool additive)
+{
+    const auto id = static_cast<geom::EntityId>(solid);
+    const geom::Entity* entity = m_model->drawing().find(id);
+    const auto* shape =
+        entity != nullptr ? std::get_if<geom::SolidEntity>(&entity->shape) : nullptr;
+    if (!m_pickingFaces || shape == nullptr || render::solidFaceTriangles(*shape, face).empty()) {
+        return;
+    }
+    chooseSolidFace({.solid = id, .face = face}, additive);
+}
+
+void MainWindow::chooseSolidFace(const setup::SolidFaceTarget& face, bool additive)
+{
+    const auto found = std::ranges::find(m_chosenSolidFaces, face, &ChosenSolidFace::target);
+    if (additive && found != m_chosenSolidFaces.end()) {
+        m_chosenSolidFaces.erase(found);
+    } else {
+        if (!additive) {
+            m_chosenFaces.clear();
+            m_chosenSolidFaces.clear();
+        }
+        m_chosenSolidFaces.push_back(
+            {.target = face, .shape = shapeOf(m_model->drawing(), face.solid)});
+    }
+    showChosenFaces();
+}
+
+bool MainWindow::hasChosenFaces() const noexcept
+{
+    return !m_chosenFaces.empty() || !m_chosenSolidFaces.empty();
+}
+
+void MainWindow::clearChosenFaces()
+{
+    if (hasChosenFaces()) {
+        m_chosenFaces.clear();
+        m_chosenSolidFaces.clear();
+        showChosenFaces();
+    }
+}
+
+void MainWindow::drawingMoved()
+{
+    const geom::Drawing& drawing = m_model->drawing();
+    const auto dropped = std::erase_if(m_chosenSolidFaces, [&drawing](const ChosenSolidFace& f) {
+        return drawing.find(f.target.solid) == nullptr ||
+               shapeOf(drawing, f.target.solid) != f.shape;
+    });
+    // The item selected may have other faces now, or be gone.
+    if (!m_itemFaces.empty()) {
+        m_itemFaces = facesOfItem(m_treeView->currentIndex());
+        showFaceHighlight();
+    }
+    if (dropped > 0) {
+        showChosenFaces();
+    }
+}
+
+std::vector<setup::SolidFaceTarget> MainWindow::facesOfItem(const QModelIndex& index) const
+{
+    const auto id = m_tree->itemAt(index);
+    const setup::Item* item = id ? m_model->document().find(*id) : nullptr;
+    const setup::Targets* targets = item != nullptr ? setup::targetsOf(*item) : nullptr;
+    return targets != nullptr ? targets->solidFaces : std::vector<setup::SolidFaceTarget>{};
+}
+
+std::vector<Eigen::Vector3d>
+MainWindow::solidFaceTriangles(const setup::SolidFaceTarget& face) const
+{
+    const geom::Entity* entity = m_model->drawing().find(face.solid);
+    if (entity == nullptr) {
+        return {};
+    }
+    // The element faces when the mesh is of this drawing, and for a swept
+    // region, which has no faces of its own in the drawing.
+    const setup::MeshContext& context = m_model->mesh();
+    const auto* solid = std::get_if<geom::SolidEntity>(&entity->shape);
+    if (context.mesh && context.map && (solid == nullptr || m_model->meshInStep())) {
+        for (const mesher::SolidFaceOrigin& o : context.map->solidFaces) {
+            if (o.solid == face.solid && o.face == face.face) {
+                return render::faceTriangles(*context.mesh, o.faces);
+            }
+        }
+    }
+    return solid != nullptr ? render::solidFaceTriangles(*solid, face.face)
+                            : std::vector<Eigen::Vector3d>{};
+}
+
+void MainWindow::showFaceHighlight()
+{
+    if (m_viewport.isNull()) {
+        return;
+    }
+    std::vector<Eigen::Vector3d> triangles;
+    const auto add = [&](const setup::SolidFaceTarget& face) {
+        const std::vector<Eigen::Vector3d> more = solidFaceTriangles(face);
+        triangles.insert(triangles.end(), more.begin(), more.end());
+    };
+    if (hasChosenFaces() || m_pickingFaces) {
+        if (const auto& mesh = m_model->mesh().mesh) {
+            triangles = render::faceTriangles(*mesh, m_chosenFaces);
+        }
+        for (const ChosenSolidFace& f : m_chosenSolidFaces) {
+            add(f.target);
+        }
+    } else {
+        std::ranges::for_each(m_itemFaces, add);
+    }
+    m_viewport->setFaceHighlight(std::move(triangles));
+}
+
 void MainWindow::showChosenFaces()
 {
     if (m_viewport.isNull()) {
         return;
     }
-    const auto& mesh = m_model->mesh().mesh;
-    m_viewport->setFaceHighlight(mesh && !m_chosenFaces.empty()
-                                     ? render::faceTriangles(*mesh, m_chosenFaces)
-                                     : std::vector<Eigen::Vector3d>{});
-    const auto count = static_cast<int>(m_chosenFaces.size());
+    showFaceHighlight();
+    const QString chosen = facesText(static_cast<int>(m_chosenSolidFaces.size()),
+                                     static_cast<int>(m_chosenFaces.size()));
     if (m_pickingFaces) {
-        statusBar()->showMessage(pickFacesPrompt() + QStringLiteral(" (") + meshFacesText(count) +
+        statusBar()->showMessage(pickFacesPrompt() + QStringLiteral(" (") + chosen +
                                  QLatin1Char(')'));
-    } else if (count > 0) {
-        statusBar()->showMessage(tr("%1 chosen").arg(meshFacesText(count)), 5000);
+    } else if (hasChosenFaces()) {
+        statusBar()->showMessage(tr("%1 chosen").arg(chosen), 5000);
     } else {
         statusBar()->clearMessage();
     }
@@ -1846,10 +2056,14 @@ void MainWindow::chooseFacePickAngle()
 
 setup::Targets MainWindow::faceTargets() const
 {
-    if (m_chosenFaces.empty()) {
-        return {};
+    setup::Targets targets;
+    if (!m_chosenFaces.empty()) {
+        targets = m_model->targetsFrom({}, {}, false, m_chosenFaces);
     }
-    return m_model->targetsFrom({}, {}, false, m_chosenFaces);
+    for (const ChosenSolidFace& f : m_chosenSolidFaces) {
+        targets.solidFaces.push_back(f.target);
+    }
+    return targets;
 }
 
 std::vector<setup::GroupTarget> MainWindow::nodeGroups() const
@@ -1872,7 +2086,7 @@ void MainWindow::selectItem(setup::ItemId id)
     }
 }
 
-setup::Targets MainWindow::selectedTargets(bool withRegions) const
+setup::Targets MainWindow::selectedTargets(bool withRegions, bool withSolids) const
 {
     if (m_viewport.isNull()) {
         return {};
@@ -1880,7 +2094,11 @@ setup::Targets MainWindow::selectedTargets(bool withRegions) const
     if (m_viewport->selectionTarget() == render::SelectionTarget::Drawing) {
         const std::vector<geom::EntityId> selection = m_viewport->drawingSelection();
         // REQ-019-28, REQ-019b-24: the regions and the solids are left
-        // out, with a warning.
+        // out, with a warning, but where they are taken (REQ-026-20).
+        const auto notSwept = [](const geom::Entity& entity) {
+            const auto* region = std::get_if<geom::RegionEntity>(&entity.shape);
+            return region != nullptr && !region->mesh.sweep;
+        };
         const auto count = [&](bool (*kind)(const geom::Entity&)) {
             return static_cast<int>(std::ranges::count_if(selection, [&](geom::EntityId id) {
                 const geom::Entity* entity = m_drafting->drawing().find(id);
@@ -1888,16 +2106,17 @@ setup::Targets MainWindow::selectedTargets(bool withRegions) const
             }));
         };
         QStringList warnings;
-        if (const int regions = count(&geom::isRegion); regions > 0 && !withRegions) {
+        const int regions = withSolids ? count(notSwept) : count(&geom::isRegion);
+        if (regions > 0 && !withRegions) {
             warnings.append(regionsIgnored(regions));
         }
-        if (const int solids = count(&geom::isSolid); solids > 0) {
+        if (const int solids = count(&geom::isSolid); solids > 0 && !withSolids) {
             warnings.append(solidsIgnored(solids));
         }
         if (!warnings.isEmpty()) {
             statusBar()->showMessage(warnings.join(QLatin1Char(' ')), 5000);
         }
-        return m_model->targetsFrom(selection, {}, withRegions);
+        return m_model->targetsFrom(selection, {}, withRegions, {}, withSolids);
     }
     // Picked in the mesh shown, only if it is the model's.
     const auto& scene = m_viewport->scene();
@@ -2028,7 +2247,9 @@ void MainWindow::activateItem(const QModelIndex& index)
 void MainWindow::highlightTargets(const QModelIndex& index)
 {
     // REQ-010-19: the targets of the item selected in the tree, selected in
-    // the viewport.
+    // the viewport. REQ-026-21: and its faces of solids, highlighted.
+    m_itemFaces = facesOfItem(index);
+    showFaceHighlight();
     const auto id = m_tree->itemAt(index);
     if (!id || m_viewport.isNull()) {
         return;
@@ -2192,9 +2413,9 @@ void MainWindow::createDraftingUi()
     m_model = new ModelController(m_drafting->undoStack(), m_drafting->drawing(), this);
     // REQ-017-29 to 32: the targets follow the edits of the drawing.
     m_drafting->setFollowTargets(
-        [this](std::span<const geom::Derivation> derived, QUndoCommand* parent) {
-            return m_model->followEntities(derived, parent);
-        });
+        [this](std::span<const geom::Derivation> derived,
+               std::span<const std::pair<geom::EntityId, geom::EntityId>> copies,
+               QUndoCommand* parent) { return m_model->followEntities(derived, copies, parent); });
     // REQ-019-15: REGION keeps the entities with an assignment.
     m_drafting->setKeepEntity(
         [this](geom::EntityId entity) { return m_model->hasAssignment(entity); });
@@ -2481,6 +2702,15 @@ void MainWindow::createDraftingMenus()
         modeActions.at(i) = action;
     }
 
+    // REQ-026-18: how the solids are meshed, and the regions swept.
+    toolsMenu->addSeparator();
+    command(toolsMenu, tr("Solid &Mesh Options"), CommandName::MeshSolid)
+        ->setStatusTip(tr("Set the size, the element, the layers and the sweep of the mesh of "
+                          "solids (MESHSOLID)"));
+    command(toolsMenu, tr("Region S&weep"), CommandName::MeshSweep)
+        ->setStatusTip(tr("Sweep regions into 3D elements when they are meshed, by extrusion or "
+                          "revolution (MESHSWEEP)"));
+
     // REQ-018-32: the measurements.
     toolsMenu->addSeparator();
     QMenu* inquiryMenu = toolsMenu->addMenu(tr("In&quiry"));
@@ -2750,12 +2980,24 @@ void MainWindow::exportVtu()
     std::vector<std::shared_ptr<const void>> keepAlive{mesh};
     what.mesh = mesh.get();
     what.units = m_model->document().units();
+    // REQ-026-27: the faces with something assigned, on the current mesh; the
+    // map of the mesh of an older result is gone.
+    const auto surfacesOf = [this](const std::shared_ptr<const core::Mesh>& of) {
+        const setup::MeshContext& context = m_model->mesh();
+        return of && of == context.mesh && context.map
+                   ? setup::assignedSurfaces(m_model->document(), *context.map)
+                   : std::vector<setup::SurfaceGroup>{};
+    };
+    if (std::ranges::empty(all)) {
+        what.surfaces.push_back(surfacesOf(mesh));
+    }
     const setup::AnalysedState now = m_model->state();
     for (const setup::AnalysisResult& result : all) {
         std::shared_ptr<const setup::AnalysisResult> shared = m_model->results().share(result.item);
         const setup::Item* item = m_model->document().find(result.item);
         what.results.push_back(shared.get());
         what.current.push_back(setup::ResultSet::isCurrent(result, now));
+        what.surfaces.push_back(surfacesOf(result.mesh));
         what.names.push_back(item != nullptr ? setup::nameOf(*item) : std::string());
         keepAlive.push_back(std::move(shared));
     }

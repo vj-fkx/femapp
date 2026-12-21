@@ -4,6 +4,7 @@
 // model as the check dock shows them, without widgets.
 
 #include <fem/core/mesh.hpp>
+#include <fem/mesher/sweep_mesher.hpp>
 #include <fem/setup/build.hpp>
 
 #include <QString>
@@ -15,6 +16,10 @@ namespace fem::app {
 
 // The text of a problem of the build, naming what its detail names.
 [[nodiscard]] QString issueText(const setup::BuildIssue& issue);
+
+// REQ-026-04, 24: why a solid or a swept region has no mesh, with what to do;
+// also for the report of MESH.
+[[nodiscard]] QString sweepLeftOutText(mesher::SweepLeftOut reason);
 
 // REQ-010-21: the elements and nodes a message of core::validate names, by
 // their external ids: "element 12", "node 5", "Elements without an

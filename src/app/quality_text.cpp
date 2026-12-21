@@ -106,6 +106,8 @@ QString meshStageText(mesher::MeshStage stage, int done, int total)
         return QualityText::tr("Meshing bars…");
     case mesher::MeshStage::Regions:
         return QualityText::tr("Meshing regions %1 of %2…").arg(done).arg(total);
+    case mesher::MeshStage::Solids:
+        return QualityText::tr("Meshing solids %1 of %2…").arg(done).arg(total);
     case mesher::MeshStage::Quality:
         return QualityText::tr("Computing quality…");
     case mesher::MeshStage::Scene:

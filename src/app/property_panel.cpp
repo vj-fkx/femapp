@@ -373,6 +373,25 @@ void PropertyPanel::addEntityField(QFormLayout* form, const EntityField& field)
         form->addRow(field.label, line);
         return;
     }
+    // REQ-026-18: a typed option of a solid or of a sweep; an entry refused
+    // is restored, as above.
+    if (field.role == EntityFieldRole::MeshOption && field.type) {
+        auto* line = new QLineEdit(field.text, m_body);
+        line->setPlaceholderText(field.hint);
+        // NOLINTNEXTLINE(bugprone-exception-escape): only allocation failures can escape.
+        connect(line, &QLineEdit::editingFinished, this, [this, line, field] {
+            if (m_drawing == nullptr) {
+                return;
+            }
+            if (auto edit = meshOptionTextEdit(*m_drawing, m_entities, field, line->text())) {
+                pushEntityEdit(std::move(*edit));
+            } else {
+                QTimer::singleShot(0, this, &PropertyPanel::rebuild);
+            }
+        });
+        form->addRow(field.label, line);
+        return;
+    }
     auto* combo = new QComboBox(m_body);
     combo->addItems(field.choices);
     // -1 (blank) when the entities differ.
@@ -399,6 +418,9 @@ void PropertyPanel::addEntityField(QFormLayout* form, const EntityField& field)
         }
         if (auto edit = entityChoiceEdit(*m_drawing, m_entities, field, index)) {
             pushEntityEdit(std::move(*edit));
+        } else {
+            // REQ-026-17: a sweep mode that a solid does not allow.
+            QTimer::singleShot(0, this, &PropertyPanel::rebuild);
         }
     });
     form->addRow(field.label, combo);

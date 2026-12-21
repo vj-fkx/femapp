@@ -71,11 +71,13 @@ public:
     void setEscapeHandler(std::function<bool()> handler) { m_escapeHandler = std::move(handler); }
 
     // REQ-017-29 to 32 (design §4.5, §6): the targets of the model follow
-    // an edit with lineage. Given its derivations and the parent undo step
-    // (whose first child is the drawing's), adds the child that changes the
-    // document, if any, and gives what to warn about.
-    using FollowTargets =
-        std::function<setup::FollowReport(std::span<const geom::Derivation>, QUndoCommand* parent)>;
+    // an edit with lineage or, REQ-026-23, with copies. Given its derivations,
+    // its copies (original, copy) and the parent undo step (whose first child
+    // is the drawing's), adds the child that changes the document, if any,
+    // and gives what to warn about.
+    using FollowTargets = std::function<setup::FollowReport(
+        std::span<const geom::Derivation>,
+        std::span<const std::pair<geom::EntityId, geom::EntityId>> copies, QUndoCommand* parent)>;
     void setFollowTargets(FollowTargets follow) { m_follow = std::move(follow); }
     // REQ-019-15: whether an entity has an assignment of the model, which
     // REGION then keeps.

@@ -48,7 +48,63 @@ bool isNumber(const std::string& word)
     });
 }
 
+// REQ-026-24: detail "<id>" or "<id>:<mesher::SweepLeftOut as a number>".
+QString solidNotMeshedText(const QString& detail)
+{
+    const QString id = detail.section(QLatin1Char(':'), 0, 0);
+    bool ok = false;
+    const int reason = detail.section(QLatin1Char(':'), 1).toInt(&ok);
+    if (ok && reason >= 0 && reason <= static_cast<int>(mesher::SweepLeftOut::Inverted)) {
+        return CheckText::tr("The solid or swept region %1 has no mesh: %2.")
+            .arg(id, sweepLeftOutText(static_cast<mesher::SweepLeftOut>(reason)));
+    }
+    return CheckText::tr("The solid or swept region %1 has no mesh.").arg(id);
+}
+
+// REQ-026-23: detail "<id>" (a face lost in an edit) or "<id>:<face>".
+QString unknownSolidFaceText(const QString& detail)
+{
+    const QString id = detail.section(QLatin1Char(':'), 0, 0);
+    const QString face = detail.section(QLatin1Char(':'), 1);
+    if (face.isEmpty()) {
+        return CheckText::tr("A face of the solid or swept region %1 was lost when it was edited: "
+                             "pick the faces again.")
+            .arg(id);
+    }
+    return CheckText::tr("The solid or swept region %1 has no face %2: pick the faces again.")
+        .arg(id, face);
+}
+
 } // namespace
+
+QString sweepLeftOutText(mesher::SweepLeftOut reason)
+{
+    switch (reason) {
+    case mesher::SweepLeftOut::NotSweepable:
+        return CheckText::tr("it is neither a straight extrusion nor a revolution; cut it "
+                             "with SLICE into parts that are");
+    case mesher::SweepLeftOut::ModeNotAvailable:
+        return CheckText::tr("it cannot be swept in the mode or direction chosen; set them "
+                             "back to Auto, or cut it with SLICE");
+    case mesher::SweepLeftOut::ZeroSize:
+        return CheckText::tr("its sweep has no height or no angle");
+    case mesher::SweepLeftOut::DirectionInPlane:
+        return CheckText::tr("its sweep direction is in its own plane");
+    case mesher::SweepLeftOut::AxisOutOfPlane:
+        return CheckText::tr("the axis of its sweep is not in its plane");
+    case mesher::SweepLeftOut::AxisCrosses:
+        return CheckText::tr("the axis of its sweep crosses it");
+    case mesher::SweepLeftOut::Failed:
+        return CheckText::tr("its geometry could not be read; cut it with SLICE into simpler "
+                             "parts");
+    case mesher::SweepLeftOut::SectionFailed:
+        return CheckText::tr("its start face could not be meshed; change the mesh size");
+    case mesher::SweepLeftOut::Inverted:
+        return CheckText::tr("elements would be inverted; change the mesh size, or cut it "
+                             "with SLICE");
+    }
+    return {};
+}
 
 QString issueText(const setup::BuildIssue& issue)
 {
@@ -101,6 +157,13 @@ QString issueText(const setup::BuildIssue& issue)
     }
     case K::StaleFaces:
         return staleFacesText(); // REQ-025-14
+    case K::SolidNotMeshed:
+        return solidNotMeshedText(detail);
+    case K::UnknownSolidFace:
+        return unknownSolidFaceText(detail);
+    case K::IgnoredBySweep: // REQ-026-25
+        return CheckText::tr("The region %1 is swept: its 2D assignments have no effect.")
+            .arg(detail);
     }
     return detail;
 }

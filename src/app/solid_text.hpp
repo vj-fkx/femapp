@@ -48,6 +48,9 @@ namespace fem::app {
 
 // REQ-025-09: "%n mesh face(s)".
 [[nodiscard]] QString meshFacesText(int count);
+// REQ-026-21: the faces chosen as targets: "%n face(s)" of solids and swept
+// regions, "%n mesh face(s)", or both, by commas.
+[[nodiscard]] QString facesText(int ofSolids, int ofMesh);
 // The prompt of the status bar while faces are picked.
 [[nodiscard]] QString pickFacesPrompt();
 // The messages of the issues of faces: the faces of a surface group that

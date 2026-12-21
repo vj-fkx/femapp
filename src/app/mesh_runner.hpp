@@ -29,8 +29,8 @@ public:
     struct Progress
     {
         mesher::MeshStage stage = mesher::MeshStage::Bars;
-        int done = 0;  // regions done (MeshStage::Regions), else 0
-        int total = 0; // regions in all (MeshStage::Regions), else 0
+        int done = 0;  // regions or solids done (MeshStage::Regions, Solids), else 0
+        int total = 0; // regions or solids in all, else 0
         double fraction = 0.0;
     };
 
