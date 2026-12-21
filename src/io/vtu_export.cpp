@@ -1,11 +1,13 @@
 #include "json_codec.hpp"
 
 #include <fem/core/beam_result.hpp>
+#include <fem/core/mesh_surface.hpp>
 #include <fem/core/plane.hpp>
 #include <fem/core/plane_element.hpp>
 #include <fem/core/solid.hpp>
 #include <fem/core/solid_element.hpp>
 #include <fem/io/vtu_export.hpp>
+#include <fem/setup/surface_groups.hpp>
 
 #include <Eigen/Core>
 #include <algorithm>
@@ -212,18 +214,22 @@ void dataArray(std::string& xml, std::string_view type, std::string_view name, i
     xml += "\n        </DataArray>\n";
 }
 
-// A one-value string of the field data, in VTK's ascii form: the character
-// codes and a 0.
-void stringArray(std::string& xml, std::string_view name, std::string_view value)
+// Strings of the field data, in VTK's ascii form: the character codes of
+// each and a 0.
+void stringArray(std::string& xml, std::string_view name, std::span<const std::string> values)
 {
     xml += R"(      <DataArray type="String" Name=")";
     xml += escaped(name);
-    xml += "\" NumberOfTuples=\"1\" format=\"ascii\">\n        ";
-    for (const char c : value) {
-        xml += std::to_string(static_cast<unsigned char>(c));
-        xml += ' ';
+    xml +=
+        "\" NumberOfTuples=\"" + std::to_string(values.size()) + "\" format=\"ascii\">\n        ";
+    for (std::size_t k = 0; k < values.size(); ++k) {
+        for (const char c : values[k]) {
+            xml += std::to_string(static_cast<unsigned char>(c));
+            xml += ' ';
+        }
+        xml += k + 1 < values.size() ? "0 " : "0";
     }
-    xml += "0\n      </DataArray>\n";
+    xml += "\n      </DataArray>\n";
 }
 
 void fieldNumber(std::string& xml, std::string_view type, std::string_view name, double value)
@@ -388,8 +394,40 @@ std::vector<double> vectorsOf(std::span<const Eigen::Vector3d> values, int nodeC
     return out;
 }
 
-std::string vtuOf(const core::Mesh& mesh, const Fields& fields, setup::UnitSystem units)
+// REQ-026-27: the faces of the surface groups, as 2D cells after the elements.
+struct SurfaceCells
 {
+    std::vector<std::vector<core::NodeIndex>> nodes; // 3 or 4, outward
+    std::vector<std::int32_t> group;                 // each cell's, after those of the mesh
+};
+
+SurfaceCells surfaceCellsOf(const core::Mesh& mesh, std::span<const setup::SurfaceGroup> surfaces)
+{
+    SurfaceCells cells;
+    auto group = static_cast<std::int32_t>(mesh.groups().size());
+    for (const setup::SurfaceGroup& surface : surfaces) {
+        for (const core::FaceRef& face : surface.faces) {
+            auto nodes = core::faceNodes(mesh, face);
+            if (nodes.empty()) { // not a face of the mesh
+                continue;
+            }
+            cells.nodes.push_back(std::move(nodes));
+            cells.group.push_back(group);
+        }
+        ++group;
+    }
+    return cells;
+}
+
+// The cells of `surfaces` go after the elements: their number in "group"
+// follows those of the mesh, "group_names" of the field data has the names of
+// all, and the other arrays have in them what they have in an element without
+// a value. Without surfaces, nothing of this is written.
+std::string vtuOf(const core::Mesh& mesh, const Fields& fields, setup::UnitSystem units,
+                  std::span<const setup::SurfaceGroup> surfaces)
+{
+    const SurfaceCells surfaceCells = surfaceCellsOf(mesh, surfaces);
+    const std::size_t extra = surfaceCells.nodes.size();
     const int nodeCount = mesh.nodeCount();
     const int elementCount = mesh.elementCount();
     const std::string force = " [" + setup::unitLabel(units, setup::quantity::kForce) + "]";
@@ -403,17 +441,29 @@ std::string vtuOf(const core::Mesh& mesh, const Fields& fields, setup::UnitSyste
                       "<VTKFile type=\"UnstructuredGrid\" version=\"1.0\" "
                       "byte_order=\"LittleEndian\" header_type=\"UInt64\">\n"
                       "  <UnstructuredGrid>\n";
-    if (fields.result) {
+    if (fields.result || !surfaces.empty()) {
         xml += "    <FieldData>\n";
-        stringArray(xml, "case", fields.name);
-        fieldNumber(xml, "Int32", "current", fields.current ? 1.0 : 0.0);
-        if (fields.factor) {
-            fieldNumber(xml, "Float64", "factor", *fields.factor);
+        if (fields.result) {
+            stringArray(xml, "case", std::span(&fields.name, 1));
+            fieldNumber(xml, "Int32", "current", fields.current ? 1.0 : 0.0);
+            if (fields.factor) {
+                fieldNumber(xml, "Float64", "factor", *fields.factor);
+            }
+        }
+        if (!surfaces.empty()) {
+            std::vector<std::string> names;
+            for (const core::Group& meshGroup : mesh.groups()) {
+                names.push_back(meshGroup.name);
+            }
+            for (const setup::SurfaceGroup& surface : surfaces) {
+                names.push_back(surface.name);
+            }
+            stringArray(xml, "group_names", names);
         }
         xml += "    </FieldData>\n";
     }
     xml += "    <Piece NumberOfPoints=\"" + std::to_string(nodeCount) + "\" NumberOfCells=\"" +
-           std::to_string(elementCount) + "\">\n";
+           std::to_string(static_cast<std::size_t>(elementCount) + extra) + "\">\n";
 
     // The points' data.
     xml += "      <PointData>\n";
@@ -460,8 +510,9 @@ std::string vtuOf(const core::Mesh& mesh, const Fields& fields, setup::UnitSyste
             }
         }
     }
+    group.insert(group.end(), surfaceCells.group.begin(), surfaceCells.group.end());
     dataArray<std::int32_t>(xml, "Int32", "group", 1, group);
-    std::vector<std::int64_t> elementIds(cells);
+    std::vector<std::int64_t> elementIds(cells + extra, 0); // 0: not an element
     for (std::size_t e = 0; e < cells; ++e) {
         elementIds[e] = mesh.elementId(static_cast<core::ElementIndex>(e));
     }
@@ -486,7 +537,7 @@ std::string vtuOf(const core::Mesh& mesh, const Fields& fields, setup::UnitSyste
             }
         }
         constexpr std::array<std::string_view, 6> kNames{"N", "Vy", "Vz", "T", "My", "Mz"};
-        std::vector<double> column(cells);
+        std::vector<double> column(cells + extra, 0.0);
         for (std::size_t k = 0; k < 6; ++k) {
             const std::string& unit = k < 3 ? force : moment;
             for (std::size_t end = 0; end < 2; ++end) {
@@ -500,8 +551,10 @@ std::string vtuOf(const core::Mesh& mesh, const Fields& fields, setup::UnitSyste
         }
         if (stressColumns) {
             for (std::size_t k = 0; k < stressColumns->names.size(); ++k) {
+                std::vector<double> values = stressColumns->cells[k];
+                values.resize(cells + extra, kNaN);
                 dataArray<double>(xml, "Float64", std::string(stressColumns->names[k]) + stress, 1,
-                                  stressColumns->cells[k]);
+                                  values);
             }
         }
     }
@@ -520,12 +573,12 @@ std::string vtuOf(const core::Mesh& mesh, const Fields& fields, setup::UnitSyste
     dataArray<double>(xml, "Float64", "Points", 3, xyz);
     xml += "      </Points>\n";
 
-    // The cells, in the order of the elements.
+    // The cells, in the order of the elements; then the surfaces.
     std::vector<std::int64_t> connectivity;
     std::vector<std::int64_t> offsets;
     std::vector<std::uint8_t> types;
-    offsets.reserve(cells);
-    types.reserve(cells);
+    offsets.reserve(cells + extra);
+    types.reserve(cells + extra);
     for (const core::ElementBlock& block : mesh.blocks()) {
         const detail::VtkCell cell = detail::vtkCellOf(block.type);
         const auto perElement =
@@ -540,6 +593,13 @@ std::string vtuOf(const core::Mesh& mesh, const Fields& fields, setup::UnitSyste
             offsets.push_back(static_cast<std::int64_t>(connectivity.size()));
             types.push_back(cell.type);
         }
+    }
+    for (const std::vector<core::NodeIndex>& nodes : surfaceCells.nodes) {
+        connectivity.insert(connectivity.end(), nodes.begin(), nodes.end());
+        offsets.push_back(static_cast<std::int64_t>(connectivity.size()));
+        types.push_back(detail::vtkCellOf(nodes.size() == 3 ? core::ElementType::Tri3
+                                                            : core::ElementType::Quad4)
+                            .type);
     }
     xml += "      <Cells>\n";
     dataArray<std::int64_t>(xml, "Int64", "connectivity", 1, connectivity);
@@ -684,6 +744,13 @@ tl::expected<std::vector<VtuWarning>, ProjectError> exportVtu(const VtuExport& w
     std::filesystem::path stem = path;
     stem.replace_extension();
     Outputs outputs;
+    // REQ-026-27: those of the mesh, or of each result.
+    const auto surfacesOf = [&what](std::size_t k) -> std::span<const setup::SurfaceGroup> {
+        if (k < what.surfaces.size()) {
+            return what.surfaces[k];
+        }
+        return {};
+    };
 
     if (what.results.empty()) {
         if (what.mesh == nullptr) {
@@ -692,7 +759,8 @@ tl::expected<std::vector<VtuWarning>, ProjectError> exportVtu(const VtuExport& w
         warnAbout(*what.mesh, warned, warnings);
         std::filesystem::path file = stem;
         file += ".vtu";
-        if (auto error = outputs.write(file, vtuOf(*what.mesh, Fields{}, what.units));
+        if (auto error =
+                outputs.write(file, vtuOf(*what.mesh, Fields{}, what.units, surfacesOf(0)));
             !error.empty()) {
             return cannotWrite(std::move(error));
         }
@@ -703,10 +771,12 @@ tl::expected<std::vector<VtuWarning>, ProjectError> exportVtu(const VtuExport& w
                           "  <Collection>\n";
         int index = 0;
         const auto put = [&](const core::Mesh& mesh, const Fields& fields,
+                             std::span<const setup::SurfaceGroup> surfaces,
                              std::string_view label) -> std::string {
             std::filesystem::path file = stem;
             file += "_" + std::to_string(index) + ".vtu";
-            if (auto error = outputs.write(file, vtuOf(mesh, fields, what.units)); !error.empty()) {
+            if (auto error = outputs.write(file, vtuOf(mesh, fields, what.units, surfaces));
+                !error.empty()) {
                 return error;
             }
             pvd += R"(    <DataSet timestep=")";
@@ -745,7 +815,7 @@ tl::expected<std::vector<VtuWarning>, ProjectError> exportVtu(const VtuExport& w
                                  .factor = mode.factor,
                                  .current = current,
                                  .name = name},
-                                modeLabel(name, m + 1, outOfDate));
+                                surfacesOf(r), modeLabel(name, m + 1, outOfDate));
                 }
             } else {
                 const core::StaticResult& data =
@@ -755,7 +825,7 @@ tl::expected<std::vector<VtuWarning>, ProjectError> exportVtu(const VtuExport& w
                 Fields fields = fieldsOf(data);
                 fields.current = current;
                 fields.name = name;
-                error = put(mesh, fields, name + outOfDate);
+                error = put(mesh, fields, surfacesOf(r), name + outOfDate);
             }
             if (!error.empty()) {
                 return cannotWrite(std::move(error));

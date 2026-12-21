@@ -8,6 +8,7 @@
 #include <fem/core/mesh.hpp>
 #include <fem/io/project.hpp>
 #include <fem/setup/analysis.hpp>
+#include <fem/setup/surface_groups.hpp>
 #include <fem/setup/units.hpp>
 
 #include <tl/expected.hpp>
@@ -28,6 +29,9 @@ struct VtuExport
     std::vector<bool> current;                         // one per result
     std::vector<std::string> names;                    // the cases' and combinations'
     setup::UnitSystem units{};
+    // REQ-026-27: the surface groups of each result's mesh (or, without
+    // results, one list for the mesh); none when empty.
+    std::vector<std::vector<setup::SurfaceGroup>> surfaces;
 };
 
 // Orders above 2, and the quadratic pyramid of 14 nodes, which VTK has not

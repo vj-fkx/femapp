@@ -303,18 +303,18 @@ constexpr std::array kSolverKeys{"solver", "solverTolerance", "solverIterations"
 
 } // namespace
 
-TEST_CASE("a 3D project goes to version 9 and back in both formats", "[io][solid]")
+TEST_CASE("a 3D project goes to the current version and back in both formats", "[io][solid]")
 {
     const ProjectFormat format = GENERATE(ProjectFormat::Binary, ProjectFormat::Text);
     const Project project = solidProject();
     const std::string file = fem::io::writeProject(project, "test", format);
-    CHECK(fem::io::kProjectFormatVersion == 9);
+    CHECK(fem::io::kProjectFormatVersion >= 9);
     if (format == ProjectFormat::Binary) {
         const auto decoded = detail::decodeBinary(file);
         REQUIRE(decoded.has_value());
-        CHECK(decoded->version == 9U);
+        CHECK(decoded->version == static_cast<std::uint32_t>(fem::io::kProjectFormatVersion));
     } else {
-        CHECK(treeOf(file).at("formatVersion") == 9);
+        CHECK(treeOf(file).at("formatVersion") == fem::io::kProjectFormatVersion);
     }
 
     const auto read = fem::io::readProject(file);
@@ -421,9 +421,9 @@ TEST_CASE("a version 8 file opens with the 3D fields at their defaults", "[io][s
     CHECK(result.solidGroup.empty());
     CHECK(result.solver.dofs == 0);
     CHECK_FALSE(result.solver.iterative);
-    // Written again, it is a version 9 file.
+    // Written again, it is a file of the current version.
     CHECK(treeOf(fem::io::writeProject(*read, "test", ProjectFormat::Text)).at("formatVersion") ==
-          9);
+          fem::io::kProjectFormatVersion);
 }
 
 TEST_CASE("bad 3D records are refused", "[io][solid]")

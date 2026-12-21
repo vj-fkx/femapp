@@ -11,11 +11,13 @@
 #include <fem/core/isoparametric.hpp>
 #include <fem/core/mesh.hpp>
 #include <fem/core/mesh_builder.hpp>
+#include <fem/core/mesh_surface.hpp>
 #include <fem/core/shape_functions.hpp>
 #include <fem/core/stability_analysis.hpp>
 #include <fem/core/static_analysis.hpp>
 #include <fem/geom/drawing.hpp>
 #include <fem/mesher/line_mesher.hpp>
+#include <fem/mesher/sweep_mesher.hpp>
 #include <fem/setup/analysis.hpp>
 #include <fem/setup/build.hpp>
 
@@ -121,7 +123,57 @@ Json writeMap(const mesher::LineMeshMap& map)
                              {"loop", writeBlob<std::int32_t>(loop)},
                              {"edge", writeBlob<std::int32_t>(edge)}};
     }
+
+    // REQ-026-26: the element faces on the faces of the solids and swept
+    // regions, and [[entity, mesher::SweepLeftOut], ...] of the ones left
+    // out; each absent when empty.
+    if (!map.solidFaces.empty()) {
+        std::vector<std::uint64_t> solid;
+        std::vector<std::int32_t> face;
+        std::vector<std::uint64_t> faceOffsets{0};
+        std::vector<std::int32_t> element;
+        std::vector<std::uint8_t> localFace;
+        for (const mesher::SolidFaceOrigin& origin : map.solidFaces) {
+            solid.push_back(static_cast<std::uint64_t>(origin.solid));
+            face.push_back(origin.face);
+            for (const core::FaceRef& ref : origin.faces) {
+                element.push_back(ref.element);
+                localFace.push_back(ref.face);
+            }
+            faceOffsets.push_back(element.size());
+        }
+        object["solidFaces"] = {{"entity", writeBlob<std::uint64_t>(solid)},
+                                {"face", writeBlob<std::int32_t>(face)},
+                                {"offsets", writeBlob<std::uint64_t>(faceOffsets)},
+                                {"element", writeBlob<std::int32_t>(element)},
+                                {"localFace", writeBlob<std::uint8_t>(localFace)}};
+    }
+    if (!map.solidsLeftOut.empty()) {
+        Json leftOut = Json::array();
+        for (const auto& [id, reason] : map.solidsLeftOut) {
+            leftOut.push_back(
+                Json::array({static_cast<std::uint64_t>(id), static_cast<std::uint32_t>(reason)}));
+        }
+        object["solidsLeftOut"] = std::move(leftOut);
+    }
     return object;
+}
+
+// The "offsets" of `object` into a table of `total` rows: from 0 to `total`,
+// never backwards, so that every range between two of them is in the table.
+// Checked whole before any range is read.
+Decoded<void> checkOffsets(const JsonReader& object, const std::vector<std::uint64_t>& offsets,
+                           std::size_t total, std::string_view notCovered)
+{
+    if (offsets.front() != 0 || offsets.back() != total) {
+        return tl::unexpected(
+            object.errorAt("offsets", Kind::Inconsistent, std::string(notCovered)));
+    }
+    if (!std::ranges::is_sorted(offsets)) {
+        return tl::unexpected(
+            object.errorAt("offsets", Kind::Inconsistent, "the offsets go backwards"));
+    }
+    return {};
 }
 
 // The borders of `map` from "borders" (version 8); none before.
@@ -137,22 +189,97 @@ Decoded<void> readBorders(const JsonReader& value, std::size_t nodeCount, mesher
     FEM_IO_ASSIGN(side, blobAt<std::int32_t>(borders, "side", count));
     FEM_IO_ASSIGN(loop, blobAt<std::int32_t>(borders, "loop", count));
     FEM_IO_ASSIGN(edge, blobAt<std::int32_t>(borders, "edge", count));
-    if (offsets.front() != 0 || offsets.back() != count) {
-        return tl::unexpected(
-            borders.errorAt("offsets", Kind::Inconsistent, "the offsets do not cover the borders"));
-    }
+    FEM_IO_TRY(checkOffsets(borders, offsets, count, "the offsets do not cover the borders"));
     map.borders.resize(nodeCount);
     for (std::size_t i = 0; i < nodeCount; ++i) {
-        if (offsets[i + 1] < offsets[i]) {
-            return tl::unexpected(
-                borders.errorAt("offsets", Kind::Inconsistent, "the offsets go backwards"));
-        }
         for (std::uint64_t k = offsets[i]; k < offsets[i + 1]; ++k) {
             map.borders[i].push_back({.region = geom::EntityId{region[k]},
                                       .side = side[k],
                                       .loop = loop[k],
                                       .edge = edge[k]});
         }
+    }
+    return {};
+}
+
+// The solid faces of `map` from "solidFaces" (version 10, REQ-026-26); none
+// before. The elements are 3D ones of the mesh.
+Decoded<void> readSolidFaces(const JsonReader& value, const core::Mesh& mesh,
+                             mesher::LineMeshMap& map)
+{
+    if (!value.has("solidFaces")) {
+        return {};
+    }
+    FEM_IO_ASSIGN(table, value.at("solidFaces"));
+    FEM_IO_ASSIGN(entity, blobAt<std::uint64_t>(table, "entity"));
+    const std::size_t count = entity.size();
+    FEM_IO_ASSIGN(face, blobAt<std::int32_t>(table, "face", count));
+    FEM_IO_ASSIGN(offsets, blobAt<std::uint64_t>(table, "offsets", count + 1));
+    FEM_IO_ASSIGN(element, blobAt<std::int32_t>(table, "element"));
+    FEM_IO_ASSIGN(localFace, blobAt<std::uint8_t>(table, "localFace", element.size()));
+    FEM_IO_TRY(
+        checkOffsets(table, offsets, element.size(), "the offsets do not cover the element faces"));
+    map.solidFaces.reserve(count);
+    for (std::size_t i = 0; i < count; ++i) {
+        if (entity[i] == 0) {
+            return tl::unexpected(table.errorAt("entity", Kind::Inconsistent, "id 0 is not used"));
+        }
+        if (face[i] < 0) {
+            return tl::unexpected(
+                table.errorAt("face", Kind::Inconsistent, "a face must not be negative"));
+        }
+        mesher::SolidFaceOrigin origin{.solid = geom::EntityId{entity[i]}, .face = face[i]};
+        for (std::uint64_t k = offsets[i]; k < offsets[i + 1]; ++k) {
+            if (element[k] < 0 || element[k] >= mesh.elementCount()) {
+                return tl::unexpected(table.errorAt("element", Kind::Inconsistent,
+                                                    "element index " + std::to_string(element[k]) +
+                                                        " outside the mesh"));
+            }
+            // Empty for the elements that are not 3D.
+            const auto faces =
+                core::elementFaces(core::elementTypeInfo(mesh.elementType(element[k])).family);
+            if (faces.empty()) {
+                return tl::unexpected(table.errorAt("element", Kind::Inconsistent,
+                                                    "element index " + std::to_string(element[k]) +
+                                                        " is not a 3D element"));
+            }
+            if (localFace[k] >= faces.size()) {
+                return tl::unexpected(table.errorAt("localFace", Kind::Inconsistent,
+                                                    "face " + std::to_string(localFace[k]) +
+                                                        " outside the element index " +
+                                                        std::to_string(element[k])));
+            }
+            origin.faces.push_back({.element = element[k], .face = localFace[k]});
+        }
+        map.solidFaces.push_back(std::move(origin));
+    }
+    return {};
+}
+
+// The ones left out, from "solidsLeftOut" (version 10); none before.
+Decoded<void> readSolidsLeftOut(const JsonReader& value, mesher::LineMeshMap& map)
+{
+    if (!value.has("solidsLeftOut")) {
+        return {};
+    }
+    FEM_IO_ASSIGN(table, value.at("solidsLeftOut"));
+    FEM_IO_ASSIGN(entries, table.elements());
+    for (const JsonReader& entry : entries) {
+        FEM_IO_ASSIGN(count, entry.size());
+        if (count != 2) {
+            return tl::unexpected(entry.error(Kind::WrongType, "expected a solid and a reason"));
+        }
+        FEM_IO_ASSIGN(idValue, entry.at(std::size_t{0}));
+        FEM_IO_ASSIGN(id, idValue.integer<std::uint64_t>());
+        FEM_IO_ASSIGN(reasonValue, entry.at(std::size_t{1}));
+        FEM_IO_ASSIGN(reason, reasonValue.integer<std::uint32_t>());
+        constexpr auto kLast = static_cast<std::uint32_t>(mesher::SweepLeftOut::Inverted);
+        if (id == 0 || reason > kLast) {
+            return tl::unexpected(entry.error(
+                Kind::Inconsistent, "a solid id and a reason from 0 to " + std::to_string(kLast)));
+        }
+        map.solidsLeftOut.emplace_back(geom::EntityId{id},
+                                       static_cast<mesher::SweepLeftOut>(reason));
     }
     return {};
 }
@@ -176,16 +303,10 @@ Decoded<mesher::LineMeshMap> readMap(const JsonReader& value, const core::Mesh& 
     FEM_IO_ASSIGN(entities, blobAt<std::uint64_t>(nodes, "entities"));
     FEM_IO_ASSIGN(vertexEntity, blobAt<std::uint64_t>(nodes, "vertexEntity", nodeCount));
     FEM_IO_ASSIGN(vertex, blobAt<std::int32_t>(nodes, "vertex", nodeCount));
-    if (offsets.front() != 0 || offsets.back() != entities.size()) {
-        return tl::unexpected(
-            nodes.errorAt("offsets", Kind::Inconsistent, "the offsets do not cover the entities"));
-    }
+    FEM_IO_TRY(
+        checkOffsets(nodes, offsets, entities.size(), "the offsets do not cover the entities"));
     map.nodes.reserve(nodeCount);
     for (std::size_t i = 0; i < nodeCount; ++i) {
-        if (offsets[i + 1] < offsets[i]) {
-            return tl::unexpected(
-                nodes.errorAt("offsets", Kind::Inconsistent, "the offsets go backwards"));
-        }
         mesher::NodeOrigin origin;
         for (std::uint64_t k = offsets[i]; k < offsets[i + 1]; ++k) {
             origin.entities.push_back(geom::EntityId{entities[k]});
@@ -196,6 +317,8 @@ Decoded<mesher::LineMeshMap> readMap(const JsonReader& value, const core::Mesh& 
         map.nodes.push_back(std::move(origin));
     }
     FEM_IO_TRY(readBorders(value, nodeCount, map));
+    FEM_IO_TRY(readSolidFaces(value, mesh, map));
+    FEM_IO_TRY(readSolidsLeftOut(value, map));
     return map;
 }
 
@@ -405,6 +528,9 @@ struct EnumNames<setup::IssueKind>
         std::pair{setup::IssueKind::UnknownEdge, "UnknownEdge"},
         std::pair{setup::IssueKind::UnmatchedFaces, "UnmatchedFaces"},
         std::pair{setup::IssueKind::StaleFaces, "StaleFaces"},
+        std::pair{setup::IssueKind::SolidNotMeshed, "SolidNotMeshed"},
+        std::pair{setup::IssueKind::UnknownSolidFace, "UnknownSolidFace"},
+        std::pair{setup::IssueKind::IgnoredBySweep, "IgnoredBySweep"},
         std::pair{setup::IssueKind::Core, "Core"}};
 };
 

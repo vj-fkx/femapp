@@ -23,6 +23,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <initializer_list>
+#include <numbers>
 #include <optional>
 #include <set>
 #include <string>
@@ -76,6 +77,23 @@ struct EnumNames<geom::Grip::Kind>
                                        std::pair{geom::Grip::Kind::Origin, "Origin"},
                                        std::pair{geom::Grip::Kind::DimensionLine, "DimensionLine"},
                                        std::pair{geom::Grip::Kind::DimensionText, "DimensionText"}};
+};
+
+// REQ-026-26: in small letters, as the other words of the mesh options.
+template <>
+struct EnumNames<geom::SweepKind>
+{
+    static constexpr std::array kNames{std::pair{geom::SweepKind::Extrusion, "extrusion"},
+                                       std::pair{geom::SweepKind::Revolution, "revolution"}};
+};
+
+template <>
+struct EnumNames<geom::LayerOptions::Grading>
+{
+    static constexpr std::array kNames{std::pair{geom::LayerOptions::Grading::None, "none"},
+                                       std::pair{geom::LayerOptions::Grading::Start, "start"},
+                                       std::pair{geom::LayerOptions::Grading::End, "end"},
+                                       std::pair{geom::LayerOptions::Grading::Both, "both"}};
 };
 
 namespace {
@@ -298,8 +316,63 @@ Json writeSolidRecord(const geom::SolidRecord& record)
             {"shells", writeBlob<std::int32_t>(record.shells)}};
 }
 
-// REQ-021-25 (design 021 §5.12), REQ-022-21 (design 022 §5.10): the mesh
-// options of a region; each key only when it is not the default.
+// REQ-026-26: "layers" of a sweep, each key only when it is not the default;
+// nothing for the default layers.
+void putLayers(Json& object, const geom::LayerOptions& layers)
+{
+    if (layers == geom::LayerOptions{}) {
+        return;
+    }
+    Json body = Json::object();
+    if (layers.count) {
+        body["count"] = *layers.count;
+    }
+    if (layers.grading != geom::LayerOptions::Grading::None) {
+        body["grading"] = writeEnum(layers.grading);
+    }
+    if (layers.ratio != 1.0) {
+        body["ratio"] = writeNumber(layers.ratio);
+    }
+    object["layers"] = std::move(body);
+}
+
+// REQ-026-26: the sweep of a region, with the fields of its kind.
+Json writeRegionSweep(const geom::RegionSweep& sweep)
+{
+    Json object{{"kind", writeEnum(sweep.kind)}};
+    if (sweep.kind == geom::SweepKind::Extrusion) {
+        object["vector"] = writeVector<3>(sweep.vector);
+    } else {
+        object["axisPoint"] = writeVector<3>(sweep.axisPoint);
+        object["axisDirection"] = writeVector<3>(sweep.axisDirection);
+        object["angle"] = writeNumber(sweep.angle);
+    }
+    putLayers(object, sweep.layers);
+    return object;
+}
+
+// REQ-026-26: the mesh options of a solid; each key only when it is not the
+// default.
+Json writeSolidMesh(const geom::SolidMeshOptions& mesh)
+{
+    Json object = Json::object();
+    putOptional(object, "size", mesh.size);
+    if (mesh.element == geom::RegionElement::Tri) {
+        object["element"] = "tri";
+    }
+    if (mesh.method == geom::RegionMethod::Structured) {
+        object["method"] = "structured";
+    }
+    putLayers(object, mesh.layers);
+    if (mesh.mode) {
+        object["mode"] = writeEnum(*mesh.mode);
+    }
+    putOptional<3>(object, "direction", mesh.direction);
+    return object;
+}
+
+// REQ-021-25 (design 021 §5.12), REQ-022-21 (design 022 §5.10), REQ-026-26:
+// the mesh options of a region; each key only when it is not the default.
 Json writeRegionMesh(const geom::RegionMeshOptions& mesh)
 {
     Json object = Json::object();
@@ -321,6 +394,9 @@ Json writeRegionMesh(const geom::RegionMeshOptions& mesh)
     }
     if (mesh.size) {
         object["size"] = *mesh.size;
+    }
+    if (mesh.sweep) {
+        object["sweep"] = writeRegionSweep(*mesh.sweep);
     }
     return object;
 }
@@ -433,7 +509,12 @@ Json writeShape(const geom::EntityShape& shape)
                 if (!record) {
                     throw UnsavableSolid("a solid holds a geometry the project format cannot keep");
                 }
-                return writeVariant("solid", writeSolidRecord(*record));
+                Json body = writeSolidRecord(*record);
+                // REQ-026-26: only when they are not the default ones.
+                if (solid.mesh != geom::SolidMeshOptions{}) {
+                    body["mesh"] = writeSolidMesh(solid.mesh);
+                }
+                return writeVariant("solid", std::move(body));
             }},
         shape);
 }
@@ -731,9 +812,153 @@ Decoded<geom::RegionEdge> readEdge(const JsonReader& value)
     return tl::unexpected(value.error(Kind::WrongType, "expected a kind of curve"));
 }
 
+// The element, the method and the size of the mesh options of a region or of
+// a solid; a key that is not there leaves the default.
+Decoded<void> readMeshElement(const JsonReader& value, geom::RegionElement& element)
+{
+    if (value.has("element")) {
+        FEM_IO_ASSIGN(name, stringAt(value, "element"));
+        if (name == "tri") {
+            element = geom::RegionElement::Tri;
+        } else if (name != "quad") {
+            return tl::unexpected(
+                value.errorAt("element", Kind::Inconsistent, R"(expected "quad" or "tri")"));
+        }
+    }
+    return {};
+}
+
+Decoded<void> readMeshMethod(const JsonReader& value, geom::RegionMethod& method)
+{
+    if (value.has("method")) {
+        FEM_IO_ASSIGN(name, stringAt(value, "method"));
+        if (name == "structured") {
+            method = geom::RegionMethod::Structured;
+        } else if (name != "free") {
+            return tl::unexpected(
+                value.errorAt("method", Kind::Inconsistent, R"(expected "free" or "structured")"));
+        }
+    }
+    return {};
+}
+
+Decoded<void> readMeshSize(const JsonReader& value, std::optional<double>& target)
+{
+    if (value.has("size")) {
+        FEM_IO_ASSIGN(size, numberAt(value, "size"));
+        if (!std::isfinite(size) || size <= 0.0) {
+            return tl::unexpected(
+                value.errorAt("size", Kind::Inconsistent, "the size must be finite and > 0"));
+        }
+        target = size;
+    }
+    return {};
+}
+
+// REQ-026-26: at least one layer, a finite ratio of at least 1.
+Decoded<geom::LayerOptions> layersAt(const JsonReader& object)
+{
+    geom::LayerOptions layers;
+    if (!object.has("layers")) {
+        return layers;
+    }
+    FEM_IO_ASSIGN(value, object.at("layers"));
+    if (value.has("count")) {
+        FEM_IO_ASSIGN(count, integerAt<int>(value, "count"));
+        if (count < 1) {
+            return tl::unexpected(
+                value.errorAt("count", Kind::Inconsistent, "the layers must be at least 1"));
+        }
+        layers.count = count;
+    }
+    if (value.has("grading")) {
+        FEM_IO_ASSIGN(grading, enumAt<geom::LayerOptions::Grading>(value, "grading"));
+        layers.grading = grading;
+    }
+    if (value.has("ratio")) {
+        FEM_IO_ASSIGN(ratio, numberAt(value, "ratio"));
+        if (!std::isfinite(ratio) || ratio < 1.0) {
+            return tl::unexpected(
+                value.errorAt("ratio", Kind::Inconsistent, "the ratio must be finite and >= 1"));
+        }
+        layers.ratio = ratio;
+    }
+    return layers;
+}
+
+// REQ-026-26: a finite non-zero vector made unit; one that already is, to
+// the rounding, stays bit for bit.
+Decoded<geom::Vec3> directionAt(const JsonReader& body, std::string_view key)
+{
+    FEM_IO_ASSIGN(direction, vectorAt<3>(body, key));
+    const double norm = direction.norm();
+    if (!(norm > 0.0) || !std::isfinite(norm)) {
+        return tl::unexpected(
+            body.errorAt(key, Kind::Inconsistent, "a direction must be a finite non-zero vector"));
+    }
+    constexpr double kUnit = 1e-14;
+    return std::abs(norm - 1.0) <= kUnit ? direction : geom::Vec3(direction / norm);
+}
+
+// REQ-026-26: the sweep of a region, with the fields of its kind.
+Decoded<geom::RegionSweep> readRegionSweep(const JsonReader& value)
+{
+    geom::RegionSweep sweep;
+    FEM_IO_ASSIGN(kind, enumAt<geom::SweepKind>(value, "kind"));
+    sweep.kind = kind;
+    if (kind == geom::SweepKind::Extrusion) {
+        FEM_IO_ASSIGN(vector, vectorAt<3>(value, "vector"));
+        if (!(vector.norm() > 0.0) || !vector.allFinite()) {
+            return tl::unexpected(value.errorAt("vector", Kind::Inconsistent,
+                                                "a sweep needs a finite non-zero vector"));
+        }
+        sweep.vector = vector;
+    } else {
+        FEM_IO_ASSIGN(point, vectorAt<3>(value, "axisPoint"));
+        if (!point.allFinite()) {
+            return tl::unexpected(value.errorAt("axisPoint", Kind::Inconsistent,
+                                                "the point of the axis must be finite"));
+        }
+        FEM_IO_ASSIGN(direction, directionAt(value, "axisDirection"));
+        FEM_IO_ASSIGN(angle, numberAt(value, "angle"));
+        constexpr double kTurn = 2.0 * std::numbers::pi;
+        if (!(angle > 0.0) || angle > kTurn) {
+            return tl::unexpected(value.errorAt("angle", Kind::Inconsistent,
+                                                "the angle must be > 0 and at most one turn"));
+        }
+        sweep.axisPoint = point;
+        sweep.axisDirection = direction;
+        sweep.angle = angle;
+    }
+    FEM_IO_ASSIGN(layers, layersAt(value));
+    sweep.layers = layers;
+    return sweep;
+}
+
+// REQ-026-26: the mesh options of a solid.
+Decoded<geom::SolidMeshOptions> readSolidMesh(const JsonReader& value)
+{
+    geom::SolidMeshOptions mesh;
+    FEM_IO_TRY(readMeshSize(value, mesh.size));
+    FEM_IO_TRY(readMeshElement(value, mesh.element));
+    FEM_IO_TRY(readMeshMethod(value, mesh.method));
+    FEM_IO_ASSIGN(layers, layersAt(value));
+    mesh.layers = layers;
+    if (value.has("mode")) {
+        FEM_IO_ASSIGN(mode, enumAt<geom::SweepKind>(value, "mode"));
+        mesh.mode = mode;
+    }
+    if (value.has("direction")) {
+        FEM_IO_ASSIGN(direction, directionAt(value, "direction"));
+        mesh.direction = direction;
+    }
+    return mesh;
+}
+
 // REQ-021-25 (design 021 §5.12): the mesh options of a region: 0, 3 or 4
 // corners, divisions of at least 1, the element "quad" or "tri";
-// REQ-022-21: the method "free" or "structured", a finite size > 0.
+// REQ-022-21: the method "free" or "structured", a finite size > 0;
+// REQ-026-26: the sweep.
 Decoded<geom::RegionMeshOptions> readRegionMesh(const JsonReader& value)
 {
     geom::RegionMeshOptions mesh;
@@ -770,31 +995,13 @@ Decoded<geom::RegionMeshOptions> readRegionMesh(const JsonReader& value)
         }
         mesh.divisions = divisions;
     }
-    if (value.has("element")) {
-        FEM_IO_ASSIGN(element, stringAt(value, "element"));
-        if (element == "tri") {
-            mesh.element = geom::RegionElement::Tri;
-        } else if (element != "quad") {
-            return tl::unexpected(
-                value.errorAt("element", Kind::Inconsistent, R"(expected "quad" or "tri")"));
-        }
-    }
-    if (value.has("method")) {
-        FEM_IO_ASSIGN(method, stringAt(value, "method"));
-        if (method == "structured") {
-            mesh.method = geom::RegionMethod::Structured;
-        } else if (method != "free") {
-            return tl::unexpected(
-                value.errorAt("method", Kind::Inconsistent, R"(expected "free" or "structured")"));
-        }
-    }
-    if (value.has("size")) {
-        FEM_IO_ASSIGN(size, numberAt(value, "size"));
-        if (!std::isfinite(size) || size <= 0.0) {
-            return tl::unexpected(
-                value.errorAt("size", Kind::Inconsistent, "the size must be finite and > 0"));
-        }
-        mesh.size = size;
+    FEM_IO_TRY(readMeshElement(value, mesh.element));
+    FEM_IO_TRY(readMeshMethod(value, mesh.method));
+    FEM_IO_TRY(readMeshSize(value, mesh.size));
+    if (value.has("sweep")) { // version 10
+        FEM_IO_ASSIGN(sweepValue, value.at("sweep"));
+        FEM_IO_ASSIGN(sweep, readRegionSweep(sweepValue));
+        mesh.sweep = sweep;
     }
     return mesh;
 }
@@ -876,6 +1083,12 @@ Decoded<geom::EntityShape> readSolid(const JsonReader& body)
     record.faceTolerances = std::move(faceTolerances);
     record.faces = std::move(faces);
     record.shells = std::move(shells);
+    geom::SolidMeshOptions mesh; // version 10 (REQ-026-26)
+    if (body.has("mesh")) {
+        FEM_IO_ASSIGN(meshValue, body.at("mesh"));
+        FEM_IO_ASSIGN(options, readSolidMesh(meshValue));
+        mesh = options;
+    }
     auto solid = geom::solidFromRecord(record);
     if (!solid) {
         static constexpr std::array kWhy{"a kind of geometry not known",
@@ -884,6 +1097,7 @@ Decoded<geom::EntityShape> readSolid(const JsonReader& body)
         return tl::unexpected(
             body.error(Kind::Inconsistent, kWhy.at(static_cast<std::size_t>(solid.error()))));
     }
+    solid->mesh = mesh;
     return geom::EntityShape(std::move(*solid));
 }
 
@@ -1212,6 +1426,14 @@ Json writeTargets(const setup::Targets& targets)
         }
         object["faces"] = std::move(faces);
     }
+    // REQ-026-26: [[solid, face], ...], absent when empty.
+    if (!targets.solidFaces.empty()) {
+        Json faces = Json::array();
+        for (const setup::SolidFaceTarget& face : targets.solidFaces) {
+            faces.push_back(Json::array({static_cast<std::uint64_t>(face.solid), face.face}));
+        }
+        object["solidFaces"] = std::move(faces);
+    }
     return object;
 }
 
@@ -1283,6 +1505,25 @@ Decoded<setup::Targets> readTargets(const JsonReader& object)
                                                  "a non-zero element id and a non-negative face"));
             }
             targets.faces.push_back({.element = element, .face = index});
+        }
+    }
+    if (value.has("solidFaces")) { // version 10 (REQ-026-26)
+        FEM_IO_ASSIGN(facesValue, value.at("solidFaces"));
+        FEM_IO_ASSIGN(faces, facesValue.elements());
+        for (const JsonReader& face : faces) {
+            FEM_IO_ASSIGN(count, face.size());
+            if (count != 2) {
+                return tl::unexpected(face.error(Kind::WrongType, "expected solid and face"));
+            }
+            FEM_IO_ASSIGN(solidValue, face.at(std::size_t{0}));
+            FEM_IO_ASSIGN(solid, solidValue.integer<std::uint64_t>());
+            FEM_IO_ASSIGN(indexValue, face.at(std::size_t{1}));
+            FEM_IO_ASSIGN(index, indexValue.integer<int>());
+            if (solid == 0 || index < setup::kLostFace) {
+                return tl::unexpected(face.error(
+                    Kind::Inconsistent, "a solid id and a face, or -1 for a face that was lost"));
+            }
+            targets.solidFaces.push_back({.solid = geom::EntityId{solid}, .face = index});
         }
     }
     return targets;

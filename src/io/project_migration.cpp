@@ -133,6 +133,12 @@ void fromVersion7(Json& /*tree*/)
 void fromVersion8(Json& /*tree*/)
 {}
 
+// Feature 026 (design §5.11, REQ-026-26): nothing to convert. The solids
+// have the default mesh options, the regions no sweep, and the solid face
+// targets and the solid faces of the mesh map are absent.
+void fromVersion9(Json& /*tree*/)
+{}
+
 } // namespace
 
 void migrate(Json& tree, int from)
@@ -141,7 +147,7 @@ void migrate(Json& tree, int from)
     // One step per version, in order, each changing the tree in place. A
     // new version must add its step here, and the frame_v1 to frame_v4
     // files of the tests must keep opening.
-    static_assert(kProjectFormatVersion == 9, "add the step to the new version below");
+    static_assert(kProjectFormatVersion == 10, "add the step to the new version below");
     if (from < 2) {
         fromVersion1(tree);
     }
@@ -165,6 +171,9 @@ void migrate(Json& tree, int from)
     }
     if (from < 9) {
         fromVersion8(tree);
+    }
+    if (from < 10) {
+        fromVersion9(tree);
     }
 }
 

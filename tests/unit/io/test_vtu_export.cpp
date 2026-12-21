@@ -2,18 +2,24 @@
 // (REQ-014-15, 16, 17; AC-9), read back by a small XML reader of the test.
 
 #include "checked.hpp"
+#include "crc32.hpp"
 #include "frame_document.hpp"
 #include "json_codec.hpp"
 
 #include <fem/core/element_type.hpp>
+#include <fem/core/mesh_builder.hpp>
+#include <fem/core/static_analysis.hpp>
 #include <fem/io/gmsh_reader.hpp>
 #include <fem/io/vtu_export.hpp>
 #include <fem/setup/analysis.hpp>
 #include <fem/setup/editing.hpp>
+#include <fem/setup/surface_groups.hpp>
 
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 
+#include <Eigen/Core>
+#include <Eigen/Geometry>
 #include <algorithm>
 #include <array>
 #include <chrono>
@@ -27,6 +33,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <sstream>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -716,4 +723,212 @@ TEST_CASE("a failed export leaves no file of the chosen names", "[io][vtu]")
     CHECK(written.error().kind == ProjectError::Kind::CannotWrite);
     CHECK_FALSE(written.error().detail.empty());
     CHECK(folder.files() == std::vector<std::string>{"frame_2.vtu.tmp"});
+}
+
+// --- Feature 026, T14 (REQ-026-27): the surface groups ------------------------------
+
+namespace {
+
+constexpr core::ElementIndex kSurfacedTet = 1;
+constexpr core::ElementIndex kSurfacedHex = 2;
+
+// By index: a bar from the origin to the apex, a Tet4 on the top of a unit
+// Hex8, and the Hex8; the group "body" has the two solids.
+std::shared_ptr<const core::Mesh> surfacedMesh()
+{
+    core::MeshBuilder builder;
+    const std::array<Eigen::Vector3d, 9> points{
+        Eigen::Vector3d(0, 0, 0), Eigen::Vector3d(1, 0, 0), Eigen::Vector3d(1, 1, 0),
+        Eigen::Vector3d(0, 1, 0), Eigen::Vector3d(0, 0, 1), Eigen::Vector3d(1, 0, 1),
+        Eigen::Vector3d(1, 1, 1), Eigen::Vector3d(0, 1, 1), Eigen::Vector3d(0.5, 0.5, 2)};
+    for (std::size_t i = 0; i < points.size(); ++i) {
+        REQUIRE(builder.addNode(static_cast<core::ExternalId>(i + 1), points.at(i)).has_value());
+    }
+    const std::array<core::ExternalId, 2> line{1, 9};
+    const std::array<core::ExternalId, 4> tet{5, 6, 7, 9};
+    const std::array<core::ExternalId, 8> hex{1, 2, 3, 4, 5, 6, 7, 8};
+    REQUIRE(builder.addElement(core::ElementType::Line2, 11, line).has_value());
+    REQUIRE(builder.addElement(core::ElementType::Tet4, 12, tet).has_value());
+    REQUIRE(builder.addElement(core::ElementType::Hex8, 13, hex).has_value());
+    REQUIRE(builder
+                .addGroup("body", 3,
+                          {{.type = core::ElementType::Tet4, .local = 0},
+                           {.type = core::ElementType::Hex8, .local = 0}})
+                .has_value());
+    auto built = builder.build();
+    REQUIRE(built.has_value());
+    auto mesh = std::make_shared<const core::Mesh>(std::move(*built));
+    REQUIRE(mesh->elementType(kSurfacedTet) == core::ElementType::Tet4);
+    REQUIRE(mesh->elementType(kSurfacedHex) == core::ElementType::Hex8);
+    return mesh;
+}
+
+setup::AnalysisResult surfacedResult(const std::shared_ptr<const core::Mesh>& mesh)
+{
+    setup::AnalysisResult result;
+    result.mesh = mesh;
+    core::StaticResult data;
+    data.mesh = mesh;
+    data.displacements.assign(9, Eigen::Vector3d(0.25, 0.5, -1));
+    data.axialForce = {8.0};
+    data.solids.resize(3);
+    data.solids[2].corners = 8;
+    data.solids[2].centroidStress.xx = 4.0;
+    result.data = data;
+    return result;
+}
+
+std::string bytesOf(const std::filesystem::path& path)
+{
+    std::ifstream in(path, std::ios::binary);
+    REQUIRE(in);
+    return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+}
+
+std::uint32_t crcOf(const std::filesystem::path& path)
+{
+    const std::string bytes = bytesOf(path);
+    return detail::crc32({reinterpret_cast<const std::uint8_t*>(bytes.data()), bytes.size()});
+}
+
+// The names of a string array: character codes, each name ending in 0.
+std::vector<std::string> namesOf(const XmlNode& array)
+{
+    REQUIRE(array.attributes.at("type") == "String");
+    std::vector<std::string> names;
+    std::string name;
+    std::istringstream codes(array.text);
+    for (int code = 0; codes >> code;) {
+        if (code == 0) {
+            names.push_back(name);
+            name.clear();
+        } else {
+            name += static_cast<char>(code);
+        }
+    }
+    CHECK(name.empty());
+    CHECK(array.attributes.at("NumberOfTuples") == std::to_string(names.size()));
+    return names;
+}
+
+// The base of the hexahedron; its face x = 1 and a side of the tetrahedron.
+std::vector<setup::SurfaceGroup> surfaceGroups()
+{
+    return {
+        {.name = "entity 7 face 1", .faces = {{.element = kSurfacedHex, .face = 0}}},
+        {.name = "entity 7 face 3",
+         .faces = {{.element = kSurfacedHex, .face = 3}, {.element = kSurfacedTet, .face = 1}}}};
+}
+
+} // namespace
+
+TEST_CASE("without surface groups the .vtu is byte for byte as before them", "[io][vtu]")
+{
+    const ScratchFolder folder;
+    const auto mesh = surfacedMesh();
+    VtuExport what;
+    what.mesh = mesh.get();
+    REQUIRE(exportVtu(what, folder.path() / "mesh.vtu").has_value());
+    // The CRC32 of the files the exporter of feature 025 wrote.
+    CHECK(crcOf(folder.path() / "mesh.vtu") == 0x6675f947U);
+    what.surfaces = {{}};
+    REQUIRE(exportVtu(what, folder.path() / "none.vtu").has_value());
+    CHECK(bytesOf(folder.path() / "none.vtu") == bytesOf(folder.path() / "mesh.vtu"));
+
+    const setup::AnalysisResult result = surfacedResult(mesh);
+    VtuExport results;
+    results.results = {&result};
+    results.current = {true};
+    results.names = {"G"};
+    REQUIRE(exportVtu(results, folder.path() / "result.vtu").has_value());
+    CHECK(crcOf(folder.path() / "result_0.vtu") == 0xf2f90ff0U);
+    results.surfaces = {{}};
+    REQUIRE(exportVtu(results, folder.path() / "empty.vtu").has_value());
+    CHECK(bytesOf(folder.path() / "empty_0.vtu") == bytesOf(folder.path() / "result_0.vtu"));
+}
+
+TEST_CASE("the surface groups are 2D cells after the elements", "[io][vtu]")
+{
+    const ScratchFolder folder;
+    const auto mesh = surfacedMesh();
+    const bool withResult = GENERATE(false, true);
+    INFO("with a result: " << withResult);
+    const setup::AnalysisResult result = surfacedResult(mesh);
+    VtuExport what;
+    if (withResult) {
+        what.results = {&result, &result};
+        what.current = {true, true};
+        what.names = {"G", "Q"};
+        what.surfaces = {{}, surfaceGroups()}; // each result has its own
+    } else {
+        what.mesh = mesh.get();
+        what.surfaces = {surfaceGroups()};
+    }
+    const auto written = exportVtu(what, folder.path() / "s.vtu");
+    REQUIRE(written.has_value());
+    CHECK(written->empty());
+    const XmlNode root = readXml(folder.path() / (withResult ? "s_1.vtu" : "s.vtu"));
+    const XmlNode& grid = root.child("UnstructuredGrid");
+    const XmlNode& piece = grid.child("Piece");
+
+    // The bar, the tetrahedron and the hexahedron; two quadrilaterals and a
+    // triangle; the same nodes.
+    CHECK(piece.attributes.at("NumberOfPoints") == "9");
+    CHECK(piece.attributes.at("NumberOfCells") == "6");
+    CHECK(valuesOf<double>(piece.child("Points").array("Points")).size() == 27);
+    const XmlNode& cells = piece.child("Cells");
+    CHECK(valuesOf<std::uint8_t>(cells.array("types")) ==
+          std::vector<std::uint8_t>{3, 10, 12, 9, 9, 5});
+    CHECK(valuesOf<std::int64_t>(cells.array("offsets")) ==
+          std::vector<std::int64_t>{2, 6, 14, 18, 22, 25});
+    const auto connectivity = valuesOf<std::int64_t>(cells.array("connectivity"));
+    REQUIRE(connectivity.size() == 25);
+    // By hand, counterclockwise seen from outside.
+    CHECK(std::vector<std::int64_t>(connectivity.begin() + 14, connectivity.end()) ==
+          std::vector<std::int64_t>{0, 3, 2, 1, 1, 2, 6, 5, 4, 5, 8});
+    const auto normal = [&](std::size_t start) -> Eigen::Vector3d {
+        const auto at = [&](std::size_t k) -> Eigen::Vector3d {
+            return mesh->nodeCoordinates(static_cast<core::NodeIndex>(connectivity.at(start + k)));
+        };
+        return (at(1) - at(0)).cross(at(2) - at(0));
+    };
+    CHECK(normal(14) == Eigen::Vector3d(0, 0, -1));
+    CHECK(normal(18) == Eigen::Vector3d(1, 0, 0));
+    CHECK(normal(22) == Eigen::Vector3d(0, -1, 0.5));
+
+    const XmlNode& data = piece.child("CellData");
+    // The bar is in no group; "body" is 0 and the surfaces follow.
+    CHECK(valuesOf<std::int32_t>(data.array("group")) ==
+          std::vector<std::int32_t>{-1, 0, 0, 1, 2, 2});
+    CHECK(valuesOf<std::int64_t>(data.array("element id")) ==
+          std::vector<std::int64_t>{11, 12, 13, 0, 0, 0});
+    CHECK(namesOf(grid.child("FieldData").array("group_names")) ==
+          std::vector<std::string>{"body", "entity 7 face 1", "entity 7 face 3"});
+    // Every array has a value for each cell: the group, the id, the 12 end
+    // forces and the 7 stresses.
+    CHECK(data.children.size() == (withResult ? 21U : 2U));
+    for (const XmlNode& array : data.children) {
+        INFO(array.attributes.at("Name"));
+        const std::size_t size = array.attributes.at("type") == "Int32"
+                                     ? valuesOf<std::int32_t>(array).size()
+                                     : valuesOf<std::int64_t>(array).size();
+        CHECK(size == 6);
+    }
+    if (withResult) {
+        CHECK(stringOf(grid.child("FieldData").array("case")) == "Q");
+        CHECK(valuesOf<double>(data.array("N start [N]")) == std::vector<double>{8, 0, 0, 0, 0, 0});
+        // NaN, as the elements without stresses.
+        const auto stress = valuesOf<double>(data.array("stress xx [N/m²]"));
+        REQUIRE(stress.size() == 6);
+        CHECK(std::isnan(stress[0]));
+        CHECK(stress[2] == 4.0);
+        for (std::size_t c = 3; c < 6; ++c) {
+            CHECK(std::isnan(stress[c]));
+        }
+        // The other result has no surfaces.
+        const XmlNode other = readXml(folder.path() / "s_0.vtu");
+        const XmlNode& otherGrid = other.child("UnstructuredGrid");
+        CHECK(otherGrid.child("Piece").attributes.at("NumberOfCells") == "3");
+        CHECK_FALSE(otherGrid.child("FieldData").hasArray("group_names"));
+    }
 }
