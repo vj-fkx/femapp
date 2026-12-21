@@ -32,6 +32,7 @@ femapp_add_module(render
         solid_util.hpp
         cut_scene.cpp
         face_pick.cpp
+        solid_face_pick.cpp
         solid_scene.cpp
         result_display.cpp
         result_layer.cpp

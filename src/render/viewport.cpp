@@ -1,11 +1,13 @@
 #include "result_overlay.hpp"
 #include "scene_renderer.hpp"
 #include "selection_overlay.hpp"
+#include "solid_util.hpp"
 
 #include <fem/render/backend.hpp>
 #include <fem/render/drawing_picker.hpp>
 #include <fem/render/face_pick.hpp>
 #include <fem/render/mesh_picker.hpp>
+#include <fem/render/solid_face_pick.hpp>
 #include <fem/render/viewport.hpp>
 
 #include <QElapsedTimer>
@@ -26,10 +28,13 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
+#include <variant>
 #include <vector>
 
 namespace fem::render {
@@ -45,6 +50,9 @@ constexpr double kWheelUnitsPerDegree = 8.0;
 constexpr double kDragThresholdPx = 4.0;
 constexpr double kPickTolerancePx = 5.0;
 constexpr std::array<float, 4> kFaceHighlightColor = {1.0F, 0.55F, 0.0F, 1.0F}; // REQ-025-09
+// REQ-026-21: two faces closer than this, relative to the distance, are at
+// the same place.
+constexpr double kFaceTie = 1e-6;
 
 QRhiWidget::Api toApi(Backend backend)
 {
@@ -73,6 +81,23 @@ QString toQString(std::string_view text)
 Vec2 toVec2(const QPointF& point)
 {
     return {point.x(), point.y()};
+}
+
+// How far along the ray of `pixel` the first of `triangles` (three points
+// each) in view is; infinity when it hits none.
+double nearestHit(const Camera& camera, const Vec2& pixel,
+                  std::span<const Eigen::Vector3d> triangles)
+{
+    const Ray ray = camera.rayThrough(pixel);
+    double nearest = std::numeric_limits<double>::infinity();
+    for (std::size_t k = 0; k + 2 < triangles.size(); k += 3) {
+        const auto hit = detail::rayTriangle(ray.origin, ray.direction, triangles[k],
+                                             triangles[k + 1], triangles[k + 2]);
+        if (hit && detail::inView(camera, hit->s)) {
+            nearest = std::min(nearest, hit->s);
+        }
+    }
+    return nearest;
 }
 
 enum class DragMode : std::uint8_t { None, Pan, Orbit };
@@ -921,24 +946,17 @@ void Viewport::mouseReleaseEvent(QMouseEvent* event)
         event->accept();
         return;
     }
-    // REQ-025-09: a click picks an outer face of a 3D element of the mesh
-    // shown; a click on nothing is ignored.
+    // REQ-025-09, REQ-026-21: a click picks the nearest of the outer faces of
+    // the 3D elements of the mesh shown and of the faces of the solids of the
+    // drawing; a click on nothing is ignored.
     if (event->button() == Qt::LeftButton && m_impl->leftPressed && m_impl->facePickMode) {
         m_impl->leftPressed = false;
         m_impl->rectangle = false;
         m_impl->overlay->hideRect();
-        const MeshScene* shown = m_impl->isolated && m_impl->isolatedScene
-                                     ? m_impl->isolatedScene.get()
-                                     : m_impl->scene.get();
-        if (shown != nullptr) {
-            m_impl->camera.setViewportSize(width(), height());
-            if (const auto face = pickFace(shown->mesh(), shown->surface(), m_impl->camera,
-                                           toVec2(event->position()))) {
-                const bool additive = event->modifiers().testFlag(Qt::ShiftModifier) ||
-                                      event->modifiers().testFlag(Qt::ControlModifier);
-                emit faceClicked(*face, additive);
-            }
-        }
+        m_impl->camera.setViewportSize(width(), height());
+        const bool additive = event->modifiers().testFlag(Qt::ShiftModifier) ||
+                              event->modifiers().testFlag(Qt::ControlModifier);
+        pickFaceAt(toVec2(event->position()), additive);
         event->accept();
         return;
     }
@@ -1001,6 +1019,38 @@ void Viewport::mouseReleaseEvent(QMouseEvent* event)
         return;
     }
     QRhiWidget::mouseReleaseEvent(event);
+}
+
+void Viewport::pickFaceAt(const Vec2& pixel, bool additive)
+{
+    const Camera& camera = m_impl->camera;
+    const MeshScene* shown = m_impl->isolated && m_impl->isolatedScene ? m_impl->isolatedScene.get()
+                                                                       : m_impl->scene.get();
+    const std::optional<core::FaceRef> face =
+        shown != nullptr ? pickFace(shown->mesh(), shown->surface(), camera, pixel) : std::nullopt;
+    const std::optional<SolidFacePick> solid =
+        m_impl->drawing ? pickSolidFace(*m_impl->drawing, camera, pixel) : std::nullopt;
+    if (face && solid) {
+        const std::array<core::FaceRef, 1> one{*face};
+        const double ofMesh = nearestHit(camera, pixel, faceTriangles(shown->mesh(), one));
+        const auto* entity =
+            std::get_if<geom::SolidEntity>(&m_impl->drawing->find(solid->solid)->shape);
+        const double ofSolid =
+            entity != nullptr ? nearestHit(camera, pixel, solidFaceTriangles(*entity, solid->face))
+                              : std::numeric_limits<double>::infinity();
+        // The mesh of the solid lies on it, but for the chords of its curves:
+        // the mesh wins a tie.
+        const double tie = kFaceTie * std::max(std::abs(ofMesh), camera.distance());
+        if (ofSolid < ofMesh - tie) {
+            emit solidFaceClicked(static_cast<quint64>(solid->solid), solid->face, additive);
+            return;
+        }
+        emit faceClicked(*face, additive);
+    } else if (face) {
+        emit faceClicked(*face, additive);
+    } else if (solid) {
+        emit solidFaceClicked(static_cast<quint64>(solid->solid), solid->face, additive);
+    }
 }
 
 void Viewport::wheelEvent(QWheelEvent* event)
@@ -1567,6 +1617,12 @@ void Viewport::setFaceHighlight(std::vector<Eigen::Vector3d> triangles)
     }
     ++m_impl->faceHighlightVersion;
     update();
+}
+
+int Viewport::faceHighlightTriangles() const
+{
+    return m_impl->faceHighlight ? static_cast<int>(m_impl->faceHighlight->triangles().size() / 3)
+                                 : 0;
 }
 
 void Viewport::setFacePickMode(bool on)

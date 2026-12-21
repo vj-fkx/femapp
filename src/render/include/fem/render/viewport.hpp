@@ -236,9 +236,12 @@ public:
     [[nodiscard]] std::optional<SolidPick> pickSolidAt(fem::render::Vec2 pixel) const;
     // REQ-025-09: the faces to highlight, three points per triangle.
     void setFaceHighlight(std::vector<Eigen::Vector3d> triangles);
+    [[nodiscard]] int faceHighlightTriangles() const; // how many are shown
     // REQ-025-09: while on, a left click picks the outer face of a 3D
     // element of the mesh shown (pickFace) and emits faceClicked instead of
-    // selecting.
+    // selecting. REQ-026-21: or the face of a solid of the drawing
+    // (pickSolidFace), and emits solidFaceClicked: the nearest of the two,
+    // the mesh on a tie.
     void setFacePickMode(bool on);
     [[nodiscard]] bool facePickMode() const;
 
@@ -312,6 +315,9 @@ signals:
     // REQ-025-09: a click on a face in the face pick mode; `additive` with
     // Shift or Ctrl.
     void faceClicked(fem::core::FaceRef face, bool additive);
+    // REQ-026-21: the same on face `face` (geom::solidMesh numbers them) of a
+    // solid of the drawing, a geom::EntityId as quint64 (see entityPicked).
+    void solidFaceClicked(quint64 solid, int face, bool additive);
 
 protected:
     void initialize(QRhiCommandBuffer* commandBuffer) override;
@@ -327,6 +333,8 @@ private:
     void handleRenderFailed();
     void tryNextBackend(const QString& failure);
     void finishPick(const QPointF& releasePosition, bool remove);
+    // REQ-025-09, REQ-026-21: the click of the face pick mode.
+    void pickFaceAt(const Vec2& pixel, bool additive);
     void selectionEdited();
     void rebuildIsolation();
     void finishIsolatedPick(const QPointF& releasePosition, bool remove);
