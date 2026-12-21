@@ -90,7 +90,10 @@ parcial. A seção é a face de partida ou, na volta completa, o corte do sólid
 pelo meio-plano do eixo que passa pela costura.
 
 Aceita-se um modo só se o volume (Pappus na revolução, área × altura na
-extrusão) e a caixa conferirem em 1e-6 relativo. Os modos saem em ordem: as
+extrusão) e a caixa conferirem em 1e-6 relativo. Onde a caixa do OpenCASCADE
+é maior que o sólido (uma zona de esfera), o lado de dentro da caixa é
+conferido pelos triângulos do sólido, a 1e-2 da diagonal; o lado de fora segue
+em 1e-6 (REQ-026-02, aprovado em 2026-12-21). Os modos saem em ordem: as
 extrusões por altura crescente e depois as revoluções. O resultado fica no
 cache do `SolidShape`. Uma região usa as mesmas recusas do EXTRUDE e do
 REVOLVE.

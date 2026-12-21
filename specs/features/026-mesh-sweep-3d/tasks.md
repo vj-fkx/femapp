@@ -25,7 +25,7 @@ der.
 
 - [x] **T02** O reconhecimento: `solidSweeps`, `regionSweep`, `sweepPoint`,
   com o cache. Testes: `test_sweep.cpp`. Cobre: 01, 02, 03, 05. **Desvio da
-  REQ-026-02, a aprovar:** onde a caixa do OpenCASCADE é maior que o sólido
+  REQ-026-02, aprovado em 2026-12-21:** onde a caixa do OpenCASCADE é maior que o sólido
   (uma zona de esfera), o lado de dentro da caixa é conferido pelos
   triângulos do sólido, a 1e-2 da diagonal; o volume (1e-6), as faces e o
   lado de fora da caixa seguem conferidos como pedido.
