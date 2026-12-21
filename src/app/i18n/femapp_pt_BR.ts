@@ -771,6 +771,62 @@
         <source>assign springs</source>
         <translation>atribuir molas</translation>
     </message>
+    <message>
+        <source>Assign Sol&amp;ids...</source>
+        <translation>Atribuir Sól&amp;idos...</translation>
+    </message>
+    <message>
+        <source>Pick Mesh &amp;Faces</source>
+        <translation>Escolher &amp;Faces da Malha</translation>
+    </message>
+    <message>
+        <source>E&amp;xtend Face Pick by Angle</source>
+        <translation>E&amp;stender a Escolha de Faces pelo Ângulo</translation>
+    </message>
+    <message>
+        <source>Face Pick An&amp;gle...</source>
+        <translation>Ân&amp;gulo da Escolha de Faces...</translation>
+    </message>
+    <message>
+        <source>&amp;Face Spring...</source>
+        <translation>Mola de &amp;Face...</translation>
+    </message>
+    <message>
+        <source>&amp;Face Pressure...</source>
+        <translation>&amp;Pressão na Face...</translation>
+    </message>
+    <message>
+        <source>Face Tr&amp;action...</source>
+        <translation>Tr&amp;ação na Face...</translation>
+    </message>
+    <message>
+        <source>S&amp;olid Initial Strain...</source>
+        <translation>Deformação Inicial de S&amp;ólido...</translation>
+    </message>
+    <message>
+        <source>&amp;Initial strain...</source>
+        <translation>Deformação &amp;inicial...</translation>
+    </message>
+    <message>
+        <source>Assign solids</source>
+        <translation>Atribuir sólidos</translation>
+    </message>
+    <message>
+        <source>assign solids</source>
+        <translation>atribuir sólidos</translation>
+    </message>
+    <message>
+        <source>The mesh has no 3D elements to pick faces of.</source>
+        <translation>A malha não tem elementos 3D para escolher faces.</translation>
+    </message>
+    <message>
+        <source>Face Pick Angle</source>
+        <translation>Ângulo da Escolha de Faces</translation>
+    </message>
+    <message>
+        <source>Largest angle between the normals of neighbouring faces (degrees):</source>
+        <translation>Maior ângulo entre as normais de faces vizinhas (graus):</translation>
+    </message>
 </context>
 <context>
     <name>fem::render::Viewport</name>
@@ -1709,6 +1765,30 @@
         <source>εθ (axisymmetric)</source>
         <translation>εθ (axissimétrico)</translation>
     </message>
+    <message>
+        <source>Kind</source>
+        <translation>Tipo</translation>
+    </message>
+    <message>
+        <source>Traction</source>
+        <translation>Tração</translation>
+    </message>
+    <message>
+        <source>εz</source>
+        <translation>εz</translation>
+    </message>
+    <message>
+        <source>γyz</source>
+        <translation>γyz</translation>
+    </message>
+    <message>
+        <source>γzx</source>
+        <translation>γzx</translation>
+    </message>
+    <message>
+        <source>Hex8 formulation</source>
+        <translation>Formulação do Hex8</translation>
+    </message>
 </context>
 <context>
     <name>fem::app::QualityText</name>
@@ -1910,6 +1990,38 @@ Ruins: %4, invertidos: %5</translation>
         <source>Tresca</source>
         <translation>Tresca</translation>
     </message>
+    <message>
+        <source>τyz</source>
+        <translation>τyz</translation>
+    </message>
+    <message>
+        <source>τzx</source>
+        <translation>τzx</translation>
+    </message>
+    <message>
+        <source>γyz</source>
+        <translation>γyz</translation>
+    </message>
+    <message>
+        <source>γzx</source>
+        <translation>γzx</translation>
+    </message>
+    <message>
+        <source>%1 at the corners: %2%3</source>
+        <translation>%1 nos cantos: %2%3</translation>
+    </message>
+    <message>
+        <source>Centroid: σx = %1, σy = %2, σz = %3%4</source>
+        <translation>Centroide: σx = %1, σy = %2, σz = %3%4</translation>
+    </message>
+    <message>
+        <source>τxy = %1, τyz = %2, τzx = %3%4</source>
+        <translation>τxy = %1, τyz = %2, τzx = %3%4</translation>
+    </message>
+    <message>
+        <source>von Mises = %1%2</source>
+        <translation>von Mises = %1%2</translation>
+    </message>
 </context>
 <context>
     <name>fem::app::ModelTree</name>
@@ -2102,6 +2214,46 @@ Ruins: %4, invertidos: %5</translation>
         <source>Nodal</source>
         <translation>Nos nós</translation>
     </message>
+    <message>
+        <source>Cut</source>
+        <translation>Corte</translation>
+    </message>
+    <message>
+        <source>Off</source>
+        <translation>Desligado</translation>
+    </message>
+    <message>
+        <source>X</source>
+        <translation>X</translation>
+    </message>
+    <message>
+        <source>Y</source>
+        <translation>Y</translation>
+    </message>
+    <message>
+        <source>Z</source>
+        <translation>Z</translation>
+    </message>
+    <message>
+        <source>UCS X</source>
+        <translation>UCS X</translation>
+    </message>
+    <message>
+        <source>UCS Y</source>
+        <translation>UCS Y</translation>
+    </message>
+    <message>
+        <source>UCS Z</source>
+        <translation>UCS Z</translation>
+    </message>
+    <message>
+        <source>Flip</source>
+        <translation>Inverter</translation>
+    </message>
+    <message>
+        <source>Remove the other side of the cut plane</source>
+        <translation>Remove o outro lado do plano de corte</translation>
+    </message>
 </context>
 <context>
     <name>fem::app::ResultsModel</name>
@@ -2119,6 +2271,346 @@ Ruins: %4, invertidos: %5</translation>
     <message>
         <source>Spring forces</source>
         <translation>Forças nas molas</translation>
+    </message>
+    <message>
+        <source>Solid stresses</source>
+        <translation>Tensões nos sólidos</translation>
+    </message>
+</context>
+<context>
+    <name>fem::app::SolidText</name>
+    <message>
+        <source>Incompatible modes</source>
+        <translation>Modos incompatíveis</translation>
+    </message>
+    <message>
+        <source>Standard</source>
+        <translation>Padrão</translation>
+    </message>
+    <message>
+        <source>Global (x, y, z)</source>
+        <translation>Global (x, y, z)</translation>
+    </message>
+    <message>
+        <source>Normal and tangent</source>
+        <translation>Normal e tangente</translation>
+    </message>
+    <message>
+        <source>Pressure</source>
+        <translation>Pressão</translation>
+    </message>
+    <message>
+        <source>Traction</source>
+        <translation>Tração</translation>
+    </message>
+    <message>
+        <source>Automatic</source>
+        <translation>Automático</translation>
+    </message>
+    <message>
+        <source>Direct</source>
+        <translation>Direto</translation>
+    </message>
+    <message>
+        <source>Iterative</source>
+        <translation>Iterativo</translation>
+    </message>
+    <message>
+        <source>σx</source>
+        <translation>σx</translation>
+    </message>
+    <message>
+        <source>σy</source>
+        <translation>σy</translation>
+    </message>
+    <message>
+        <source>σz</source>
+        <translation>σz</translation>
+    </message>
+    <message>
+        <source>τxy</source>
+        <translation>τxy</translation>
+    </message>
+    <message>
+        <source>τyz</source>
+        <translation>τyz</translation>
+    </message>
+    <message>
+        <source>τzx</source>
+        <translation>τzx</translation>
+    </message>
+    <message>
+        <source>σ1</source>
+        <translation>σ1</translation>
+    </message>
+    <message>
+        <source>σ2</source>
+        <translation>σ2</translation>
+    </message>
+    <message>
+        <source>σ3</source>
+        <translation>σ3</translation>
+    </message>
+    <message>
+        <source>von Mises</source>
+        <translation>von Mises</translation>
+    </message>
+    <message>
+        <source>Tresca</source>
+        <translation>Tresca</translation>
+    </message>
+    <message>
+        <source>εx</source>
+        <translation>εx</translation>
+    </message>
+    <message>
+        <source>εy</source>
+        <translation>εy</translation>
+    </message>
+    <message>
+        <source>εz</source>
+        <translation>εz</translation>
+    </message>
+    <message>
+        <source>γxy</source>
+        <translation>γxy</translation>
+    </message>
+    <message>
+        <source>γyz</source>
+        <translation>γyz</translation>
+    </message>
+    <message>
+        <source>γzx</source>
+        <translation>γzx</translation>
+    </message>
+    <message>
+        <source>3D elements</source>
+        <translation>Elementos 3D</translation>
+    </message>
+    <message>
+        <source>Solids</source>
+        <translation>Sólidos</translation>
+    </message>
+    <message>
+        <source>Face spring</source>
+        <translation>Mola de face</translation>
+    </message>
+    <message>
+        <source>Face pressure</source>
+        <translation>Pressão na face</translation>
+    </message>
+    <message>
+        <source>Face traction</source>
+        <translation>Tração na face</translation>
+    </message>
+    <message>
+        <source>Solid initial strain</source>
+        <translation>Deformação inicial de sólido</translation>
+    </message>
+    <message numerus="yes">
+        <source>%n mesh face(s)</source>
+        <translation>
+            <numerusform>%n face da malha</numerusform>
+            <numerusform>%n faces da malha</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Click faces of the mesh (Shift or Ctrl adds to them); Enter to confirm, Esc to cancel.</source>
+        <translation>Clique nas faces da malha (Shift ou Ctrl acrescenta); Enter confirma, Esc cancela.</translation>
+    </message>
+    <message>
+        <source>Faces of the surface group %1 are not faces of any 3D element: they are left out.</source>
+        <translation>Faces do grupo de superfície %1 não são faces de nenhum elemento 3D: elas ficam de fora.</translation>
+    </message>
+    <message>
+        <source>The faces were picked on another mesh: pick them again.</source>
+        <translation>As faces foram escolhidas em outra malha: escolha-as de novo.</translation>
+    </message>
+</context>
+<context>
+    <name>fem::app::AnalysisSettingsDialog</name>
+    <message>
+        <source>Analysis Settings</source>
+        <translation>Configurações da Análise</translation>
+    </message>
+    <message>
+        <source>Linear static</source>
+        <translation>Estática linear</translation>
+    </message>
+    <message>
+        <source>Second-order static</source>
+        <translation>Estática de segunda ordem</translation>
+    </message>
+    <message>
+        <source>Linear buckling</source>
+        <translation>Flambagem linear</translation>
+    </message>
+    <message>
+        <source>Automatic</source>
+        <translation>Automático</translation>
+    </message>
+    <message>
+        <source>&amp;Analysis:</source>
+        <translation>&amp;Análise:</translation>
+    </message>
+    <message>
+        <source>&amp;Tolerance (second order):</source>
+        <translation>&amp;Tolerância (segunda ordem):</translation>
+    </message>
+    <message>
+        <source>Maximum &amp;iterations (second order):</source>
+        <translation>Máximo de &amp;iterações (segunda ordem):</translation>
+    </message>
+    <message>
+        <source>&amp;Modes (buckling):</source>
+        <translation>&amp;Modos (flambagem):</translation>
+    </message>
+    <message>
+        <source>&amp;Solver:</source>
+        <translation>&amp;Solver:</translation>
+    </message>
+    <message>
+        <source>Solver t&amp;olerance (iterative):</source>
+        <translation>T&amp;olerância do solver (iterativo):</translation>
+    </message>
+    <message>
+        <source>Maximum solver ite&amp;rations (iterative):</source>
+        <translation>Máximo de ite&amp;rações do solver (iterativo):</translation>
+    </message>
+</context>
+<context>
+    <name>AnalysisText</name>
+    <message>
+        <source>Largest displacement: %1 %2 at the node %3 in %4</source>
+        <translation>Maior deslocamento: %1 %2 no nó %3 em %4</translation>
+    </message>
+    <message>
+        <source>Largest rotation: %1 rad at the node %2 about %3</source>
+        <translation>Maior rotação: %1 rad no nó %2 em torno de %3</translation>
+    </message>
+    <message>
+        <source>Sum of the reactions: %1 %2; of the loads: %3 %2</source>
+        <translation>Soma das reações: %1 %2; das cargas: %3 %2</translation>
+    </message>
+    <message>
+        <source>Largest %1: %2 %3 in the element %4</source>
+        <translation>Maior %1: %2 %3 no elemento %4</translation>
+    </message>
+    <message>
+        <source>second order</source>
+        <translation>segunda ordem</translation>
+    </message>
+    <message>
+        <source>buckling</source>
+        <translation>flambagem</translation>
+    </message>
+    <message>
+        <source>linear</source>
+        <translation>linear</translation>
+    </message>
+    <message>
+        <source>Analysing %1 (%2 of %3)</source>
+        <translation>Analisando %1 (%2 de %3)</translation>
+    </message>
+    <message>
+        <source>Analysing %1</source>
+        <translation>Analisando %1</translation>
+    </message>
+    <message>
+        <source>: building the model</source>
+        <translation>: montando o modelo</translation>
+    </message>
+    <message>
+        <source>assembly</source>
+        <translation>montagem</translation>
+    </message>
+    <message>
+        <source>factorization</source>
+        <translation>fatoração</translation>
+    </message>
+    <message>
+        <source>solution</source>
+        <translation>solução</translation>
+    </message>
+    <message>
+        <source>bar forces</source>
+        <translation>esforços nas barras</translation>
+    </message>
+    <message>
+        <source>iterating</source>
+        <translation>iterando</translation>
+    </message>
+    <message>
+        <source>solution: iteration %1, residual %2</source>
+        <translation>solução: iteração %1, resíduo %2</translation>
+    </message>
+    <message>
+        <source>iteration %1, %2</source>
+        <translation>iteração %1, %2</translation>
+    </message>
+    <message>
+        <source>iteration %1</source>
+        <translation>iteração %1</translation>
+    </message>
+    <message>
+        <source>An analysis is running: cancel it, or wait until it ends.</source>
+        <translation>Uma análise está rodando: cancele-a ou espere terminar.</translation>
+    </message>
+    <message>
+        <source>Solver: iterative, %1 iterations, residual %2</source>
+        <translation>Solver: iterativo, %1 iterações, resíduo %2</translation>
+    </message>
+    <message>
+        <source>Solver: direct</source>
+        <translation>Solver: direto</translation>
+    </message>
+    <message>
+        <source>Degrees of freedom: %1</source>
+        <translation>Graus de liberdade: %1</translation>
+    </message>
+    <message>
+        <source>Times: assembly %1 s, factorization %2 s, solution %3 s, recovery %4 s</source>
+        <translation>Tempos: montagem %1 s, fatoração %2 s, solução %3 s, recuperação %4 s</translation>
+    </message>
+    <message>
+        <source>%1: %2 analysis</source>
+        <translation>%1: análise %2</translation>
+    </message>
+    <message>
+        <source>Buckling factor %1: %2</source>
+        <translation>Fator de flambagem %1: %2</translation>
+    </message>
+    <message>
+        <source>Converged in %1 iterations (last change %2)</source>
+        <translation>Convergiu em %1 iterações (última variação %2)</translation>
+    </message>
+    <message>
+        <source>%1 was not analysed: the check found a problem.</source>
+        <translation>%1 não foi analisado: a verificação achou um problema.</translation>
+    </message>
+    <message>
+        <source>%1 was not analysed: the check found %2 problems.</source>
+        <translation>%1 não foi analisado: a verificação achou %2 problemas.</translation>
+    </message>
+    <message>
+        <source>The analysis of %1 was cancelled.</source>
+        <translation>A análise de %1 foi cancelada.</translation>
+    </message>
+    <message>
+        <source>%1: %2</source>
+        <translation>%1: %2</translation>
+    </message>
+    <message>
+        <source>Run all: %1 analysed</source>
+        <translation>Rodar todos: %1 analisados</translation>
+    </message>
+    <message>
+        <source>, not analysed: %1</source>
+        <translation>, não analisados: %1</translation>
+    </message>
+    <message>
+        <source> (cancelled)</source>
+        <translation> (cancelada)</translation>
     </message>
 </context>
 </TS>

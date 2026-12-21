@@ -29,6 +29,7 @@ public:
         Sections,
         Bars,
         Planes, // REQ-024-07: the 2D assignments
+        Solids, // REQ-025-06: the 3D assignments
         Details,
         Supports,
         Springs, // REQ-024-14

@@ -6,6 +6,7 @@
 #include "symbol_builder.hpp"
 #include "view_state.hpp"
 
+#include <fem/core/mesh_surface.hpp>
 #include <fem/geom/cad_exchange.hpp>
 #include <fem/io/project.hpp>
 #include <fem/render/display_options.hpp>
@@ -262,7 +263,9 @@ private:
     void assignSprings(bool onEdges);
     // An assignment of `item` (its targets already set, or else the groups
     // of `dimension` checked in the dialog) as one step of the undo.
-    void assignItem(const QString& title, setup::Item item, int dimension, const QString& undo);
+    // REQ-025-13: `faceSpring` shows the fields of a face spring.
+    void assignItem(const QString& title, setup::Item item, int dimension, const QString& undo,
+                    bool faceSpring = false);
     // REQ-024-10: the pick of region edges: clicks choose them (Shift or
     // Ctrl adds), Enter confirms and runs `then` (if any), Esc cancels.
     void startRegionEdgePick(std::function<void()> then = {});
@@ -271,6 +274,22 @@ private:
     void showChosenEdges();
     // Runs `command` on the region edges chosen, or picks them first.
     void onRegionEdges(const std::function<void()>& command);
+    // Feature 025 (REQ-025-06, 09, 11 to 13): the 3D assignment of volume
+    // groups (or of 3D elements picked), the face springs, and the faces of
+    // 3D elements picked in the viewport as targets.
+    void assignSolids();
+    void assignFaceSprings();
+    // REQ-025-09: the pick of faces: clicks choose them (Shift or Ctrl
+    // adds), extended to the neighbours within the angle when that option
+    // is on; Enter confirms and runs `then` (if any), Esc cancels.
+    void startFacePick(std::function<void()> then = {});
+    void finishFacePick(bool confirmed);
+    void faceClicked(const core::FaceRef& face, bool additive);
+    void showChosenFaces();
+    // Runs `command` on the faces chosen (or, with none, on the surface
+    // groups of the mesh, if it has some), or picks faces first.
+    void onFaces(const std::function<void()>& command);
+    void chooseFacePickAngle();
     // REQ-010-09: the local axes shown, of the selection or of all.
     void createResultDisplay();
     void showLocalAxes(AxesShown shown);
@@ -287,6 +306,11 @@ private:
     [[nodiscard]] setup::Targets selectedTargets(bool withRegions = false) const;
     // REQ-024-10: the region edges chosen, as targets.
     [[nodiscard]] setup::Targets edgeTargets() const;
+    // REQ-025-09: the faces chosen, as targets.
+    [[nodiscard]] setup::Targets faceTargets() const;
+    // The groups an item on nodes can take: of points, and with 3D elements
+    // in the mesh also the surface groups (REQ-025-12).
+    [[nodiscard]] std::vector<setup::GroupTarget> nodeGroups() const;
     void showUnits();
     void showModelMenu(const QPoint& position);
     void activateItem(const QModelIndex& index);
@@ -461,6 +485,13 @@ private:
     std::vector<setup::RegionEdgeTarget> m_chosenEdges;
     bool m_pickingEdges = false;
     std::function<void()> m_afterEdgePick;
+    // REQ-025-09: the faces chosen (of the current mesh), the pick running,
+    // what runs when it is confirmed, and the extension by angle (degrees).
+    std::vector<core::FaceRef> m_chosenFaces;
+    bool m_pickingFaces = false;
+    std::function<void()> m_afterFacePick;
+    QAction* m_extendFaces = nullptr;
+    double m_faceAngle = 30.0;
 };
 
 } // namespace fem::app

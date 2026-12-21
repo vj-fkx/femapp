@@ -5,6 +5,7 @@
 #include <fem/core/beam_element.hpp>
 #include <fem/core/dof_map.hpp>
 #include <fem/core/element_type.hpp>
+#include <fem/core/mesh_surface.hpp>
 #include <fem/geom/region.hpp>
 #include <fem/render/region_edge_pick.hpp>
 
@@ -197,6 +198,51 @@ std::vector<std::pair<setup::ItemId, double>> activeTerms(const setup::Document&
 
 // ---- On the mesh: the model built. ----
 
+// REQ-025-11: the arrow of a face load at the centroid of face `face` of
+// the 3D element `element`: a pressure along the inward normal (towards
+// the centroid of the element), a traction as it is.
+void faceLoadSymbol(const core::Mesh& mesh, core::ElementIndex element, int face,
+                    const core::FaceLoad& load, std::vector<render::ArrowSymbol>& out)
+{
+    if (face < 0 || face > 255) {
+        return;
+    }
+    const std::vector<core::NodeIndex> nodes =
+        core::faceNodes(mesh, {.element = element, .face = static_cast<std::uint8_t>(face)});
+    if (nodes.size() < 3) {
+        return;
+    }
+    Vector3d centroid = Vector3d::Zero();
+    Vector3d normal = Vector3d::Zero(); // Newell
+    for (std::size_t k = 0; k < nodes.size(); ++k) {
+        const Vector3d a = mesh.nodeCoordinates(nodes[k]);
+        const Vector3d b = mesh.nodeCoordinates(nodes[(k + 1) % nodes.size()]);
+        centroid += a;
+        normal += a.cross(b);
+    }
+    centroid /= static_cast<double>(nodes.size());
+    Vector3d vector = load.value;
+    if (load.kind == core::FaceLoad::Kind::Pressure) {
+        if (normal.norm() <= 0.0) {
+            return;
+        }
+        Vector3d inside = Vector3d::Zero();
+        const auto all = mesh.elementNodes(element);
+        for (const core::NodeIndex n : all) {
+            inside += mesh.nodeCoordinates(n);
+        }
+        inside /= static_cast<double>(all.size());
+        Vector3d inward = normal.normalized();
+        if (inward.dot(inside - centroid) < 0.0) {
+            inward = -inward;
+        }
+        vector = load.value.x() * inward;
+    }
+    if (vector.norm() > 0.0) {
+        out.push_back({.at = centroid, .vector = vector});
+    }
+}
+
 render::SymbolSet onMesh(const setup::Document& document, const geom::Drawing& drawing,
                          const setup::MeshContext& context, const SymbolOptions& options)
 {
@@ -261,6 +307,14 @@ render::SymbolSet onMesh(const setup::Document& document, const geom::Drawing& d
     }
     for (const core::ConcentratedLoad& l : model.concentratedLoads) {
         onBars(l.elements, [&](const Bar& bar) { out.concentrated(bar, l, 1.0); });
+    }
+    // REQ-025-11: one arrow per face loaded, at its centroid.
+    for (const core::FaceLoad& l : model.faceLoads) {
+        for (const core::ElementFace& f : l.faces) {
+            if (const auto e = mesh.findElement(f.element)) {
+                faceLoadSymbol(mesh, *e, f.face, l, out.set.forces);
+            }
+        }
     }
     // REQ-010-09: the local axes.
     if (options.axes == AxesShown::All) {

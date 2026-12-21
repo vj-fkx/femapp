@@ -5,6 +5,7 @@
 #include "model_controller.hpp"
 #include "plane_text.hpp"
 #include "property_panel.hpp"
+#include "solid_text.hpp"
 
 #include <fem/setup/editing.hpp>
 #include <fem/setup/library.hpp>
@@ -62,7 +63,10 @@ QListWidget* addTargets(QDialog& dialog, QVBoxLayout* layout, const setup::Targe
 {
     if (!targets.empty()) {
         QString what;
-        if (!targets.regionEdges.empty()) {
+        if (!targets.faces.empty()) {
+            // REQ-025-09: the faces chosen.
+            what = Text::tr("%1 chosen").arg(meshFacesText(static_cast<int>(targets.faces.size())));
+        } else if (!targets.regionEdges.empty()) {
             // REQ-024-10: the region edges chosen.
             what = Text::tr("%1 chosen")
                        .arg(regionEdgesText(static_cast<int>(targets.regionEdges.size())));
@@ -366,7 +370,7 @@ std::optional<DetailChoice> chooseDetail(QWidget* parent, const QString& title, 
                                          const setup::Document& document,
                                          const setup::Targets& targets,
                                          std::span<const setup::GroupTarget> groups,
-                                         bool needsTargets)
+                                         bool needsTargets, bool faceSpring)
 {
     QDialog dialog(parent);
     dialog.setWindowTitle(title);
@@ -381,9 +385,9 @@ std::optional<DetailChoice> chooseDetail(QWidget* parent, const QString& title, 
     auto* holder = new QVBoxLayout;
     layout->addLayout(holder);
     QPointer<QWidget> body;
-    const auto labelsOf = [&document](const setup::Item& i) {
+    const auto labelsOf = [&document, faceSpring](const setup::Item& i) {
         QStringList labels;
-        for (const Field& field : fieldsOf(i, document)) {
+        for (const Field& field : fieldsOf(i, document, faceSpring)) {
             labels.append(field.label);
         }
         return labels;
@@ -399,7 +403,7 @@ std::optional<DetailChoice> chooseDetail(QWidget* parent, const QString& title, 
         auto* form = new QFormLayout(body);
         form->setContentsMargins(0, 0, 0, 0);
         const QStringList before = labelsOf(*edited);
-        for (const Field& field : fieldsOf(*edited, document)) {
+        for (const Field& field : fieldsOf(*edited, document, faceSpring)) {
             addFieldEditor(form, body, field, field.get(*edited),
                            QString::fromStdString(setup::unitLabel(units, field.quantity)),
                            [&dialog, &build, &labelsOf, edited, refused,

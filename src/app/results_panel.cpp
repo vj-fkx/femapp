@@ -37,6 +37,8 @@ QString tableName(ResultsModel::Table table)
         return ResultsPanel::tr("Plane stresses"); // REQ-024-17
     case ResultsModel::Table::SpringForces:
         return ResultsPanel::tr("Spring forces"); // REQ-024-20
+    case ResultsModel::Table::SolidStresses:
+        return ResultsPanel::tr("Solid stresses"); // REQ-025-24
     }
     return {};
 }

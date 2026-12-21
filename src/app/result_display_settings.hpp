@@ -7,9 +7,11 @@
 
 #include <fem/core/plane_fields.hpp>
 #include <fem/core/result_sampling.hpp>
+#include <fem/core/solid_fields.hpp>
 #include <fem/render/plane_scene.hpp>
 #include <fem/render/result_display.hpp>
 #include <fem/render/result_picker.hpp>
+#include <fem/render/solid_scene.hpp>
 #include <fem/setup/analysis.hpp>
 #include <fem/setup/units.hpp>
 
@@ -25,6 +27,10 @@ namespace fem::app {
 
 // REQ-012-06: the factor of the deformed shape.
 enum class ScaleMode : std::uint8_t { Automatic, User, Real };
+
+// REQ-025-23: the normal of the cut plane of the 3D elements: off, a global
+// axis or an axis of the current UCS.
+enum class CutAxis : std::uint8_t { Off, X, Y, Z, UcsX, UcsY, UcsZ };
 
 struct ResultDisplaySettings
 {
@@ -52,6 +58,12 @@ struct ResultDisplaySettings
     // REQ-024-18: the stresses and strains of the 2D elements averaged at
     // the nodes or per element.
     core::Averaging averaging = core::Averaging::Nodal;
+    // REQ-025-23: the cut plane of the 3D elements: its axis, its position
+    // as a fraction of the extent of the model along it, and whether its
+    // normal is reversed (the side removed is the one the normal points to).
+    CutAxis cutAxis = CutAxis::Off;
+    double cutPosition = 0.5;
+    bool cutFlipped = false;
 };
 
 // REQ-012-09: the quantities a result offers (a buckling mode: the
@@ -63,6 +75,8 @@ struct ResultDisplaySettings
 // axisymmetric (the names of their quantities: r, z, theta).
 [[nodiscard]] bool hasPlanes(const setup::AnalysisResult& result);
 [[nodiscard]] bool isAxisymmetric(const setup::AnalysisResult& result);
+// REQ-025-21: a static result with 3D elements (they add Syz..Gzx).
+[[nodiscard]] bool hasSolids(const setup::AnalysisResult& result);
 [[nodiscard]] std::vector<core::ResultQuantity> quantitiesOf(const setup::AnalysisResult& result);
 [[nodiscard]] core::ResultQuantity shownQuantity(const setup::AnalysisResult& result,
                                                  core::ResultQuantity wanted);
@@ -86,11 +100,13 @@ struct ResultDisplaySettings
 // (automatic, the user's or 1), the range (the extremes of `field`, or the
 // user's; an empty one widened), the bands and the animation (Mode for a
 // buckling mode, Static otherwise). REQ-024-17: with the field of the 2D
-// elements, the range spans the finite values of both.
+// elements, the range spans the finite values of both; REQ-025-22: and of
+// the field of the 3D elements.
 [[nodiscard]] render::ResultDisplay displayFor(const ResultDisplaySettings& settings,
                                                const core::FieldSamples& field, double autoScale,
                                                bool buckling,
-                                               const core::PlaneField* plane = nullptr);
+                                               const core::PlaneField* plane = nullptr,
+                                               const core::SolidField* solid = nullptr);
 
 // REQ-012-02, 11, 14, 16, 17, 18 (design §5.6): what the texts are made
 // from.
@@ -112,6 +128,11 @@ struct AnnotationInput
     const core::PlaneCorners* planeCorners = nullptr;
     const core::PlaneField* planeField = nullptr;
     std::optional<render::PlanePick> planeQuery;
+    // Feature 025 (REQ-025-22, 24): the 3D elements: their corners, the
+    // field shown on them, and the element clicked.
+    const core::SolidCorners* solidCorners = nullptr;
+    const core::SolidField* solidField = nullptr;
+    std::optional<render::SolidPick> solidQuery;
 };
 
 // The legend (with colors), the headline (the case, the factor, the mode
@@ -119,7 +140,9 @@ struct AnnotationInput
 // and the reactions of the supported nodes, each as the user chose;
 // REQ-024-19, 20: the query of a 2D element, the extremes among the bars
 // and the corners of the 2D elements, and the forces of the springs (with
-// the reactions).
+// the reactions). REQ-025-24: the query of a 3D element (its centroid
+// stresses and the values of the quantity at its corners) and the extremes
+// among its corners too.
 [[nodiscard]] render::ResultAnnotations annotationsFor(const AnnotationInput& in);
 
 // REQ-013-01: the force whose diagram is drawn: the one chosen, if it is a

@@ -67,6 +67,9 @@ ViewState changedState()
     s.settings.diagramUserScale = 0.7;
     s.settings.diagramLabels = false;
     s.settings.averaging = fem::core::Averaging::Element; // REQ-024-18
+    s.settings.cutAxis = fem::app::CutAxis::UcsY;         // REQ-025-23
+    s.settings.cutPosition = 0.375;
+    s.settings.cutFlipped = true;
     return s;
 }
 
@@ -109,6 +112,9 @@ void checkSame(const ViewState& a, const ViewState& b)
     CHECK(s.diagramUserScale == t.diagramUserScale);
     CHECK(s.diagramLabels == t.diagramLabels);
     CHECK(s.averaging == t.averaging);
+    CHECK(s.cutAxis == t.cutAxis);
+    CHECK(s.cutPosition == t.cutPosition);
+    CHECK(s.cutFlipped == t.cutFlipped);
 }
 
 } // namespace
@@ -155,6 +161,14 @@ TEST_CASE("a missing or wrong key of the view takes the default", "[app][view]")
     CHECK_FALSE(viewStateFrom(json).settings.diagram.has_value());
     // A negative mode is the first.
     CHECK(viewStateFrom(Json{{"results", {{"mode", -3}}}}).mode == 0);
+
+    // REQ-025-23: an unknown cut axis is off; the position is a fraction.
+    const auto cut = [](const Json& settings) {
+        return viewStateFrom(Json{{"results", {{"settings", settings}}}}).settings;
+    };
+    CHECK(cut(Json{{"cutAxis", "W"}}).cutAxis == fem::app::CutAxis::Off);
+    CHECK(cut(Json{{"cutPosition", 1.5}}).cutPosition == 1.0);
+    CHECK(cut(Json{{"cutPosition", -2.0}}).cutPosition == 0.0);
 }
 
 TEST_CASE("the view goes on the viewport and comes back the same", "[app][view]")

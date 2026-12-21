@@ -18,6 +18,7 @@
 class QCheckBox;
 class QComboBox;
 class QDoubleSpinBox;
+class QSlider;
 class QSpinBox;
 class QToolButton;
 
@@ -43,6 +44,9 @@ public:
     void setAvailable(bool available);
     // REQ-013-01: no diagram in a buckling mode.
     void setDiagramAvailable(bool available);
+    // REQ-025-23: whether the result shown has 3D elements to cut, and their
+    // extent along the axis of the cut, which the position spans.
+    void setCutRange(bool available, double min, double max);
 
 signals:
     void settingsChanged(const fem::app::ResultDisplaySettings& settings);
@@ -51,6 +55,8 @@ signals:
 private:
     void edited();
     void showSettings();
+    void cutSlid(int value);
+    void cutValueEdited();
 
     ResultDisplaySettings m_settings;
     QCheckBox* m_shown = nullptr;
@@ -74,6 +80,15 @@ private:
     // REQ-024-18: nodal averages or per element, for the 2D quantities.
     QComboBox* m_averaging = nullptr;
     bool m_diagramAvailable = true;
+    // REQ-025-23: the cut plane: its axis, its position (by dragging or by
+    // value) and its side.
+    QComboBox* m_cutAxis = nullptr;
+    QSlider* m_cutSlider = nullptr;
+    QDoubleSpinBox* m_cutValue = nullptr;
+    QToolButton* m_cutFlip = nullptr;
+    bool m_cutAvailable = false;
+    double m_cutMin = 0.0;
+    double m_cutMax = 1.0;
 };
 
 } // namespace fem::app

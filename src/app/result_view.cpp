@@ -13,6 +13,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <limits>
 #include <utility>
 #include <variant>
 
@@ -113,11 +114,26 @@ void makePlaneValues(PreparedResult& out, core::ResultQuantity quantity, core::A
     out.planeValues = render::planeValues(out.planeField);
 }
 
-// REQ-024-17, 20: the scene of the 2D elements of a static result, and the
-// factor of the deformed shape over the bars and them together.
+// REQ-025-21, 22: the field of `quantity` on the 3D elements, if any.
+void makeSolidValues(PreparedResult& out, core::ResultQuantity quantity, core::Averaging averaging)
+{
+    const core::StaticResult* solved = staticOf(*out.result);
+    if (!out.solidScene || solved == nullptr) {
+        out.solidField = {};
+        out.solidValues.reset();
+        return;
+    }
+    out.solidField = core::solidField(*solved, out.solidScene->corners(), quantity, averaging);
+    out.solidValues = render::solidValues(*out.solidScene, out.solidField);
+}
+
+// REQ-024-17, 20, 025-22: the scenes of the 2D and 3D elements of a static
+// result, and the factor of the deformed shape over the bars and them
+// together.
 void makePlanes(PreparedResult& out, core::ResultQuantity quantity, core::Averaging averaging)
 {
     out.planeScene.reset();
+    out.solidScene.reset();
     const core::StaticResult* solved = staticOf(*out.result);
     if (solved != nullptr && hasPlanes(*out.result)) {
         std::shared_ptr<const render::PlaneScene> scene = render::buildPlaneScene(*solved);
@@ -125,8 +141,16 @@ void makePlanes(PreparedResult& out, core::ResultQuantity quantity, core::Averag
             out.planeScene = std::move(scene);
         }
     }
+    if (solved != nullptr && hasSolids(*out.result)) {
+        std::shared_ptr<const render::SolidScene> scene =
+            render::buildSolidScene(*solved, core::solidCorners(*solved));
+        if (scene && !scene->empty()) {
+            out.solidScene = std::move(scene);
+        }
+    }
     makePlaneValues(out, quantity, averaging);
-    if (!out.planeScene || !solved->mesh) {
+    makeSolidValues(out, quantity, averaging);
+    if ((!out.planeScene && !out.solidScene) || !solved->mesh) {
         return;
     }
     // As core::autoScale, over the bar samples and the corners together.
@@ -137,15 +161,29 @@ void makePlanes(PreparedResult& out, core::ResultQuantity quantity, core::Averag
             largest = std::max(largest, d.norm());
         }
     }
-    for (const core::NodeIndex node : out.planeScene->corners().nodes) {
-        const Eigen::Vector3d p = solved->mesh->nodeCoordinates(node);
-        bounds.min = bounds.empty ? p : Eigen::Vector3d(bounds.min.cwiseMin(p));
-        bounds.max = bounds.empty ? p : Eigen::Vector3d(bounds.max.cwiseMax(p));
-        bounds.empty = false;
-        const auto n = static_cast<std::size_t>(node);
-        if (n < solved->displacements.size() && std::isfinite(solved->displacements[n].norm())) {
-            largest = std::max(largest, solved->displacements[n].norm());
+    core::BoundingBox solidBounds;
+    const auto addCorners = [&](const std::vector<core::NodeIndex>& nodes, bool solid) {
+        for (const core::NodeIndex node : nodes) {
+            const Eigen::Vector3d p = solved->mesh->nodeCoordinates(node);
+            for (core::BoundingBox* box : {&bounds, solid ? &solidBounds : &bounds}) {
+                box->min = box->empty ? p : Eigen::Vector3d(box->min.cwiseMin(p));
+                box->max = box->empty ? p : Eigen::Vector3d(box->max.cwiseMax(p));
+                box->empty = false;
+            }
+            const auto n = static_cast<std::size_t>(node);
+            if (n < solved->displacements.size() &&
+                std::isfinite(solved->displacements[n].norm())) {
+                largest = std::max(largest, solved->displacements[n].norm());
+            }
         }
+    };
+    if (out.planeScene) {
+        addCorners(out.planeScene->corners().nodes, false);
+    }
+    if (out.solidScene) {
+        addCorners(out.solidScene->corners().nodes, true);
+        out.solidMin = solidBounds.min;
+        out.solidMax = solidBounds.max;
     }
     const double side = bounds.empty ? 0.0 : (bounds.max - bounds.min).maxCoeff();
     out.autoScale = largest > 0.0 && side > 0.0 ? core::kAutoScaleFraction * side / largest : 1.0;
@@ -184,8 +222,10 @@ std::shared_ptr<const PreparedResult> revalueResult(const PreparedResult& prepar
     auto out = std::make_shared<PreparedResult>(prepared);
     out->field = core::sampleField(out->fields, *out->shape, quantity);
     out->values = render::segmentValues(*out->scene, out->field);
-    // REQ-024-18: the same scene of the 2D elements, other values.
+    // REQ-024-18, 025-22: the same scenes of the 2D and 3D elements, other
+    // values.
     makePlaneValues(*out, quantity, averaging);
+    makeSolidValues(*out, quantity, averaging);
     // REQ-013-09: the sections take the colors of the new quantity.
     if (out->sections) {
         out->sectionValues = render::sectionValues(*out->sections, out->field);
@@ -227,6 +267,11 @@ ResultView::ResultView(ModelController* controller, ResultSink* sink, QObject* p
     connect(controller->undoStack(), &QUndoStack::indexChanged, this, &ResultView::modelChanged);
 }
 
+ResultView::~ResultView()
+{
+    cancelCut(); // a section still being made stops early
+}
+
 const setup::AnalysisResult* ResultView::chosen() const
 {
     return m_item ? m_controller->results().find(*m_item) : nullptr;
@@ -263,6 +308,11 @@ ResultView::Job ResultView::missing() const
     // REQ-024-18: another averaging of a stress or strain: the values only.
     if (m_prepared->planeScene && core::isPlaneQuantity(quantity) &&
         m_prepared->planeField.averaging != m_settings.averaging) {
+        job |= kValues;
+    }
+    // REQ-025-21: on the 3D elements too.
+    if (m_prepared->solidScene && core::isPlaneQuantity(quantity) &&
+        m_prepared->solidField.averaging != m_settings.averaging) {
         job |= kValues;
     }
     const std::optional<core::ResultQuantity> diagram = diagramFor(result);
@@ -358,6 +408,7 @@ void ResultView::setShown(bool shown)
     m_sink->setResultsShown(shown);
     updateSymbols();
     emit shownChanged(shown);
+    updateCut(); // REQ-025-23: off while hidden
     if (shown) {
         const setup::AnalysisResult* result = chosen();
         const bool same = m_prepared && result != nullptr && m_prepared->mode == m_mode &&
@@ -388,6 +439,7 @@ void ResultView::showResult(setup::ItemId item, int mode)
     m_mode = mode;
     m_query.reset();
     m_planeQuery.reset();
+    m_solidQuery.reset();
     updateAvailability();
     if (m_shown) {
         request(kWhole);
@@ -411,12 +463,14 @@ void ResultView::setSettings(const ResultDisplaySettings& settings)
     if (const Job job = missing(); job != kNone) {
         request(job);
     }
+    updateCut(); // REQ-025-23: another axis, position or side
 }
 
 void ResultView::setQuery(std::optional<render::ResultPick> query)
 {
     m_query = query;
     m_planeQuery.reset();
+    m_solidQuery.reset();
     if (m_shown) {
         apply();
     }
@@ -426,6 +480,17 @@ void ResultView::setPlaneQuery(std::optional<render::PlanePick> query)
 {
     m_planeQuery = query;
     m_query.reset();
+    m_solidQuery.reset();
+    if (m_shown) {
+        apply();
+    }
+}
+
+void ResultView::setSolidQuery(std::optional<render::SolidPick> query)
+{
+    m_solidQuery = query;
+    m_query.reset();
+    m_planeQuery.reset();
     if (m_shown) {
         apply();
     }
@@ -445,6 +510,7 @@ void ResultView::resultsChanged()
     if (!same) {
         m_query.reset();
         m_planeQuery.reset();
+        m_solidQuery.reset();
         request(kWhole);
     }
 }
@@ -553,12 +619,29 @@ void ResultView::finished(std::uint64_t id, Job job, std::shared_ptr<const Prepa
             // REQ-024-17: the 2D elements, or none.
             m_sink->setPlaneScene(m_prepared->planeScene,
                                   m_prepared->planeScene ? m_prepared->planeValues : nullptr);
+            // REQ-025-22: the 3D elements, or none; the section of the old
+            // ones goes (made again by updateCut below).
+            m_sink->setSolidScene(m_prepared->solidScene,
+                                  m_prepared->solidScene ? m_prepared->solidValues : nullptr);
+            if (m_cutScene) {
+                m_cutScene.reset();
+                m_sink->setCutScene(nullptr, nullptr);
+            }
+            cancelCut();
             m_sectionsSent = nullptr;
             updateSymbols();
         } else if ((job & kValues) != 0) {
             m_sink->setResultValues(m_prepared->values);
             if (m_prepared->planeScene) {
                 m_sink->setPlaneValues(m_prepared->planeValues); // REQ-024-18
+            }
+            // REQ-025-22, 23: the same faces and section, other values.
+            if (m_prepared->solidScene &&
+                (before == nullptr || before->solidValues != m_prepared->solidValues)) {
+                m_sink->setSolidValues(m_prepared->solidValues);
+                if (m_cutScene) {
+                    m_sink->setCutValues(render::cutValues(*m_cutScene, m_prepared->solidField));
+                }
             }
             // REQ-013-09: the same sections, other values.
             if (m_sectionsSent != nullptr && m_sectionsSent == m_prepared->sections.get() &&
@@ -569,6 +652,7 @@ void ResultView::finished(std::uint64_t id, Job job, std::shared_ptr<const Prepa
         sendDiagram();
         sendSections();
         apply();
+        updateCut();
         // A change of the settings meanwhile: what is still missing.
         if (const Job more = missing(); more != kNone && pending == kNone) {
             ++m_requestId;
@@ -590,8 +674,9 @@ void ResultView::apply()
     const setup::AnalysisResult& result = *m_prepared->result;
     const bool buckling = isBuckling(result);
     const core::PlaneField* plane = m_prepared->planeScene ? &m_prepared->planeField : nullptr;
+    const core::SolidField* solid = m_prepared->solidScene ? &m_prepared->solidField : nullptr;
     const render::ResultDisplay display =
-        displayFor(m_settings, m_prepared->field, m_prepared->autoScale, buckling, plane);
+        displayFor(m_settings, m_prepared->field, m_prepared->autoScale, buckling, plane, solid);
     m_sink->setResultDisplay(display);
     AnnotationInput in;
     in.result = &result;
@@ -611,6 +696,11 @@ void ResultView::apply()
         in.planeField = plane;
         in.planeQuery = m_planeQuery;
     }
+    if (m_prepared->solidScene) {
+        in.solidCorners = &m_prepared->solidScene->corners();
+        in.solidField = solid;
+        in.solidQuery = m_solidQuery;
+    }
     render::ResultAnnotations annotations = annotationsFor(in);
     // REQ-013-04, 05: the factor and the labels of the diagram.
     const render::DiagramDisplay diagram =
@@ -622,6 +712,201 @@ void ResultView::apply()
                                   m_prepared->diagramLabels.end());
     }
     m_sink->setResultAnnotations(std::move(annotations));
+}
+
+std::optional<std::pair<Eigen::Vector3d, double>> ResultView::cutAxis() const
+{
+    // The direction (unit, in the WCS) and the offset of the origin of the
+    // coordinate along it (that of the UCS origin for a UCS axis).
+    const auto ucsAxis = [this](int k) -> std::pair<Eigen::Vector3d, double> {
+        const geom::Ucs& ucs = m_controller->drawing().currentUcs();
+        Eigen::Vector3d axis = k == 0 ? ucs.x : (k == 1 ? ucs.y : ucs.z());
+        axis = axis.norm() > 0.0 ? Eigen::Vector3d(axis.normalized())
+                                 : Eigen::Vector3d(Eigen::Vector3d::Unit(k));
+        return {axis, axis.dot(ucs.origin)};
+    };
+    switch (m_settings.cutAxis) {
+    case CutAxis::Off:
+        return std::nullopt;
+    case CutAxis::X:
+        return std::pair{Eigen::Vector3d(Eigen::Vector3d::UnitX()), 0.0};
+    case CutAxis::Y:
+        return std::pair{Eigen::Vector3d(Eigen::Vector3d::UnitY()), 0.0};
+    case CutAxis::Z:
+        return std::pair{Eigen::Vector3d(Eigen::Vector3d::UnitZ()), 0.0};
+    case CutAxis::UcsX:
+        return ucsAxis(0);
+    case CutAxis::UcsY:
+        return ucsAxis(1);
+    case CutAxis::UcsZ:
+        return ucsAxis(2);
+    }
+    return std::nullopt;
+}
+
+std::optional<std::pair<double, double>> ResultView::cutRange() const
+{
+    if (!m_prepared || !m_prepared->solidScene) {
+        return std::nullopt;
+    }
+    const auto axis = cutAxis();
+    if (!axis) {
+        // Off: the extent along X, for the controls.
+        return std::pair{m_prepared->solidMin.x(), m_prepared->solidMax.x()};
+    }
+    const auto& [direction, offset] = *axis;
+    for (int k = 0; k < 3; ++k) {
+        if (direction == Eigen::Vector3d::Unit(k)) {
+            return std::pair{m_prepared->solidMin(k) - offset, m_prepared->solidMax(k) - offset};
+        }
+    }
+    // An oblique axis: over the corners, kept for this scene and axis.
+    const render::SolidScene* scene = m_prepared->solidScene.get();
+    if (scene != m_rangeScene || direction != m_rangeAxis) {
+        const core::StaticResult* solved = staticOf(*m_prepared->result);
+        double low = std::numeric_limits<double>::infinity();
+        double high = -low;
+        if (solved != nullptr && solved->mesh) {
+            for (const core::NodeIndex node : scene->corners().nodes) {
+                const double s = direction.dot(solved->mesh->nodeCoordinates(node));
+                low = std::min(low, s);
+                high = std::max(high, s);
+            }
+        }
+        m_range = low <= high ? std::pair{low, high} : std::pair{0.0, 0.0};
+        m_rangeScene = scene;
+        m_rangeAxis = direction;
+    }
+    return std::pair{m_range.first - offset, m_range.second - offset};
+}
+
+std::optional<render::CutPlane> ResultView::cutPlane() const
+{
+    const auto axis = cutAxis();
+    const auto range = cutRange();
+    if (!axis || !range) {
+        return std::nullopt;
+    }
+    const auto& [direction, offset] = *axis;
+    const double fraction = std::clamp(m_settings.cutPosition, 0.0, 1.0);
+    const double at = range->first + fraction * (range->second - range->first);
+    return render::CutPlane{.point = direction * (offset + at),
+                            .normal =
+                                m_settings.cutFlipped ? Eigen::Vector3d(-direction) : direction};
+}
+
+void ResultView::clearCut()
+{
+    cancelCut();
+    if (m_cutScene || m_clipSent) {
+        m_cutScene.reset();
+        m_clipSent.reset();
+        m_sink->setCutScene(nullptr, nullptr);
+        m_sink->setClipPlane(std::nullopt);
+        emit cutReady();
+    }
+}
+
+void ResultView::updateCut()
+{
+    // The controls follow the result shown and the axis.
+    const std::optional<std::pair<double, double>> range = cutRange();
+    const std::tuple<bool, double, double> sent{range.has_value(), range ? range->first : 0.0,
+                                                range ? range->second : 0.0};
+    if (m_rangeSent != sent) {
+        m_rangeSent = sent;
+        emit cutRangeChanged(std::get<0>(sent), std::get<1>(sent), std::get<2>(sent));
+    }
+    const std::optional<render::CutPlane> wanted = m_shown ? cutPlane() : std::nullopt;
+    if (!wanted) {
+        clearCut();
+        return;
+    }
+    if (m_cutPending) {
+        if (*m_cutPending != *wanted) {
+            startCut(*wanted);
+        }
+        return;
+    }
+    if (!m_cutScene || m_cutScene->plane() != *wanted) {
+        startCut(*wanted);
+    }
+}
+
+void ResultView::cancelCut()
+{
+    if (m_cutCancel) {
+        *m_cutCancel = true;
+    }
+    m_cutCancel.reset();
+    m_cutPending.reset();
+    ++m_cutId; // what is still running is dropped
+}
+
+void ResultView::startCut(const render::CutPlane& plane)
+{
+    cancelCut();
+    auto cancel = std::make_shared<std::atomic<bool>>(false);
+    m_cutCancel = cancel;
+    m_cutPending = plane;
+    ++m_cutBuilds;
+    const std::uint64_t id = m_cutId;
+    const std::shared_ptr<const PreparedResult> prepared = m_prepared;
+    struct Out
+    {
+        std::shared_ptr<const render::CutScene> scene;
+        std::shared_ptr<const std::vector<float>> values;
+    };
+    auto out = std::make_shared<Out>();
+    // ADR 0024: on the CPU, off the thread of the interface.
+    QThread* thread = QThread::create([out, prepared, plane, cancel] {
+        const core::StaticResult* solved = staticOf(*prepared->result);
+        if (solved == nullptr || !prepared->solidScene) {
+            return;
+        }
+        out->scene =
+            render::buildCutScene(*solved, prepared->solidScene->corners(), plane, cancel.get());
+        if (out->scene && !*cancel) {
+            out->values = render::cutValues(*out->scene, prepared->solidField);
+        }
+    });
+    connect(
+        thread, &QThread::finished, this,
+        [this, id, prepared, out] { cutFinished(id, prepared, out->scene, out->values); },
+        Qt::QueuedConnection);
+    connect(thread, &QThread::finished, thread, &QObject::deleteLater);
+    thread->start();
+}
+
+void ResultView::cutFinished(std::uint64_t id,
+                             const std::shared_ptr<const PreparedResult>& prepared,
+                             std::shared_ptr<const render::CutScene> scene,
+                             std::shared_ptr<const std::vector<float>> values)
+{
+    if (id != m_cutId) {
+        return; // cancelled, or a later plane asked for
+    }
+    m_cutPending.reset();
+    m_cutCancel.reset();
+    if (!scene || !m_shown || !m_prepared || m_prepared->solidScene != prepared->solidScene) {
+        updateCut();
+        return;
+    }
+    // Another quantity or averaging meanwhile: its values.
+    if (m_prepared->solidValues != prepared->solidValues || !values) {
+        values = render::cutValues(*scene, m_prepared->solidField);
+    }
+    m_cutScene = std::move(scene);
+    m_clipSent = m_cutScene->plane();
+    m_sink->setCutScene(m_cutScene, std::move(values));
+    m_sink->setClipPlane(m_clipSent);
+    // A change of the plane meanwhile: the latest.
+    if (const std::optional<render::CutPlane> wanted = cutPlane();
+        wanted && *wanted != m_cutScene->plane()) {
+        startCut(*wanted);
+        return;
+    }
+    emit cutReady();
 }
 
 void ResultView::updateSymbols()

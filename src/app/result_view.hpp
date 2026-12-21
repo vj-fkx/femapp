@@ -12,21 +12,27 @@
 #include <fem/core/plane_fields.hpp>
 #include <fem/core/result_sampling.hpp>
 #include <fem/geom/drawing.hpp>
+#include <fem/render/cut_scene.hpp>
 #include <fem/render/diagram_scene.hpp>
 #include <fem/render/plane_scene.hpp>
 #include <fem/render/result_display.hpp>
 #include <fem/render/result_picker.hpp>
 #include <fem/render/result_scene.hpp>
 #include <fem/render/section_scene.hpp>
+#include <fem/render/solid_scene.hpp>
 #include <fem/setup/analysis.hpp>
 #include <fem/setup/build.hpp>
 #include <fem/setup/document.hpp>
 
 #include <QObject>
 
+#include <Eigen/Core>
+#include <atomic>
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <tuple>
+#include <utility>
 #include <vector>
 
 namespace fem::app {
@@ -63,6 +69,23 @@ public:
     virtual void setPlaneScene(std::shared_ptr<const render::PlaneScene> scene,
                                std::shared_ptr<const std::vector<float>> values) = 0;
     virtual void setPlaneValues(std::shared_ptr<const std::vector<float>> values) = 0;
+    // Feature 025 (REQ-025-22, 23): the outer faces of the 3D elements
+    // (nullptr: none) and their values; the section of the cut plane
+    // (nullptr: none) and its values; the plane that clips the faces (none:
+    // off). Empty by default: sinks without 3D elements need not care. By
+    // value like the other scene setters: the sinks take ownership (they move
+    // the pointers into the viewport or keep them).
+    // NOLINTBEGIN(performance-unnecessary-value-param): ownership-transfer sink API
+    virtual void setSolidScene(std::shared_ptr<const render::SolidScene> /*scene*/,
+                               std::shared_ptr<const std::vector<float>> /*values*/)
+    {}
+    virtual void setSolidValues(std::shared_ptr<const std::vector<float>> /*values*/) {}
+    virtual void setCutScene(std::shared_ptr<const render::CutScene> /*scene*/,
+                             std::shared_ptr<const std::vector<float>> /*values*/)
+    {}
+    virtual void setCutValues(std::shared_ptr<const std::vector<float>> /*values*/) {}
+    // NOLINTEND(performance-unnecessary-value-param)
+    virtual void setClipPlane(std::optional<render::CutPlane> /*plane*/) {}
 };
 
 // Feature 013 (design §5.7): where the outlines of the bars come from: the
@@ -104,6 +127,15 @@ struct PreparedResult
     std::shared_ptr<const render::PlaneScene> planeScene;
     core::PlaneField planeField;
     std::shared_ptr<const std::vector<float>> planeValues;
+    // Feature 025 (REQ-025-21, 22): the outer faces of the 3D elements (a
+    // static result with them; nullptr otherwise), the field of the
+    // quantity on their corners and its values per vertex; the box of their
+    // nodes (undeformed), for the cut plane.
+    std::shared_ptr<const render::SolidScene> solidScene;
+    core::SolidField solidField;
+    std::shared_ptr<const std::vector<float>> solidValues;
+    Eigen::Vector3d solidMin = Eigen::Vector3d::Zero();
+    Eigen::Vector3d solidMax = Eigen::Vector3d::Zero();
 };
 
 // The work of the worker thread, without Qt: the whole result (with the
@@ -134,6 +166,11 @@ class ResultView : public QObject
 
 public:
     ResultView(ModelController* controller, ResultSink* sink, QObject* parent = nullptr);
+    ~ResultView() override;
+    ResultView(const ResultView&) = delete;
+    ResultView& operator=(const ResultView&) = delete;
+    ResultView(ResultView&&) = delete;
+    ResultView& operator=(ResultView&&) = delete;
 
     // REQ-012-01: the result drawn in place of the mesh, or not; refused
     // while no result is chosen.
@@ -155,6 +192,21 @@ public:
     // REQ-024-19: the point clicked on a 2D element (clears the query of a
     // bar, as that one clears this).
     void setPlaneQuery(std::optional<render::PlanePick> query);
+    // REQ-025-24: the 3D element clicked (clears the other queries, as they
+    // clear this).
+    void setSolidQuery(std::optional<render::SolidPick> query);
+
+    // REQ-025-23: the cut plane of the settings for the result prepared
+    // (none: off, or no 3D elements), and the extent of the 3D elements
+    // along its axis (in the UCS for a UCS axis), which the position spans.
+    [[nodiscard]] std::optional<render::CutPlane> cutPlane() const;
+    [[nodiscard]] std::optional<std::pair<double, double>> cutRange() const;
+    // For the tests: the sections started so far, and the one with the sink.
+    [[nodiscard]] int cutBuilds() const noexcept { return m_cutBuilds; }
+    [[nodiscard]] const std::shared_ptr<const render::CutScene>& cutScene() const noexcept
+    {
+        return m_cutScene;
+    }
 
     // REQ-013-07, 09: the sections drawn with the result (View > Show
     // Sections); made only while asked for, and only when the result is on
@@ -179,6 +231,12 @@ signals:
     void shownChanged(bool shown);
     // The scene or the values of the last request are with the viewport.
     void ready();
+    // REQ-025-23: the section of the latest cut plane is with the viewport,
+    // or the cut was turned off.
+    void cutReady();
+    // REQ-025-23: whether a cut is possible (the result shown has 3D
+    // elements) and the extent its position spans.
+    void cutRangeChanged(bool available, double min, double max);
 
 private:
     // What a job makes: flags, merged while one runs.
@@ -207,6 +265,17 @@ private:
     [[nodiscard]] Job missing() const;
     void sendDiagram();
     void sendSections();
+    // REQ-025-23: the cut plane wanted, asked of a worker thread when it is
+    // not the one the sink has (the latest request wins; the one before is
+    // cancelled).
+    void updateCut();
+    void startCut(const render::CutPlane& plane);
+    void cancelCut();
+    void cutFinished(std::uint64_t id, const std::shared_ptr<const PreparedResult>& prepared,
+                     std::shared_ptr<const render::CutScene> scene,
+                     std::shared_ptr<const std::vector<float>> values);
+    void clearCut();
+    [[nodiscard]] std::optional<std::pair<Eigen::Vector3d, double>> cutAxis() const;
 
     ModelController* m_controller = nullptr;
     ResultSink* m_sink = nullptr;
@@ -216,6 +285,20 @@ private:
     std::shared_ptr<const PreparedResult> m_prepared;
     std::optional<render::ResultPick> m_query;
     std::optional<render::PlanePick> m_planeQuery;
+    std::optional<render::SolidPick> m_solidQuery;
+    // REQ-025-23: the section with the sink, the plane it clips with, the
+    // plane being cut and its flag of cancellation, the last cut request.
+    std::shared_ptr<const render::CutScene> m_cutScene;
+    std::optional<render::CutPlane> m_clipSent;
+    std::optional<render::CutPlane> m_cutPending;
+    std::shared_ptr<std::atomic<bool>> m_cutCancel;
+    std::uint64_t m_cutId = 0;
+    int m_cutBuilds = 0;
+    std::optional<std::tuple<bool, double, double>> m_rangeSent;
+    // The extent along a UCS axis, kept for the scene and the axis.
+    mutable const render::SolidScene* m_rangeScene = nullptr;
+    mutable Eigen::Vector3d m_rangeAxis = Eigen::Vector3d::Zero();
+    mutable std::pair<double, double> m_range{0.0, 0.0};
     std::uint64_t m_requestId = 0; // the last request: older jobs are dropped
     Job m_pending = kNone;
     int m_sceneBuilds = 0;

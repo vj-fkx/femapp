@@ -1,6 +1,7 @@
 #include "check_issues.hpp"
 
 #include "plane_text.hpp"
+#include "solid_text.hpp"
 
 #include <QCoreApplication>
 
@@ -85,6 +86,21 @@ QString issueText(const setup::BuildIssue& issue)
         return unknownEdgeText(detail); // REQ-024-10
     case K::Core:
         return detail;
+    case K::UnmatchedFaces: {
+        // REQ-025-10: "<count>:<group>".
+        const auto colon = detail.indexOf(QLatin1Char(':'));
+        if (colon > 0) {
+            bool ok = false;
+            const int count = detail.left(colon).toInt(&ok);
+            if (ok) {
+                return unmatchedFacesText(
+                    QStringLiteral("\"%1\" (%2)").arg(detail.mid(colon + 1), meshFacesText(count)));
+            }
+        }
+        return unmatchedFacesText(QStringLiteral("\"%1\"").arg(detail));
+    }
+    case K::StaleFaces:
+        return staleFacesText(); // REQ-025-14
     }
     return detail;
 }

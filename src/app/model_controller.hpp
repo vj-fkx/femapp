@@ -77,9 +77,14 @@ public:
     // entities are left out.
     // REQ-024-06, 12: `withRegions` keeps the regions (the targets of 2D
     // assignments and of their loads).
+    // REQ-025-09: `faces` (internal indices of the current mesh) go in as
+    // face targets, by the external ids of their elements.
     [[nodiscard]] setup::Targets targetsFrom(std::span<const geom::EntityId> entities,
                                              const render::SelectionItems& picked,
-                                             bool withRegions = false) const;
+                                             bool withRegions = false,
+                                             std::span<const core::FaceRef> faces = {}) const;
+    // Whether the current mesh has 3D elements (feature 025).
+    [[nodiscard]] bool meshHasSolids() const;
     // REQ-019-15: whether an item of the model has the entity as a target.
     [[nodiscard]] bool hasAssignment(geom::EntityId entity) const;
     // The groups of dimension `dimension` of the current mesh.

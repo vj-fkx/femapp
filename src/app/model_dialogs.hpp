@@ -49,10 +49,12 @@ struct DetailChoice
 };
 
 // A load without targets (a self-weight): `needsTargets` false.
+// REQ-025-13: `faceSpring` shows the fields of a face spring (fieldsOf).
 [[nodiscard]] std::optional<DetailChoice>
 chooseDetail(QWidget* parent, const QString& title, setup::Item item,
              const setup::Document& document, const setup::Targets& targets,
-             std::span<const setup::GroupTarget> groups, bool needsTargets = true);
+             std::span<const setup::GroupTarget> groups, bool needsTargets = true,
+             bool faceSpring = false);
 
 class ModelController;
 

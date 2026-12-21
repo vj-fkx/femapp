@@ -48,8 +48,11 @@ struct Field
 };
 
 // The fields of `item`; `document` gives the names to choose from (the
-// materials and sections of an assignment).
-[[nodiscard]] std::vector<Field> fieldsOf(const setup::Item& item, const setup::Document& document);
+// materials and sections of an assignment). REQ-025-13: `faceSpring` shows
+// a spring as a face spring whatever its targets (a dialog whose surface
+// groups are still to be checked).
+[[nodiscard]] std::vector<Field> fieldsOf(const setup::Item& item, const setup::Document& document,
+                                          bool faceSpring = false);
 
 // A number typed in a field: the point as decimal separator, whatever the
 // locale (as the command line of 005); empty text is std::monostate.
@@ -76,15 +79,18 @@ enum class LoadKind : std::uint8_t {
     Gradient,
     InitialStrain,
     Settlement,
-    EdgeLoad,          // REQ-024-11: a pressure or a traction on region edges
-    PlaneInitialStrain // REQ-024-12: of 2D elements
+    EdgeLoad,           // REQ-024-11: a pressure or a traction on region edges
+    PlaneInitialStrain, // REQ-024-12: of 2D elements
+    FaceLoad,           // REQ-025-11: a pressure or a traction on faces of 3D elements
+    SolidInitialStrain  // REQ-025-04: of 3D elements
 };
-inline constexpr std::array<LoadKind, 10> kLoadKinds{
+inline constexpr std::array<LoadKind, 12> kLoadKinds{
     LoadKind::Nodal,         LoadKind::Distributed,
     LoadKind::Concentrated,  LoadKind::SelfWeight,
     LoadKind::Temperature,   LoadKind::Gradient,
     LoadKind::InitialStrain, LoadKind::Settlement,
-    LoadKind::EdgeLoad,      LoadKind::PlaneInitialStrain};
+    LoadKind::EdgeLoad,      LoadKind::PlaneInitialStrain,
+    LoadKind::FaceLoad,      LoadKind::SolidInitialStrain};
 
 // A new action of `kind`: zero, but the self-weight, which is the gravity
 // along -Y (vertical in the plane of the drawing) in `units`, a distributed
@@ -94,14 +100,25 @@ inline constexpr std::array<LoadKind, 10> kLoadKinds{
 [[nodiscard]] bool loadOnNodes(LoadKind kind);
 // REQ-024-11: whether the action acts on region edges.
 [[nodiscard]] bool loadOnEdges(LoadKind kind);
+// REQ-025-11: whether the action acts on faces of 3D elements.
+[[nodiscard]] bool loadOnFaces(LoadKind kind);
 // The dimension of the mesh groups the action can target: 0 (nodes), 1
-// (bars) or 2 (2D elements).
+// (bars), 2 (2D elements; for a face load, the surface groups) or 3 (3D
+// elements).
 [[nodiscard]] int loadGroupDimension(LoadKind kind);
 // REQ-024-11: a new edge load of `kind`, zero and uniform.
 [[nodiscard]] setup::Action newEdgeLoad(setup::EdgeLoad::Kind kind);
 // REQ-024-06: a new 2D assignment: plane stress, thickness 1 and
 // incompatible modes, with the first material of `document` (none: empty).
 [[nodiscard]] setup::PlaneAssignmentItem newPlaneAssignment(const setup::Document& document);
+// REQ-025-11: a new face load of `kind`, zero.
+[[nodiscard]] setup::Action newFaceLoad(core::FaceLoad::Kind kind);
+// REQ-025-06: a new 3D assignment: incompatible modes for the Hex8, with
+// the first material of `document` (none: empty).
+[[nodiscard]] setup::SolidAssignmentItem newSolidAssignment(const setup::Document& document);
+// REQ-025-13: whether a spring acts on faces: faces picked, or only groups
+// of dimension 2 (surface groups of a mesh with 3D elements).
+[[nodiscard]] bool springOnFaces(const setup::SpringItem& spring);
 
 // REQ-010-17: the terms of a combination from the factors typed per load
 // case: an empty or zero factor leaves the case out; none when a factor is

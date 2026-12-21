@@ -49,6 +49,16 @@ constexpr std::array<std::pair<core::Averaging, std::string_view>, 2> kAveraging
     {core::Averaging::Nodal, "Nodal"},
     {core::Averaging::Element, "Element"},
 }};
+// REQ-025-23.
+constexpr std::array<std::pair<CutAxis, std::string_view>, 7> kCutAxes{{
+    {CutAxis::Off, "Off"},
+    {CutAxis::X, "X"},
+    {CutAxis::Y, "Y"},
+    {CutAxis::Z, "Z"},
+    {CutAxis::UcsX, "UcsX"},
+    {CutAxis::UcsY, "UcsY"},
+    {CutAxis::UcsZ, "UcsZ"},
+}};
 constexpr std::array<std::pair<ResultQuantity, std::string_view>, core::kResultQuantityCount>
     kQuantities{{
         {ResultQuantity::Ux, "Ux"},
@@ -77,6 +87,10 @@ constexpr std::array<std::pair<ResultQuantity, std::string_view>, core::kResultQ
         {ResultQuantity::Eyy, "Eyy"},
         {ResultQuantity::Gxy, "Gxy"},
         {ResultQuantity::Ezz, "Ezz"},
+        {ResultQuantity::Syz, "Syz"},
+        {ResultQuantity::Szx, "Szx"},
+        {ResultQuantity::Gyz, "Gyz"},
+        {ResultQuantity::Gzx, "Gzx"},
     }};
 
 template <typename E>
@@ -174,6 +188,9 @@ Json settingsJson(const ResultDisplaySettings& s)
         {"diagramUserScale", s.diagramUserScale},
         {"diagramLabels", s.diagramLabels},
         {"averaging", nameOf<core::Averaging>(kAveragings, s.averaging)},
+        {"cutAxis", nameOf<CutAxis>(kCutAxes, s.cutAxis)},
+        {"cutPosition", s.cutPosition},
+        {"cutFlipped", s.cutFlipped},
     };
 }
 
@@ -207,6 +224,10 @@ ResultDisplaySettings settingsFrom(const Json& json)
     read(member(json, "diagramUserScale"), s.diagramUserScale);
     read(member(json, "diagramLabels"), s.diagramLabels);
     read(member(json, "averaging"), kAveragings, s.averaging);
+    read(member(json, "cutAxis"), kCutAxes, s.cutAxis);
+    read(member(json, "cutPosition"), s.cutPosition);
+    s.cutPosition = std::clamp(s.cutPosition, 0.0, 1.0);
+    read(member(json, "cutFlipped"), s.cutFlipped);
     return s;
 }
 

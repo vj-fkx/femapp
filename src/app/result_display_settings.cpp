@@ -1,5 +1,7 @@
 #include "result_display_settings.hpp"
 
+#include <fem/core/solid.hpp>
+
 #include <QCoreApplication>
 #include <QLocale>
 
@@ -46,7 +48,11 @@ constexpr std::array<const char*, core::kResultQuantityCount> kNames = {
     QT_TRANSLATE_NOOP("fem::app::ResultDisplay", "εx"),
     QT_TRANSLATE_NOOP("fem::app::ResultDisplay", "εy"),
     QT_TRANSLATE_NOOP("fem::app::ResultDisplay", "γxy"),
-    QT_TRANSLATE_NOOP("fem::app::ResultDisplay", "εz")};
+    QT_TRANSLATE_NOOP("fem::app::ResultDisplay", "εz"),
+    QT_TRANSLATE_NOOP("fem::app::ResultDisplay", "τyz"),
+    QT_TRANSLATE_NOOP("fem::app::ResultDisplay", "τzx"),
+    QT_TRANSLATE_NOOP("fem::app::ResultDisplay", "γyz"),
+    QT_TRANSLATE_NOOP("fem::app::ResultDisplay", "γzx")};
 
 // REQ-024-17, 23: the axisymmetric names of Sxx..Ezz (x = r, y = z,
 // zz = theta); the derived ones keep theirs.
@@ -73,7 +79,8 @@ QString tr(const char* text)
 // REQ-024-23: the strains have no unit.
 bool isStrain(ResultQuantity quantity)
 {
-    return quantity >= ResultQuantity::Exx && quantity <= ResultQuantity::Ezz;
+    return (quantity >= ResultQuantity::Exx && quantity <= ResultQuantity::Ezz) ||
+           quantity == ResultQuantity::Gyz || quantity == ResultQuantity::Gzx;
 }
 
 // The label of the unit of a quantity: "kN·m", "rad", or none (strains).
@@ -133,8 +140,10 @@ struct ExtremeAt
     QString where;
 };
 
-// The position of `element` among the 2D elements of `corners`, or none.
-std::optional<std::size_t> planeIndex(const core::PlaneCorners& corners, core::ElementIndex element)
+// The position of `element` among the 2D (or 3D) elements of `corners`, or
+// none.
+template <typename Corners>
+std::optional<std::size_t> planeIndex(const Corners& corners, core::ElementIndex element)
 {
     const auto found = std::ranges::lower_bound(corners.elements, element);
     if (found == corners.elements.end() || *found != element ||
@@ -152,10 +161,11 @@ Eigen::Vector3d displacementOf(const core::StaticResult& solved, core::NodeIndex
                                                         : Eigen::Vector3d::Zero();
 }
 
-// REQ-024-17: an extreme of the field of the 2D elements, at its corner.
+// REQ-024-17, 025-22: an extreme of the field of the 2D (or 3D) elements,
+// at its corner.
+template <typename Corners>
 std::optional<ExtremeAt> planeExtreme(const core::Mesh& mesh, const core::StaticResult& solved,
-                                      const core::PlaneCorners& corners,
-                                      const core::PlaneExtreme& extreme)
+                                      const Corners& corners, const core::PlaneExtreme& extreme)
 {
     if (extreme.corner >= corners.nodes.size() || corners.offsets.empty()) {
         return std::nullopt;
@@ -259,6 +269,84 @@ std::optional<render::ResultLabel> planeQueryLabel(const PlaneQueryInput& in,
                                .bar = {}};
 }
 
+// REQ-025-24: the query of a 3D element: the element and the node of the
+// corner picked, the quantity at its corners (the nodal average at the one
+// picked, the element's own at each), its stresses at the centroid and the
+// displacement of that node.
+struct SolidQueryInput
+{
+    const core::Mesh* mesh = nullptr;
+    const core::StaticResult* solved = nullptr;
+    const core::SolidCorners* corners = nullptr;
+    const core::SolidField* field = nullptr; // of `quantity`, or nullptr
+    ResultQuantity quantity = ResultQuantity::UMagnitude;
+    QString name;
+    QString unit;
+    bool colored = true;
+    setup::UnitSystem units = setup::UnitSystem::NewtonMetre;
+};
+
+std::optional<render::ResultLabel> solidQueryLabel(const SolidQueryInput& in,
+                                                   const render::SolidPick& pick)
+{
+    const core::Mesh& mesh = *in.mesh;
+    const core::SolidCorners& corners = *in.corners;
+    const std::optional<std::size_t> k = planeIndex(corners, pick.element);
+    const auto at = static_cast<std::size_t>(pick.element);
+    if (!k || pick.element < 0 || at >= in.solved->solids.size()) {
+        return std::nullopt;
+    }
+    const std::uint32_t first = corners.offsets[*k];
+    const std::uint32_t count = corners.offsets[*k + 1] - first;
+    if (count == 0 || first + count > corners.nodes.size()) {
+        return std::nullopt;
+    }
+    const auto corner =
+        std::min<std::uint32_t>(static_cast<std::uint32_t>(std::max(pick.corner, 0)), count - 1);
+    const core::NodeIndex node = pick.node >= 0 ? pick.node : corners.nodes[first + corner];
+    QStringList lines;
+    lines.append(
+        tr("element %1, node %2").arg(mesh.elementId(pick.element)).arg(mesh.nodeId(node)));
+    if (in.colored) {
+        const bool fieldFits = in.field != nullptr && in.field->values.size() == corners.count();
+        if (core::isPlaneQuantity(in.quantity) && fieldFits &&
+            in.field->averaging == core::Averaging::Nodal) {
+            const double value = in.field->values[first + corner];
+            if (std::isfinite(value)) {
+                lines.append(
+                    tr("%1 = %2%3 (nodal average)").arg(in.name, formatResult(value), in.unit));
+            }
+        }
+        QStringList values;
+        bool any = false;
+        for (std::uint32_t c = 0; c < count; ++c) {
+            const std::optional<double> value =
+                core::solidCornerValue(*in.solved, pick.element, static_cast<int>(c), in.quantity);
+            any = any || (value && std::isfinite(*value));
+            values.append(value && std::isfinite(*value) ? formatResult(*value)
+                                                         : QStringLiteral("-"));
+        }
+        if (any) {
+            lines.append(tr("%1 at the corners: %2%3")
+                             .arg(in.name, values.join(QStringLiteral("; ")), in.unit));
+        }
+    }
+    const core::SolidTensor& t = in.solved->solids[at].centroidStress;
+    const QString stress = unitText(ResultQuantity::Sxx, in.units, false);
+    lines.append(tr("Centroid: σx = %1, σy = %2, σz = %3%4")
+                     .arg(formatResult(t.xx), formatResult(t.yy), formatResult(t.zz), stress));
+    lines.append(tr("τxy = %1, τyz = %2, τzx = %3%4")
+                     .arg(formatResult(t.xy), formatResult(t.yz), formatResult(t.zx), stress));
+    lines.append(tr("von Mises = %1%2").arg(formatResult(core::vonMises(t)), stress));
+    const Eigen::Vector3d displacement = displacementOf(*in.solved, node);
+    lines.append(QStringLiteral("u = %1 %2").arg(vectorText(displacement), lengthText(in.units)));
+    return render::ResultLabel{.kind = render::ResultLabel::Kind::Query,
+                               .at = pick.point,
+                               .displacement = displacement,
+                               .text = lines.join(QLatin1Char('\n')),
+                               .bar = {}};
+}
+
 } // namespace
 
 bool isBuckling(const setup::AnalysisResult& result)
@@ -274,6 +362,14 @@ bool hasPlanes(const setup::AnalysisResult& result)
            });
 }
 
+bool hasSolids(const setup::AnalysisResult& result)
+{
+    const core::StaticResult* solved = staticOf(result);
+    return solved != nullptr && std::ranges::any_of(solved->solids, [](const core::SolidResult& s) {
+               return s.corners > 0;
+           });
+}
+
 bool isAxisymmetric(const setup::AnalysisResult& result)
 {
     const core::StaticResult* solved = staticOf(result);
@@ -283,11 +379,18 @@ bool isAxisymmetric(const setup::AnalysisResult& result)
 std::vector<ResultQuantity> quantitiesOf(const setup::AnalysisResult& result)
 {
     const bool buckling = isBuckling(result);
-    const bool planes = !buckling && hasPlanes(result);
+    const bool solids = !buckling && hasSolids(result);
+    // REQ-024-17, 025-21: the continuum quantities with 2D or 3D elements;
+    // Syz..Gzx with 3D elements only.
+    const bool planes = solids || (!buckling && hasPlanes(result));
     std::vector<ResultQuantity> out;
     for (int q = 0; q < core::kResultQuantityCount; ++q) {
         const auto quantity = static_cast<ResultQuantity>(q);
-        if (core::isPlaneQuantity(quantity) ? planes : !buckling || !core::isForce(quantity)) {
+        const bool offered = core::isSolidQuantity(quantity) ? solids
+                             : core::isPlaneQuantity(quantity)
+                                 ? planes
+                                 : !buckling || !core::isForce(quantity);
+        if (offered) {
             out.push_back(quantity);
         }
     }
@@ -299,8 +402,14 @@ ResultQuantity shownQuantity(const setup::AnalysisResult& result, ResultQuantity
     if (isBuckling(result) && core::isForce(wanted)) {
         return ResultQuantity::UMagnitude;
     }
-    // REQ-024-17: a stress without 2D elements.
-    if (core::isPlaneQuantity(wanted) && (isBuckling(result) || !hasPlanes(result))) {
+    // REQ-024-17, 025-21: a stress without 2D or 3D elements; Syz..Gzx
+    // without 3D elements.
+    if (core::isPlaneQuantity(wanted) && !isBuckling(result)) {
+        const bool solids = hasSolids(result);
+        if (core::isSolidQuantity(wanted) ? !solids : !solids && !hasPlanes(result)) {
+            return ResultQuantity::UMagnitude;
+        }
+    } else if (core::isPlaneQuantity(wanted)) {
         return ResultQuantity::UMagnitude;
     }
     return wanted;
@@ -312,8 +421,9 @@ QString quantityName(ResultQuantity quantity, bool axisymmetric)
         // REQ-024-23: the names of the 2D quantities through tr().
         const auto at =
             static_cast<std::size_t>(quantity) - static_cast<std::size_t>(ResultQuantity::Sxx);
-        return tr(axisymmetric ? kAxisymmetricNames.at(at)
-                               : kNames.at(static_cast<std::size_t>(quantity)));
+        return tr(axisymmetric && !core::isSolidQuantity(quantity)
+                      ? kAxisymmetricNames.at(at)
+                      : kNames.at(static_cast<std::size_t>(quantity)));
     }
     return QString::fromUtf8(kNames.at(static_cast<std::size_t>(quantity)));
 }
@@ -343,6 +453,8 @@ setup::Quantity quantityUnit(ResultQuantity quantity)
     case ResultQuantity::S3:
     case ResultQuantity::VonMises:
     case ResultQuantity::Tresca:
+    case ResultQuantity::Syz: // REQ-025-21
+    case ResultQuantity::Szx:
         return setup::quantity::kStress; // REQ-024-23
     default:
         return setup::quantity::kNone; // rotations, in rad
@@ -376,7 +488,7 @@ QString cellText(const QVariant& value)
 
 render::ResultDisplay displayFor(const ResultDisplaySettings& settings,
                                  const core::FieldSamples& field, double autoScale, bool buckling,
-                                 const core::PlaneField* plane)
+                                 const core::PlaneField* plane, const core::SolidField* solid)
 {
     render::ResultDisplay display;
     switch (settings.scaleMode) {
@@ -395,16 +507,26 @@ render::ResultDisplay displayFor(const ResultDisplaySettings& settings,
     display.colored = settings.colored;
     double min = settings.rangeFixed ? settings.rangeMin : field.min.value;
     double max = settings.rangeFixed ? settings.rangeMax : field.max.value;
-    // REQ-024-17: the union of the finite values of the bars and of the 2D
-    // elements.
-    const bool planeValues =
-        plane != nullptr && plane->quantity == field.quantity &&
-        std::ranges::any_of(plane->values, [](float v) { return std::isfinite(v); });
-    if (!settings.rangeFixed && planeValues) {
-        const bool barValues =
-            std::ranges::any_of(field.values, [](double v) { return std::isfinite(v); });
-        min = barValues ? std::min(min, plane->min.value) : plane->min.value;
-        max = barValues ? std::max(max, plane->max.value) : plane->max.value;
+    // REQ-024-17, 025-22: the union of the finite values of the bars and of
+    // the 2D and 3D elements.
+    if (!settings.rangeFixed) {
+        bool any = std::ranges::any_of(field.values, [](double v) { return std::isfinite(v); });
+        const auto join = [&](ResultQuantity quantity, const std::vector<float>& values,
+                              const core::PlaneExtreme& low, const core::PlaneExtreme& high) {
+            if (quantity != field.quantity ||
+                std::ranges::none_of(values, [](float v) { return std::isfinite(v); })) {
+                return;
+            }
+            min = any ? std::min(min, low.value) : low.value;
+            max = any ? std::max(max, high.value) : high.value;
+            any = true;
+        };
+        if (plane != nullptr) {
+            join(plane->quantity, plane->values, plane->min, plane->max);
+        }
+        if (solid != nullptr) {
+            join(solid->quantity, solid->values, solid->min, solid->max);
+        }
     }
     if (!(max > min)) {
         // REQ-012-11 (design §7): one value: a range around it.
@@ -541,6 +663,13 @@ render::ResultAnnotations annotationsFor(const AnnotationInput& in)
                                             in.planeField->values.size() == in.planeCorners->count()
                                         ? in.planeField
                                         : nullptr;
+    // REQ-025-22: the field of the 3D elements, when it is of the quantity.
+    const core::SolidField* solid = in.solidField != nullptr && in.solidCorners != nullptr &&
+                                            solved != nullptr &&
+                                            in.solidField->quantity == quantity &&
+                                            in.solidField->values.size() == in.solidCorners->count()
+                                        ? in.solidField
+                                        : nullptr;
 
     // REQ-012-11: the legend.
     if (in.settings.colored) {
@@ -613,6 +742,21 @@ render::ResultAnnotations annotationsFor(const AnnotationInput& in)
             out.labels.push_back(std::move(*label));
         }
     }
+    // REQ-025-24: the query of a 3D element.
+    if (in.solidQuery && in.solidCorners != nullptr && solved != nullptr) {
+        const SolidQueryInput query{.mesh = &mesh,
+                                    .solved = solved,
+                                    .corners = in.solidCorners,
+                                    .field = solid,
+                                    .quantity = quantity,
+                                    .name = name,
+                                    .unit = unit,
+                                    .colored = in.settings.colored,
+                                    .units = in.units};
+        if (std::optional<render::ResultLabel> label = solidQueryLabel(query, *in.solidQuery)) {
+            out.labels.push_back(std::move(*label));
+        }
+    }
 
     // REQ-012-17: the extremes of the quantity colored; REQ-024-19: among
     // the bars and the corners of the 2D elements.
@@ -621,7 +765,11 @@ render::ResultAnnotations annotationsFor(const AnnotationInput& in)
     const bool anyPlaneValue = plane != nullptr && std::ranges::any_of(plane->values, [](float v) {
                                    return std::isfinite(v);
                                });
-    if (in.settings.extremes && in.settings.colored && (anyValue || anyPlaneValue)) {
+    const bool anySolidValue = solid != nullptr && std::ranges::any_of(solid->values, [](float v) {
+                                   return std::isfinite(v);
+                               });
+    if (in.settings.extremes && in.settings.colored &&
+        (anyValue || anyPlaneValue || anySolidValue)) {
         const auto barExtreme = [&](const core::Extreme& extreme) -> std::optional<ExtremeAt> {
             const std::uint32_t sample = extreme.sample;
             if (!anyValue || sample >= in.shape->stations.size()) {
@@ -644,10 +792,23 @@ render::ResultAnnotations annotationsFor(const AnnotationInput& in)
             anyPlaneValue ? cornerExtreme(plane->max) : std::nullopt;
         const std::optional<ExtremeAt> planeMin =
             anyPlaneValue ? cornerExtreme(plane->min) : std::nullopt;
-        const std::optional<ExtremeAt> largest =
+        // REQ-025-22: and among the corners of the 3D elements.
+        const std::optional<ExtremeAt> solidMax =
+            anySolidValue ? planeExtreme(mesh, *solved, *in.solidCorners, solid->max)
+                          : std::nullopt;
+        const std::optional<ExtremeAt> solidMin =
+            anySolidValue ? planeExtreme(mesh, *solved, *in.solidCorners, solid->min)
+                          : std::nullopt;
+        std::optional<ExtremeAt> largest =
             !planeMax || (barMax && barMax->value >= planeMax->value) ? barMax : planeMax;
-        const std::optional<ExtremeAt> smallest =
+        std::optional<ExtremeAt> smallest =
             !planeMin || (barMin && barMin->value <= planeMin->value) ? barMin : planeMin;
+        if (solidMax && (!largest || solidMax->value > largest->value)) {
+            largest = solidMax;
+        }
+        if (solidMin && (!smallest || solidMin->value < smallest->value)) {
+            smallest = solidMin;
+        }
         for (const auto& [label, extreme] :
              {std::pair{tr("max"), largest}, std::pair{tr("min"), smallest}}) {
             if (!extreme) {

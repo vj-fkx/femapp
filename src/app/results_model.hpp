@@ -33,7 +33,10 @@ public:
         // centroid (σx, σy, τxy, σz, von Mises; axisymmetric: σr, σz, τrz,
         // σθ); per node with a spring, its forces and moments.
         PlaneStresses,
-        SpringForces
+        SpringForces,
+        // Feature 025 (REQ-025-24): per 3D element, its stresses at the
+        // centroid: σx, σy, σz, τxy, τyz, τzx, von Mises.
+        SolidStresses
     };
 
     explicit ResultsModel(QObject* parent = nullptr);
@@ -43,8 +46,9 @@ public:
     // does on every resultsChanged of the controller.
     void setResult(const setup::AnalysisResult* result, setup::UnitSystem units);
     [[nodiscard]] const setup::AnalysisResult* result() const noexcept { return m_result; }
-    // The tables a result has: the static ones (with the plane stresses and
-    // the spring forces when it has them), or the buckling one.
+    // The tables a result has: the static ones (with the plane stresses, the
+    // solid stresses and the spring forces when it has them), or the
+    // buckling one.
     [[nodiscard]] std::vector<Table> tables() const;
     void setTable(Table table);
     [[nodiscard]] Table table() const noexcept { return m_table; }
@@ -85,6 +89,7 @@ private:
     int m_mode = 0;
     std::vector<core::ElementIndex> m_bars;   // the elements with forces
     std::vector<core::ElementIndex> m_planes; // the 2D elements
+    std::vector<core::ElementIndex> m_solids; // the 3D elements
     std::vector<core::NodeIndex> m_springs;   // the nodes with spring forces
     int m_columns = 0;
 };

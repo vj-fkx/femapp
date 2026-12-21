@@ -206,7 +206,8 @@ TEST_CASE("the 2D quantities of a result", "[plane][plane_results]")
     const s::AnalysisResult noPlanes = analysisOf(std::move(bars));
 
     const auto withPlanes = fem::app::quantitiesOf(plane);
-    CHECK(withPlanes.size() == static_cast<std::size_t>(c::kResultQuantityCount));
+    // REQ-025-21: all but Syz..Gzx, of 3D elements only.
+    CHECK(withPlanes.size() == static_cast<std::size_t>(c::kResultQuantityCount) - 4);
     CHECK(std::ranges::count_if(withPlanes, isPlane) == 13);
     const auto without = fem::app::quantitiesOf(noPlanes);
     CHECK(std::ranges::none_of(without, isPlane));

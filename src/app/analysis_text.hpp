@@ -28,6 +28,11 @@ namespace fem::app {
                                    const core::RunProgress& progress, bool building);
 [[nodiscard]] QString analysisAlreadyRunning();
 
+// REQ-025-20: the report of the linear solver: the solver used (with its
+// iterations and final residual when iterative), the dofs and the time of
+// each stage. Empty when the report is empty (no dofs).
+[[nodiscard]] QStringList solverReportLines(const core::StaticResult::SolverReport& report);
+
 // REQ-011-13: the summary of a result, in the units of the document, with
 // the external ids; its first line names the case and the analysis.
 [[nodiscard]] QStringList summaryLines(const QString& name, const setup::AnalysisResult& result,

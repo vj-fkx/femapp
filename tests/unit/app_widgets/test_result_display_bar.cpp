@@ -8,6 +8,7 @@
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDoubleSpinBox>
+#include <QSlider>
 #include <QSpinBox>
 #include <QToolButton>
 
@@ -219,4 +220,56 @@ TEST_CASE("the averaging of the 2D quantities", "[app][widgets][result][plane]")
     CHECK(emitted->quantity == ResultQuantity::Sxx);
     CHECK(emitted->averaging == fem::core::Averaging::Element);
     // NOLINTEND(bugprone-unchecked-optional-access)
+}
+
+// REQ-025-23: the cut plane, by axis, by dragging or by value, and flipped;
+// enabled for results with 3D elements only.
+TEST_CASE("the cut plane of the 3D results", "[app][widgets][result][solid]")
+{
+    ensureApplication();
+    ResultDisplayBar bar;
+    auto* axis = child<QComboBox>(bar, "cutAxis");
+    auto* slider = child<QSlider>(bar, "cutSlider");
+    auto* value = child<QDoubleSpinBox>(bar, "cutValue");
+    auto* flip = child<QToolButton>(bar, "cutFlip");
+    CHECK(axis->count() == 7);
+    bar.setCutRange(false, 0.0, 1.0);
+    CHECK_FALSE(axis->isEnabled());
+    CHECK_FALSE(slider->isEnabled());
+
+    ResultDisplaySettings settings;
+    settings.cutAxis = fem::app::CutAxis::Z;
+    settings.cutPosition = 0.25;
+    bar.setSettings(settings);
+    bar.setCutRange(true, -2.0, 6.0);
+    CHECK(axis->isEnabled());
+    CHECK(slider->isEnabled());
+    CHECK(value->isEnabled());
+    CHECK(flip->isEnabled());
+    CHECK(slider->value() == 250);
+    CHECK(value->value() == 0.0); // -2 + 0.25 * 8
+
+    std::optional<ResultDisplaySettings> emitted;
+    QObject::connect(&bar, &ResultDisplayBar::settingsChanged,
+                     [&emitted](const ResultDisplaySettings& s) { emitted = s; });
+    slider->setValue(500); // dragged
+    REQUIRE(emitted.has_value());
+    CHECK(emitted.value_or(ResultDisplaySettings{}).cutPosition == 0.5);
+    CHECK(value->value() == 2.0);
+
+    emitted.reset();
+    value->setValue(4.0); // by value
+    Q_EMIT value->editingFinished();
+    REQUIRE(emitted.has_value());
+    CHECK(emitted.value_or(ResultDisplaySettings{}).cutPosition == 0.75);
+
+    flip->setChecked(true);
+    CHECK(bar.settings().cutFlipped);
+    CHECK(bar.settings().cutAxis == fem::app::CutAxis::Z);
+
+    axis->setCurrentIndex(axis->findData(static_cast<int>(fem::app::CutAxis::Off)));
+    CHECK(bar.settings().cutAxis == fem::app::CutAxis::Off);
+    CHECK(axis->isEnabled());
+    CHECK_FALSE(slider->isEnabled());
+    CHECK_FALSE(flip->isEnabled());
 }

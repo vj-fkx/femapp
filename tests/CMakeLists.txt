@@ -54,6 +54,14 @@ femapp_add_test(core SOURCES
     test_plane_patch.cpp
     test_plane_tensor.cpp
     test_elasticity_2d_benchmarks.cpp
+    test_elasticity_3d_benchmarks.cpp
+    test_face_index.cpp
+    test_iterative_solver.cpp
+    test_solid_analysis.cpp
+    test_solid_element.cpp
+    test_solid_fields.cpp
+    test_solid_patch.cpp
+    test_solid_tensor.cpp
     test_poisson.cpp
     test_quadrature.cpp
     test_result_sampling.cpp
@@ -179,6 +187,7 @@ target_include_directories(test_mesher PRIVATE "${PROJECT_SOURCE_DIR}/src/mesher
 # Feature 010: the model document.
 femapp_add_test(setup SOURCES
     test_build_plane.cpp
+    test_build_solid.cpp
     test_actions.cpp
     test_analysis.cpp
     test_build.cpp
@@ -194,6 +203,7 @@ target_include_directories(test_setup PRIVATE "${PROJECT_SOURCE_DIR}/src/setup"
                                               "${PROJECT_SOURCE_DIR}/tests/unit/core")
 femapp_add_test(io SOURCES
     test_project_plane.cpp
+    test_project_solid.cpp
     test_binary_format.cpp
     test_crc32.cpp
     test_dxf_read.cpp
@@ -219,6 +229,8 @@ target_compile_definitions(test_io PRIVATE FEMAPP_TEST_DATA_DIR="${PROJECT_SOURC
 femapp_add_test(render SOURCES
     test_plane_scene.cpp
     test_region_edge_pick.cpp
+    test_cut_scene.cpp
+    test_solid_scene.cpp
     test_axis_gizmo_mesh.cpp
     test_backend.cpp
     test_camera.cpp
@@ -296,6 +308,7 @@ add_executable(bench_project_file perf/bench_project_file.cpp
     "${PROJECT_SOURCE_DIR}/src/app/analysis_text.cpp"
     "${PROJECT_SOURCE_DIR}/src/app/check_issues.cpp"
     "${PROJECT_SOURCE_DIR}/src/app/plane_text.cpp"
+    "${PROJECT_SOURCE_DIR}/src/app/solid_text.cpp"
     "${PROJECT_SOURCE_DIR}/src/app/model_controller.cpp"
     "${PROJECT_SOURCE_DIR}/src/app/model_controller.hpp"
     "${PROJECT_SOURCE_DIR}/src/app/project_job.cpp"
@@ -400,6 +413,10 @@ add_executable(bench_elasticity_2d perf/bench_elasticity_2d.cpp)
 target_link_libraries(bench_elasticity_2d PRIVATE fem::core)
 femapp_set_warnings(bench_elasticity_2d)
 
+add_executable(bench_elasticity_3d perf/bench_elasticity_3d.cpp)
+target_link_libraries(bench_elasticity_3d PRIVATE fem::core)
+femapp_set_warnings(bench_elasticity_3d)
+
 # NFR-007-02: truss analysis benchmark, run by hand on a Release build.
 add_executable(bench_truss perf/bench_truss.cpp)
 target_link_libraries(bench_truss PRIVATE fem::core)
@@ -436,6 +453,7 @@ add_executable(bench_result_view perf/bench_result_view.cpp
     "${PROJECT_SOURCE_DIR}/src/app/analysis_text.cpp"
     "${PROJECT_SOURCE_DIR}/src/app/check_issues.cpp"
     "${PROJECT_SOURCE_DIR}/src/app/plane_text.cpp"
+    "${PROJECT_SOURCE_DIR}/src/app/solid_text.cpp"
     "${PROJECT_SOURCE_DIR}/src/app/model_controller.cpp"
     "${PROJECT_SOURCE_DIR}/src/app/model_controller.hpp"
     "${PROJECT_SOURCE_DIR}/src/app/result_display_settings.cpp"
@@ -455,6 +473,7 @@ add_executable(bench_diagrams perf/bench_diagrams.cpp
     "${PROJECT_SOURCE_DIR}/src/app/analysis_text.cpp"
     "${PROJECT_SOURCE_DIR}/src/app/check_issues.cpp"
     "${PROJECT_SOURCE_DIR}/src/app/plane_text.cpp"
+    "${PROJECT_SOURCE_DIR}/src/app/solid_text.cpp"
     "${PROJECT_SOURCE_DIR}/src/app/model_controller.cpp"
     "${PROJECT_SOURCE_DIR}/src/app/model_controller.hpp"
     "${PROJECT_SOURCE_DIR}/src/app/model_section_view.cpp"
@@ -480,6 +499,7 @@ femapp_set_warnings(bench_run_control)
 add_executable(test_app
     unit/app/test_plane_text.cpp
     unit/app/test_plane_results.cpp
+    unit/app/test_solid_results.cpp
     unit/app/test_analysis_job.cpp
     unit/app/test_analysis_text.cpp
     unit/app/test_check_issues.cpp
@@ -527,6 +547,7 @@ add_executable(test_app
     "${PROJECT_SOURCE_DIR}/src/app/project_session.cpp"
     "${PROJECT_SOURCE_DIR}/src/app/project_session.hpp"
     "${PROJECT_SOURCE_DIR}/src/app/plane_text.cpp"
+    "${PROJECT_SOURCE_DIR}/src/app/solid_text.cpp"
     "${PROJECT_SOURCE_DIR}/src/app/plane_text.hpp"
     "${PROJECT_SOURCE_DIR}/src/app/quality_text.cpp"
     "${PROJECT_SOURCE_DIR}/src/app/quality_text.hpp"
@@ -555,6 +576,8 @@ catch_discover_tests(test_app DISCOVERY_MODE PRE_TEST)
 get_property(FEMAPP_APP_SOURCES GLOBAL PROPERTY FEMAPP_APP_SOURCES)
 add_executable(test_app_widgets
     unit/app_widgets/test_plane_ui.cpp
+    unit/app_widgets/test_solid_ui.cpp
+    unit/app_widgets/test_solid_i18n.cpp
     unit/app_widgets/test_cad_import.cpp
     unit/app_widgets/test_drafting_commands.cpp
     unit/app_widgets/test_drafting_edit.cpp

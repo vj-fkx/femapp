@@ -1,8 +1,10 @@
 #include "model_tree.hpp"
 
 #include "analysis_text.hpp"
+#include "fields.hpp"
 #include "model_controller.hpp"
 #include "plane_text.hpp"
+#include "solid_text.hpp"
 
 #include <fem/setup/build.hpp>
 #include <fem/setup/editing.hpp>
@@ -20,10 +22,10 @@ namespace {
 
 using Group = ModelTree::Group;
 
-constexpr std::array<Group, 11> kGroups{Group::Units,        Group::Materials, Group::Sections,
-                                        Group::Bars,         Group::Planes,    Group::Details,
-                                        Group::Supports,     Group::Springs,   Group::LoadCases,
-                                        Group::Combinations, Group::Mesh};
+constexpr std::array<Group, 12> kGroups{Group::Units,     Group::Materials,    Group::Sections,
+                                        Group::Bars,      Group::Planes,       Group::Solids,
+                                        Group::Details,   Group::Supports,     Group::Springs,
+                                        Group::LoadCases, Group::Combinations, Group::Mesh};
 
 // The group of the tree an item goes in.
 Group groupOf(const setup::Item& item)
@@ -43,6 +45,8 @@ Group groupOf(const setup::Item& item)
                 return Group::Planes;
             } else if constexpr (std::is_same_v<T, setup::SpringItem>) {
                 return Group::Springs;
+            } else if constexpr (std::is_same_v<T, setup::SolidAssignmentItem>) {
+                return Group::Solids;
             } else if constexpr (std::is_same_v<T, setup::LoadCase> ||
                                  std::is_same_v<T, setup::LoadItem>) {
                 return Group::LoadCases;
@@ -63,7 +67,7 @@ QString text(const std::string& s)
 int targetCount(const setup::Targets& t)
 {
     return static_cast<int>(t.entities.size() + t.groups.size() + t.elements.size() +
-                            t.nodes.size() + t.regionEdges.size());
+                            t.nodes.size() + t.regionEdges.size() + t.faces.size());
 }
 
 } // namespace
@@ -241,6 +245,8 @@ QString ModelTree::groupName(Group group) const
         return tr("Bars");
     case Group::Planes:
         return planeRegionsGroupText();
+    case Group::Solids:
+        return solidsGroupText();
     case Group::Springs:
         return springsGroupText();
     case Group::Details:
@@ -341,8 +347,18 @@ QString ModelTree::label(const setup::Item& item) const
                     .arg(planeAssignmentText(), text(i.data.material), QStringLiteral(", ") + what,
                          targets(i.targets));
             } else if constexpr (std::is_same_v<T, setup::SpringItem>) {
-                return tr("%1 (%2)").arg(!setup::onEdges(i) ? nodalSpringText() : edgeSpringText(),
-                                         targets(i.targets));
+                QString kind = nodalSpringText();
+                if (setup::onEdges(i)) {
+                    kind = edgeSpringText();
+                } else if (springOnFaces(i)) {
+                    kind = faceSpringText(); // REQ-025-13
+                }
+                return tr("%1 (%2)").arg(kind, targets(i.targets));
+            } else if constexpr (std::is_same_v<T, setup::SolidAssignmentItem>) {
+                // REQ-025-06: the material and the formulation of the Hex8.
+                return tr("%1: %2, %3 (%4)")
+                    .arg(solidAssignmentText(), text(i.data.material),
+                         hexFormulationName(i.data.hex), targets(i.targets));
             } else if constexpr (std::is_same_v<T, setup::LoadCase>) {
                 if (i.standard.empty()) {
                     return text(i.name) + resultText(i.id);
@@ -372,6 +388,11 @@ QString ModelTree::label(const setup::Item& item) const
                                                                              : edgeTractionText();
                         } else if constexpr (std::is_same_v<A, core::PlaneInitialStrain>) {
                             return planeInitialStrainText();
+                        } else if constexpr (std::is_same_v<A, setup::FaceLoad>) {
+                            return a.kind == core::FaceLoad::Kind::Pressure ? facePressureText()
+                                                                            : faceTractionText();
+                        } else if constexpr (std::is_same_v<A, core::SolidInitialStrain>) {
+                            return solidInitialStrainText();
                         } else {
                             return tr("Settlement");
                         }

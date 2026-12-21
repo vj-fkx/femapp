@@ -2,6 +2,7 @@
 
 #include "section_geometry.hpp"
 
+#include <fem/core/element_type.hpp>
 #include <fem/setup/editing.hpp>
 
 #include <QUndoCommand>
@@ -122,8 +123,8 @@ setup::FollowReport ModelController::followEntities(std::span<const geom::Deriva
 }
 
 setup::Targets ModelController::targetsFrom(std::span<const geom::EntityId> entities,
-                                            const render::SelectionItems& picked,
-                                            bool withRegions) const
+                                            const render::SelectionItems& picked, bool withRegions,
+                                            std::span<const core::FaceRef> faces) const
 {
     setup::Targets targets;
     if (!entities.empty()) {
@@ -153,8 +154,27 @@ setup::Targets ModelController::targetsFrom(std::span<const geom::EntityId> enti
             targets.nodes.push_back(mesh.nodeId(n));
         }
     }
+    for (const core::FaceRef& f : faces) {
+        if (f.element >= 0 && f.element < mesh.elementCount()) {
+            targets.faces.push_back({.element = mesh.elementId(f.element), .face = f.face});
+        }
+    }
     targets.meshGeneration = m_mesh.generation;
     return targets;
+}
+
+bool ModelController::meshHasSolids() const
+{
+    if (!m_mesh.mesh) {
+        return false;
+    }
+    const core::Mesh& mesh = *m_mesh.mesh;
+    for (core::ElementIndex e = 0; e < mesh.elementCount(); ++e) {
+        if (core::elementTypeInfo(mesh.elementType(e)).dimension == 3) {
+            return true;
+        }
+    }
+    return false;
 }
 
 bool ModelController::hasAssignment(geom::EntityId entity) const

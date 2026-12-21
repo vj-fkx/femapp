@@ -6,11 +6,14 @@
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QSignalBlocker>
+#include <QSlider>
 #include <QSpinBox>
 #include <QToolButton>
 #include <QVBoxLayout>
 
+#include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstddef>
 #include <utility>
 #include <vector>
@@ -23,6 +26,7 @@ constexpr int kNoQuantity = -1;
 constexpr int kMaxBands = 24;
 constexpr double kLargest = 1e15;
 constexpr int kDecimals = 6;
+constexpr int kCutSteps = 1000; // the positions of the slider
 
 } // namespace
 
@@ -59,6 +63,12 @@ ResultDisplayBar::ResultDisplayBar(QWidget* parent)
     auto* diagramScaleLabel = new QLabel(tr("Scale"), this);
     m_averaging = new QComboBox(this);
     auto* averagingLabel = new QLabel(tr("Averaging"), this);
+    auto* fourth = new QHBoxLayout;
+    auto* cutLabel = new QLabel(tr("Cut"), this);
+    m_cutAxis = new QComboBox(this);
+    m_cutSlider = new QSlider(Qt::Horizontal, this);
+    m_cutValue = new QDoubleSpinBox(this);
+    m_cutFlip = new QToolButton(this);
     // NOLINTEND(cppcoreguidelines-owning-memory)
     rows->setContentsMargins(0, 0, 0, 0);
 
@@ -81,6 +91,24 @@ ResultDisplayBar::ResultDisplayBar(QWidget* parent)
     m_diagramUserScale->setObjectName(QStringLiteral("diagramUserScale"));
     m_diagramLabels->setObjectName(QStringLiteral("diagramLabels"));
     m_averaging->setObjectName(QStringLiteral("averaging"));
+    m_cutAxis->setObjectName(QStringLiteral("cutAxis"));
+    m_cutSlider->setObjectName(QStringLiteral("cutSlider"));
+    m_cutValue->setObjectName(QStringLiteral("cutValue"));
+    m_cutFlip->setObjectName(QStringLiteral("cutFlip"));
+    // REQ-025-23: the cut plane, normal to a global or a UCS axis.
+    m_cutAxis->addItem(tr("Off"), static_cast<int>(CutAxis::Off));
+    m_cutAxis->addItem(tr("X"), static_cast<int>(CutAxis::X));
+    m_cutAxis->addItem(tr("Y"), static_cast<int>(CutAxis::Y));
+    m_cutAxis->addItem(tr("Z"), static_cast<int>(CutAxis::Z));
+    m_cutAxis->addItem(tr("UCS X"), static_cast<int>(CutAxis::UcsX));
+    m_cutAxis->addItem(tr("UCS Y"), static_cast<int>(CutAxis::UcsY));
+    m_cutAxis->addItem(tr("UCS Z"), static_cast<int>(CutAxis::UcsZ));
+    m_cutSlider->setRange(0, kCutSteps);
+    m_cutValue->setRange(-kLargest, kLargest);
+    m_cutValue->setDecimals(kDecimals);
+    m_cutFlip->setText(tr("Flip"));
+    m_cutFlip->setToolTip(tr("Remove the other side of the cut plane"));
+    m_cutFlip->setCheckable(true);
     // REQ-024-18.
     m_averaging->addItem(tr("Nodal"), static_cast<int>(core::Averaging::Nodal));
     m_averaging->addItem(tr("Element"), static_cast<int>(core::Averaging::Element));
@@ -145,6 +173,12 @@ ResultDisplayBar::ResultDisplayBar(QWidget* parent)
     rows->addLayout(first);
     rows->addLayout(second);
     rows->addLayout(third);
+    fourth->addWidget(cutLabel);
+    fourth->addWidget(m_cutAxis);
+    fourth->addWidget(m_cutSlider, 1);
+    fourth->addWidget(m_cutValue);
+    fourth->addWidget(m_cutFlip);
+    rows->addLayout(fourth);
 
     std::vector<core::ResultQuantity> all;
     all.reserve(core::kResultQuantityCount);
@@ -172,6 +206,37 @@ ResultDisplayBar::ResultDisplayBar(QWidget* parent)
     connect(m_diagramUserScale, &QDoubleSpinBox::editingFinished, this, &ResultDisplayBar::edited);
     connect(m_diagramLabels, &QCheckBox::toggled, this, &ResultDisplayBar::edited);
     connect(m_averaging, &QComboBox::currentIndexChanged, this, &ResultDisplayBar::edited);
+    connect(m_cutAxis, &QComboBox::currentIndexChanged, this, &ResultDisplayBar::edited);
+    connect(m_cutFlip, &QToolButton::toggled, this, &ResultDisplayBar::edited);
+    connect(m_cutSlider, &QSlider::valueChanged, this, &ResultDisplayBar::cutSlid);
+    connect(m_cutValue, &QDoubleSpinBox::editingFinished, this, &ResultDisplayBar::cutValueEdited);
+}
+
+void ResultDisplayBar::setCutRange(bool available, double min, double max)
+{
+    m_cutAvailable = available;
+    m_cutMin = min;
+    m_cutMax = max;
+    showSettings();
+}
+
+// REQ-025-23: the plane moved by dragging the slider.
+void ResultDisplayBar::cutSlid(int value)
+{
+    m_settings.cutPosition = static_cast<double>(value) / kCutSteps;
+    edited();
+}
+
+// REQ-025-23: the plane moved by value, within the extent of the model.
+void ResultDisplayBar::cutValueEdited()
+{
+    const double span = m_cutMax - m_cutMin;
+    const double fraction = span > 0.0 ? (m_cutValue->value() - m_cutMin) / span : 0.5;
+    if (std::abs(fraction - m_settings.cutPosition) * kCutSteps < 1e-6) {
+        return; // nothing moved (focus lost)
+    }
+    m_settings.cutPosition = std::clamp(fraction, 0.0, 1.0);
+    edited();
 }
 
 void ResultDisplayBar::setSettings(const ResultDisplaySettings& settings)
@@ -212,11 +277,12 @@ void ResultDisplayBar::setDiagramAvailable(bool available)
 void ResultDisplayBar::showSettings()
 {
     // No signals while the controls take the settings.
-    const std::array<QWidget*, 18> boxes = {
+    const std::array<QWidget*, 22> boxes = {
         m_averaging,        m_quantity,      m_scaleMode, m_userScale, m_deformed,
         m_original,         m_bands,         m_fixed,     m_min,       m_max,
         m_reactions,        m_extremes,      m_play,      m_period,    m_diagramScaleMode,
-        m_diagramUserScale, m_diagramLabels, m_diagram};
+        m_diagramUserScale, m_diagramLabels, m_diagram,   m_cutAxis,   m_cutSlider,
+        m_cutValue,         m_cutFlip};
     std::vector<std::pair<QWidget*, bool>> blocked;
     blocked.reserve(boxes.size());
     for (QWidget* box : boxes) {
@@ -263,6 +329,17 @@ void ResultDisplayBar::showSettings()
     m_averaging->setEnabled(
         shownQuantity != kNoQuantity &&
         core::isPlaneQuantity(static_cast<core::ResultQuantity>(shownQuantity)));
+    // REQ-025-23: the cut, for results with 3D elements.
+    m_cutAxis->setCurrentIndex(std::max(0, m_cutAxis->findData(static_cast<int>(s.cutAxis))));
+    const double fraction = std::clamp(s.cutPosition, 0.0, 1.0);
+    m_cutSlider->setValue(static_cast<int>(std::lround(fraction * kCutSteps)));
+    m_cutValue->setValue(m_cutMin + fraction * (m_cutMax - m_cutMin));
+    m_cutFlip->setChecked(s.cutFlipped);
+    const bool cut = m_cutAvailable && s.cutAxis != CutAxis::Off;
+    m_cutAxis->setEnabled(m_cutAvailable);
+    m_cutSlider->setEnabled(cut);
+    m_cutValue->setEnabled(cut);
+    m_cutFlip->setEnabled(cut);
     for (const auto& [box, was] : blocked) {
         box->blockSignals(was);
     }
@@ -301,6 +378,8 @@ void ResultDisplayBar::edited()
     s.diagramUserScale = m_diagramUserScale->value();
     s.diagramLabels = m_diagramLabels->isChecked();
     s.averaging = static_cast<core::Averaging>(m_averaging->currentData().toInt());
+    s.cutAxis = static_cast<CutAxis>(m_cutAxis->currentData().toInt());
+    s.cutFlipped = m_cutFlip->isChecked();
     m_settings = s;
     showSettings();
     emit settingsChanged(m_settings);

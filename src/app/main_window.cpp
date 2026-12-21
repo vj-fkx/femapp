@@ -34,6 +34,7 @@
 #include "result_view.hpp"
 #include "results_panel.hpp"
 #include "section_geometry.hpp"
+#include "solid_text.hpp"
 #include "ucs_model.hpp"
 #include "ucs_panel.hpp"
 
@@ -41,6 +42,7 @@
 #include <fem/io/vtu_export.hpp>
 #include <fem/render/camera.hpp>
 #include <fem/render/display_options.hpp>
+#include <fem/render/face_pick.hpp>
 #include <fem/render/mesh_scene.hpp>
 #include <fem/render/selection.hpp>
 #include <fem/render/viewport.hpp>
@@ -94,6 +96,7 @@
 #include <chrono>
 #include <cmath>
 #include <iostream>
+#include <numbers>
 #include <span>
 #include <string_view>
 #include <type_traits>
@@ -106,6 +109,8 @@ namespace fem::app {
 namespace {
 constexpr int kDefaultWidth = 1280;
 constexpr int kDefaultHeight = 800;
+// The groups of points, and of surfaces with 3D elements (MainWindow::nodeGroups).
+constexpr int kNodeGroups = -1;
 constexpr int kFailureMessageMargin = 24;
 constexpr int kProgressWidth = 120;
 constexpr int kAnalysisProgressMs = 100; // REQ-011-07 (design §5.4)
@@ -743,6 +748,13 @@ void MainWindow::createModelMenu()
     // REQ-024-10: the region edges, the targets of edge loads, springs and
     // supports.
     menu->addAction(tr("Pick Region &Edges"), this, [this] { startRegionEdgePick(); });
+    // REQ-025-06, 09: the 3D elements of volume groups, and the faces of 3D
+    // elements, the targets of face loads, springs and supports.
+    menu->addAction(tr("Assign Sol&ids..."), this, &MainWindow::assignSolids);
+    menu->addAction(tr("Pick Mesh &Faces"), this, [this] { startFacePick(); });
+    m_extendFaces = menu->addAction(tr("E&xtend Face Pick by Angle"));
+    m_extendFaces->setCheckable(true);
+    menu->addAction(tr("Face Pick An&gle..."), this, &MainWindow::chooseFacePickAngle);
     // REQ-010-08: the beam details, on bars.
     QMenu* details = menu->addMenu(tr("Beam &details"));
     details->addAction(tr("End &connections..."), this, [this] {
@@ -780,6 +792,9 @@ void MainWindow::createModelMenu()
     springs->addAction(tr("&Nodal Spring..."), this, [this] { assignSprings(false); });
     springs->addAction(tr("&Edge Spring..."), this,
                        [this] { onRegionEdges([this] { assignSprings(true); }); });
+    // REQ-025-13: on faces of 3D elements.
+    springs->addAction(tr("&Face Spring..."), this,
+                       [this] { onFaces([this] { assignFaceSprings(); }); });
 
     // REQ-010-16, 17, 26: load cases, loads and combinations.
     menu->addSeparator();
@@ -815,6 +830,21 @@ void MainWindow::createModelMenu()
     }
     loads->addAction(tr("Plane Initial St&rain..."), this,
                      [this] { addLoad(LoadKind::PlaneInitialStrain, planeInitialStrainText()); });
+    // REQ-025-04, 11: on faces of 3D elements, and on 3D elements.
+    loads->addSeparator();
+    for (const auto& [name, faceKind] : std::array<std::pair<QString, core::FaceLoad::Kind>, 2>{
+             {{tr("&Face Pressure..."), core::FaceLoad::Kind::Pressure},
+              {tr("Face Tr&action..."), core::FaceLoad::Kind::Traction}}}) {
+        loads->addAction(name, this, [this, name, faceKind] {
+            onFaces([this, name, faceKind] {
+                addLoad(LoadKind::FaceLoad,
+                        QString(name).remove(QLatin1Char('&')).remove(QStringLiteral("...")),
+                        newFaceLoad(faceKind));
+            });
+        });
+    }
+    loads->addAction(tr("S&olid Initial Strain..."), this,
+                     [this] { addLoad(LoadKind::SolidInitialStrain, solidInitialStrainText()); });
     menu->addAction(tr("New c&ombination..."), this, [this] { editCombination(std::nullopt); });
 
     // REQ-010-21
@@ -859,6 +889,15 @@ void MainWindow::createModelMenu()
     connect(m_viewport, &render::Viewport::drawingSelectionChanged, this, selectionMoved);
     // REQ-024-10: the region edges clicked while they are picked.
     connect(m_viewport, &render::Viewport::regionEdgeClicked, this, &MainWindow::regionEdgeClicked);
+    // REQ-025-09: the faces clicked while they are picked; a new mesh drops
+    // the faces chosen on the one before.
+    connect(m_viewport, &render::Viewport::faceClicked, this, &MainWindow::faceClicked);
+    connect(m_model, &ModelController::meshChanged, this, [this] {
+        if (!m_chosenFaces.empty()) {
+            m_chosenFaces.clear();
+            showChosenFaces();
+        }
+    });
     m_model->rebuildSymbols();
 }
 
@@ -1177,6 +1216,40 @@ void MainWindow::createResultDisplay()
                 m_viewport->setPlaneValues(std::move(values));
             }
         }
+        // 025 T12 (REQ-025-22, 23): the 3D elements, the cut section and the
+        // clip plane of the result.
+        void setSolidScene(std::shared_ptr<const render::SolidScene> scene,
+                           std::shared_ptr<const std::vector<float>> values) override
+        {
+            if (m_viewport) {
+                m_viewport->setSolidScene(std::move(scene), std::move(values));
+            }
+        }
+        void setSolidValues(std::shared_ptr<const std::vector<float>> values) override
+        {
+            if (m_viewport) {
+                m_viewport->setSolidValues(std::move(values));
+            }
+        }
+        void setCutScene(std::shared_ptr<const render::CutScene> scene,
+                         std::shared_ptr<const std::vector<float>> values) override
+        {
+            if (m_viewport) {
+                m_viewport->setCutScene(std::move(scene), std::move(values));
+            }
+        }
+        void setCutValues(std::shared_ptr<const std::vector<float>> values) override
+        {
+            if (m_viewport) {
+                m_viewport->setCutValues(std::move(values));
+            }
+        }
+        void setClipPlane(std::optional<render::CutPlane> plane) override
+        {
+            if (m_viewport) {
+                m_viewport->setClipPlane(plane);
+            }
+        }
 
     private:
         QPointer<render::Viewport> m_viewport;
@@ -1211,6 +1284,9 @@ void MainWindow::createResultDisplay()
     connect(m_resultBar, &ResultDisplayBar::settingsChanged, m_resultView,
             &ResultView::setSettings);
     connect(m_resultBar, &ResultDisplayBar::shownRequested, m_resultView, &ResultView::setShown);
+    // 025 T12 (REQ-025-23): the cut controls follow the 3D elements shown.
+    connect(m_resultView, &ResultView::cutRangeChanged, m_resultBar,
+            &ResultDisplayBar::setCutRange);
     connect(m_resultView, &ResultView::shownChanged, this, [this](bool shown) {
         m_resultBar->setShownState(shown);
         if (m_showResultsAction != nullptr) {
@@ -1261,11 +1337,17 @@ void MainWindow::createResultDisplay()
     }
     connect(m_viewport, &render::Viewport::resultPickMissed, this, [this, tracker] {
         std::optional<render::PlanePick> plane;
+        std::optional<render::SolidPick> solid; // 025 T12 (REQ-025-24)
         if (m_viewport != nullptr && tracker != nullptr) {
             plane = m_viewport->pickPlaneAt(tracker->last);
+            if (!plane) {
+                solid = m_viewport->pickSolidAt(tracker->last);
+            }
         }
         if (plane) {
             m_resultView->setPlaneQuery(plane);
+        } else if (solid) {
+            m_resultView->setSolidQuery(solid);
         } else {
             m_resultView->setQuery(std::nullopt);
         }
@@ -1376,15 +1458,24 @@ void MainWindow::addLoad(LoadKind kind, const QString& title, std::optional<setu
     // REQ-024-11, 12: the region edges chosen; the regions for a temperature
     // or a plane initial strain.
     const bool withRegions = kind == LoadKind::Temperature || kind == LoadKind::PlaneInitialStrain;
+    // REQ-025-11, 12: the faces chosen, for a face load, a nodal force or a
+    // settlement.
+    const bool withFaces =
+        loadOnFaces(kind) || (loadOnNodes(kind) && !m_chosenFaces.empty() && !m_pickingFaces);
     setup::Targets targets;
     if (loadOnEdges(kind)) {
         targets = edgeTargets();
+    } else if (withFaces) {
+        targets = faceTargets();
     } else if (needsTargets) {
         targets = selectedTargets(withRegions);
     }
-    const std::vector<setup::GroupTarget> groups =
-        loadOnEdges(kind) ? std::vector<setup::GroupTarget>{}
-                          : m_model->meshGroups(loadGroupDimension(kind));
+    std::vector<setup::GroupTarget> groups;
+    if (loadOnNodes(kind)) {
+        groups = nodeGroups();
+    } else if (!loadOnEdges(kind)) {
+        groups = m_model->meshGroups(loadGroupDimension(kind));
+    }
     const setup::Item item =
         setup::LoadItem{.id = {},
                         .loadCase = loadCase,
@@ -1406,6 +1497,10 @@ void MainWindow::addLoad(LoadKind kind, const QString& title, std::optional<setu
         // The edges went to the load: a new pick for the next one.
         m_chosenEdges.clear();
         showChosenEdges();
+    }
+    if (withFaces && !m_chosenFaces.empty()) {
+        m_chosenFaces.clear();
+        showChosenFaces();
     }
 }
 
@@ -1442,25 +1537,41 @@ void MainWindow::assignDetail(const QString& title, setup::Item item, int dimens
         return;
     }
     // REQ-024-13: a support on the region edges chosen, if any.
-    const bool onEdges = std::holds_alternative<setup::SupportItem>(item) && !m_chosenEdges.empty();
-    *targets = onEdges ? edgeTargets() : selectedTargets();
-    assignItem(title, std::move(item), dimension, undo);
+    const bool support = std::holds_alternative<setup::SupportItem>(item);
+    const bool onEdges = support && !m_chosenEdges.empty();
+    // REQ-025-12: a support on the faces chosen, if any; the surface groups
+    // offered with the groups of points.
+    const bool onFaces = support && !onEdges && !m_chosenFaces.empty();
+    if (onEdges) {
+        *targets = edgeTargets();
+    } else if (onFaces) {
+        *targets = faceTargets();
+    } else {
+        *targets = selectedTargets();
+    }
+    assignItem(title, std::move(item), support && dimension == 0 ? kNodeGroups : dimension, undo);
     if (onEdges) {
         m_chosenEdges.clear();
         showChosenEdges();
     }
+    if (onFaces) {
+        m_chosenFaces.clear();
+        showChosenFaces();
+    }
 }
 
 void MainWindow::assignItem(const QString& title, setup::Item item, int dimension,
-                            const QString& undo)
+                            const QString& undo, bool faceSpring)
 {
     const setup::Targets* given = setup::targetsOf(item);
     if (given == nullptr) {
         return;
     }
     const setup::Targets targets = *given;
-    const std::vector<setup::GroupTarget> groups = m_model->meshGroups(dimension);
-    auto choice = chooseDetail(this, title, std::move(item), m_model->document(), targets, groups);
+    const std::vector<setup::GroupTarget> groups =
+        dimension == kNodeGroups ? nodeGroups() : m_model->meshGroups(dimension);
+    auto choice = chooseDetail(this, title, std::move(item), m_model->document(), targets, groups,
+                               true, faceSpring);
     if (!choice) {
         return;
     }
@@ -1590,6 +1701,166 @@ setup::Targets MainWindow::edgeTargets() const
     setup::Targets targets;
     targets.regionEdges = m_chosenEdges;
     return targets;
+}
+
+void MainWindow::assignSolids()
+{
+    // REQ-025-06: the 3D elements picked, else the volume groups checked.
+    setup::SolidAssignmentItem item = newSolidAssignment(m_model->document());
+    item.targets = selectedTargets();
+    assignItem(tr("Assign solids"), std::move(item), 3, tr("assign solids"));
+}
+
+void MainWindow::assignFaceSprings()
+{
+    // REQ-025-13: on the faces chosen, else on the surface groups checked.
+    setup::SpringItem item{.id = {}, .targets = faceTargets()};
+    assignItem(faceSpringText(), std::move(item), 2, tr("assign springs"), true);
+    if (!m_chosenFaces.empty()) {
+        m_chosenFaces.clear();
+        showChosenFaces();
+    }
+}
+
+void MainWindow::onFaces(const std::function<void()>& command)
+{
+    if (m_pickingFaces) {
+        return;
+    }
+    if (!m_chosenFaces.empty() || !m_model->meshGroups(2).empty()) {
+        command();
+        return;
+    }
+    startFacePick(command);
+}
+
+void MainWindow::startFacePick(std::function<void()> then)
+{
+    if (m_viewport.isNull()) {
+        return;
+    }
+    if (!m_model->meshHasSolids()) {
+        statusBar()->showMessage(tr("The mesh has no 3D elements to pick faces of."), 5000);
+        return;
+    }
+    m_afterFacePick = std::move(then);
+    m_pickingFaces = true;
+    m_viewport->setFacePickMode(true);
+    m_viewport->setFocus();
+    showChosenFaces();
+}
+
+void MainWindow::finishFacePick(bool confirmed)
+{
+    if (!m_pickingFaces) {
+        return;
+    }
+    m_pickingFaces = false;
+    if (!m_viewport.isNull()) {
+        m_viewport->setFacePickMode(false);
+    }
+    std::function<void()> const then = std::move(m_afterFacePick);
+    m_afterFacePick = {};
+    if (!confirmed) {
+        m_chosenFaces.clear();
+    }
+    showChosenFaces();
+    if (confirmed && then && !m_chosenFaces.empty()) {
+        then();
+    }
+}
+
+void MainWindow::faceClicked(const core::FaceRef& face, bool additive)
+{
+    if (!m_pickingFaces || !m_model->mesh().mesh) {
+        return;
+    }
+    const core::Mesh& mesh = *m_model->mesh().mesh;
+    if (face.element < 0 || face.element >= mesh.elementCount()) {
+        return;
+    }
+    std::vector<core::FaceRef> clicked{face};
+    if (m_extendFaces != nullptr && m_extendFaces->isChecked()) {
+        // REQ-025-09: the outer faces around within the angle; the surface
+        // of the scene shown when it is of this mesh.
+        const auto& scene = m_viewport.isNull() ? nullptr : m_viewport->scene();
+        const double angle = m_faceAngle * std::numbers::pi / 180.0;
+        if (scene && scene->sharedMesh() == m_model->mesh().mesh) {
+            clicked = core::growFaces(mesh, scene->surface(), clicked, angle);
+        } else {
+            clicked = core::growFaces(mesh, core::extractSurface(mesh), clicked, angle);
+        }
+    }
+    const bool chosen = std::ranges::find(m_chosenFaces, face) != m_chosenFaces.end();
+    if (!additive) {
+        m_chosenFaces = clicked;
+    } else if (chosen) {
+        std::erase_if(m_chosenFaces, [&clicked](const core::FaceRef& f) {
+            return std::ranges::find(clicked, f) != clicked.end();
+        });
+    } else {
+        for (const core::FaceRef& f : clicked) {
+            if (std::ranges::find(m_chosenFaces, f) == m_chosenFaces.end()) {
+                m_chosenFaces.push_back(f);
+            }
+        }
+    }
+    showChosenFaces();
+}
+
+void MainWindow::showChosenFaces()
+{
+    if (m_viewport.isNull()) {
+        return;
+    }
+    const auto& mesh = m_model->mesh().mesh;
+    m_viewport->setFaceHighlight(mesh && !m_chosenFaces.empty()
+                                     ? render::faceTriangles(*mesh, m_chosenFaces)
+                                     : std::vector<Eigen::Vector3d>{});
+    const auto count = static_cast<int>(m_chosenFaces.size());
+    if (m_pickingFaces) {
+        statusBar()->showMessage(pickFacesPrompt() + QStringLiteral(" (") + meshFacesText(count) +
+                                 QLatin1Char(')'));
+    } else if (count > 0) {
+        statusBar()->showMessage(tr("%1 chosen").arg(meshFacesText(count)), 5000);
+    } else {
+        statusBar()->clearMessage();
+    }
+}
+
+void MainWindow::chooseFacePickAngle()
+{
+    bool ok = false;
+    const double angle =
+        QInputDialog::getDouble(this, tr("Face Pick Angle"),
+                                tr("Largest angle between the normals of neighbouring faces "
+                                   "(degrees):"),
+                                m_faceAngle, 0.0, 180.0, 1, &ok);
+    if (ok) {
+        m_faceAngle = angle;
+        if (m_extendFaces != nullptr) {
+            m_extendFaces->setChecked(true);
+        }
+    }
+}
+
+setup::Targets MainWindow::faceTargets() const
+{
+    if (m_chosenFaces.empty()) {
+        return {};
+    }
+    return m_model->targetsFrom({}, {}, false, m_chosenFaces);
+}
+
+std::vector<setup::GroupTarget> MainWindow::nodeGroups() const
+{
+    std::vector<setup::GroupTarget> groups = m_model->meshGroups(0);
+    if (m_model->meshHasSolids()) {
+        for (setup::GroupTarget& g : m_model->meshGroups(2)) {
+            groups.push_back(std::move(g));
+        }
+    }
+    return groups;
 }
 
 void MainWindow::selectItem(setup::ItemId id)
@@ -2892,6 +3163,20 @@ void MainWindow::closeEvent(QCloseEvent* event)
 
 bool MainWindow::eventFilter(QObject* watched, QEvent* event)
 {
+    // REQ-025-09: Enter confirms the faces picked, Esc cancels.
+    if (watched == m_viewport && m_pickingFaces &&
+        (event->type() == QEvent::KeyPress || event->type() == QEvent::ShortcutOverride)) {
+        const auto* key = static_cast<QKeyEvent*>(event);
+        const bool enter = key->key() == Qt::Key_Return || key->key() == Qt::Key_Enter;
+        if (enter || key->key() == Qt::Key_Escape) {
+            if (event->type() == QEvent::ShortcutOverride) {
+                event->accept();
+                return true;
+            }
+            finishFacePick(enter);
+            return true;
+        }
+    }
     // REQ-024-10: Enter confirms the region edges picked, Esc cancels.
     if (watched == m_viewport && m_pickingEdges &&
         (event->type() == QEvent::KeyPress || event->type() == QEvent::ShortcutOverride)) {

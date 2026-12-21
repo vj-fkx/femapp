@@ -125,6 +125,13 @@ QString progressText(const QString& name, int index, int count, const core::RunP
         stage = AnalysisText::tr("iterating");
         break;
     }
+    // REQ-025-18: the iterative solver, with its iteration and residual.
+    if (progress.stage == core::RunStage::Solution && progress.residual >= 0.0) {
+        return text + QStringLiteral(": ") +
+               AnalysisText::tr("solution: iteration %1, residual %2")
+                   .arg(progress.iteration)
+                   .arg(QString::number(progress.residual, 'e', 2));
+    }
     if (progress.fraction >= 0.0) {
         stage += QStringLiteral(" %1%").arg(std::lround(100.0 * progress.fraction));
     }
@@ -139,6 +146,27 @@ QString progressText(const QString& name, int index, int count, const core::RunP
 QString analysisAlreadyRunning()
 {
     return AnalysisText::tr("An analysis is running: cancel it, or wait until it ends.");
+}
+
+QStringList solverReportLines(const core::StaticResult::SolverReport& report)
+{
+    QStringList lines;
+    if (report.dofs <= 0) {
+        return lines;
+    }
+    if (report.iterative) {
+        lines << AnalysisText::tr("Solver: iterative, %1 iterations, residual %2")
+                     .arg(report.iterations)
+                     .arg(QString::number(report.residual, 'e', 2));
+    } else {
+        lines << AnalysisText::tr("Solver: direct");
+    }
+    lines << AnalysisText::tr("Degrees of freedom: %1").arg(report.dofs);
+    lines << AnalysisText::tr("Times: assembly %1 s, factorization %2 s, solution %3 s, "
+                              "recovery %4 s")
+                 .arg(number(report.assembly), number(report.factorization),
+                      number(report.solution), number(report.recovery));
+    return lines;
 }
 
 QStringList summaryLines(const QString& name, const setup::AnalysisResult& result,
@@ -158,6 +186,9 @@ QStringList summaryLines(const QString& name, const setup::AnalysisResult& resul
         return lines;
     }
     staticLines(lines, s, units);
+    if (const auto* linear = std::get_if<core::StaticResult>(&result.data)) {
+        lines << solverReportLines(linear->solver);
+    }
     if (std::holds_alternative<core::SecondOrderResult>(result.data)) {
         lines << AnalysisText::tr("Converged in %1 iterations (last change %2)")
                      .arg(s.iterations)
