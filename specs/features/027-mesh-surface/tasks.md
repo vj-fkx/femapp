@@ -81,7 +81,14 @@ com o design e a ADR 0026, em paralelo onde der.
 
 ## Fase 6 — Fechamento
 
-- [ ] **T19** `bench_surface` em Release, com os números aqui. Cobre: N01.
+- [x] **T19** `bench_surface` em Release, com os números aqui. Cobre: N01.
+  Medido em 2026-12-21, com outra compilação (4 processos) em paralelo, o
+  melhor de três: uma face curva de 995 mil `Tri3` em 3,28 s (limite: 10 s,
+  menor ângulo 22,7°), a mesma de 980 mil `Quad4` em 4,25 s (limite: 12 s) e
+  1000 faces ligadas, 973 mil `Tri3`, em 1,09 s (limite: 10 s). A suavização
+  com projeções completas custava 5 a 12 s e foi trocada por passos locais de
+  Gauss-Newton, em paralelo por cores de nós (o mesmo resultado com 1 ou
+  várias threads).
 - [ ] **T20** `specs/architecture.md`, `README.md`, `specs/roadmap.md`.
 - [ ] **T21** [M] O roteiro do AC-9. Cobre: N05.
 - [ ] **T90** Build e testes verdes nas três plataformas (CI). Cobre: N06.
