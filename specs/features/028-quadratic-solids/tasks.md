@@ -33,10 +33,10 @@ onde der.
   `hasReducedIntegration`, `integrationRule` (tabela do design §5.2) e
   `recoveryRule` (pontos de Barlow e `toNodes`, §5.3), com testes (grau de
   exatidão das regras, `toNodes` reproduz campo linear). Cobre: 03, 18.
-- [ ] **T04** [P] `geom`: `ElementOrder`, `MeshSettings` no `Drawing` com
+- [x] **T04** [P] `geom`: `ElementOrder`, `MeshSettings` no `Drawing` com
   desfazer; comando `MESHORDER` (Linear/Quadratic) com textos e testes.
   Cobre: 13.
-- [ ] **T05** `mesher`: `detail/order_elevator` (`elevateToQuadratic`,
+- [x] **T05** `mesher`: `detail/order_elevator` (`elevateToQuadratic`,
   §5.5) e o passo no `meshDrawing` (`DrawingMeshOptions::order`,
   `MeshStage::Elevation`, `DrawingMeshReport::order`), a qualidade nos
   quadráticos; testes: regiões vizinhas, sólidos que se tocam, superfície
