@@ -9,8 +9,8 @@
 //   Quad8/9    at most cubic in each coordinate: 3 x 3 and 2 x 2 exact,
 //              curved; axisymmetric (x r) quintic: 3 x 3 exact curved,
 //              2 x 2 only with straight sides (bilinear geometry).
-//   Tet10      curved: cubic, not exact with 4 points; straight sides
-//              (affine): exact.
+//   Tet10      curved: cubic, the 14-point degree 5 rule is exact (the
+//              former 4-point rule was not); there is no reduced rule.
 //   Hex20/27   curved: quintic in each coordinate, 3 x 3 x 3 exact; with
 //              straight edges (trilinear geometry) cubic: 2 x 2 x 2 exact.
 //   Wedge15/18 curved: degree 4 in the triangle, 5 through the thickness:
@@ -19,8 +19,8 @@
 //              27-point collapsed rule is exact, curved (found by test).
 // So the patches below move the inner vertices always and the inner mid
 // nodes (up to 20 % of the edge) where the rule allows it. Where it does
-// not (Tet10 curved, a reduced rule on curved hexahedra, wedges or
-// axisymmetric quadrilaterals), the residual was checked to be of the order
+// not (a reduced rule on curved hexahedra, wedges or axisymmetric
+// quadrilaterals), the residual was checked to be of the order
 // of 1e-5 to 1e-4, as expected of a patch test that fails.
 
 #include "detail/quadratic_continuum.hpp"
@@ -794,7 +794,7 @@ TEST_CASE("REQ-028-02: 3D patch tests of every quadratic type and integration", 
         bool curvedReduced; // and with the reduced one
     };
     const std::vector<Layout> layouts = {
-        {"Tet10", Cell3::Tet10, false, false},    {"Hex20", Cell3::Hex20, true, false},
+        {"Tet10", Cell3::Tet10, true, true},      {"Hex20", Cell3::Hex20, true, false},
         {"Hex27", Cell3::Hex27, true, false},     {"Wedge15", Cell3::Wedge15, true, false},
         {"Wedge18", Cell3::Wedge18, true, false}, {"Pyramid13", Cell3::Pyramid13, true, true},
     };
@@ -803,8 +803,11 @@ TEST_CASE("REQ-028-02: 3D patch tests of every quadratic type and integration", 
             const bool curved =
                 integration == Integration::Full ? layout.curvedFull : layout.curvedReduced;
             Mesh3 m = cubeMesh([&](int, int, int) { return layout.cell; });
-            // The pyramids around a moved centre are small: 10 % there.
-            const double midMove = layout.cell == Cell3::Pyramid13 ? 0.1 : 0.2;
+            // The pyramids around a moved centre are small, and the
+            // tetrahedra of a cube are thin: 10 % there (det J stays
+            // positive).
+            const double midMove =
+                layout.cell == Cell3::Pyramid13 || layout.cell == Cell3::Tet10 ? 0.1 : 0.2;
             m.mesh.distort(m.inner, 0.2, curved ? midMove : 0.0, false, 11);
             CAPTURE(layout.name, static_cast<int>(integration), curved);
             // The reduced Hex27 and Wedge18 have spurious modes that spread
@@ -1135,8 +1138,10 @@ TEST_CASE("REQ-028-05: free thermal expansion gives zero stress", "[core][quadra
             for (const Integration integration : kIntegrations) {
                 // Curved only where the rule integrates it exactly (header).
                 Mesh3 m = cubeMesh([&](int, int, int) { return cell; });
-                const bool curved = cell != Cell3::Tet10 && integration == Integration::Full;
-                m.mesh.distort(m.inner, 0.2, curved ? 0.15 : 0.0, false, 21);
+                // Tet10 has only the full rule (Reduced gives it too).
+                const bool curved = cell == Cell3::Tet10 || integration == Integration::Full;
+                m.mesh.distort(m.inner, 0.2, curved ? (cell == Cell3::Tet10 ? 0.1 : 0.15) : 0.0,
+                               false, 21);
                 const Assembly a = assembleSolid(m.mesh, data, integration);
                 // Node 0 at (0,0,0): all; node 2 at (2,0,0): v, w; node 6 at
                 // (0,2,0): w.

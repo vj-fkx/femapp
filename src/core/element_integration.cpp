@@ -204,7 +204,8 @@ std::span<const QuadraturePoint> integrationRule(ElementType type, Integration i
     case ElementType::Tet4:
         return quadrature(ElementFamily::Tetrahedron, 1);
     case ElementType::Tet10:
-        return quadrature(ElementFamily::Tetrahedron, 2);
+        // 14 points (degree 5): exact patch test on curved Tet10 too.
+        return quadrature(ElementFamily::Tetrahedron, 5);
     case ElementType::Hex8:
         return quadrature(ElementFamily::Hexahedron, 3);
     case ElementType::Hex20:

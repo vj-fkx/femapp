@@ -749,7 +749,9 @@ TEST_CASE("NFR-028-02: NAFEMS LE10 with Hex20 and Tet10", "[core][quadratic][ben
     // mirrored so that six tetrahedra of the cell meet at D (with the plain
     // split only two do, and their mean at D is off by 3 to 4%). Recorded:
     // Hex20 3 x 6 x 2, 6 x 12 x 4, 9 x 18 x 6: -5.414, -5.315, -5.325;
-    // Tet10 (mirrored) at the same sizes: -4.873, -5.173, -5.263.
+    // Tet10 (mirrored) at the same sizes, 14-point rule: 6 x 12 x 4 -5.179
+    // (3.7 %), 9 x 18 x 6 -5.265 (with the former 4-point rule: -4.873,
+    // -5.173, -5.263).
     const ElementType type = GENERATE(ElementType::Hex20, ElementType::Tet10);
     const std::string name(fem::core::elementTypeInfo(type).name);
     const bool tet = type == ElementType::Tet10;

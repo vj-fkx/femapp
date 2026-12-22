@@ -19,7 +19,7 @@ enum class Integration : std::uint8_t { Full, Reduced };
 // reference element of the type:
 //   Tri6       3 points (degree 2); axisymmetric 6 points (degree 4)
 //   Quad8/9    3 x 3; reduced 2 x 2
-//   Tet10      4 points (degree 2)
+//   Tet10      14 points (degree 5, positive weights)
 //   Hex20/27   3 x 3 x 3; reduced 2 x 2 x 2
 //   Wedge15/18 6 triangle points x 3; reduced 3 x 2
 //   Pyramid13  collapsed 3 x 3 x 3 Gauss (27 points, degree 3)

@@ -94,7 +94,7 @@ constexpr std::array<Expected, 9> kQuadratic = {{
     {ElementType::Tri6, 3, 3, 2, 2},
     {ElementType::Quad8, 9, 4, 5, 3},
     {ElementType::Quad9, 9, 4, 5, 3},
-    {ElementType::Tet10, 4, 4, 2, 2},
+    {ElementType::Tet10, 14, 14, 5, 5},
     {ElementType::Hex20, 27, 8, 5, 3},
     {ElementType::Hex27, 27, 8, 5, 3},
     {ElementType::Wedge15, 18, 6, 4, 2},
