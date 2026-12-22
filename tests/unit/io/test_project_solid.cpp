@@ -481,18 +481,21 @@ TEST_CASE("bad 3D records are refused", "[io][solid]")
         bad["document"]["analysis"]["solverTolerance"] = 0.0;
         CHECK(refused(bad).kind == ErrorKind::Inconsistent);
     }
-    SECTION("a solid of 7 corners")
+    SECTION("a solid with values at 7 nodes")
     {
+        // Version 12: the table of the values at the element's nodes.
         Json bad = good;
-        Json& corners = bad["results"][0]["static"]["solids"]["corners"];
-        REQUIRE(corners.is_array());
-        corners[0] = 7;
+        Json& offsets = bad["results"][0]["static"]["solids"]["offsets"];
+        REQUIRE(offsets.is_array());
+        // By index: the Line2, the Quad4, the Tet4 (4 values), the Hex8.
+        REQUIRE(offsets[3] == 4);
+        offsets[3] = 3;
         CHECK(refused(bad).kind == ErrorKind::Inconsistent);
     }
     SECTION("tensors of another size")
     {
         Json bad = good;
-        Json& tensors = bad["results"][0]["static"]["solids"]["tensors"];
+        Json& tensors = bad["results"][0]["static"]["solids"]["stress"];
         REQUIRE(tensors.is_array());
         tensors.erase(tensors.size() - 1);
         CHECK(refused(bad).kind == ErrorKind::InvalidBlob);

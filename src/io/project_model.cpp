@@ -188,6 +188,23 @@ Decoded<E> enumAt(const JsonReader& object, std::string_view key)
     return object.at(key).and_then([](const JsonReader& r) { return r.enumeration<E>(); });
 }
 
+// REQ-028-24 (version 12): the integration of a 2D or 3D assignment,
+// written only when not Full (the default, and what version 11 had).
+void putIntegration(Json& data, core::Integration integration)
+{
+    if (integration != core::Integration::Full) {
+        data["integration"] = writeEnum(integration);
+    }
+}
+
+Decoded<core::Integration> integrationAt(const JsonReader& data)
+{
+    if (!data.has("integration")) {
+        return core::Integration::Full;
+    }
+    return enumAt<core::Integration>(data, "integration");
+}
+
 template <int N>
 Decoded<Eigen::Matrix<double, N, 1>> vectorAt(const JsonReader& object, std::string_view key)
 {
@@ -1883,13 +1900,13 @@ Json writeItemBody(const setup::Item& item)
                 return writeVariant("combination", {{"name", i.name}, {"terms", terms}});
             },
             [](const setup::PlaneAssignmentItem& i) {
-                return writeVariant("planeAssignment",
-                                    {{"targets", writeTargets(i.targets)},
-                                     {"data",
-                                      {{"state", writeEnum(i.data.state)},
-                                       {"material", i.data.material},
-                                       {"thickness", writeNumber(i.data.thickness)},
-                                       {"quad", writeEnum(i.data.quad)}}}});
+                Json data{{"state", writeEnum(i.data.state)},
+                          {"material", i.data.material},
+                          {"thickness", writeNumber(i.data.thickness)},
+                          {"quad", writeEnum(i.data.quad)}};
+                putIntegration(data, i.data.integration);
+                return writeVariant("planeAssignment", {{"targets", writeTargets(i.targets)},
+                                                        {"data", std::move(data)}});
             },
             [](const setup::SpringItem& i) {
                 return writeVariant("spring", {{"targets", writeTargets(i.targets)},
@@ -1899,10 +1916,10 @@ Json writeItemBody(const setup::Item& item)
             },
             // REQ-025-26.
             [](const setup::SolidAssignmentItem& i) {
-                return writeVariant(
-                    "solidAssignment",
-                    {{"targets", writeTargets(i.targets)},
-                     {"data", {{"material", i.data.material}, {"hex", writeEnum(i.data.hex)}}}});
+                Json data{{"material", i.data.material}, {"hex", writeEnum(i.data.hex)}};
+                putIntegration(data, i.data.integration);
+                return writeVariant("solidAssignment", {{"targets", writeTargets(i.targets)},
+                                                        {"data", std::move(data)}});
             }},
         item);
 }
@@ -2117,6 +2134,8 @@ Decoded<setup::Item> readItem(const JsonReader& value)
         item.data.material = std::move(material);
         item.data.thickness = thickness;
         item.data.quad = quad;
+        FEM_IO_ASSIGN(integration, integrationAt(data));
+        item.data.integration = integration;
         return item;
     }
     if (kind == "spring") {
@@ -2140,6 +2159,8 @@ Decoded<setup::Item> readItem(const JsonReader& value)
         FEM_IO_ASSIGN(hex, enumAt<core::HexFormulation>(data, "hex"));
         item.data.material = std::move(material);
         item.data.hex = hex;
+        FEM_IO_ASSIGN(integration, integrationAt(data));
+        item.data.integration = integration;
         return item;
     }
     return tl::unexpected(unknownKind(value, kind));
@@ -2468,15 +2489,21 @@ Json writeDrawing(const geom::Drawing& drawing)
     for (const geom::DimStyle& style : drawing.dimStyles()) {
         styles.push_back(writeDimStyle(style));
     }
-    return {{"lastId", drawing.lastId()},
-            {"entities", std::move(entities)},
-            {"layers", std::move(layers)},
-            {"currentLayer", static_cast<std::uint32_t>(drawing.currentLayer())},
-            {"dimStyles", std::move(styles)},
-            {"currentDimStyle", static_cast<std::uint32_t>(drawing.currentDimStyle())},
-            {"ucs", writeUcsTable(drawing)},
-            {"keepRegionSources", drawing.keepRegionSources()},
-            {"solids", writeSolidSettings(drawing.solidSettings())}};
+    Json object{{"lastId", drawing.lastId()},
+                {"entities", std::move(entities)},
+                {"layers", std::move(layers)},
+                {"currentLayer", static_cast<std::uint32_t>(drawing.currentLayer())},
+                {"dimStyles", std::move(styles)},
+                {"currentDimStyle", static_cast<std::uint32_t>(drawing.currentDimStyle())},
+                {"ucs", writeUcsTable(drawing)},
+                {"keepRegionSources", drawing.keepRegionSources()},
+                {"solids", writeSolidSettings(drawing.solidSettings())}};
+    // REQ-028-24 (version 12): the order of the elements, only when not the
+    // default (Linear, what version 11 had).
+    if (drawing.meshSettings() != geom::MeshSettings{}) {
+        object["meshSettings"] = {{"order", writeEnum(drawing.meshSettings().order)}};
+    }
+    return object;
 }
 
 Json writeSolidSettings(const geom::SolidSettings& settings)
@@ -2581,6 +2608,12 @@ Decoded<geom::Drawing> readDrawing(const JsonReader& value)
     drawing.restore(std::move(entities), std::move(layers), geom::LayerId{current},
                     std::move(styles), geom::DimStyleId{currentStyle}, lastId, std::move(ucs),
                     keepRegionSources, solids);
+    // After restore(), which gives the default settings.
+    if (value.has("meshSettings")) {
+        FEM_IO_ASSIGN(settingsValue, value.at("meshSettings"));
+        FEM_IO_ASSIGN(order, enumAt<geom::ElementOrder>(settingsValue, "order"));
+        drawing.setMeshSettings({.order = order});
+    }
     return drawing;
 }
 

@@ -211,6 +211,7 @@ target_include_directories(test_mesher PRIVATE "${PROJECT_SOURCE_DIR}/src/mesher
 # Feature 010: the model document.
 femapp_add_test(setup SOURCES
     test_build_plane.cpp
+    test_build_quadratic.cpp
     test_build_solid.cpp
     test_build_surface.cpp
     test_actions.cpp
@@ -228,6 +229,8 @@ femapp_add_test(setup SOURCES
 # 016: the curved frame against the arc reference of 008b (tests/unit/core).
 target_include_directories(test_setup PRIVATE "${PROJECT_SOURCE_DIR}/src/setup"
                                               "${PROJECT_SOURCE_DIR}/tests/unit/core")
+# 028: the quadratic meshes of .msh files read by io (test_build_quadratic).
+target_link_libraries(test_setup PRIVATE fem::io)
 femapp_add_test(io SOURCES
     test_project_plane.cpp
     test_project_solid.cpp
@@ -248,6 +251,7 @@ femapp_add_test(io SOURCES
     test_project_v5.cpp
     test_project_v10.cpp
     test_project_v11.cpp
+    test_project_v12.cpp
     test_surface_of_samples.cpp
     test_text_format.cpp
     test_vtu_export.cpp)
