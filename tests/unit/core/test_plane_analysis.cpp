@@ -233,8 +233,8 @@ TEST_CASE("inactive elements need no assignment", "[plane][plane_analysis]")
     const StaticResult result = checked(fem::core::runLinearStatic(model));
     const auto line = *meshOf(model).findElement(1);
     CHECK(std::isnan(result.axialForce[static_cast<std::size_t>(line)]));
-    CHECK(result.planes[static_cast<std::size_t>(line)].corners == 0);
-    CHECK(result.planes[static_cast<std::size_t>(*meshOf(model).findElement(3))].corners == 4);
+    CHECK(result.planes.count(line) == 0);
+    CHECK(result.planes.count(*meshOf(model).findElement(3)) == 4);
     CHECK(result.planeState == PlaneState::PlaneStress);
     model.inactive.ids = {1, 2, 99};
     CHECK(has(messages(model), "Inactive elements: the mesh has no element 99."));
@@ -319,7 +319,7 @@ TEST_CASE("a cantilever plate against beam theory", "[plane][plane_analysis]")
     CHECK(reactions.y() == Catch::Approx(kLoad).epsilon(1e-9));
     // The bending stress at the root, near the top fibre (loose).
     CHECK(result.planeGroup[0] == 0);
-    CHECK(result.planes[0].corners == 4);
+    CHECK(result.planes.count(0) == 4);
 }
 
 TEST_CASE("a plate on nodal springs", "[plane][plane_analysis]")
@@ -342,7 +342,7 @@ TEST_CASE("a plate on nodal springs", "[plane][plane_analysis]")
         CHECK(result.springForces[n].y() == Catch::Approx(-4.0).epsilon(1e-12));
         CHECK(result.reactions[n].isZero(0.0));
     }
-    CHECK(std::abs(fem::core::vonMises(result.planes[0].stress[0])) < 1e-9);
+    CHECK(std::abs(fem::core::vonMises(result.planes.stressOf(0)[0])) < 1e-9);
 }
 
 TEST_CASE("a strip on an elastic foundation along its edge", "[plane][plane_analysis]")
@@ -382,7 +382,7 @@ TEST_CASE("a strip on an elastic foundation along its edge", "[plane][plane_anal
     }
     CHECK(springs.y() == Catch::Approx(-kP * kT * kWidth).epsilon(1e-10));
     CHECK(result.appliedForce.y() == Catch::Approx(-kP * kT * kWidth).epsilon(1e-12));
-    CHECK(result.planes[0].stress[0].yy == Catch::Approx(-kP).epsilon(1e-10));
+    CHECK(result.planes.stressOf(0)[0].yy == Catch::Approx(-kP).epsilon(1e-10));
 }
 
 TEST_CASE("the axis of an axisymmetric model is held radially", "[plane][plane_analysis]")
@@ -406,8 +406,11 @@ TEST_CASE("the axis of an axisymmetric model is held radially", "[plane][plane_a
         CHECK(result.displacements[outer].x() == Catch::Approx(strain).epsilon(1e-9));
         CHECK(result.displacements[outer].y() == Catch::Approx(strain * 2.0 * j / 4).margin(1e-14));
     }
-    for (const auto& plane : result.planes) {
-        CHECK(std::abs(fem::core::vonMises(plane.stress[0])) < 1e-6);
+    for (std::size_t e = 0; e < result.planes.elementCount(); ++e) {
+        const auto stress = result.planes.stressOf(static_cast<fem::core::ElementIndex>(e));
+        if (!stress.empty()) {
+            CHECK(std::abs(fem::core::vonMises(stress[0])) < 1e-6);
+        }
     }
     CHECK(result.planeState == PlaneState::Axisymmetric);
 }
@@ -447,8 +450,10 @@ TEST_CASE("a plate with a Beam2D stiffener shares the load by axial stiffness",
     for (std::size_t q = 0; q < spec.quads.size(); ++q) {
         const auto e = static_cast<std::size_t>(*model.mesh->findElement(spec.quadId(q)));
         for (int k = 0; k < 4; ++k) {
-            CHECK(result.planes[e].stress.at(static_cast<std::size_t>(k)).xx ==
-                  Catch::Approx(kE * strain).epsilon(1e-8));
+            CHECK(
+                result.planes
+                    .stressOf(static_cast<fem::core::ElementIndex>(e))[static_cast<std::size_t>(k)]
+                    .xx == Catch::Approx(kE * strain).epsilon(1e-8));
         }
     }
     double pulled = 0.0;
@@ -486,11 +491,9 @@ TEST_CASE("2D results do not depend on the number of threads", "[plane][plane_an
     CHECK(one.displacements == all.displacements);
     CHECK(one.reactions == all.reactions);
     CHECK(one.springForces == all.springForces);
-    REQUIRE(one.planes.size() == all.planes.size());
-    for (std::size_t e = 0; e < one.planes.size(); ++e) {
-        CHECK(one.planes[e].stress == all.planes[e].stress);
-        CHECK(one.planes[e].strain == all.planes[e].strain);
-    }
+    CHECK(one.planes.offsets == all.planes.offsets);
+    CHECK(one.planes.stress == all.planes.stress);
+    CHECK(one.planes.strain == all.planes.strain);
     // Equilibrium: loads + reactions = forces on the springs.
     Eigen::Vector3d sum = one.appliedForce;
     for (std::size_t n = 0; n < one.reactions.size(); ++n) {

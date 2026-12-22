@@ -94,17 +94,16 @@ c::StaticResult solidResult()
     r.strain.assign(2, nan);
     r.stress.assign(2, nan);
     r.beams.resize(2);
-    r.solids.resize(2);
+    r.solids.clear();
     r.solidGroup = {0, 0};
     const std::array<double, 2> sxx = {1.0, 3.0};
     for (std::size_t e = 0; e < 2; ++e) {
-        c::SolidResult& solid = r.solids[e];
-        solid.corners = 8;
+        const std::uint32_t first = r.solids.appendElement(8);
         for (std::size_t k = 0; k < 8; ++k) {
-            solid.stress.at(k) = {.xx = sxx.at(e)};
-            solid.strain.at(k) = {.xx = 1e-3 * sxx.at(e)};
+            r.solids.stress[first + k] = {.xx = sxx.at(e)};
+            r.solids.strain[first + k] = {.xx = 1e-3 * sxx.at(e)};
         }
-        solid.centroidStress = solid.stress[0];
+        r.solids.centroidStress.back() = r.solids.stress[first];
     }
     r.springForces.assign(nodes, Eigen::Vector3d::Zero());
     r.springForces[2] = Eigen::Vector3d(5.0, 0.0, 0.0);

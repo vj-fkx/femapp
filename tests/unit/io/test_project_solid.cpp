@@ -112,20 +112,22 @@ core::StaticResult solidResult(const std::shared_ptr<const core::Mesh>& mesh)
         result.rotations.emplace_back(Vector3d::Zero());
         result.reactionMoments.emplace_back(Vector3d::Zero());
     }
-    result.solids.resize(elements);
+    result.solids.clear();
     result.solidGroup.assign(elements, -1);
     for (std::size_t e = 0; e < elements; ++e) {
         const core::ElementType type = mesh->elementType(static_cast<core::ElementIndex>(e));
         if (type != core::ElementType::Hex8 && type != core::ElementType::Tet4) {
+            result.solids.appendElement(0);
             continue;
         }
-        core::SolidResult& solid = result.solids[e];
-        solid.corners = type == core::ElementType::Hex8 ? 8 : 4;
-        for (std::size_t k = 0; k < solid.corners; ++k) {
-            solid.stress.at(k) = tensor(10.0 * static_cast<double>(e) + static_cast<double>(k));
-            solid.strain.at(k) = tensor(1e-4 * static_cast<double>(e + k + 1));
+        const std::uint32_t corners = type == core::ElementType::Hex8 ? 8 : 4;
+        const std::uint32_t first = result.solids.appendElement(corners);
+        for (std::size_t k = 0; k < corners; ++k) {
+            result.solids.stress[first + k] =
+                tensor(10.0 * static_cast<double>(e) + static_cast<double>(k));
+            result.solids.strain[first + k] = tensor(1e-4 * static_cast<double>(e + k + 1));
         }
-        solid.centroidStress = tensor(100.0 + static_cast<double>(e));
+        result.solids.centroidStress.back() = tensor(100.0 + static_cast<double>(e));
         result.solidGroup[e] = static_cast<std::int32_t>(e);
     }
     result.solver = {.iterative = true,
@@ -257,15 +259,11 @@ void checkDocument(const setup::Document& after)
 
 void checkResult(const core::StaticResult& after, const core::StaticResult& before)
 {
-    REQUIRE(after.solids.size() == before.solids.size());
-    for (std::size_t e = 0; e < before.solids.size(); ++e) {
-        const core::SolidResult& a = after.solids[e];
-        const core::SolidResult& b = before.solids[e];
-        CHECK(a.corners == b.corners);
-        CHECK(a.stress == b.stress);
-        CHECK(a.strain == b.strain);
-        CHECK(a.centroidStress == b.centroidStress);
-    }
+    REQUIRE(after.solids.elementCount() == before.solids.elementCount());
+    CHECK(after.solids.offsets == before.solids.offsets);
+    CHECK(after.solids.stress == before.solids.stress);
+    CHECK(after.solids.strain == before.solids.strain);
+    CHECK(after.solids.centroidStress == before.solids.centroidStress);
     CHECK(after.solidGroup == before.solidGroup);
     const auto& r = after.solver;
     const auto& s = before.solver;
@@ -360,7 +358,7 @@ TEST_CASE("the 3D fields are absent when empty", "[io][solid]")
     auto result = std::make_shared<setup::AnalysisResult>(*project.results[0].result);
     result->settings = {};
     core::StaticResult bars = std::get<core::StaticResult>(result->data);
-    bars.solids.assign(bars.solids.size(), core::SolidResult{});
+    bars.solids.clear();
     bars.solidGroup.assign(bars.solidGroup.size(), -1);
     bars.solver = {};
     result->data = bars;
@@ -622,22 +620,22 @@ TEST_CASE("the vtu carries the stresses of the 3D elements", "[io][solid]")
         const auto column = arrayOf(xml, kNames.at(k) + stress);
         REQUIRE(column.size() == cells);
         for (std::size_t e = 0; e < cells; ++e) {
-            const core::SolidResult& solid = data.solids[e];
-            if (solid.corners == 0) {
+            const auto element = static_cast<core::ElementIndex>(e);
+            if (data.solids.count(element) == 0) {
                 CHECK(std::isnan(column[e]));
             } else {
-                CHECK(column[e] == component(solid.centroidStress, k));
+                CHECK(column[e] == component(data.solids.centroidOf(element), k));
             }
         }
         // Per node, the average of the corners of the 3D elements touching it.
         std::vector<double> sum(nodes, 0.0);
         std::vector<int> count(nodes, 0);
         for (std::size_t e = 0; e < cells; ++e) {
-            const core::SolidResult& solid = data.solids[e];
+            const auto solid = data.solids.stressOf(static_cast<core::ElementIndex>(e));
             const auto element = mesh.elementNodes(static_cast<core::ElementIndex>(e));
-            for (std::size_t c = 0; c < solid.corners; ++c) {
+            for (std::size_t c = 0; c < solid.size(); ++c) {
                 const auto n = static_cast<std::size_t>(element[c]);
-                sum[n] += component(solid.stress.at(c), k);
+                sum[n] += component(solid[c], k);
                 ++count[n];
             }
         }
@@ -651,11 +649,11 @@ TEST_CASE("the vtu carries the stresses of the 3D elements", "[io][solid]")
     const auto mises = arrayOf(xml, "von Mises" + stress);
     REQUIRE(mises.size() == cells);
     for (std::size_t e = 0; e < cells; ++e) {
-        const core::SolidResult& solid = data.solids[e];
-        if (solid.corners == 0) {
+        const auto element = static_cast<core::ElementIndex>(e);
+        if (data.solids.count(element) == 0) {
             CHECK(std::isnan(mises[e]));
         } else {
-            CHECK(mises[e] == core::vonMises(solid.centroidStress));
+            CHECK(mises[e] == core::vonMises(data.solids.centroidOf(element)));
         }
     }
     CHECK(arrayOf(xml, "von Mises" + stress + " (nodal average)").size() == nodes);
@@ -681,14 +679,18 @@ TEST_CASE("2D and 3D elements share the stress arrays of the vtu", "[io][solid]"
     }
     REQUIRE(h < cells);
     REQUIRE(q < cells);
-    data.planes.resize(cells);
-    core::PlaneResult& quad = data.planes[q];
-    quad.corners = 4;
-    for (std::size_t c = 0; c < 4; ++c) {
-        const double v = 1000.0 + static_cast<double>(c);
-        quad.stress.at(c) = {.xx = v, .yy = -v, .xy = v / 2.0, .zz = 0.5};
+    data.planes.clear();
+    for (std::size_t e = 0; e < cells; ++e) {
+        const std::uint32_t first = data.planes.appendElement(e == q ? 4 : 0);
+        if (e != q) {
+            continue;
+        }
+        for (std::size_t c = 0; c < 4; ++c) {
+            const double v = 1000.0 + static_cast<double>(c);
+            data.planes.stress[first + c] = {.xx = v, .yy = -v, .xy = v / 2.0, .zz = 0.5};
+        }
+        data.planes.centroidStress.back() = {.xx = 7.0, .yy = -7.0, .xy = 3.5, .zz = 0.5};
     }
-    quad.centroidStress = {.xx = 7.0, .yy = -7.0, .xy = 3.5, .zz = 0.5};
     result->data = data;
     const ScratchFolder folder;
     const std::string xml = exported(*result, folder.path());
@@ -698,7 +700,7 @@ TEST_CASE("2D and 3D elements share the stress arrays of the vtu", "[io][solid]"
     const auto yz = arrayOf(xml, "stress yz" + stress);
     CHECK(xx[q] == 7.0);
     CHECK(std::isnan(yz[q]));
-    CHECK(xx[h] == data.solids[h].centroidStress.xx);
+    CHECK(xx[h] == data.solids.centroidOf(static_cast<core::ElementIndex>(h)).xx);
     // Node 1: corner 0 of the hex and of the quad, of no other element; yz
     // of the hex only.
     const auto node =
@@ -707,8 +709,9 @@ TEST_CASE("2D and 3D elements share the stress arrays of the vtu", "[io][solid]"
             static_cast<std::size_t>(mesh.elementNodes(static_cast<core::ElementIndex>(h))[0]));
     const auto xxNodes = arrayOf(xml, "stress xx" + stress + " (nodal average)");
     const auto yzNodes = arrayOf(xml, "stress yz" + stress + " (nodal average)");
-    CHECK(near(xxNodes[node], (data.solids[h].stress[0].xx + 1000.0) / 2.0));
-    CHECK(near(yzNodes[node], data.solids[h].stress[0].yz));
+    CHECK(near(xxNodes[node],
+               (data.solids.stressOf(static_cast<core::ElementIndex>(h))[0].xx + 1000.0) / 2.0));
+    CHECK(near(yzNodes[node], data.solids.stressOf(static_cast<core::ElementIndex>(h))[0].yz));
 }
 
 TEST_CASE("a vtu without 3D results has no 3D arrays", "[io][solid]")

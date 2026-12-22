@@ -52,9 +52,8 @@ fem::core::StaticResult hexBlock()
     fem::core::StaticResult result;
     result.mesh = fem::render::test::hexGrid(2);
     const auto& mesh = *result.mesh;
-    result.solids.resize(static_cast<std::size_t>(mesh.elementCount()));
-    for (auto& solid : result.solids) {
-        solid.corners = 8;
+    for (fem::core::ElementIndex e = 0; e < mesh.elementCount(); ++e) {
+        result.solids.appendElement(8);
     }
     result.displacements.resize(static_cast<std::size_t>(mesh.nodeCount()));
     for (std::size_t n = 0; n < result.displacements.size(); ++n) {
@@ -150,10 +149,9 @@ TEST_CASE("the solid scene has the outer faces only, a vertex per face corner", 
     SECTION("only the elements with a result count")
     {
         fem::core::StaticResult half = result;
-        for (std::size_t e = 0; e < half.solids.size(); ++e) {
-            if (centroid(mesh, static_cast<fem::core::ElementIndex>(e)).z() > 1.0) {
-                half.solids[e].corners = 0;
-            }
+        half.solids.clear();
+        for (fem::core::ElementIndex e = 0; e < mesh.elementCount(); ++e) {
+            half.solids.appendElement(centroid(mesh, e).z() > 1.0 ? 0U : 8U);
         }
         const auto lower = fem::render::buildSolidScene(half, fem::core::solidCorners(half));
         // 4 bottom, 4 top (the inner faces now outer), 8 on the sides.
@@ -163,7 +161,7 @@ TEST_CASE("the solid scene has the outer faces only, a vertex per face corner", 
     SECTION("without 3D results the scene is empty")
     {
         fem::core::StaticResult none = result;
-        none.solids.assign(none.solids.size(), {});
+        none.solids.clear();
         CHECK(fem::render::buildSolidScene(none, fem::core::solidCorners(none))->empty());
     }
 }

@@ -216,7 +216,7 @@ std::optional<render::ResultLabel> planeQueryLabel(const PlaneQueryInput& in,
     }
     const core::ElementType type = mesh.elementType(pick.element);
     const auto interpolate = [&](const std::vector<double>& values) {
-        return core::interpolateCorners(type, values, pick.xi);
+        return core::interpolateNodes(type, values, pick.xi);
     };
     const bool fieldFits = in.field != nullptr && in.field->values.size() == corners.count();
     std::vector<double> averaged(count);
@@ -293,7 +293,7 @@ std::optional<render::ResultLabel> solidQueryLabel(const SolidQueryInput& in,
     const core::SolidCorners& corners = *in.corners;
     const std::optional<std::size_t> k = planeIndex(corners, pick.element);
     const auto at = static_cast<std::size_t>(pick.element);
-    if (!k || pick.element < 0 || at >= in.solved->solids.size()) {
+    if (!k || pick.element < 0 || at >= in.solved->solids.elementCount()) {
         return std::nullopt;
     }
     const std::uint32_t first = corners.offsets[*k];
@@ -331,7 +331,7 @@ std::optional<render::ResultLabel> solidQueryLabel(const SolidQueryInput& in,
                              .arg(in.name, values.join(QStringLiteral("; ")), in.unit));
         }
     }
-    const core::SolidTensor& t = in.solved->solids[at].centroidStress;
+    const core::SolidTensor t = in.solved->solids.centroidOf(pick.element);
     const QString stress = unitText(ResultQuantity::Sxx, in.units, false);
     lines.append(tr("Centroid: σx = %1, σy = %2, σz = %3%4")
                      .arg(formatResult(t.xx), formatResult(t.yy), formatResult(t.zz), stress));
@@ -357,17 +357,13 @@ bool isBuckling(const setup::AnalysisResult& result)
 bool hasPlanes(const setup::AnalysisResult& result)
 {
     const core::StaticResult* solved = staticOf(result);
-    return solved != nullptr && std::ranges::any_of(solved->planes, [](const core::PlaneResult& p) {
-               return p.corners > 0;
-           });
+    return solved != nullptr && solved->planes.any();
 }
 
 bool hasSolids(const setup::AnalysisResult& result)
 {
     const core::StaticResult* solved = staticOf(result);
-    return solved != nullptr && std::ranges::any_of(solved->solids, [](const core::SolidResult& s) {
-               return s.corners > 0;
-           });
+    return solved != nullptr && solved->solids.any();
 }
 
 bool isAxisymmetric(const setup::AnalysisResult& result)

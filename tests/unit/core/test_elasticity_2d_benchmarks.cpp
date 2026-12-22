@@ -94,9 +94,7 @@ Eigen::Vector4d nodalStress(const StaticResult& result, int node)
     for (std::size_t i = 0; i < corners.elements.size(); ++i) {
         for (std::uint32_t c = corners.offsets[i]; c < corners.offsets[i + 1]; ++c) {
             if (corners.nodes[c] == node) {
-                const auto& s =
-                    result.planes[static_cast<std::size_t>(corners.elements[i])].stress.at(
-                        c - corners.offsets[i]);
+                const auto& s = result.planes.stressOf(corners.elements[i])[c - corners.offsets[i]];
                 sum += Eigen::Vector4d(s.xx, s.yy, s.xy, s.zz);
                 ++count;
             }

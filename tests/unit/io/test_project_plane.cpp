@@ -128,20 +128,22 @@ core::StaticResult planeResult(const std::shared_ptr<const core::Mesh>& mesh)
         result.springForces.emplace_back(n == 2 ? Vector3d(5.0, -1.0 / 3.0, 0) : Vector3d::Zero());
         result.springMoments.emplace_back(0.0, 0.0, n == 2 ? 0.125 : 0.0);
     }
-    result.planes.resize(elements);
+    result.planes.clear();
     result.planeGroup.assign(elements, -1);
     for (std::size_t e = 0; e < elements; ++e) {
         const core::ElementType type = mesh->elementType(static_cast<core::ElementIndex>(e));
         if (!isPlane(type)) {
+            result.planes.appendElement(0);
             continue;
         }
-        core::PlaneResult& plane = result.planes[e];
-        plane.corners = type == core::ElementType::Quad4 ? 4 : 3;
-        for (std::size_t k = 0; k < plane.corners; ++k) {
-            plane.stress.at(k) = tensor(10.0 * static_cast<double>(e) + static_cast<double>(k));
-            plane.strain.at(k) = tensor(1e-4 * static_cast<double>(e + k + 1));
+        const std::uint32_t corners = type == core::ElementType::Quad4 ? 4 : 3;
+        const std::uint32_t first = result.planes.appendElement(corners);
+        for (std::size_t k = 0; k < corners; ++k) {
+            result.planes.stress[first + k] =
+                tensor(10.0 * static_cast<double>(e) + static_cast<double>(k));
+            result.planes.strain[first + k] = tensor(1e-4 * static_cast<double>(e + k + 1));
         }
-        plane.centroidStress = tensor(100.0 + static_cast<double>(e));
+        result.planes.centroidStress.back() = tensor(100.0 + static_cast<double>(e));
         result.planeGroup[e] = type == core::ElementType::Tri3 ? 1 : 0;
     }
     result.planeState = core::PlaneState::PlaneStrain;
@@ -282,15 +284,11 @@ void checkMap(const mesher::LineMeshMap& after, const mesher::LineMeshMap& befor
 
 void checkResult(const core::StaticResult& after, const core::StaticResult& before)
 {
-    REQUIRE(after.planes.size() == before.planes.size());
-    for (std::size_t e = 0; e < before.planes.size(); ++e) {
-        const core::PlaneResult& a = after.planes[e];
-        const core::PlaneResult& b = before.planes[e];
-        CHECK(a.corners == b.corners);
-        CHECK(a.stress == b.stress);
-        CHECK(a.strain == b.strain);
-        CHECK(a.centroidStress == b.centroidStress);
-    }
+    REQUIRE(after.planes.elementCount() == before.planes.elementCount());
+    CHECK(after.planes.offsets == before.planes.offsets);
+    CHECK(after.planes.stress == before.planes.stress);
+    CHECK(after.planes.strain == before.planes.strain);
+    CHECK(after.planes.centroidStress == before.planes.centroidStress);
     CHECK(after.planeGroup == before.planeGroup);
     CHECK(after.springForces == before.springForces);
     CHECK(after.springMoments == before.springMoments);
@@ -556,13 +554,13 @@ TEST_CASE("the vtu carries the stresses of the 2D elements and the spring forces
     REQUIRE(xx.size() == cells);
     REQUIRE(mises.size() == cells);
     for (std::size_t e = 0; e < cells; ++e) {
-        const core::PlaneResult& plane = data.planes[e];
-        if (plane.corners == 0) {
+        const auto element = static_cast<core::ElementIndex>(e);
+        if (data.planes.count(element) == 0) {
             CHECK(std::isnan(xx[e]));
             CHECK(std::isnan(mises[e]));
         } else {
-            CHECK(xx[e] == plane.centroidStress.xx);
-            CHECK(mises[e] == core::vonMises(plane.centroidStress));
+            CHECK(xx[e] == data.planes.centroidOf(element).xx);
+            CHECK(mises[e] == core::vonMises(data.planes.centroidOf(element)));
         }
     }
 
@@ -571,11 +569,11 @@ TEST_CASE("the vtu carries the stresses of the 2D elements and the spring forces
     std::vector<double> sum(nodes, 0.0);
     std::vector<int> count(nodes, 0);
     for (std::size_t e = 0; e < cells; ++e) {
-        const core::PlaneResult& plane = data.planes[e];
+        const auto tensors = data.planes.stressOf(static_cast<core::ElementIndex>(e));
         const auto element = mesh.elementNodes(static_cast<core::ElementIndex>(e));
-        for (std::size_t c = 0; c < plane.corners; ++c) {
+        for (std::size_t c = 0; c < tensors.size(); ++c) {
             const auto n = static_cast<std::size_t>(element[c]);
-            sum[n] += plane.stress.at(c).yy;
+            sum[n] += tensors[c].yy;
             ++count[n];
         }
     }

@@ -59,13 +59,13 @@ void ResultsModel::setResult(const setup::AnalysisResult* result, setup::UnitSys
     m_solids.clear();
     m_springs.clear();
     if (const core::StaticResult* r = staticResult()) {
-        for (std::size_t e = 0; e < r->planes.size(); ++e) {
-            if (r->planes[e].corners > 0) {
+        for (std::size_t e = 0; e < r->planes.elementCount(); ++e) {
+            if (r->planes.count(static_cast<core::ElementIndex>(e)) > 0) {
                 m_planes.push_back(static_cast<core::ElementIndex>(e));
             }
         }
-        for (std::size_t e = 0; e < r->solids.size(); ++e) {
-            if (r->solids[e].corners > 0) {
+        for (std::size_t e = 0; e < r->solids.elementCount(); ++e) {
+            if (r->solids.count(static_cast<core::ElementIndex>(e)) > 0) {
                 m_solids.push_back(static_cast<core::ElementIndex>(e));
             }
         }
@@ -328,13 +328,13 @@ QVariant ResultsModel::value(int row, int column) const
         return column == 2 ? QVariant(r->axialForce[at]) : QVariant();
     }
     case Table::PlaneStresses: {
-        const core::PlaneTensor& t = r->planes[at].centroidStress;
+        const core::PlaneTensor t = r->planes.centroidOf(static_cast<core::ElementIndex>(at));
         const std::array<double, kPlaneColumns - 1> values{t.xx, t.yy, t.xy, t.zz,
                                                            core::vonMises(t)};
         return values.at(static_cast<std::size_t>(column - 1));
     }
     case Table::SolidStresses: {
-        const core::SolidTensor& t = r->solids[at].centroidStress;
+        const core::SolidTensor t = r->solids.centroidOf(static_cast<core::ElementIndex>(at));
         const std::array<double, kSolidColumns - 1> values{
             t.xx, t.yy, t.zz, t.xy, t.yz, t.zx, core::vonMises(t)};
         return values.at(static_cast<std::size_t>(column - 1));

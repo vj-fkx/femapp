@@ -5,6 +5,8 @@
 // centre node, with both Hex8 formulations. A linear displacement field on
 // the outer nodes; the inner nodes and every stress must come out exact.
 
+#include "element_results.hpp"
+
 #include <fem/core/solid_element.hpp>
 
 #include <catch2/catch_test_macros.hpp>
@@ -241,7 +243,7 @@ void runPatch(std::vector<Element> elements, int nodeCount)
         for (const int node : e.nodes) {
             local.emplace_back(u.segment<3>(Eigen::Index{3} * node));
         }
-        const auto result = checked(fem::core::solidResult(nodesOf(e), data[i], local));
+        const auto result = checked(fem::test::solidResultOf(nodesOf(e), data[i], local));
         REQUIRE(result.corners == e.nodes.size());
         stressError = std::max(stressError, relativeError(result.centroidStress, sigma, scale));
         for (std::size_t corner = 0; corner < result.corners; ++corner) {

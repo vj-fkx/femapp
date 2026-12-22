@@ -13,13 +13,14 @@
 #include <array>
 #include <cmath>
 #include <cstddef>
+#include <cstdint>
+#include <span>
 #include <vector>
 
 using fem::core::Averaging;
 using fem::core::ElementType;
 using fem::core::PlaneCorners;
 using fem::core::PlaneField;
-using fem::core::PlaneResult;
 using fem::core::PlaneTensor;
 using fem::core::ResultQuantity;
 using fem::core::StaticResult;
@@ -27,7 +28,7 @@ using fem::core::StaticResult;
 namespace {
 
 // A row of three Quad4 (2 x 1 each) and a bar on the bottom edge (element
-// 1, without a PlaneResult); the quads have a constant stress xx = 1, -1 and
+// 1, without values); the quads have a constant stress xx = 1, -1 and
 // 10, the first two in assignment 0, the third in assignment 1.
 StaticResult rowResult()
 {
@@ -40,20 +41,20 @@ StaticResult rowResult()
     for (std::size_t n = 0; n < nodes; ++n) {
         result.displacements[n] = Eigen::Vector3d(0.1 * static_cast<double>(n), -0.2, 0.0);
     }
-    result.planes.resize(4);
+    result.planes.appendElement(0); // the bar
     result.planeGroup = {-1, 0, 0, 1};
     const std::array<double, 3> sxx = {1.0, -1.0, 10.0};
     for (std::size_t q = 0; q < 3; ++q) {
-        PlaneResult& plane = result.planes[q + 1];
-        plane.corners = 4;
+        const std::uint32_t first = result.planes.appendElement(4);
         for (std::size_t k = 0; k < 4; ++k) {
-            plane.stress.at(k) = {.xx = sxx.at(q), .yy = 0.0, .xy = 0.0, .zz = 0.0};
-            plane.strain.at(k) = {.xx = 0.001 * sxx.at(q) + 0.0001 * static_cast<double>(k),
-                                  .yy = 0.0,
-                                  .xy = 0.0,
-                                  .zz = 0.0};
+            result.planes.stress[first + k] = {.xx = sxx.at(q), .yy = 0.0, .xy = 0.0, .zz = 0.0};
+            result.planes.strain[first + k] = {.xx = 0.001 * sxx.at(q) +
+                                                     0.0001 * static_cast<double>(k),
+                                               .yy = 0.0,
+                                               .xy = 0.0,
+                                               .zz = 0.0};
         }
-        plane.centroidStress = plane.stress[0];
+        result.planes.centroidStress.back() = result.planes.stress[first];
     }
     return result;
 }
@@ -177,17 +178,69 @@ TEST_CASE("the value of one element at a corner", "[plane][plane_fields]")
 TEST_CASE("values inside a 2D element from its corners", "[plane][plane_fields]")
 {
     const std::array<double, 3> tri = {1.0, 3.0, 7.0};
-    CHECK(fem::core::interpolateCorners(ElementType::Tri3, tri, {0.0, 0.0}) == 1.0);
-    CHECK(fem::core::interpolateCorners(ElementType::Tri3, tri, {1.0, 0.0}) == 3.0);
-    CHECK(fem::core::interpolateCorners(ElementType::Tri3, tri, {0.25, 0.5}) ==
+    CHECK(fem::core::interpolateNodes(ElementType::Tri3, tri, {0.0, 0.0}) == 1.0);
+    CHECK(fem::core::interpolateNodes(ElementType::Tri3, tri, {1.0, 0.0}) == 3.0);
+    CHECK(fem::core::interpolateNodes(ElementType::Tri3, tri, {0.25, 0.5}) ==
           Catch::Approx(0.25 * 1.0 + 0.25 * 3.0 + 0.5 * 7.0));
     const std::array<double, 4> quad = {1.0, 2.0, 4.0, 8.0};
-    CHECK(fem::core::interpolateCorners(ElementType::Quad4, quad, {-1.0, -1.0}) == 1.0);
-    CHECK(fem::core::interpolateCorners(ElementType::Quad4, quad, {1.0, 1.0}) == 4.0);
-    CHECK(fem::core::interpolateCorners(ElementType::Quad4, quad, {-1.0, 1.0}) == 8.0);
-    CHECK(fem::core::interpolateCorners(ElementType::Quad4, quad, {0.0, 0.0}) ==
+    CHECK(fem::core::interpolateNodes(ElementType::Quad4, quad, {-1.0, -1.0}) == 1.0);
+    CHECK(fem::core::interpolateNodes(ElementType::Quad4, quad, {1.0, 1.0}) == 4.0);
+    CHECK(fem::core::interpolateNodes(ElementType::Quad4, quad, {-1.0, 1.0}) == 8.0);
+    CHECK(fem::core::interpolateNodes(ElementType::Quad4, quad, {0.0, 0.0}) ==
           Catch::Approx(15.0 / 4.0));
-    CHECK(fem::core::interpolateCorners(ElementType::Quad4, quad, {0.5, -1.0}) ==
+    CHECK(fem::core::interpolateNodes(ElementType::Quad4, quad, {0.5, -1.0}) ==
           Catch::Approx(1.75));
-    CHECK(std::isnan(fem::core::interpolateCorners(ElementType::Line2, quad, {0.0, 0.0})));
+    CHECK(std::isnan(fem::core::interpolateNodes(ElementType::Line2, quad, {0.0, 0.0})));
+}
+
+TEST_CASE("REQ-028-18: per element node tables keep the range of each element",
+          "[plane][plane_fields]")
+{
+    fem::core::PlaneTensors table;
+    CHECK(table.empty());
+    CHECK(table.count(0) == 0);
+    CHECK(table.stressOf(0).empty());
+    CHECK(table.appendElement(3) == 0);
+    CHECK(table.appendElement(0) == 3);
+    CHECK(table.appendElement(4) == 3);
+    table.stress[5].xx = 2.0;
+    table.centroidStress[2].yy = 1.0;
+    CHECK(table.elementCount() == 3);
+    CHECK(table.count(0) == 3);
+    CHECK(table.count(1) == 0);
+    CHECK(table.count(2) == 4);
+    CHECK(table.count(3) == 0);
+    CHECK(table.count(-1) == 0);
+    CHECK(table.stressOf(1).empty());
+    REQUIRE(table.stressOf(2).size() == 4);
+    CHECK(table.stressOf(2)[2].xx == 2.0);
+    CHECK(table.strainOf(2).size() == 4);
+    CHECK(table.centroidOf(2).yy == 1.0);
+    CHECK(table.centroidOf(7) == fem::core::PlaneTensor{});
+    CHECK(table.any());
+}
+
+TEST_CASE("REQ-028-18: values inside a quadratic 2D element from all its nodes",
+          "[plane][plane_fields]")
+{
+    // Quad8: the value of a node at the node; a linear field is exact.
+    const std::array<std::array<double, 2>, 8> xi = {
+        {{-1, -1}, {1, -1}, {1, 1}, {-1, 1}, {0, -1}, {1, 0}, {0, 1}, {-1, 0}}};
+    std::array<double, 8> values{};
+    for (std::size_t k = 0; k < 8; ++k) {
+        values.at(k) = 1.0 + 2.0 * xi.at(k)[0] - 3.0 * xi.at(k)[1];
+    }
+    for (std::size_t k = 0; k < 8; ++k) {
+        CHECK(fem::core::interpolateNodes(ElementType::Quad8, values, {xi.at(k)[0], xi.at(k)[1]}) ==
+              Catch::Approx(values.at(k)).margin(1e-12));
+    }
+    CHECK(fem::core::interpolateNodes(ElementType::Quad8, values, {0.25, -0.5}) ==
+          Catch::Approx(1.0 + 0.5 + 1.5));
+    // Tri6 at its midside node 3 (between corners 0 and 1).
+    const std::array<double, 6> tri = {0.0, 1.0, 2.0, 5.0, 6.0, 7.0};
+    CHECK(fem::core::interpolateNodes(ElementType::Tri6, tri, {0.5, 0.0}) ==
+          Catch::Approx(5.0).margin(1e-12));
+    // Too few values: NaN.
+    CHECK(std::isnan(
+        fem::core::interpolateNodes(ElementType::Tri6, std::span(tri).first(3), {0.2, 0.2})));
 }

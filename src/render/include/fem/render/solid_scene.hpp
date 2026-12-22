@@ -55,7 +55,7 @@ private:
     std::vector<std::uint32_t> m_vertexCorners;
 };
 
-// The outer faces of the elements with a SolidResult; an empty scene
+// The outer faces of the elements with values in result.solids; an empty scene
 // without any.
 [[nodiscard]] std::shared_ptr<const SolidScene> buildSolidScene(const core::StaticResult& result,
                                                                 const core::SolidCorners& corners);

@@ -10,14 +10,15 @@
 
 namespace fem::core {
 
-// REQ-025-21: the corners of the 3D elements of a result, in the order every
-// per-corner array uses (the render's solid and cut scenes too): the 3D
-// elements in ascending index, each with its vertices in local order.
+// REQ-025-21: the element nodes of the 3D elements of a result, in the order
+// every per-"corner" array uses (the render's solid and cut scenes too): the
+// 3D elements in ascending index, each with all its nodes in local order
+// (ADR 0027; for the linear types the nodes are the corners).
 struct SolidCorners
 {
     std::vector<ElementIndex> elements; // the 3D elements
-    std::vector<std::uint32_t> offsets; // per element, its first corner; one more at the end
-    std::vector<NodeIndex> nodes;       // per corner
+    std::vector<std::uint32_t> offsets; // per element, its first node; one more at the end
+    std::vector<NodeIndex> nodes;       // per element node
 
     [[nodiscard]] std::uint32_t count() const noexcept
     {
@@ -25,7 +26,7 @@ struct SolidCorners
     }
 };
 
-// The elements with a SolidResult (corners > 0).
+// The elements with values in result.solids (a non-empty range).
 [[nodiscard]] SolidCorners solidCorners(const StaticResult& result);
 
 struct SolidField

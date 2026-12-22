@@ -264,9 +264,9 @@ struct Fields
     std::optional<double> factor;
     bool current = true;
     std::string name;
-    std::span<const core::PlaneResult> planes;     // REQ-024-21: per element; may be empty
+    const core::PlaneTensors* planes = nullptr;    // REQ-024-21: per element; may be absent
     std::span<const Eigen::Vector3d> springForces; // REQ-024-14: per node; may be empty
-    std::span<const core::SolidResult> solids;     // REQ-025-25: per element; may be empty
+    const core::SolidTensors* solids = nullptr;    // REQ-025-25: per element; may be absent
 };
 
 // REQ-024-21 (design 024 §5.7), REQ-025-25 (design 025 §5.6): the stress
@@ -306,19 +306,27 @@ std::array<double, 7> componentsOf(const core::SolidTensor& t)
 }
 
 std::optional<StressColumns> stressColumnsOf(const core::Mesh& mesh,
-                                             std::span<const core::PlaneResult> planes,
-                                             std::span<const core::SolidResult> solids)
+                                             const core::PlaneTensors* planeTable,
+                                             const core::SolidTensors* solidTable)
 {
+    const core::PlaneTensors none2d;
+    const core::SolidTensors none3d;
+    const core::PlaneTensors& planes = planeTable != nullptr ? *planeTable : none2d;
+    const core::SolidTensors& solids = solidTable != nullptr ? *solidTable : none3d;
     const auto cells = static_cast<std::size_t>(mesh.elementCount());
     const auto nodeCount = static_cast<std::size_t>(mesh.nodeCount());
-    const std::size_t planeCount = std::min(planes.size(), cells);
-    const std::size_t solidCount = std::min(solids.size(), cells);
-    const bool anyPlane =
-        std::any_of(planes.begin(), planes.begin() + static_cast<std::ptrdiff_t>(planeCount),
-                    [](const core::PlaneResult& p) { return p.corners != 0; });
-    const bool anySolid =
-        std::any_of(solids.begin(), solids.begin() + static_cast<std::ptrdiff_t>(solidCount),
-                    [](const core::SolidResult& p) { return p.corners != 0; });
+    const std::size_t planeCount = std::min(planes.elementCount(), cells);
+    const std::size_t solidCount = std::min(solids.elementCount(), cells);
+    const auto anyIn = [](const auto& table, std::size_t count) {
+        for (std::size_t e = 0; e < count; ++e) {
+            if (table.count(static_cast<core::ElementIndex>(e)) != 0) {
+                return true;
+            }
+        }
+        return false;
+    };
+    const bool anyPlane = anyIn(planes, planeCount);
+    const bool anySolid = anyIn(solids, solidCount);
     if (!anyPlane && !anySolid) {
         return std::nullopt;
     }
@@ -355,20 +363,22 @@ std::optional<StressColumns> stressColumnsOf(const core::Mesh& mesh,
         }
     };
     for (std::size_t e = 0; e < planeCount; ++e) {
-        const core::PlaneResult& plane = planes[e];
-        if (plane.corners == 0) {
+        const auto element = static_cast<core::ElementIndex>(e);
+        const std::span<const core::PlaneTensor> stress = planes.stressOf(element);
+        if (stress.empty()) {
             continue;
         }
-        add(e, componentsOf(plane.centroidStress, anySolid), plane.corners, planeHas,
-            [&](std::size_t c) { return componentsOf(plane.stress.at(c), anySolid); });
+        add(e, componentsOf(planes.centroidOf(element), anySolid), stress.size(), planeHas,
+            [&](std::size_t c) { return componentsOf(stress[c], anySolid); });
     }
     for (std::size_t e = 0; e < solidCount; ++e) {
-        const core::SolidResult& solid = solids[e];
-        if (solid.corners == 0) {
+        const auto element = static_cast<core::ElementIndex>(e);
+        const std::span<const core::SolidTensor> stress = solids.stressOf(element);
+        if (stress.empty()) {
             continue;
         }
-        add(e, componentsOf(solid.centroidStress), solid.corners, solidHas,
-            [&](std::size_t c) { return componentsOf(solid.stress.at(c)); });
+        add(e, componentsOf(solids.centroidOf(element)), stress.size(), solidHas,
+            [&](std::size_t c) { return componentsOf(stress[c]); });
     }
     columns.nodes.assign(width, std::vector<double>(nodeCount, kNaN));
     for (std::size_t k = 0; k < width; ++k) {
@@ -729,9 +739,9 @@ Fields fieldsOf(const core::StaticResult& result)
             .factor = std::nullopt,
             .current = true,
             .name = {},
-            .planes = result.planes,
+            .planes = &result.planes,
             .springForces = result.springForces,
-            .solids = result.solids};
+            .solids = &result.solids};
 }
 
 } // namespace

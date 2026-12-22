@@ -272,13 +272,14 @@ TEST_CASE("pure bending of a cantilever of Hex8", "[solid][benchmark]")
     CHECK(error <= 1e-8 * scale);
     // sigma_xx = -E k y at the corners.
     for (fem::core::ElementIndex e = 0; e < mesh.elementCount(); ++e) {
-        const auto& solid = exact.solids[static_cast<std::size_t>(e)];
+        const auto stress = exact.solids.stressOf(e);
+        REQUIRE(stress.size() == 8);
         const auto nodes = mesh.elementNodes(e);
         for (std::size_t k = 0; k < 8; ++k) {
             const double y = mesh.nodeCoordinates(nodes[k]).y();
-            CHECK(solid.stress.at(k).xx ==
+            CHECK(stress[k].xx ==
                   Catch::Approx(-kBendE * kCurvature * y).margin(1e-8 * kBendE * kCurvature));
-            CHECK(std::abs(solid.stress.at(k).yy) <= 1e-8 * kBendE * kCurvature);
+            CHECK(std::abs(stress[k].yy) <= 1e-8 * kBendE * kCurvature);
         }
     }
     // The standard Hex8 locks in shear: its deflection is recorded.
@@ -309,8 +310,7 @@ TEST_CASE("Lame's thick cylinder in 3D", "[solid][benchmark]")
         const double r = std::hypot(c.x(), c.y());
         const Eigen::Vector3d er(c.x() / r, c.y() / r, 0.0);
         const Eigen::Vector3d et(-er.y(), er.x(), 0.0);
-        const Eigen::Matrix3d s =
-            matrixOf(result.solids[static_cast<std::size_t>(e)].centroidStress);
+        const Eigen::Matrix3d s = matrixOf(result.solids.centroidOf(e));
         const double sr = er.dot(s * er);
         const double st = et.dot(s * et);
         worstR = std::max(worstR, std::abs(sr - (lameA - lameB / (r * r))) / kPressure);
@@ -361,8 +361,7 @@ TEST_CASE("a hollow sphere under internal pressure", "[solid][benchmark]")
         const Eigen::Vector3d x = centroidOf(mesh, e);
         const double r = x.norm();
         const Eigen::Vector3d er = x / r;
-        const Eigen::Matrix3d s =
-            matrixOf(result.solids[static_cast<std::size_t>(e)].centroidStress);
+        const Eigen::Matrix3d s = matrixOf(result.solids.centroidOf(e));
         const double sr = er.dot(s * er);
         const double st = 0.5 * (s.trace() - sr); // the mean of the two tangential ones
         const double r3 = r * r * r;
@@ -435,10 +434,11 @@ TEST_CASE("a restrained heated block", "[solid][benchmark]")
         {.elements = fem::core::GroupRef{"solid"}, .deltaT = kDeltaT});
     const StaticResult result = checked(fem::core::runLinearStatic(model));
     const double sigma = -200000.0 * kAlpha * kDeltaT / (1.0 - 2.0 * 0.3);
-    for (const auto& solid : result.solids) {
-        REQUIRE(solid.corners == 8);
+    for (std::size_t e = 0; e < result.solids.elementCount(); ++e) {
+        const auto stress = result.solids.stressOf(static_cast<fem::core::ElementIndex>(e));
+        REQUIRE(stress.size() == 8);
         for (std::size_t k = 0; k < 8; ++k) {
-            const SolidTensor& s = solid.stress.at(k);
+            const SolidTensor& s = stress[k];
             CHECK(std::abs(s.xx - sigma) <= 1e-10 * std::abs(sigma));
             CHECK(std::abs(s.yy - sigma) <= 1e-10 * std::abs(sigma));
             CHECK(std::abs(s.zz - sigma) <= 1e-10 * std::abs(sigma));

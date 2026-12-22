@@ -1,7 +1,9 @@
 // REQ-025-01 to 05, 11, 13: the 3D elasticity element on its own: the
 // matrix (symmetry, rigid modes), the Jacobian check, the loads of
 // temperature, initial strain, weight and faces, the face springs, the
-// stresses of solidResult and the pure bending of the incompatible Hex8.
+// stresses of appendSolidResult and the pure bending of the incompatible Hex8.
+
+#include "element_results.hpp"
 
 #include <fem/core/mesh_surface.hpp>
 #include <fem/core/solid_element.hpp>
@@ -200,8 +202,8 @@ TEST_CASE("solid element dofs, unsupported types and the Jacobian", "[solid][ele
     const auto error = solid.compute(makeNodes(typeOf(kind), inverted), 0, k, f);
     REQUIRE_FALSE(error.has_value());
     CHECK(error.error().message.find("Jacobian") != std::string::npos);
-    CHECK_FALSE(fem::core::solidResult(makeNodes(typeOf(kind), inverted), one[0],
-                                       split(Eigen::VectorXd::Zero(size)))
+    CHECK_FALSE(fem::test::solidResultOf(makeNodes(typeOf(kind), inverted), one[0],
+                                         split(Eigen::VectorXd::Zero(size)))
                     .has_value());
 
     auto flat = points;
@@ -259,7 +261,7 @@ TEST_CASE("solid element: temperature, initial strain and weight", "[solid][elem
         // The equivalent loads produce the free expansion.
         CHECK((local.matrix * free - local.vector).cwiseAbs().maxCoeff() <
               1e-10 * local.vector.cwiseAbs().maxCoeff());
-        const auto result = checked(fem::core::solidResult(nodes, data, split(free)));
+        const auto result = checked(fem::test::solidResultOf(nodes, data, split(free)));
         const double sigma = e * data.freeStrain / (1.0 - 2.0 * nu);
         CHECK(result.corners == nodes.count);
         CHECK(maxAbs(result.centroidStress) < 1e-10 * sigma);
@@ -269,8 +271,8 @@ TEST_CASE("solid element: temperature, initial strain and weight", "[solid][elem
             CHECK_THAT(result.strain[c].zz, WithinRel(data.freeStrain, 1e-10));
         }
 
-        const auto held =
-            checked(fem::core::solidResult(nodes, data, split(Eigen::VectorXd::Zero(free.size()))));
+        const auto held = checked(
+            fem::test::solidResultOf(nodes, data, split(Eigen::VectorXd::Zero(free.size()))));
         for (std::size_t c = 0; c < held.corners; ++c) {
             CHECK_THAT(held.stress[c].xx, WithinRel(-sigma, 1e-10));
             CHECK_THAT(held.stress[c].yy, WithinRel(-sigma, 1e-10));
@@ -294,7 +296,7 @@ TEST_CASE("solid element: temperature, initial strain and weight", "[solid][elem
         const Eigen::VectorXd u = linearField(nodes, Eigen::Vector3d::Zero(), a);
         CHECK((local.matrix * u - local.vector).cwiseAbs().maxCoeff() <
               1e-10 * local.vector.cwiseAbs().maxCoeff());
-        const auto result = checked(fem::core::solidResult(nodes, data, split(u)));
+        const auto result = checked(fem::test::solidResultOf(nodes, data, split(u)));
         for (std::size_t c = 0; c < result.corners; ++c) {
             CHECK(maxAbs(result.stress[c]) < 1e-10 * e * 1e-3);
             CHECK_THAT(result.strain[c].xy, WithinRel(s.xy, 1e-10));
@@ -485,7 +487,7 @@ TEST_CASE("solid element: stresses at the corners and the centroid", "[solid][el
     Eigen::Matrix3d a;
     a << 1e-3, 2e-4, -1e-4, 3e-4, -5e-4, 2e-4, 0.0, 4e-4, 2e-3;
     const Eigen::VectorXd u = linearField(nodes, Eigen::Vector3d(1.0, 2.0, 3.0), a);
-    const auto result = checked(fem::core::solidResult(nodes, data, split(u)));
+    const auto result = checked(fem::test::solidResultOf(nodes, data, split(u)));
     Eigen::Matrix<double, 6, 1> eps;
     eps << a(0, 0), a(1, 1), a(2, 2), a(0, 1) + a(1, 0), a(1, 2) + a(2, 1), a(2, 0) + a(0, 2);
     const Eigen::Matrix<double, 6, 1> sigma =
@@ -515,7 +517,7 @@ TEST_CASE("solid element: stresses at the corners and the centroid", "[solid][el
             const Eigen::Vector3d& x = cube.x[static_cast<std::size_t>(i)];
             bilinear.emplace_back(1e-3 * x.x() * x.y(), 0.0, 0.0);
         }
-        const auto r = checked(fem::core::solidResult(cube, data, bilinear));
+        const auto r = checked(fem::test::solidResultOf(cube, data, bilinear));
         for (std::size_t c = 0; c < 8; ++c) {
             CHECK_THAT(r.strain[c].xx, WithinAbs(1e-3 * cube.x[c].y(), 1e-14));
             CHECK_THAT(r.strain[c].xy, WithinAbs(1e-3 * cube.x[c].x(), 1e-14));

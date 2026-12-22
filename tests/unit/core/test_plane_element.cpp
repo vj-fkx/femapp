@@ -1,6 +1,8 @@
 // REQ-024-01 to 05, 11, 14: the 2D elasticity element on its own: the
 // matrix (symmetry, rigid modes), the loads of temperature, weight and sides,
-// the springs of the sides and the stresses of planeResult.
+// the springs of the sides and the stresses of appendPlaneResult.
+
+#include "element_results.hpp"
 
 #include <fem/core/plane_element.hpp>
 
@@ -23,7 +25,6 @@ using fem::core::ElementNodes;
 using fem::core::ElementType;
 using fem::core::PlaneData;
 using fem::core::PlaneElement;
-using fem::core::PlaneResult;
 using fem::core::PlaneState;
 using fem::core::QuadFormulation;
 
@@ -169,7 +170,7 @@ TEST_CASE("plane element stiffness and rigid modes", "[plane][element]")
         u.segment<2>(Eigen::Index{2} * i) = moved[static_cast<std::size_t>(i)];
     }
     CHECK((k * u).norm() <= 1e-10 * largest * u.norm());
-    const PlaneResult result = checked(fem::core::planeResult(nodes, data, moved));
+    const auto result = checked(fem::test::planeResultOf(nodes, data, moved));
     CHECK(result.corners == n);
     for (int i = 0; i < n; ++i) {
         const auto& s = result.stress[static_cast<std::size_t>(i)];
@@ -203,7 +204,7 @@ TEST_CASE("restrained heated element", "[plane][element]")
     const double free = 1.2e-3; // alpha dT
     data.freeStrain = free;
 
-    const PlaneResult result = checked(fem::core::planeResult(nodes, data, zeros(nodes.count)));
+    const auto result = checked(fem::test::planeResultOf(nodes, data, zeros(nodes.count)));
     double expected = -e * free / (1.0 - nu); // biaxial plane stress
     if (state != PlaneState::PlaneStress) {
         expected = -e * free / (1.0 - 2.0 * nu); // hydrostatic, all three directions
@@ -225,7 +226,7 @@ TEST_CASE("restrained heated element", "[plane][element]")
     PlaneData bar = baseData(PlaneState::PlaneStress, kind);
     bar.poissonsRatio = 0.0;
     bar.freeStrain = free;
-    const PlaneResult barResult = checked(fem::core::planeResult(nodes, bar, zeros(nodes.count)));
+    const auto barResult = checked(fem::test::planeResultOf(nodes, bar, zeros(nodes.count)));
     CHECK_THAT(barResult.centroidStress.xx, WithinRel(-e * free, 1e-12));
 
     // Free to expand (a single node fixed): no stress at all.
@@ -240,7 +241,7 @@ TEST_CASE("restrained heated element", "[plane][element]")
     }
     // K u = f: the free expansion is in equilibrium with the thermal loads.
     CHECK((local.matrix * u - local.vector).norm() <= 1e-10 * local.vector.norm());
-    const PlaneResult freeResult = checked(fem::core::planeResult(nodes, data, grown));
+    const auto freeResult = checked(fem::test::planeResultOf(nodes, data, grown));
     for (int i = 0; i < nodes.count; ++i) {
         const auto& s = freeResult.stress[static_cast<std::size_t>(i)];
         CHECK(std::abs(s.xx) + std::abs(s.yy) + std::abs(s.xy) < 1e-9);
@@ -263,7 +264,7 @@ TEST_CASE("initial strain", "[plane][element]")
     const ElementNodes nodes = makeNodes(shapeOf(kind));
     PlaneData data = baseData(PlaneState::PlaneStress, kind);
     data.initialStrain = {.xx = 1e-3, .yy = 0.0, .xy = 2e-3, .zz = 0.0};
-    const PlaneResult result = checked(fem::core::planeResult(nodes, data, zeros(nodes.count)));
+    const auto result = checked(fem::test::planeResultOf(nodes, data, zeros(nodes.count)));
     const Eigen::Matrix4d d = fem::core::elasticity(PlaneState::PlaneStress, 1000.0, 0.3);
     const Eigen::Vector4d expected = -d * Eigen::Vector4d(1e-3, 0.0, 2e-3, 0.0);
     CHECK_THAT(result.centroidStress.xx, WithinRel(expected(0), 1e-12));
@@ -478,7 +479,7 @@ TEST_CASE("QM6 pure bending", "[plane][element]")
     const double top = moment * (h / 2) / inertia;
     CHECK_THAT(u[2].x(), WithinRel(top / e * length, 1e-10));
 
-    const PlaneResult result = checked(fem::core::planeResult(nodes, data, u));
+    const auto result = checked(fem::test::planeResultOf(nodes, data, u));
     const std::array<double, 4> sign = {-1.0, -1.0, 1.0, 1.0};
     for (std::size_t i = 0; i < 4; ++i) {
         CHECK_THAT(result.stress[i].xx, WithinRel(sign[i] * top, 1e-10));

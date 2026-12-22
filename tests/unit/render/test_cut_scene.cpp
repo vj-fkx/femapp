@@ -53,13 +53,10 @@ fem::core::StaticResult resultOf(std::shared_ptr<const fem::core::Mesh> mesh)
 {
     fem::core::StaticResult result;
     result.mesh = std::move(mesh);
-    result.solids.resize(static_cast<std::size_t>(result.mesh->elementCount()));
     for (fem::core::ElementIndex e = 0; e < result.mesh->elementCount(); ++e) {
         const auto& info = fem::core::elementTypeInfo(result.mesh->elementType(e));
-        if (info.dimension == 3) {
-            result.solids[static_cast<std::size_t>(e)].corners =
-                static_cast<std::uint8_t>(info.vertexCount);
-        }
+        result.solids.appendElement(
+            info.dimension == 3 ? static_cast<std::uint32_t>(info.vertexCount) : 0U);
     }
     result.displacements.assign(static_cast<std::size_t>(result.mesh->nodeCount()), Vec::Zero());
     return result;

@@ -1,12 +1,14 @@
 #pragma once
 
 #include <fem/core/element_formulation.hpp>
+#include <fem/core/element_tensors.hpp>
 #include <fem/core/plane.hpp>
 
 #include <Eigen/Core>
 #include <array>
 #include <cstdint>
 #include <span>
+#include <vector>
 
 namespace fem::core {
 
@@ -44,12 +46,12 @@ struct PlaneData
     QuadFormulation quad = QuadFormulation::IncompatibleModes;
     double youngsModulus = 0.0;
     double poissonsRatio = 0.0;
-    double thickness = 1.0;     // plane stress; 1 otherwise
-    double freeStrain = 0.0;    // alpha * dT (the thermal strain in every normal direction)
-    PlaneTensor initialStrain;  // REQ-024-04: eps_x, eps_y, gamma_xy, eps_theta
+    double thickness = 1.0;    // plane stress; 1 otherwise
+    double freeStrain = 0.0;   // alpha * dT (the thermal strain in every normal direction)
+    PlaneTensor initialStrain; // REQ-024-04: eps_x, eps_y, gamma_xy, eps_theta
     Eigen::Vector2d bodyForce = Eigen::Vector2d::Zero(); // rho * g (x, y), per volume
     std::array<PlaneSide, 4> sides{};
-    bool hasSides = false;      // any side loaded or sprung
+    bool hasSides = false; // any side loaded or sprung
 };
 
 // REQ-024-01 to 04, 11, 14: the 2D elasticity element on Tri3 and Quad4,
@@ -71,26 +73,19 @@ private:
     std::span<const PlaneData> m_data;
 };
 
-// REQ-024-05: the stresses and strains of one 2D element (design 024 §5.1):
-// at its corners (Quad4: extrapolated from the 2 x 2 Gauss points; Tri3:
-// the constant value) and at its centroid (the mean of the Gauss points).
-// Empty (corners 0) for elements that are not 2D.
-struct PlaneResult
-{
-    std::uint8_t corners = 0; // 3 or 4
-    std::array<PlaneTensor, 4> stress{};
-    std::array<PlaneTensor, 4> strain{}; // total strains
-    PlaneTensor centroidStress{};
-};
-
-// The result of one element from the displacements of its nodes (u, v per
-// node, in local order); recovers the incompatible modes of a QM6.
-[[nodiscard]] Expected<PlaneResult> planeResult(const ElementNodes& nodes, const PlaneData& data,
-                                                std::span<const Eigen::Vector2d> displacements);
+// REQ-024-05: the stresses and strains of one 2D element (design 024 §5.1)
+// at all its nodes (Quad4: extrapolated from the 2 x 2 Gauss points; Tri3:
+// the constant value) and at its centroid (the mean of the Gauss points),
+// appended to `out` as one more element (ADR 0027). Recovers the
+// incompatible modes of a QM6. `displacements` are u, v per node, in local
+// order. On failure `out` is left unchanged.
+[[nodiscard]] Expected<void> appendPlaneResult(const ElementNodes& nodes, const PlaneData& data,
+                                               std::span<const Eigen::Vector2d> displacements,
+                                               PlaneTensors& out);
 
 // REQ-024-14: the forces of the springs of the element's sides on its nodes
-// (K_s u, per node in local order); zero without springs.
-[[nodiscard]] std::array<Eigen::Vector2d, 4>
+// (K_s u, one per node in local order); zero without springs.
+[[nodiscard]] std::vector<Eigen::Vector2d>
 sideSpringForces(const ElementNodes& nodes, const PlaneData& data,
                  std::span<const Eigen::Vector2d> displacements);
 

@@ -1189,14 +1189,45 @@ Expected<StaticResult> StaticProblem::recover(const Eigen::VectorXd& values, boo
     result.strain.assign(elementCount, kNotABar);
     result.stress.assign(elementCount, kNotABar);
     result.beams.resize(elementCount);
+    // ADR 0027: the ranges of the per-node tables, one per element: every
+    // node of the elements of `members` (nothing for the others). Counted
+    // first so that each element writes only its own range, in parallel.
+    const auto tableOf = [&](const std::vector<ElementIndex>& members, auto& table) {
+        if (members.empty()) {
+            return; // no element of the kind: an empty table
+        }
+        table.offsets.assign(elementCount + 1, 0U);
+        for (const ElementIndex element : members) {
+            table.offsets[static_cast<std::size_t>(element) + 1] =
+                static_cast<std::uint32_t>(elementTypeInfo(mesh.elementType(element)).nodeCount);
+        }
+        for (std::size_t e = 0; e < elementCount; ++e) {
+            table.offsets[e + 1] += table.offsets[e];
+        }
+        table.stress.resize(table.offsets.back());
+        table.strain.resize(table.offsets.back());
+        table.centroidStress.resize(elementCount);
+    };
+    // Copies the one element of `scratch` into the range of `element`.
+    const auto store = [](const auto& scratch, auto& table, std::size_t element) {
+        const std::uint32_t first = table.offsets[element];
+        const std::uint32_t count = table.offsets[element + 1] - first;
+        if (scratch.stress.size() != count) {
+            return false;
+        }
+        std::ranges::copy(scratch.stress, table.stress.begin() + first);
+        std::ranges::copy(scratch.strain, table.strain.begin() + first);
+        table.centroidStress[element] = scratch.centroidStress.front();
+        return true;
+    };
     // Feature 024: the 2D elements and the springs.
-    result.planes.resize(elementCount);
+    tableOf(m_planeMembers, result.planes);
     result.planeGroup.assign(elementCount, -1);
     result.planeState = tables.planeState;
     result.springForces.assign(nodeCount, Eigen::Vector3d::Zero());
     result.springMoments.assign(nodeCount, Eigen::Vector3d::Zero());
     const bool sprungSides = !model.edgeSprings.empty();
-    std::vector<std::array<Eigen::Vector2d, 4>> sideForces(sprungSides ? elementCount : 0U);
+    std::vector<std::vector<Eigen::Vector2d>> sideForces(sprungSides ? elementCount : 0U);
     std::mutex failure;
     std::optional<std::string> planeError;
     // REQ-024-05: the stresses of a 2D element; the forces of the springs on
@@ -1218,7 +1249,12 @@ Expected<StaticResult> StaticProblem::recover(const Eigen::VectorXd& values, boo
         const PlaneData& data = m_planes[e];
         const std::span<const Eigen::Vector2d> displacements(u.data(),
                                                              static_cast<std::size_t>(corners));
-        auto plane = planeResult(nodes, data, displacements);
+        thread_local PlaneTensors scratch;
+        scratch.clear();
+        auto plane = appendPlaneResult(nodes, data, displacements, scratch);
+        if (plane && !store(scratch, result.planes, e)) {
+            plane = makeError("The element type has no 2D stress recovery.");
+        }
         if (!plane) {
             const std::scoped_lock lock(failure);
             if (!planeError) {
@@ -1227,7 +1263,6 @@ Expected<StaticResult> StaticProblem::recover(const Eigen::VectorXd& values, boo
             }
             return;
         }
-        result.planes[e] = *plane;
         result.planeGroup[e] = tables.planeOwner[e];
         if (sprungSides && std::ranges::any_of(data.sides, &PlaneSide::sprung)) {
             sideForces[e] = sideSpringForces(nodes, data, displacements);
@@ -1235,10 +1270,10 @@ Expected<StaticResult> StaticProblem::recover(const Eigen::VectorXd& values, boo
     };
     // Feature 025: the 3D elements, and the forces of the springs on their
     // faces (REQ-025-13, 21).
-    result.solids.resize(elementCount);
+    tableOf(m_solidMembers, result.solids);
     result.solidGroup.assign(elementCount, -1);
     const bool sprungFaces = !model.faceSprings.empty() && !m_solids.empty();
-    std::vector<std::array<Eigen::Vector3d, 8>> faceForces(sprungFaces ? elementCount : 0U);
+    std::vector<std::vector<Eigen::Vector3d>> faceForces(sprungFaces ? elementCount : 0U);
     std::optional<std::string> solidError;
     const auto solidOf = [&](std::size_t e) {
         const auto element = static_cast<ElementIndex>(e);
@@ -1257,7 +1292,12 @@ Expected<StaticResult> StaticProblem::recover(const Eigen::VectorXd& values, boo
         const SolidData& data = m_solids[e];
         const std::span<const Eigen::Vector3d> displacements(u.data(),
                                                              static_cast<std::size_t>(corners));
-        auto solid = solidResult(nodes, data, displacements);
+        thread_local SolidTensors scratch;
+        scratch.clear();
+        auto solid = appendSolidResult(nodes, data, displacements, scratch);
+        if (solid && !store(scratch, result.solids, e)) {
+            solid = makeError("The element type has no 3D stress recovery.");
+        }
         if (!solid) {
             const std::scoped_lock lock(failure);
             if (!solidError) {
@@ -1266,7 +1306,6 @@ Expected<StaticResult> StaticProblem::recover(const Eigen::VectorXd& values, boo
             }
             return;
         }
-        result.solids[e] = *solid;
         result.solidGroup[e] = tables.solidOwner[e];
         if (sprungFaces && std::ranges::any_of(data.faces, &SolidFace::sprung)) {
             faceForces[e] = faceSpringForces(nodes, data, displacements);
@@ -1407,9 +1446,8 @@ Expected<StaticResult> StaticProblem::recover(const Eigen::VectorXd& values, boo
         for (const ElementIndex element : m_planeMembers) {
             const auto e = static_cast<std::size_t>(element);
             const auto ids = mesh.elementNodes(element);
-            for (std::size_t k = 0; k < static_cast<std::size_t>(result.planes[e].corners); ++k) {
-                result.springForces[static_cast<std::size_t>(ids[k])].head<2>() +=
-                    sideForces[e].at(k);
+            for (std::size_t k = 0; k < sideForces[e].size(); ++k) {
+                result.springForces[static_cast<std::size_t>(ids[k])].head<2>() += sideForces[e][k];
             }
         }
     }
@@ -1417,8 +1455,8 @@ Expected<StaticResult> StaticProblem::recover(const Eigen::VectorXd& values, boo
         for (const ElementIndex element : m_solidMembers) {
             const auto e = static_cast<std::size_t>(element);
             const auto ids = mesh.elementNodes(element);
-            for (std::size_t k = 0; k < static_cast<std::size_t>(result.solids[e].corners); ++k) {
-                result.springForces[static_cast<std::size_t>(ids[k])] += faceForces[e].at(k);
+            for (std::size_t k = 0; k < faceForces[e].size(); ++k) {
+                result.springForces[static_cast<std::size_t>(ids[k])] += faceForces[e][k];
             }
         }
     }
