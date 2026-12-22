@@ -235,8 +235,10 @@ listar todos os nós do elemento; `planeField`/`solidField`, a média nos nós
    nó; cada elemento ganha os nós na ordem do tipo quadrático. Os nós novos
    ficam depois dos antigos (nada é renumerado).
 3. **Mapa:** `NodeOrigin` do nó novo = as entidades comuns aos dois cantos;
-   `borders` = os `BorderOrigin` comuns aos dois cantos, **só** se a aresta
-   for lado de um único elemento 2D (uma corda interna nunca vira borda).
+   `borders` = os `BorderOrigin` comuns aos dois cantos, cada um **só** se
+   a aresta for lado de um único elemento 2D da região daquela borda (uma
+   corda interna nunca vira borda; o lado comum de duas regiões vizinhas
+   guarda as bordas das duas).
    As faces (`SolidFaceOrigin::faces`, `FaceRef`) e as superfícies
    (`SurfaceFaceOrigin::elements`) já apontam para elementos e faces, e
    alcançam os nós novos sem mudança (REQ-028-16).
