@@ -932,3 +932,69 @@ TEST_CASE("the surface groups are 2D cells after the elements", "[io][vtu]")
         CHECK_FALSE(otherGrid.child("FieldData").hasArray("group_names"));
     }
 }
+
+// REQ-027-30 (design §5.11): the group "entity <id>" of a surface, of
+// dimension 2 with its Tri3 and Quad4 elements, goes to the .vtu as any group.
+TEST_CASE("REQ-027-30: the group of a surface goes to the .vtu", "[io][vtu][surface]")
+{
+    const ScratchFolder folder;
+    core::MeshBuilder builder;
+    const std::array<Eigen::Vector3d, 5> points{
+        Eigen::Vector3d(0, 0, 0), Eigen::Vector3d(1, 0, 0), Eigen::Vector3d(1, 1, 0.5),
+        Eigen::Vector3d(0, 1, 0.5), Eigen::Vector3d(-1, 0, 0)};
+    for (std::size_t i = 0; i < points.size(); ++i) {
+        REQUIRE(builder.addNode(static_cast<core::ExternalId>(i + 1), points.at(i)).has_value());
+    }
+    const std::array<core::ExternalId, 2> line{1, 5};
+    const std::array<core::ExternalId, 4> quad{1, 2, 3, 4};
+    const std::array<core::ExternalId, 3> tri{1, 4, 5};
+    REQUIRE(builder.addElement(core::ElementType::Line2, 1, line).has_value());
+    REQUIRE(builder.addElement(core::ElementType::Quad4, 2, quad).has_value());
+    REQUIRE(builder.addElement(core::ElementType::Tri3, 3, tri).has_value());
+    REQUIRE(builder
+                .addGroup("entity 7", 2,
+                          {{.type = core::ElementType::Quad4, .local = 0},
+                           {.type = core::ElementType::Tri3, .local = 0}})
+                .has_value());
+    auto built = builder.build();
+    REQUIRE(built.has_value());
+    const core::Mesh mesh = std::move(*built);
+    VtuExport what;
+    what.mesh = &mesh;
+    REQUIRE(exportVtu(what, folder.path() / "surface.vtu").has_value());
+
+    const XmlNode root = readXml(folder.path() / "surface.vtu");
+    const XmlNode& grid = root.child("UnstructuredGrid");
+    const XmlNode& piece = grid.child("Piece");
+    CHECK(piece.attributes.at("NumberOfCells") == "3");
+    // The cells in the order of the mesh: the bar in no group, the two
+    // elements of the surface in its group.
+    std::vector<std::uint8_t> types;
+    std::vector<std::int32_t> groups;
+    std::vector<std::int64_t> ids;
+    for (core::ElementIndex e = 0; e < mesh.elementCount(); ++e) {
+        const core::ElementType type = mesh.elementType(e);
+        types.push_back(type == core::ElementType::Line2  ? 3
+                        : type == core::ElementType::Tri3 ? 5
+                                                          : 9);
+        groups.push_back(type == core::ElementType::Line2 ? -1 : 0);
+        ids.push_back(mesh.elementId(e));
+    }
+    CHECK(valuesOf<std::uint8_t>(piece.child("Cells").array("types")) == types);
+    const XmlNode& data = piece.child("CellData");
+    CHECK(valuesOf<std::int32_t>(data.array("group")) == groups);
+    CHECK(valuesOf<std::int64_t>(data.array("element id")) == ids);
+    CHECK(std::ranges::none_of(grid.children,
+                               [](const XmlNode& node) { return node.name == "FieldData"; }));
+
+    // The names go with the surface groups of 026 (as before 027): the group
+    // of the surface first, as a group of the mesh.
+    what.surfaces = {{{.name = "entity 9 face 1", .faces = {}}}};
+    REQUIRE(exportVtu(what, folder.path() / "named.vtu").has_value());
+    const XmlNode named = readXml(folder.path() / "named.vtu");
+    CHECK(namesOf(named.child("UnstructuredGrid").child("FieldData").array("group_names")) ==
+          std::vector<std::string>{"entity 7", "entity 9 face 1"});
+    CHECK(valuesOf<std::int32_t>(
+              named.child("UnstructuredGrid").child("Piece").child("CellData").array("group")) ==
+          groups);
+}

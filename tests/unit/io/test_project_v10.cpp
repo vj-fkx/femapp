@@ -337,8 +337,8 @@ std::vector<Vec3> faceCentroids(const geom::SolidEntity& solid)
 TEST_CASE("a project with sweeps goes to version 10 and back in both formats", "[io][sweep]")
 {
     const ProjectFormat format = GENERATE(ProjectFormat::Binary, ProjectFormat::Text);
-    CHECK(fem::io::kProjectFormatVersion == 10);
-    CHECK(detail::kBinaryFormatVersion == 10U);
+    CHECK(fem::io::kProjectFormatVersion >= 10);
+    CHECK(detail::kBinaryFormatVersion >= 10U);
     const Project project = sweptProject();
     const std::string file = fem::io::writeProject(project, "test", format);
     const auto opened = fem::io::readProject(file);
@@ -385,7 +385,7 @@ TEST_CASE("a project with sweeps goes to version 10 and back in both formats", "
 TEST_CASE("version 10 writes the keys of the design", "[io][sweep]")
 {
     Json tree = textTree(sweptProject());
-    CHECK(tree.at("formatVersion") == 10);
+    CHECK(tree.at("formatVersion") == fem::io::kProjectFormatVersion);
     CHECK(bodyOf(tree, 0, "solid").at("mesh") == Json::parse(R"({
         "size": 0.1, "element": "tri", "method": "structured",
         "layers": {"count": 7, "grading": "both", "ratio": 2.5},
@@ -454,18 +454,18 @@ TEST_CASE("a version 9 file opens without sweeps", "[io][sweep]")
     CHECK(read.meshes[0].map->solidsLeftOut.empty());
 
     // Written again, the same tree but for the version.
-    tree["formatVersion"] = 10;
+    tree["formatVersion"] = fem::io::kProjectFormatVersion;
     CHECK(textTree(read) == tree);
 }
 
-TEST_CASE("version 11 is refused as too new", "[io][sweep]")
+TEST_CASE("a version newer than the code is refused", "[io][sweep]")
 {
     Json tree = textTree(sweptProject());
-    tree["formatVersion"] = 11;
+    tree["formatVersion"] = fem::io::kProjectFormatVersion + 1;
     const auto read = fem::io::readProject(detail::writeText(tree));
     REQUIRE_FALSE(read.has_value());
     CHECK(read.error().kind == ProjectError::Kind::NewerFormat);
-    CHECK(read.error().version == 11);
+    CHECK(read.error().version == fem::io::kProjectFormatVersion + 1);
 }
 
 // NOLINTBEGIN(modernize-use-designated-initializers): tables, one record per line.
@@ -556,7 +556,7 @@ TEST_CASE("bad records of version 10 are refused where they are", "[io][sweep]")
     SECTION("the solids left out")
     {
         checkRefused(good, "/meshes/0/map/solidsLeftOut",
-                     {{"/0", list("[2, 9]"), kBad, "/0"},
+                     {{"/0", list("[2, 10]"), kBad, "/0"},
                       {"/0", list("[0, 1]"), kBad, "/0"},
                       {"/0", list("[2]"), kType, "/0"},
                       {"/0", list("[2, -1]"), kType, "/0/1"}});

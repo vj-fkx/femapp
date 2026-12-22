@@ -61,14 +61,23 @@ enum class IssueKind : std::uint8_t {
     // REQ-025-14: faces picked on another mesh (as StaleSelection).
     StaleFaces,
     // REQ-026-24: a solid or a swept region with something assigned and no
-    // mesh; detail "<id>" or "<id>:<mesher::SweepLeftOut as a number>".
+    // mesh; detail "<id>" or "<id>:<mesher::SweepLeftOut as a number>", or
+    // "<id>:surface" for a solid meshed as a surface (REQ-027-28).
     SolidNotMeshed,
     // REQ-026-23: a face of a solid lost in an edit, or that it does not
     // have; detail "<id>" or "<id>:<face>".
     UnknownSolidFace,
     // REQ-026-25 (warning): a 2D assignment on a region that is swept, kept
     // without effect; detail "<id>".
-    IgnoredBySweep
+    IgnoredBySweep,
+    // REQ-027-28 (warning, once, without an item): the elements of surfaces
+    // and of solids meshed as surfaces take no part in the analysis; detail
+    // "<count of elements>".
+    IgnoredSurfaces,
+    // REQ-027-28 (warning): an assignment on a surface (an entity, a face, a
+    // group or picked elements of one), left out; detail "<id>". On a solid
+    // meshed as a surface it is a SolidNotMeshed with detail "<id>:surface".
+    SurfaceTarget
 };
 
 // REQ-010-20: a problem of the build, with the item involved when there is

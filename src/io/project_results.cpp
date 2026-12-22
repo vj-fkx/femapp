@@ -156,6 +156,25 @@ Json writeMap(const mesher::LineMeshMap& map)
         }
         object["solidsLeftOut"] = std::move(leftOut);
     }
+
+    // REQ-027-29, 30 (version 11): the elements of each face of the surfaces
+    // (and of the solids meshed as surfaces); absent when empty.
+    if (!map.surfaceFaces.empty()) {
+        std::vector<std::uint64_t> entity;
+        std::vector<std::int32_t> face;
+        std::vector<std::uint64_t> offsets{0};
+        std::vector<std::int32_t> element;
+        for (const mesher::SurfaceFaceOrigin& origin : map.surfaceFaces) {
+            entity.push_back(static_cast<std::uint64_t>(origin.entity));
+            face.push_back(origin.face);
+            element.insert(element.end(), origin.elements.begin(), origin.elements.end());
+            offsets.push_back(element.size());
+        }
+        object["surfaceFaces"] = {{"entity", writeBlob<std::uint64_t>(entity)},
+                                  {"face", writeBlob<std::int32_t>(face)},
+                                  {"offsets", writeBlob<std::uint64_t>(offsets)},
+                                  {"element", writeBlob<std::int32_t>(element)}};
+    }
     return object;
 }
 
@@ -256,6 +275,50 @@ Decoded<void> readSolidFaces(const JsonReader& value, const core::Mesh& mesh,
     return {};
 }
 
+// The surface faces of `map` from "surfaceFaces" (version 11, REQ-027-29);
+// none before. The elements are 2D ones of the mesh.
+Decoded<void> readSurfaceFaces(const JsonReader& value, const core::Mesh& mesh,
+                               mesher::LineMeshMap& map)
+{
+    if (!value.has("surfaceFaces")) {
+        return {};
+    }
+    FEM_IO_ASSIGN(table, value.at("surfaceFaces"));
+    FEM_IO_ASSIGN(entity, blobAt<std::uint64_t>(table, "entity"));
+    const std::size_t count = entity.size();
+    FEM_IO_ASSIGN(face, blobAt<std::int32_t>(table, "face", count));
+    FEM_IO_ASSIGN(offsets, blobAt<std::uint64_t>(table, "offsets", count + 1));
+    FEM_IO_ASSIGN(element, blobAt<std::int32_t>(table, "element"));
+    FEM_IO_TRY(
+        checkOffsets(table, offsets, element.size(), "the offsets do not cover the elements"));
+    map.surfaceFaces.reserve(count);
+    for (std::size_t i = 0; i < count; ++i) {
+        if (entity[i] == 0) {
+            return tl::unexpected(table.errorAt("entity", Kind::Inconsistent, "id 0 is not used"));
+        }
+        if (face[i] < 0) {
+            return tl::unexpected(
+                table.errorAt("face", Kind::Inconsistent, "a face must not be negative"));
+        }
+        mesher::SurfaceFaceOrigin origin{.entity = geom::EntityId{entity[i]}, .face = face[i]};
+        for (std::uint64_t k = offsets[i]; k < offsets[i + 1]; ++k) {
+            if (element[k] < 0 || element[k] >= mesh.elementCount()) {
+                return tl::unexpected(table.errorAt("element", Kind::Inconsistent,
+                                                    "element index " + std::to_string(element[k]) +
+                                                        " outside the mesh"));
+            }
+            if (core::elementTypeInfo(mesh.elementType(element[k])).dimension != 2) {
+                return tl::unexpected(table.errorAt("element", Kind::Inconsistent,
+                                                    "element index " + std::to_string(element[k]) +
+                                                        " is not a 2D element"));
+            }
+            origin.elements.push_back(element[k]);
+        }
+        map.surfaceFaces.push_back(std::move(origin));
+    }
+    return {};
+}
+
 // The ones left out, from "solidsLeftOut" (version 10); none before.
 Decoded<void> readSolidsLeftOut(const JsonReader& value, mesher::LineMeshMap& map)
 {
@@ -273,7 +336,8 @@ Decoded<void> readSolidsLeftOut(const JsonReader& value, mesher::LineMeshMap& ma
         FEM_IO_ASSIGN(id, idValue.integer<std::uint64_t>());
         FEM_IO_ASSIGN(reasonValue, entry.at(std::size_t{1}));
         FEM_IO_ASSIGN(reason, reasonValue.integer<std::uint32_t>());
-        constexpr auto kLast = static_cast<std::uint32_t>(mesher::SweepLeftOut::Inverted);
+        // REQ-027-28 (version 11): SurfaceOnly is the last.
+        constexpr auto kLast = static_cast<std::uint32_t>(mesher::SweepLeftOut::SurfaceOnly);
         if (id == 0 || reason > kLast) {
             return tl::unexpected(entry.error(
                 Kind::Inconsistent, "a solid id and a reason from 0 to " + std::to_string(kLast)));
@@ -319,6 +383,7 @@ Decoded<mesher::LineMeshMap> readMap(const JsonReader& value, const core::Mesh& 
     FEM_IO_TRY(readBorders(value, nodeCount, map));
     FEM_IO_TRY(readSolidFaces(value, mesh, map));
     FEM_IO_TRY(readSolidsLeftOut(value, map));
+    FEM_IO_TRY(readSurfaceFaces(value, mesh, map));
     return map;
 }
 
@@ -531,6 +596,8 @@ struct EnumNames<setup::IssueKind>
         std::pair{setup::IssueKind::SolidNotMeshed, "SolidNotMeshed"},
         std::pair{setup::IssueKind::UnknownSolidFace, "UnknownSolidFace"},
         std::pair{setup::IssueKind::IgnoredBySweep, "IgnoredBySweep"},
+        std::pair{setup::IssueKind::IgnoredSurfaces, "IgnoredSurfaces"}, // REQ-027-28
+        std::pair{setup::IssueKind::SurfaceTarget, "SurfaceTarget"},
         std::pair{setup::IssueKind::Core, "Core"}};
 };
 

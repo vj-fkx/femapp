@@ -52,9 +52,15 @@ bool isNumber(const std::string& word)
 QString solidNotMeshedText(const QString& detail)
 {
     const QString id = detail.section(QLatin1Char(':'), 0, 0);
+    if (detail.section(QLatin1Char(':'), 1) == QLatin1String("surface")) {
+        // REQ-027-28: a solid meshed as a surface.
+        return CheckText::tr("The solid %1 has no 3D mesh: its mesh type is Surface, which "
+                             "takes no part in the analysis yet; set it to Sweep.")
+            .arg(id);
+    }
     bool ok = false;
     const int reason = detail.section(QLatin1Char(':'), 1).toInt(&ok);
-    if (ok && reason >= 0 && reason <= static_cast<int>(mesher::SweepLeftOut::Inverted)) {
+    if (ok && reason >= 0 && reason <= static_cast<int>(mesher::SweepLeftOut::SurfaceOnly)) {
         return CheckText::tr("The solid or swept region %1 has no mesh: %2.")
             .arg(id, sweepLeftOutText(static_cast<mesher::SweepLeftOut>(reason)));
     }
@@ -102,6 +108,9 @@ QString sweepLeftOutText(mesher::SweepLeftOut reason)
     case mesher::SweepLeftOut::Inverted:
         return CheckText::tr("elements would be inverted; change the mesh size, or cut it "
                              "with SLICE");
+    case mesher::SweepLeftOut::SurfaceOnly: // REQ-027-28
+        return CheckText::tr("its mesh type is Surface, which gives only the elements of its "
+                             "faces; set it to Sweep for 3D elements");
     }
     return {};
 }
@@ -163,6 +172,14 @@ QString issueText(const setup::BuildIssue& issue)
         return unknownSolidFaceText(detail);
     case K::IgnoredBySweep: // REQ-026-25
         return CheckText::tr("The region %1 is swept: its 2D assignments have no effect.")
+            .arg(detail);
+    case K::IgnoredSurfaces: // REQ-027-28
+        return CheckText::tr("%1 elements of surfaces take no part in the analysis: shell "
+                             "elements are not available yet.")
+            .arg(detail);
+    case K::SurfaceTarget: // REQ-027-28
+        return CheckText::tr("The surface %1 takes no assignment: shell elements are not "
+                             "available yet.")
             .arg(detail);
     }
     return detail;

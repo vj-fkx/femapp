@@ -7,6 +7,8 @@
 #include <fem/geom/drawing.hpp>
 #include <fem/geom/plane_frame.hpp>
 #include <fem/geom/solid.hpp>
+#include <fem/geom/solid_record.hpp>
+#include <fem/geom/surface.hpp>
 #include <fem/geom/ucs.hpp>
 #include <fem/io/dxf.hpp>
 
@@ -318,6 +320,36 @@ TEST_CASE("regions and solids go to DXF as their edges", "[dxf][write]")
     CHECK(shapes<LineEntity>(in).empty());
     CHECK(in.entities[0].color == Color{.r = 0, .g = 255, .b = 0});
     CHECK(in.layers[*in.entities[3].layer].name == "Walls");
+}
+
+// REQ-027-07: a surface stays out of the DXF, counted as left out.
+TEST_CASE("REQ-027-07: surfaces stay out of the DXF, counted", "[dxf][write][surface]")
+{
+    // Three faces of a box as a surface: the record of the box made into one
+    // open shell.
+    const auto solid = makeBox({}, Vec3(10, 0, 0), Vec3(1, 1, 1), 1e-9);
+    REQUIRE(solid.has_value());
+    const auto record = solidRecord(*solid);
+    REQUIRE(record.has_value());
+    SolidRecord open = *record;
+    open.shells = {record->shells[1], 0, 0, 3};
+    open.shells.insert(open.shells.end(), record->shells.begin() + 4, record->shells.begin() + 10);
+    const auto surface = surfaceFromRecord(open);
+    REQUIRE(surface.has_value());
+
+    const Built b = built({{LineEntity{.start = Vec3(0, 0, 0), .end = Vec3(1, 0, 0)}, std::nullopt},
+                           {*surface, std::nullopt}});
+    CadReport written;
+    const CadImport in = roundTrip(b.drawing, 1e-3, &written);
+    REQUIRE(written.skipped.size() == 1);
+    CHECK(written.skipped[0].type == "surface");
+    CHECK(written.skipped[0].reason == CadSkip::Unsupported);
+    CHECK(written.skipped[0].count == 1);
+    CHECK(written.entities[EntityShape(*surface).index()] == 0);
+    CHECK(written.entities[EntityShape(LineEntity{}).index()] == 1);
+    // Only the line in the file.
+    REQUIRE(in.entities.size() == 1);
+    CHECK(shapes<LineEntity>(in).size() == 1);
 }
 
 TEST_CASE("dimensions go to DXF and back", "[dxf][write][dimension]")

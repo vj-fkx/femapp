@@ -203,6 +203,7 @@ target_include_directories(test_mesher PRIVATE "${PROJECT_SOURCE_DIR}/src/mesher
 femapp_add_test(setup SOURCES
     test_build_plane.cpp
     test_build_solid.cpp
+    test_build_surface.cpp
     test_actions.cpp
     test_analysis.cpp
     test_build.cpp
@@ -237,6 +238,7 @@ femapp_add_test(io SOURCES
     test_project_v4.cpp
     test_project_v5.cpp
     test_project_v10.cpp
+    test_project_v11.cpp
     test_surface_of_samples.cpp
     test_text_format.cpp
     test_vtu_export.cpp)

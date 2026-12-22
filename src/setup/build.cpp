@@ -78,6 +78,16 @@ bool isVolume(const geom::Entity& entity)
            sweptRegionOf(entity) != nullptr;
 }
 
+// REQ-027-28: whether MESH gives surface elements for `entity` (a surface,
+// or a solid whose mesh type is Surface), which no analysis takes yet.
+bool isSurfaceBody(const geom::Entity& entity)
+{
+    if (const auto* solid = std::get_if<geom::SolidEntity>(&entity.shape)) {
+        return solid->mesh.kind == geom::SolidMeshKind::Surface;
+    }
+    return geom::isSurface(entity);
+}
+
 // REQ-026-22: whether a solid or a swept region has the face `face` (as
 // geom::SweepShape numbers them); no other entity has any.
 bool hasSolidFace(const geom::Entity& entity, int face)
@@ -210,6 +220,7 @@ public:
 
     [[nodiscard]] const core::Mesh& mesh() const { return *m_context.mesh; }
     [[nodiscard]] bool hasMap() const { return m_context.map != nullptr; }
+    [[nodiscard]] const mesher::LineMeshMap* map() const { return m_context.map.get(); }
     // REQ-025-07: whether the mesh has 3D elements.
     [[nodiscard]] bool hasSolids() const { return m_context.mesh->dimension() == 3; }
 
@@ -340,7 +351,36 @@ public:
         : m_drawing(drawing)
         , m_index(index)
         , m_issues(issues)
-    {}
+    {
+        // REQ-027-28: the elements of surfaces and of solids meshed as
+        // surfaces, with their entity.
+        if (const mesher::LineMeshMap* map = index.map()) {
+            std::unordered_map<std::uint64_t, bool> surface;
+            const core::Mesh& mesh = index.mesh();
+            const std::size_t count =
+                std::min(map->elements.size(), static_cast<std::size_t>(mesh.elementCount()));
+            for (std::size_t e = 0; e < count; ++e) {
+                const geom::EntityId id = map->elements[e].entity;
+                auto [it, added] = surface.try_emplace(static_cast<std::uint64_t>(id), false);
+                if (added) {
+                    const geom::Entity* drawn = drawing.find(id);
+                    it->second = drawn != nullptr && isSurfaceBody(*drawn);
+                }
+                if (it->second) {
+                    m_surfaceElements.emplace(mesh.elementId(static_cast<core::ElementIndex>(e)),
+                                              id);
+                }
+            }
+        }
+    }
+
+    // REQ-027-28: the elements of surfaces (and of solids meshed as
+    // surfaces), by external id, with their entity.
+    [[nodiscard]] const std::unordered_map<core::ExternalId, geom::EntityId>&
+    surfaceElements() const
+    {
+        return m_surfaceElements;
+    }
 
     // The external ids of the elements of `targets`; empty when nothing of
     // them could be found (issues given).
@@ -371,6 +411,18 @@ public:
                     issue(IssueKind::MissingElement, item, std::to_string(id));
                 }
             }
+        }
+        // REQ-027-28: the elements of surfaces (through groups or picked)
+        // take no assignment.
+        if (!m_surfaceElements.empty()) {
+            std::erase_if(out, [&](core::ExternalId id) {
+                const auto it = m_surfaceElements.find(id);
+                if (it == m_surfaceElements.end()) {
+                    return false;
+                }
+                refuseSurface(it->second, item);
+                return true;
+            });
         }
         return {out.begin(), out.end()};
     }
@@ -560,6 +612,10 @@ private:
             issue(IssueKind::MissingEntity, item, idText(id));
             return nullptr;
         }
+        if (isSurfaceBody(*drawn)) {
+            refuseSurface(id, item); // REQ-027-28
+            return nullptr;
+        }
         const auto* found = nodes ? m_index.nodesOf(id) : m_index.elementsOf(id);
         if (!m_index.hasMap() || found == nullptr || found->empty()) {
             if (isVolume(*drawn)) {
@@ -585,6 +641,13 @@ private:
     // the reason of the mesher; on a mesh without a map, as any entity.
     void solidNotMeshed(geom::EntityId id, ItemId item) const
     {
+        // REQ-027-28: a solid meshed as a surface has no 3D elements; the
+        // detail "<id>:surface" says why, whatever the mesher gave.
+        if (const geom::Entity* drawn = m_drawing.find(id);
+            drawn != nullptr && geom::isSolid(*drawn) && isSurfaceBody(*drawn)) {
+            issueOnce(IssueKind::SolidNotMeshed, item, idText(id) + ":surface");
+            return;
+        }
         if (!m_index.hasMap()) {
             issueOnce(IssueKind::EntityNotMeshed, item, idText(id));
             return;
@@ -593,6 +656,18 @@ private:
         issueOnce(IssueKind::SolidNotMeshed, item,
                   reason ? idText(id) + ':' + std::to_string(static_cast<int>(*reason))
                          : idText(id));
+    }
+
+    // REQ-027-28: an assignment on a surface (a warning, the target left
+    // out), or on a solid meshed as a surface (as a solid without mesh).
+    void refuseSurface(geom::EntityId id, ItemId item) const
+    {
+        const geom::Entity* drawn = m_drawing.find(id);
+        if (drawn != nullptr && geom::isSolid(*drawn)) {
+            solidNotMeshed(id, item);
+            return;
+        }
+        issueOnce(IssueKind::SurfaceTarget, item, idText(id), Severity::Warning);
     }
 
     // REQ-026-25: whether `id` is a swept region, where the 2D items have no
@@ -615,6 +690,10 @@ private:
             const geom::Entity* drawn = m_drawing.find(t.solid);
             if (drawn == nullptr) {
                 issueOnce(IssueKind::MissingEntity, item, idText(t.solid));
+                continue;
+            }
+            if (geom::isSurface(*drawn)) {
+                refuseSurface(t.solid, item); // REQ-027-28
                 continue;
             }
             if (!hasSolidFace(*drawn, t.face)) {
@@ -692,6 +771,7 @@ private:
     const MeshIndex& m_index;
     std::vector<BuildIssue>& m_issues;
     mutable std::set<std::tuple<IssueKind, ItemId, std::string>> m_given; // issueOnce
+    std::unordered_map<core::ExternalId, geom::EntityId> m_surfaceElements;
 };
 
 // The load cases of the selection with their factors (design §5.4, step 5).
@@ -1050,6 +1130,24 @@ BuildResult buildModel(const Document& document, const geom::Drawing& drawing,
         }
     }
 
+    // REQ-027-28 (design §5.9): the elements of surfaces take no part in
+    // any analysis (shells come with feature 035), with one warning; detail
+    // "<count of elements>".
+    std::unordered_set<core::ExternalId> ignoredSurface;
+    if (!resolve.surfaceElements().empty()) {
+        for (core::ElementIndex e = 0; e < mesh.mesh->elementCount(); ++e) {
+            const core::ExternalId id = mesh.mesh->elementId(e);
+            if (resolve.surfaceElements().contains(id)) {
+                model.inactive.ids.push_back(id);
+                ignoredSurface.insert(id);
+            }
+        }
+        issues.push_back({.severity = Severity::Warning,
+                          .kind = IssueKind::IgnoredSurfaces,
+                          .item = {},
+                          .detail = std::to_string(ignoredSurface.size())});
+    }
+
     // REQ-024-10: the line elements without a bar assignment whose nodes
     // are all on region borders take no part (no stiffness, no error).
     // REQ-025-07 (design §5.3): in a mesh with 3D elements, the 2D and line
@@ -1058,7 +1156,8 @@ BuildResult buildModel(const Document& document, const geom::Drawing& drawing,
         const core::Mesh& m = *mesh.mesh;
         for (core::ElementIndex e = 0; e < m.elementCount(); ++e) {
             const int dimension = core::elementTypeInfo(m.elementType(e)).dimension;
-            if ((dimension == 1 || dimension == 2) && !assigned.contains(m.elementId(e))) {
+            if ((dimension == 1 || dimension == 2) && !assigned.contains(m.elementId(e)) &&
+                !ignoredSurface.contains(m.elementId(e))) {
                 model.inactive.ids.push_back(m.elementId(e));
             }
         }

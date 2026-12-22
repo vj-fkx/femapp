@@ -369,6 +369,9 @@ Json writeSolidMesh(const geom::SolidMeshOptions& mesh)
         object["mode"] = writeEnum(*mesh.mode);
     }
     putOptional<3>(object, "direction", mesh.direction);
+    if (mesh.kind == geom::SolidMeshKind::Surface) {
+        object["kind"] = "surface"; // REQ-027-29 (version 11)
+    }
     return object;
 }
 
@@ -854,7 +857,10 @@ Decoded<void> readMeshElement(const JsonReader& value, geom::RegionElement& elem
         FEM_IO_ASSIGN(name, stringAt(value, "element"));
         if (name == "tri") {
             element = geom::RegionElement::Tri;
-        } else if (name != "quad") {
+        } else if (name == "quad") {
+            // REQ-027-29: the default of a surface is Tri.
+            element = geom::RegionElement::Quad;
+        } else {
             return tl::unexpected(
                 value.errorAt("element", Kind::Inconsistent, R"(expected "quad" or "tri")"));
         }
@@ -985,6 +991,15 @@ Decoded<geom::SolidMeshOptions> readSolidMesh(const JsonReader& value)
     if (value.has("direction")) {
         FEM_IO_ASSIGN(direction, directionAt(value, "direction"));
         mesh.direction = direction;
+    }
+    if (value.has("kind")) { // REQ-027-29 (version 11)
+        FEM_IO_ASSIGN(kind, stringAt(value, "kind"));
+        if (kind == "surface") {
+            mesh.kind = geom::SolidMeshKind::Surface;
+        } else if (kind != "sweep") {
+            return tl::unexpected(
+                value.errorAt("kind", Kind::Inconsistent, R"(expected "sweep" or "surface")"));
+        }
     }
     return mesh;
 }

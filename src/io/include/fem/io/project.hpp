@@ -35,8 +35,9 @@ namespace fem::io {
 // (REQ-024-22); 9: the 3D elasticity items, actions and face targets, the
 // solver settings and the 3D results with the solver report (REQ-025-26);
 // 10: the mesh options of the solids, the sweep of the regions, the solid
-// face targets and the solid faces of the mesh map (REQ-026-26).
-inline constexpr int kProjectFormatVersion = 10;
+// face targets and the solid faces of the mesh map (REQ-026-26); 11: the
+// surfaces and the mesh type of the solids (REQ-027-29).
+inline constexpr int kProjectFormatVersion = 11;
 
 // REQ-014-04, 19: the default binary file and the readable text one.
 enum class ProjectFormat : std::uint8_t { Binary, Text };
