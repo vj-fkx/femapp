@@ -71,13 +71,13 @@ com o design e a ADR 0026, em paralelo onde der.
 
 ## Fase 5 — `render` e `app`
 
-- [ ] **T16** [P] Desenho e escolha das superfícies. Testes:
+- [x] **T16** [P] Desenho e escolha das superfícies. Testes:
   `test_drawing_detail`, `test_drawing_picker`, `test_solid_face_pick`.
   Cobre: 08, 09.
-- [ ] **T17** [P] Menus, painel, comandos, relatório, avisos, atribuições
+- [x] **T17** [P] Menus, painel, comandos, relatório, avisos, atribuições
   recusadas. Testes: `test_surface_ui.cpp`, `test_app`. Cobre: 11, 12, 26,
   28, 32.
-- [ ] **T18** As traduções pt_BR. Testes: `test_solid_i18n.cpp`. Cobre: 32.
+- [x] **T18** As traduções pt_BR. Testes: `test_solid_i18n.cpp`. Cobre: 32.
 
 ## Fase 6 — Fechamento
 
