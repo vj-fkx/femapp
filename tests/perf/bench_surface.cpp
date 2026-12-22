@@ -13,6 +13,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdio>
+#include <cstring>
 #include <memory>
 #include <optional>
 #include <vector>
@@ -133,6 +134,7 @@ struct Run
     double seconds = 0.0;
     std::size_t elements = 0;
     std::size_t nodes = 0;
+    double minAngle = 180.0; // degrees, the least of the items
 };
 
 Run bestOfThree(const std::vector<fem::mesher::SurfaceItem>& items)
@@ -149,6 +151,9 @@ Run bestOfThree(const std::vector<fem::mesher::SurfaceItem>& items)
         }
         if (s < best.seconds) {
             best = {.seconds = s, .elements = mesh->types.size(), .nodes = mesh->nodes.size()};
+            for (const auto& summary : mesh->summaries) {
+                best.minAngle = std::min(best.minAngle, summary.minAngle);
+            }
         }
     }
     return best;
@@ -156,25 +161,45 @@ Run bestOfThree(const std::vector<fem::mesher::SurfaceItem>& items)
 
 void print(const char* name, const Run& r, double limit)
 {
-    std::printf("%-34s %9zu elements %9zu nodes %7.2f s (limit %4.1f s) %s\n", name, r.elements,
-                r.nodes, r.seconds, limit, r.seconds <= limit ? "ok" : "SLOW");
+    std::printf("%-26s %8zu elements %8zu nodes min %5.1f deg %6.2f s (limit %4.1f s) %s\n", name,
+                r.elements, r.nodes, r.minAngle, r.seconds, limit,
+                r.seconds <= limit ? "ok" : "SLOW");
 }
 
 } // namespace
 
-int main()
+int main(int argc, char** argv)
 {
+    // Optional: run only the cases named ("tri", "quad", "many").
+    const auto wanted = [&](const char* name) {
+        if (argc < 2) {
+            return true;
+        }
+        for (int k = 1; k < argc; ++k) {
+            if (std::strcmp(argv[k], name) == 0) {
+                return true;
+            }
+        }
+        return false;
+    };
     const double triSize = 0.0177;  // ~1M Tri3 on 10 x 10
     const double quadSize = 0.0131; // ~1M Quad4 on 10 x 10
     const ShellTopology one = tile(0.0, kSide, 0.0, kSide);
-    print("one face, Tri3",
-          bestOfThree({{.id = fem::geom::EntityId{1}, .shell = &one, .size = triSize}}), 10.0);
-    print("one face, Quad4",
-          bestOfThree({{.id = fem::geom::EntityId{1},
-                        .shell = &one,
-                        .size = quadSize,
-                        .element = RegionElement::Quad}}),
-          12.0);
+    if (wanted("tri")) {
+        print("one face, Tri3",
+              bestOfThree({{.id = fem::geom::EntityId{1}, .shell = &one, .size = triSize}}), 10.0);
+    }
+    if (wanted("quad")) {
+        print("one face, Quad4",
+              bestOfThree({{.id = fem::geom::EntityId{1},
+                            .shell = &one,
+                            .size = quadSize,
+                            .element = RegionElement::Quad}}),
+              12.0);
+    }
+    if (!wanted("many")) {
+        return 0;
+    }
     std::vector<ShellTopology> tiles;
     constexpr int kNu = 40;
     constexpr int kNv = 25;
