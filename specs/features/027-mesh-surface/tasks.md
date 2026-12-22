@@ -53,12 +53,12 @@ com o design e a ADR 0026, em paralelo onde der.
   `test_surface_face.cpp`. Cobre: 14 a 17, 20, N02, N03.
 - [x] **T10** `Quad4`, suavização e estruturada nas faces. Testes:
   `test_surface_face.cpp`. Cobre: 18, 19.
-- [ ] **T11** O registro de arestas: partes comuns, nós fixos, divisão.
+- [x] **T11** O registro de arestas: partes comuns, nós fixos, divisão.
   Testes: `test_surface_edges.cpp`. Cobre: 16, 22.
-- [ ] **T12** `meshSurfaces`: itens, tamanho, paralelo, resumo, ligações com
+- [x] **T12** `meshSurfaces`: itens, tamanho, paralelo, resumo, ligações com
   barras e sólidos varridos. Testes: `test_surface_mesher.cpp`.
   Cobre: 12, 13, 21, 23, 24, 26.
-- [ ] **T13** `meshDrawing`: etapa, mapa, grupos, relatório, avisos. Testes:
+- [x] **T13** `meshDrawing`: etapa, mapa, grupos, relatório, avisos. Testes:
   `test_drawing_mesher_surface.cpp`. Cobre: 13, 21, 22 a 26, 30.
 
 ## Fase 4 — `setup` e `io`
