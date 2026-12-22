@@ -94,25 +94,25 @@ desses nós sobre a geometria curva fica para a 029.
 
 ## 5. Critérios de aceite
 
-- [ ] **AC-1** (REQ-028-01 a 08, NFR-028-01) Testes de `core`: patch tests de
+- [x] **AC-1** (REQ-028-01 a 08, NFR-028-01) Testes de `core`: patch tests de
   todas as formas e integrações; taxas de convergência; forças nodais
   consistentes de bordas e faces quadráticas; jacobiano não positivo; a
   `Pyramid13` (partição da unidade, delta de Kronecker, compatibilidade com
   o `Tet10` e o `Hex20` nas faces).
-- [ ] **AC-2** (NFR-028-02) Os benchmarks de Cook, LE1, LE10, Lamé e da
+- [x] **AC-2** (NFR-028-02) Os benchmarks de Cook, LE1, LE10, Lamé e da
   viga em balanço, com os números.
-- [ ] **AC-3** (REQ-028-09 a 12) Testes de `setup`: malhas importadas com
+- [x] **AC-3** (REQ-028-09 a 12) Testes de `setup`: malhas importadas com
   cada tipo; a integração por atribuição; o aviso de malha não conforme;
   barras em nós de meio de aresta.
-- [ ] **AC-4** (REQ-028-13 a 17, NFR-028-04) Testes de `mesher`: elevação de
+- [x] **AC-4** (REQ-028-13 a 17, NFR-028-04) Testes de `mesher`: elevação de
   regiões, sólidos varridos, superfícies e da pele; nós partilhados entre
   itens; os mapas com os meios de aresta; a qualidade; o tempo.
-- [ ] **AC-5** (REQ-028-18 a 22) Testes de `core`, `render` e `app`: tensões
+- [x] **AC-5** (REQ-028-18 a 22) Testes de `core`, `render` e `app`: tensões
   em todos os nós; a média nos nós; a subdivisão; o clique e as tabelas; o
   `.vtu`.
-- [ ] **AC-6** (REQ-028-24, 25) Testes de `io` (ida e volta, migração) e das
+- [x] **AC-6** (REQ-028-24, 25) Testes de `io` (ida e volta, migração) e das
   traduções.
-- [ ] **AC-7** (NFR-028-03) O benchmark com os números em `tasks.md`.
+- [x] **AC-7** (NFR-028-03) O benchmark com os números em `tasks.md`.
 - [ ] **AC-8** (REQ-028-23) Roteiro manual: um suporte de `SLICE`s malhado
   em Quadrática, analisado com Completa e Reduzida, com corte e deformada;
   uma malha `Tet10` importada; os 30 FPS.

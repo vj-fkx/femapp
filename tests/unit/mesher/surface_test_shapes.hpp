@@ -172,7 +172,7 @@ public:
 
     [[nodiscard]] std::unique_ptr<Curve> piece(double a, double b) const override
     {
-        return std::make_unique<FnCurve>(m_f, Interval{a, b});
+        return std::make_unique<FnCurve>(m_f, Interval{.t0 = a, .t1 = b});
     }
 
 private:
@@ -247,8 +247,9 @@ private:
         const Vec3 pa = m_corners[ix(a)];
         const Vec3 pb = m_corners[ix(b)];
         TopoEdge edge;
-        edge.curve = std::make_shared<FnCurve>(
-            [pa, pb](double t) { return Vec3(pa + (t * (pb - pa))); }, Interval{0.0, 1.0});
+        edge.curve =
+            std::make_shared<FnCurve>([pa, pb](double t) { return Vec3(pa + (t * (pb - pa))); },
+                                      Interval{.t0 = 0.0, .t1 = 1.0});
         edge.first = 0.0;
         edge.last = 1.0;
         const int id = static_cast<int>(shell.edges.size());
@@ -307,21 +308,23 @@ inline ShellTopology cylinder(double r, double h)
         return [r, z](double t) { return Vec3(r * std::cos(t), r * std::sin(t), z); };
     };
     TopoEdge bottom;
-    bottom.curve = std::make_shared<FnCurve>(circle(0.0), Interval{0.0, 2.0 * kPi}, true);
+    bottom.curve =
+        std::make_shared<FnCurve>(circle(0.0), Interval{.t0 = 0.0, .t1 = 2.0 * kPi}, true);
     bottom.first = 0.0;
     bottom.last = 2.0 * kPi;
     bottom.faces = {0};
     TopoEdge top = bottom;
-    top.curve = std::make_shared<FnCurve>(circle(h), Interval{0.0, 2.0 * kPi}, true);
+    top.curve = std::make_shared<FnCurve>(circle(h), Interval{.t0 = 0.0, .t1 = 2.0 * kPi}, true);
     TopoEdge seam;
-    seam.curve =
-        std::make_shared<FnCurve>([r](double t) { return Vec3(r, 0.0, t); }, Interval{0.0, h});
+    seam.curve = std::make_shared<FnCurve>([r](double t) { return Vec3(r, 0.0, t); },
+                                           Interval{.t0 = 0.0, .t1 = h});
     seam.first = 0.0;
     seam.last = h;
     seam.faces = {0};
     shell.edges = {bottom, top, seam};
     const auto use = [](int edge, bool reversed, std::function<Vec2(double)> f) {
-        return FaceEdgeUse{edge, reversed, std::make_shared<FnPcurve>(std::move(f))};
+        return FaceEdgeUse{
+            .edge = edge, .reversed = reversed, .pcurve = std::make_shared<FnPcurve>(std::move(f))};
     };
     face.loops.push_back({use(0, false, [](double t) { return Vec2(t, 0.0); }),
                           use(2, false, [](double t) { return Vec2(2.0 * kPi, t); }),

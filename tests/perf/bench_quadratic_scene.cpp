@@ -20,6 +20,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <exception>
 #include <map>
 #include <memory>
 #include <span>
@@ -202,5 +203,10 @@ int run(int argc, char** argv)
 
 int main(int argc, char* argv[])
 {
-    return run(argc, argv);
+    try {
+        return run(argc, argv);
+    } catch (const std::exception& error) {
+        std::fprintf(stderr, "error: %s\n", error.what());
+        return EXIT_FAILURE;
+    }
 }

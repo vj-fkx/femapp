@@ -479,6 +479,7 @@ TEST_CASE("NFR-028-04: nodes and elements added in bulk make the same mesh", "[c
     CHECK(*added == from.nodeCount());
     for (const fem::core::ElementBlock& block : from.blocks()) {
         std::vector<ExternalId> ids;
+        ids.reserve(static_cast<std::size_t>(block.elementCount()));
         for (int e = 0; e < block.elementCount(); ++e) {
             ids.push_back(from.elementId(block.firstElement + e));
         }

@@ -59,10 +59,58 @@ constexpr std::array<Edge, 8> kPyramidEdges{
 
 constexpr std::size_t kGrain = 4096;
 
+// A buffer of `size` trivial values, left uninitialized when allocated (as
+// std::make_unique_for_overwrite would), so that the threads that fill it
+// touch its pages first, not one thread zeroing them.
+template <class T>
+class UninitBuffer
+{
+    static_assert(std::is_trivially_default_constructible_v<T> &&
+                  std::is_trivially_destructible_v<T>);
+
+public:
+    UninitBuffer() = default;
+    explicit UninitBuffer(std::size_t size)
+        : m_data(std::allocator<T>().allocate(size))
+        , m_size(size)
+    {}
+    UninitBuffer(const UninitBuffer&) = delete;
+    UninitBuffer& operator=(const UninitBuffer&) = delete;
+    UninitBuffer(UninitBuffer&& other) noexcept
+        : m_data(std::exchange(other.m_data, nullptr))
+        , m_size(std::exchange(other.m_size, 0))
+    {}
+    UninitBuffer& operator=(UninitBuffer&& other) noexcept
+    {
+        if (this != &other) {
+            reset();
+            m_data = std::exchange(other.m_data, nullptr);
+            m_size = std::exchange(other.m_size, 0);
+        }
+        return *this;
+    }
+    ~UninitBuffer() { reset(); }
+
+    [[nodiscard]] T* get() const noexcept { return m_data; }
+    T& operator[](std::size_t i) const noexcept { return m_data[i]; }
+    void reset() noexcept
+    {
+        if (m_data != nullptr) {
+            std::allocator<T>().deallocate(m_data, m_size);
+            m_data = nullptr;
+            m_size = 0;
+        }
+    }
+
+private:
+    T* m_data = nullptr;
+    std::size_t m_size = 0;
+};
+
 // One edge of one element, kept under its smaller node: the larger one and
 // the place of its mid node in the new connectivity (see BlockPlan).
-// Left uninitialized when allocated (make_unique_for_overwrite), so that the
-// threads that fill it touch its pages first, not one thread zeroing them.
+// Left uninitialized when allocated (UninitBuffer), so that the threads that
+// fill it touch its pages first, not one thread zeroing them.
 struct Entry
 {
     core::NodeIndex hi;  // NOLINT(cppcoreguidelines-pro-type-member-init)
@@ -308,9 +356,9 @@ ElevationReport elevateToQuadratic(core::Mesh& mesh, LineMeshMap& map, const std
     FlatLists<geom::EntityId> oldEntities;
     FlatLists<BorderOrigin> oldBorders;
     // The middle of the unique edge u.
-    std::unique_ptr<double[]> xs;
-    std::unique_ptr<double[]> ys;
-    std::unique_ptr<double[]> zs;
+    UninitBuffer<double> xs;
+    UninitBuffer<double> ys;
+    UninitBuffer<double> zs;
     std::vector<core::ElementHandle> firsts; // of each block, in the new mesh
     std::optional<core::Mesh> elevated;
     // The work that needs one thread (allocations, copies, the builder) runs
@@ -403,7 +451,7 @@ ElevationReport elevateToQuadratic(core::Mesh& mesh, LineMeshMap& map, const std
         return {.midNodes = 0, .cancelled = true};
     }
     std::partial_sum(start.begin(), start.end(), start.begin());
-    const auto entries = std::make_unique_for_overwrite<Entry[]>(slots);
+    const UninitBuffer<Entry> entries(slots);
     {
         std::vector<std::uint32_t> cursor(start.begin(), start.end() - 1);
         arena.execute([&] {
@@ -482,13 +530,13 @@ ElevationReport elevateToQuadratic(core::Mesh& mesh, LineMeshMap& map, const std
     // both ends whose region has exactly one 2D element with the edge (an
     // edge inside a region never becomes a border).
     // The ends of the unique edge u, for its NodeOrigin once the map has grown.
-    const auto lows = std::make_unique_for_overwrite<core::NodeIndex[]>(added);
-    const auto highs = std::make_unique_for_overwrite<core::NodeIndex[]>(added);
+    const UninitBuffer<core::NodeIndex> lows(added);
+    const UninitBuffer<core::NodeIndex> highs(added);
     // (new node, border) by thread, each new node on one thread, in order.
     tbb::enumerable_thread_specific<std::vector<std::pair<std::size_t, BorderOrigin>>> borders;
-    xs = std::make_unique_for_overwrite<double[]>(added);
-    ys = std::make_unique_for_overwrite<double[]>(added);
-    zs = std::make_unique_for_overwrite<double[]>(added);
+    xs = UninitBuffer<double>(added);
+    ys = UninitBuffer<double>(added);
+    zs = UninitBuffer<double>(added);
     // The element of a place.
     const auto elementOf = [&](std::uint32_t place) {
         const BlockPlan& plan = planOf(place);
@@ -614,15 +662,20 @@ ElevationReport elevateToQuadratic(core::Mesh& mesh, LineMeshMap& map, const std
     // 5. A linear type comes right before its quadratic one in ElementType,
     // and its elements are added first to the quadratic block: every element
     // keeps its index, and so do the faces of the map.
+    // Built by the task of step 4, which has been waited for.
+    if (!elevated.has_value()) {
+        throw std::logic_error("order elevator: the mesh was not built");
+    }
+    core::Mesh& built = *elevated;
     for (std::size_t b = 0; b < firsts.size(); ++b) {
         const auto block =
-            std::ranges::find(elevated->blocks(), firsts[b].type, &core::ElementBlock::type);
-        if (block == elevated->blocks().end() ||
+            std::ranges::find(built.blocks(), firsts[b].type, &core::ElementBlock::type);
+        if (block == built.blocks().end() ||
             block->firstElement + firsts[b].local != plans[b].block->firstElement) {
             throw std::logic_error("order elevator: an element changed its index");
         }
     }
-    mesh = std::move(*elevated);
+    mesh = std::move(built);
     return {.midNodes = static_cast<std::int32_t>(added), .cancelled = false};
 }
 

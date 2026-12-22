@@ -164,12 +164,42 @@ TEST_CASE("REQ-028-20: the subdivision tables of the quadratic faces", "[render]
         std::size_t outline;
         double area;
     };
-    for (const Expected& e : {Expected{ElementType::Tri6, 2, 6, 4, 6, 0.5},
-                              Expected{ElementType::Tri6, 4, 15, 16, 12, 0.5},
-                              Expected{ElementType::Quad8, 2, 9, 8, 8, 4.0},
-                              Expected{ElementType::Quad8, 4, 25, 32, 16, 4.0},
-                              Expected{ElementType::Quad9, 2, 9, 8, 8, 4.0},
-                              Expected{ElementType::Quad9, 4, 25, 32, 16, 4.0}}) {
+    for (const Expected& e : {Expected{.type = ElementType::Tri6,
+                                       .level = 2,
+                                       .vertices = 6,
+                                       .triangles = 4,
+                                       .outline = 6,
+                                       .area = 0.5},
+                              Expected{.type = ElementType::Tri6,
+                                       .level = 4,
+                                       .vertices = 15,
+                                       .triangles = 16,
+                                       .outline = 12,
+                                       .area = 0.5},
+                              Expected{.type = ElementType::Quad8,
+                                       .level = 2,
+                                       .vertices = 9,
+                                       .triangles = 8,
+                                       .outline = 8,
+                                       .area = 4.0},
+                              Expected{.type = ElementType::Quad8,
+                                       .level = 4,
+                                       .vertices = 25,
+                                       .triangles = 32,
+                                       .outline = 16,
+                                       .area = 4.0},
+                              Expected{.type = ElementType::Quad9,
+                                       .level = 2,
+                                       .vertices = 9,
+                                       .triangles = 8,
+                                       .outline = 8,
+                                       .area = 4.0},
+                              Expected{.type = ElementType::Quad9,
+                                       .level = 4,
+                                       .vertices = 25,
+                                       .triangles = 32,
+                                       .outline = 16,
+                                       .area = 4.0}}) {
         const FaceSubdivision& sub = faceSubdivision(e.type, e.level);
         CHECK(sub.type == e.type);
         CHECK(sub.level == e.level);
@@ -356,7 +386,8 @@ TEST_CASE("REQ-028-20: a quadratic mesh is drawn subdivided, its edges curved",
         const auto face = picker.pick(camera, toPixel(camera, Vec(0.5, 0.4, 0)), faces, display, 4);
         REQUIRE(face.has_value());
         CHECK(checked(face).kind == fem::render::SelectionKind::Face);
-        const auto& picked = scene->surface().faces3d.at(static_cast<std::size_t>(face->index));
+        const auto& picked =
+            scene->surface().faces3d.at(static_cast<std::size_t>(checked(face).index));
         CHECK(picked.face == 0); // the face z = 0
 
         const fem::render::SelectionFilter elements = only(fem::render::SelectionKind::Element);
@@ -458,15 +489,15 @@ TEST_CASE("REQ-028-20: a quadratic 2D element shows its nodes' values and deform
     const auto pick = fem::render::pickPlane(*fine, 0.0, camera, toPixel(camera, Vec(1.1, 1.9, 0)));
     REQUIRE(pick.has_value());
     CHECK(mesh->elementType(checked(pick).element) == ElementType::Quad8);
-    CHECK(pick->node == 6);
-    CHECK(pick->corner == 6);
-    CHECK(pick->xi.x() == Approx(0.1).margin(1e-6));
-    CHECK(pick->xi.y() == Approx(0.9).margin(1e-6));
+    CHECK(checked(pick).node == 6);
+    CHECK(checked(pick).corner == 6);
+    CHECK(checked(pick).xi.x() == Approx(0.1).margin(1e-6));
+    CHECK(checked(pick).xi.y() == Approx(0.9).margin(1e-6));
     const auto onTri =
         fem::render::pickPlane(*fine, 0.0, camera, toPixel(camera, Vec(3.0, 0.6, 0)));
     REQUIRE(onTri.has_value());
     CHECK(mesh->elementType(checked(onTri).element) == ElementType::Tri6);
-    CHECK(onTri->node == 9);
+    CHECK(checked(onTri).node == 9);
 }
 
 TEST_CASE("REQ-028-20: the outer faces of quadratic solids subdivided, values from the nodes",
@@ -480,7 +511,7 @@ TEST_CASE("REQ-028-20: the outer faces of quadratic solids subdivided, values fr
 
     const auto coarse = fem::render::buildSolidScene(result, corners, 2);
     CHECK(coarse->surface().triangles().size() == std::size_t{3} * 4 * 4);
-    CHECK(coarse->surface().vertices().size() == 4 * 6);
+    CHECK(coarse->surface().vertices().size() == std::size_t{4} * 6);
     // Level 2: every sub-vertex is a node.
     for (const std::uint32_t corner : coarse->vertexCorners()) {
         CHECK(corner < 10);
@@ -489,7 +520,7 @@ TEST_CASE("REQ-028-20: the outer faces of quadratic solids subdivided, values fr
     const auto scene = fem::render::buildSolidScene(result, corners);
     const auto& surface = scene->surface();
     CHECK(surface.triangles().size() == std::size_t{3} * 4 * 16);
-    CHECK(surface.vertices().size() == 4 * 15);
+    CHECK(surface.vertices().size() == std::size_t{4} * 15);
     CHECK(surface.edges().size() == std::size_t{2} * 4 * 12);
     CHECK(surface.triangleElements().size() == 64);
 
@@ -517,8 +548,8 @@ TEST_CASE("REQ-028-20: the outer faces of quadratic solids subdivided, values fr
         fem::render::pickSolid(*scene, 0.0, camera, toPixel(camera, Vec(1.0, 0.1, 0)));
     REQUIRE(pick.has_value());
     CHECK(checked(pick).element == 0);
-    CHECK(pick->node == 4);
-    CHECK(pick->corner == 4);
+    CHECK(checked(pick).node == 4);
+    CHECK(checked(pick).corner == 4);
 
     SECTION("a Hex20: six Quad8 faces")
     {
@@ -526,7 +557,7 @@ TEST_CASE("REQ-028-20: the outer faces of quadratic solids subdivided, values fr
         const fem::core::StaticResult r = resultOf(hex);
         const auto s = fem::render::buildSolidScene(r, fem::core::solidCorners(r), 2);
         CHECK(s->surface().triangles().size() == std::size_t{3} * 6 * 8);
-        CHECK(s->surface().vertices().size() == 6 * 9);
+        CHECK(s->surface().vertices().size() == std::size_t{6} * 9);
         CHECK(s->surface().quadraticFaces().size() == 6);
     }
 }
@@ -554,21 +585,31 @@ TEST_CASE("REQ-028-20: the cut splits quadratic elements into linear ones",
 {
     struct Case
     {
-        ElementType type;
+        ElementType type = ElementType::Tet10;
         CutPlane plane;
-        double area; // of the section of the reference element
+        double area = 0.0; // of the section of the reference element
     };
     const std::array cases = {
         // The reference tetrahedron at x = 0.25: a triangle of legs 0.75.
-        Case{ElementType::Tet10,
-             {.point = Vec(0.25, 0, 0), .normal = Vec(1, 0, 0)},
-             0.5 * 0.75 * 0.75},
-        Case{ElementType::Hex20, {.point = Vec(0.3, 0, 0), .normal = Vec(1, 0, 0)}, 4.0},
-        Case{ElementType::Hex27, {.point = Vec(0, -0.2, 0), .normal = Vec(0, 1, 0)}, 4.0},
-        Case{ElementType::Wedge15, {.point = Vec(0, 0, 0.25), .normal = Vec(0, 0, 1)}, 0.5},
-        Case{ElementType::Wedge18, {.point = Vec(0, 0, -0.6), .normal = Vec(0, 0, 1)}, 0.5},
+        Case{.type = ElementType::Tet10,
+             .plane = {.point = Vec(0.25, 0, 0), .normal = Vec(1, 0, 0)},
+             .area = 0.5 * 0.75 * 0.75},
+        Case{.type = ElementType::Hex20,
+             .plane = {.point = Vec(0.3, 0, 0), .normal = Vec(1, 0, 0)},
+             .area = 4.0},
+        Case{.type = ElementType::Hex27,
+             .plane = {.point = Vec(0, -0.2, 0), .normal = Vec(0, 1, 0)},
+             .area = 4.0},
+        Case{.type = ElementType::Wedge15,
+             .plane = {.point = Vec(0, 0, 0.25), .normal = Vec(0, 0, 1)},
+             .area = 0.5},
+        Case{.type = ElementType::Wedge18,
+             .plane = {.point = Vec(0, 0, -0.6), .normal = Vec(0, 0, 1)},
+             .area = 0.5},
         // The reference pyramid at z = 0.3: a square of side 1.4.
-        Case{ElementType::Pyramid13, {.point = Vec(0, 0, 0.3), .normal = Vec(0, 0, 1)}, 1.96},
+        Case{.type = ElementType::Pyramid13,
+             .plane = {.point = Vec(0, 0, 0.3), .normal = Vec(0, 0, 1)},
+             .area = 1.96},
     };
     for (const Case& c : cases) {
         CAPTURE(fem::core::elementTypeInfo(c.type).name);
@@ -609,6 +650,6 @@ TEST_CASE("REQ-028-20: the cut splits quadratic elements into linear ones",
             fem::render::pickCut(*cut, 0.0, camera, toPixel(camera, Vec(1.0, 0.05, 0.1)));
         REQUIRE(pick.has_value());
         CHECK(checked(pick).element == 0);
-        CHECK(pick->node == 4);
+        CHECK(checked(pick).node == 4);
     }
 }

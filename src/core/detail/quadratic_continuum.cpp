@@ -496,7 +496,7 @@ std::vector<QuadraticFace> buildFaces(ElementType type)
             centre += at(lf.vertices[vi]) / k;
             const int mid = find(0.5 * (at(lf.vertices[vi]) +
                                         at(lf.vertices[static_cast<std::size_t>((v + 1) % k)])));
-            face.nodes[static_cast<std::size_t>(k + v)] = static_cast<std::uint8_t>(mid);
+            face.nodes[static_cast<std::size_t>(k) + vi] = static_cast<std::uint8_t>(mid);
         }
         face.count = 2 * k;
         face.type = k == 3 ? ElementType::Tri6 : ElementType::Quad8;
@@ -811,9 +811,10 @@ quadraticSideSpringForces(const ElementNodes& nodes, const PlaneData& data,
     if (!data.hasSides) {
         return forces;
     }
-    Eigen::MatrixXd k = Eigen::MatrixXd::Zero(2 * n, 2 * n);
+    const Eigen::Index dofs = Eigen::Index{2} * n;
+    Eigen::MatrixXd k = Eigen::MatrixXd::Zero(dofs, dofs);
     addSides<Eigen::MatrixXd, Eigen::VectorXd>(nodes, data, &k, nullptr);
-    Eigen::VectorXd u = Eigen::VectorXd::Zero(2 * n);
+    Eigen::VectorXd u = Eigen::VectorXd::Zero(dofs);
     for (int i = 0; i < n && i < static_cast<int>(displacements.size()); ++i) {
         u.segment<2>(Eigen::Index{2} * i) = displacements[static_cast<std::size_t>(i)];
     }
@@ -930,9 +931,10 @@ quadraticFaceSpringForces(const ElementNodes& nodes, const SolidData& data,
     if (!data.hasFaces) {
         return forces;
     }
-    Eigen::MatrixXd k = Eigen::MatrixXd::Zero(3 * n, 3 * n);
+    const Eigen::Index dofs = Eigen::Index{3} * n;
+    Eigen::MatrixXd k = Eigen::MatrixXd::Zero(dofs, dofs);
     addFaces<Eigen::MatrixXd, Eigen::VectorXd>(nodes, data, &k, nullptr);
-    Eigen::VectorXd u = Eigen::VectorXd::Zero(3 * n);
+    Eigen::VectorXd u = Eigen::VectorXd::Zero(dofs);
     for (int i = 0; i < n && i < static_cast<int>(displacements.size()); ++i) {
         u.segment<3>(Eigen::Index{3} * i) = displacements[static_cast<std::size_t>(i)];
     }

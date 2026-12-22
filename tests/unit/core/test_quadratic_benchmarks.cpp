@@ -76,6 +76,14 @@ public:
         , m_map(std::move(map))
     {}
 
+    // Moving the index may throw: the std::map of MSVC allocates its head
+    // node when moved, so the moves say so instead of being noexcept.
+    ParamMesh(const ParamMesh&) = default;
+    ParamMesh& operator=(const ParamMesh&) = default;
+    ParamMesh(ParamMesh&&) noexcept(false) = default;
+    ParamMesh& operator=(ParamMesh&&) noexcept(false) = default;
+    ~ParamMesh() = default;
+
     // An element of `type` with its vertices (lattice points) in its local
     // order, flipped if needed so that it is positively oriented.
     void add(ElementType type, std::vector<Key> vertices)
@@ -261,6 +269,7 @@ ParamMesh solidGrid(ElementType type, int nx, int ny, int nz, ParamMap map, bool
                     }};
                     for (const auto& face : faces) {
                         std::vector<Key> v;
+                        v.reserve(face.size() + 1);
                         for (const auto& p : face) {
                             v.push_back(c(p[0], p[1], p[2]));
                         }

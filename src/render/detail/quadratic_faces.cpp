@@ -20,15 +20,19 @@ FaceSubdivision build(ElementType type, int level)
     const bool triangle = type == ElementType::Tri6;
     const int side = level + 1;
     // Grid point (i, j) -> sub-vertex; -1 outside a triangle.
-    std::vector<int> index(static_cast<std::size_t>(side * side), -1);
-    const auto at = [&](int i, int j) { return index[static_cast<std::size_t>(i + side * j)]; };
+    const auto cell = [side](int i, int j) {
+        return static_cast<std::size_t>(i) +
+               (static_cast<std::size_t>(side) * static_cast<std::size_t>(j));
+    };
+    std::vector<int> index(static_cast<std::size_t>(side) * static_cast<std::size_t>(side), -1);
+    const auto at = [&](int i, int j) { return index[cell(i, j)]; };
     const double step = 1.0 / static_cast<double>(level);
     for (int j = 0; j <= level; ++j) {
         for (int i = 0; i <= level; ++i) {
             if (triangle && i + j > level) {
                 continue;
             }
-            index[static_cast<std::size_t>(i + side * j)] = static_cast<int>(sub.xi.size());
+            index[cell(i, j)] = static_cast<int>(sub.xi.size());
             sub.xi.push_back(triangle
                                  ? Eigen::Vector2d(i * step, j * step)
                                  : Eigen::Vector2d(-1.0 + 2.0 * i * step, -1.0 + 2.0 * j * step));

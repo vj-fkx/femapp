@@ -251,9 +251,9 @@ TEST_CASE("REQ-028-11: a linear element on an edge of a quadratic one is a warni
 {
     // A Tri6 (0, 0), (1, 0), (0, 1) and its neighbour across the edge
     // (1, 0)-(0, 1).
-    std::vector<Eigen::Vector3d> nodes = {{0, 0, 0},   {1, 0, 0},     {0, 1, 0},
-                                          {0.5, 0, 0}, {0.5, 0.5, 0}, {0, 0.5, 0},
-                                          {1, 1, 0},   {1, 0.5, 0},   {0.5, 1, 0}};
+    const std::vector<Eigen::Vector3d> nodes = {{0, 0, 0},   {1, 0, 0},     {0, 1, 0},
+                                                {0.5, 0, 0}, {0.5, 0.5, 0}, {0, 0.5, 0},
+                                                {1, 1, 0},   {1, 0.5, 0},   {0.5, 1, 0}};
     const Element tri6{.type = ElementType::Tri6, .nodes = {0, 1, 2, 3, 4, 5}};
     SECTION("a Tri3 next to a Tri6")
     {

@@ -18,7 +18,10 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
+#include <exception>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <utility>
@@ -112,7 +115,7 @@ ShellTopology tile(double u0, double u1, double v0, double v1)
     ShellTopology shell;
     const auto edge = [&](std::function<Vec3(double)> f, double t0, double t1) {
         TopoEdge e;
-        e.curve = std::make_shared<FnCurve>(std::move(f), Interval{t0, t1});
+        e.curve = std::make_shared<FnCurve>(std::move(f), Interval{.t0 = t0, .t1 = t1});
         e.first = t0;
         e.last = t1;
         e.faces = {0};
@@ -125,7 +128,8 @@ ShellTopology tile(double u0, double u1, double v0, double v1)
     TopoFace face;
     face.surface = std::make_shared<Wave>(std::array<double, 4>{u0, u1, v0, v1});
     const auto use = [](int e, bool reversed, std::function<Vec2(double)> f) {
-        return FaceEdgeUse{e, reversed, std::make_shared<FnPcurve>(std::move(f))};
+        return FaceEdgeUse{
+            .edge = e, .reversed = reversed, .pcurve = std::make_shared<FnPcurve>(std::move(f))};
     };
     face.loops.push_back({use(0, false, [v0](double t) { return Vec2(t, v0); }),
                           use(1, false, [u1](double t) { return Vec2(u1, t); }),
@@ -167,7 +171,7 @@ asMesh(const fem::mesher::SurfaceMesh& surfaces, const std::vector<fem::mesher::
                 const auto n = static_cast<std::size_t>(surfaces.connectivity[k]);
                 ids.push_back(static_cast<fem::core::ExternalId>(n + 1));
                 auto& entities = map.nodes[n].entities;
-                if (std::find(entities.begin(), entities.end(), items[i].id) == entities.end()) {
+                if (std::ranges::find(entities, items[i].id) == entities.end()) {
                     entities.push_back(items[i].id);
                 }
             }
@@ -235,58 +239,65 @@ void print(const char* name, const Run& r, double limit)
 
 int main(int argc, char** argv)
 {
-    // Optional: run only the cases named ("tri", "quad", "many"); NFR-028-04:
-    // "--order quadratic" measures the elevation too.
-    bool quadratic = false;
-    std::vector<const char*> names;
-    for (int k = 1; k < argc; ++k) {
-        if (std::strcmp(argv[k], "--order") == 0 && k + 1 < argc) {
-            quadratic = std::strcmp(argv[k + 1], "quadratic") == 0;
-            ++k;
-        } else {
-            names.push_back(argv[k]);
+    try {
+        // Optional: run only the cases named ("tri", "quad", "many"); NFR-028-04:
+        // "--order quadratic" measures the elevation too.
+        bool quadratic = false;
+        std::vector<const char*> names;
+        for (int k = 1; k < argc; ++k) {
+            if (std::strcmp(argv[k], "--order") == 0 && k + 1 < argc) {
+                quadratic = std::strcmp(argv[k + 1], "quadratic") == 0;
+                ++k;
+            } else {
+                names.push_back(argv[k]);
+            }
         }
-    }
-    const auto wanted = [&](const char* name) {
-        return names.empty() || std::any_of(names.begin(), names.end(), [name](const char* n) {
-                   return std::strcmp(n, name) == 0;
-               });
-    };
-    const double triSize = 0.0177;  // ~1M Tri3 on 10 x 10
-    const double quadSize = 0.0131; // ~1M Quad4 on 10 x 10
-    const ShellTopology one = tile(0.0, kSide, 0.0, kSide);
-    if (wanted("tri")) {
-        print("one face, Tri3",
-              bestOfThree({{.id = fem::geom::EntityId{1}, .shell = &one, .size = triSize}},
-                          quadratic),
-              10.0);
-    }
-    if (wanted("quad")) {
-        print("one face, Quad4",
-              bestOfThree({{.id = fem::geom::EntityId{1},
-                            .shell = &one,
-                            .size = quadSize,
-                            .element = RegionElement::Quad}},
-                          quadratic),
-              12.0);
-    }
-    if (!wanted("many")) {
+        const auto wanted = [&](const char* name) {
+            return names.empty() || std::ranges::any_of(names, [name](const char* n) {
+                       return std::strcmp(n, name) == 0;
+                   });
+        };
+        const double triSize = 0.0177;  // ~1M Tri3 on 10 x 10
+        const double quadSize = 0.0131; // ~1M Quad4 on 10 x 10
+        const ShellTopology one = tile(0.0, kSide, 0.0, kSide);
+        if (wanted("tri")) {
+            print("one face, Tri3",
+                  bestOfThree({{.id = fem::geom::EntityId{1}, .shell = &one, .size = triSize}},
+                              quadratic),
+                  10.0);
+        }
+        if (wanted("quad")) {
+            print("one face, Quad4",
+                  bestOfThree({{.id = fem::geom::EntityId{1},
+                                .shell = &one,
+                                .size = quadSize,
+                                .element = RegionElement::Quad}},
+                              quadratic),
+                  12.0);
+        }
+        if (!wanted("many")) {
+            return 0;
+        }
+        std::vector<ShellTopology> tiles;
+        constexpr int kNu = 40;
+        constexpr int kNv = 25;
+        tiles.reserve(static_cast<std::size_t>(kNu) * kNv);
+        for (int i = 0; i < kNu; ++i) {
+            for (int j = 0; j < kNv; ++j) {
+                tiles.push_back(tile(kSide * i / kNu, kSide * (i + 1) / kNu, kSide * j / kNv,
+                                     kSide * (j + 1) / kNv));
+            }
+        }
+        std::vector<fem::mesher::SurfaceItem> items;
+        items.reserve(tiles.size());
+        for (std::size_t k = 0; k < tiles.size(); ++k) {
+            items.push_back(
+                {.id = fem::geom::EntityId{k + 1}, .shell = &tiles[k], .size = triSize});
+        }
+        print("1000 linked faces, Tri3", bestOfThree(items, quadratic), 10.0);
         return 0;
+    } catch (const std::exception& error) {
+        std::fprintf(stderr, "error: %s\n", error.what());
+        return EXIT_FAILURE;
     }
-    std::vector<ShellTopology> tiles;
-    constexpr int kNu = 40;
-    constexpr int kNv = 25;
-    tiles.reserve(kNu * kNv);
-    for (int i = 0; i < kNu; ++i) {
-        for (int j = 0; j < kNv; ++j) {
-            tiles.push_back(tile(kSide * i / kNu, kSide * (i + 1) / kNu, kSide * j / kNv,
-                                 kSide * (j + 1) / kNv));
-        }
-    }
-    std::vector<fem::mesher::SurfaceItem> items;
-    for (std::size_t k = 0; k < tiles.size(); ++k) {
-        items.push_back({.id = fem::geom::EntityId{k + 1}, .shell = &tiles[k], .size = triSize});
-    }
-    print("1000 linked faces, Tri3", bestOfThree(items, quadratic), 10.0);
-    return 0;
 }

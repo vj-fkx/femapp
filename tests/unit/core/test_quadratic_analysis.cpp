@@ -65,6 +65,14 @@ public:
         : m_map(std::move(map))
     {}
 
+    // Moving the index may throw: the std::map of MSVC allocates its head
+    // node when moved, so the moves say so instead of being noexcept.
+    LatticeMesh(const LatticeMesh&) = default;
+    LatticeMesh& operator=(const LatticeMesh&) = default;
+    LatticeMesh(LatticeMesh&&) noexcept(false) = default;
+    LatticeMesh& operator=(LatticeMesh&&) noexcept(false) = default;
+    ~LatticeMesh() = default;
+
     // An element of `type` with the vertices given in its local order.
     void add(ElementType type, const std::vector<Lattice>& vertices)
     {
@@ -583,7 +591,8 @@ TEST_CASE("REQ-028-19: the nodal averages include the mid nodes", "[core][quadra
         REQUIRE(nodal.values.size() == corners.count());
         std::map<NodeIndex, std::pair<double, int>> sums;
         for (std::uint32_t c = 0; c < corners.count(); ++c) {
-            auto& [sum, count] = sums[corners.nodes[c]];
+            const NodeIndex node = corners.nodes[c];
+            auto& [sum, count] = sums[node];
             sum += element.values[c];
             ++count;
         }
@@ -592,7 +601,8 @@ TEST_CASE("REQ-028-19: the nodal averages include the mid nodes", "[core][quadra
             const ElementType t = mesh->elementType(corners.elements[i]);
             const int vertices = fem::core::elementTypeInfo(t).vertexCount;
             for (std::uint32_t c = corners.offsets[i]; c < corners.offsets[i + 1]; ++c) {
-                const auto& [sum, count] = sums[corners.nodes[c]];
+                const NodeIndex node = corners.nodes[c];
+                const auto& [sum, count] = sums[node];
                 const double mean = sum / count;
                 CHECK(std::abs(nodal.values[c] - mean) <= 1e-5 * (1.0 + std::abs(mean)));
                 const bool mid = static_cast<int>(c - corners.offsets[i]) >= vertices;

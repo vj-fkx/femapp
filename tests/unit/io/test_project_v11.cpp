@@ -76,7 +76,8 @@ geom::SurfaceEntity facesOfBox(const Vec3& corner, std::int32_t faces)
     REQUIRE(faces < shells[3]);
     geom::SolidRecord open = record;
     open.shells = {shells[1], 0, 0, faces};
-    open.shells.insert(open.shells.end(), shells.begin() + 4, shells.begin() + 4 + (2 * faces));
+    open.shells.insert(open.shells.end(), shells.begin() + 4,
+                       shells.begin() + 4 + (2 * static_cast<std::ptrdiff_t>(faces)));
     return value(geom::surfaceFromRecord(open));
 }
 

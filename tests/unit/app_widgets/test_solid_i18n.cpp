@@ -89,6 +89,11 @@ TEST_CASE("the texts of the swept mesh are translated", "[sweep_ui][i18n]")
 
 TEST_CASE("REQ-027-32: the texts of the surfaces are translated", "[surface][i18n]")
 {
+    // A long source, apart so that its two literals are not taken for a
+    // missing comma in the list.
+    constexpr const char* kSurfacesIgnored =
+        "%n surface(s) ignored: surfaces take no assignment until shell elements are "
+        "available.";
     checkTranslated({
         {"fem::app::MainWindow",
          {"Sur&amp;faces", "&amp;Planar Surface", "&amp;Edge Surface", "E&amp;xtract Faces",
@@ -127,8 +132,7 @@ TEST_CASE("REQ-027-32: the texts of the surfaces are translated", "[surface][i18
         {"fem::app::FieldText", {"Surface", "Mesh type", "Area", "Faces", "Centroid"}},
         {"fem::app::CadText", {"%n surface(s)", "surface"}},
         {"fem::app::LineMeshText",
-         {"%n surface(s) ignored: surfaces take no assignment until shell elements are "
-          "available.",
+         {kSurfacesIgnored,
           "Surface %1",
           "it has holes",
           "it has fewer than three corners",
@@ -166,18 +170,22 @@ TEST_CASE("REQ-027-32: the texts of the surfaces are translated", "[surface][i18
 
 TEST_CASE("REQ-028-25: the texts of the quadratic elements are translated", "[quadratic][i18n]")
 {
+    // Long sources, apart so that their two literals are not taken for a
+    // missing comma in the lists.
+    constexpr const char* kReduced3d =
+        "Reduced applies to Hex20, Hex27, Wedge15 and Wedge18; the other 3D elements are "
+        "integrated in full.";
+    constexpr const char* kSetOrder =
+        "Set the order of the elements made by MESH: linear, or quadratic with mid-edge nodes "
+        "(MESHORDER)";
     checkTranslated({
         {"fem::app::PlaneText",
-         {"Full", "Reduced (may show spurious modes)",
-          "Reduced applies to Hex20, Hex27, Wedge15 and Wedge18; the other 3D elements are "
-          "integrated in full.",
+         {"Full", "Reduced (may show spurious modes)", kReduced3d,
           "Reduced applies to Quad8 and Quad9; the other 2D elements are integrated in full.",
           "reduced integration"}},
         {"fem::app::FieldText", {"Integration", "Note"}},
         {"fem::app::MainWindow",
-         {"Mesh &amp;Order", "&amp;Linear", "&amp;Quadratic",
-          "Set the order of the elements made by MESH: linear, or quadratic with mid-edge nodes "
-          "(MESHORDER)",
+         {"Mesh &amp;Order", "&amp;Linear", "&amp;Quadratic", kSetOrder,
           "Mesh with linear elements (MESHORDER)",
           "Mesh with quadratic elements, with a node in the middle of each edge (MESHORDER)"}},
         {"fem::app::LineMeshText", {"Element order: quadratic (%n mid-edge node(s) added)."}},

@@ -142,6 +142,7 @@ TEST_CASE("REQ-028-02: Pyramid13 reproduces linear and quadratic fields", "[core
     const auto nodes = fem::core::referenceNodeCoordinates(ElementType::Pyramid13);
     std::mt19937 random(9);
     std::vector<Point> points;
+    points.reserve(static_cast<std::size_t>(kPoints) + 1);
     for (int p = 0; p < kPoints; ++p) {
         points.push_back(randomPoint(random));
     }

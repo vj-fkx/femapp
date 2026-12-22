@@ -91,15 +91,19 @@ struct Expected
 
 // Design 028 §5.2 (the degree is the total degree integrated exactly).
 constexpr std::array<Expected, 9> kQuadratic = {{
-    {ElementType::Tri6, 3, 3, 2, 2},
-    {ElementType::Quad8, 9, 4, 5, 3},
-    {ElementType::Quad9, 9, 4, 5, 3},
-    {ElementType::Tet10, 14, 14, 5, 5},
-    {ElementType::Hex20, 27, 8, 5, 3},
-    {ElementType::Hex27, 27, 8, 5, 3},
-    {ElementType::Wedge15, 18, 6, 4, 2},
-    {ElementType::Wedge18, 18, 6, 4, 2},
-    {ElementType::Pyramid13, 27, 27, 3, 3},
+    {.type = ElementType::Tri6, .full = 3, .reduced = 3, .fullDegree = 2, .reducedDegree = 2},
+    {.type = ElementType::Quad8, .full = 9, .reduced = 4, .fullDegree = 5, .reducedDegree = 3},
+    {.type = ElementType::Quad9, .full = 9, .reduced = 4, .fullDegree = 5, .reducedDegree = 3},
+    {.type = ElementType::Tet10, .full = 14, .reduced = 14, .fullDegree = 5, .reducedDegree = 5},
+    {.type = ElementType::Hex20, .full = 27, .reduced = 8, .fullDegree = 5, .reducedDegree = 3},
+    {.type = ElementType::Hex27, .full = 27, .reduced = 8, .fullDegree = 5, .reducedDegree = 3},
+    {.type = ElementType::Wedge15, .full = 18, .reduced = 6, .fullDegree = 4, .reducedDegree = 2},
+    {.type = ElementType::Wedge18, .full = 18, .reduced = 6, .fullDegree = 4, .reducedDegree = 2},
+    {.type = ElementType::Pyramid13,
+     .full = 27,
+     .reduced = 27,
+     .fullDegree = 3,
+     .reducedDegree = 3},
 }};
 
 } // namespace

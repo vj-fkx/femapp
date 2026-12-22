@@ -438,14 +438,14 @@ TEST_CASE("REQ-028-24: version 12 writes the keys of the design", "[io][quadrati
     const Json& data = tree.at("results").at(0).at("static");
     const Json& planes = data.at("planes");
     CHECK(planes.at("offsets") == Json::parse("[0, 0, 8, 8, 8]"));
-    CHECK(planes.at("stress").size() == 4U * 8U);
-    CHECK(planes.at("strain").size() == 4U * 8U);
-    CHECK(planes.at("centroid").size() == 4U * 4U);
-    CHECK(planes.at("stress").at(4 * 7) == 17.0); // the last mid node of element 1
+    CHECK(planes.at("stress").size() == std::size_t{4} * 8);
+    CHECK(planes.at("strain").size() == std::size_t{4} * 8);
+    CHECK(planes.at("centroid").size() == std::size_t{4} * 4);
+    CHECK(planes.at("stress").at(std::size_t{4} * 7) == 17.0); // the last mid node of element 1
     const Json& solids = data.at("solids");
     CHECK(solids.at("offsets") == Json::parse("[0, 0, 0, 10, 30]"));
-    CHECK(solids.at("stress").size() == 6U * 30U);
-    CHECK(solids.at("centroid").size() == 6U * 4U);
+    CHECK(solids.at("stress").size() == std::size_t{6} * 30);
+    CHECK(solids.at("centroid").size() == std::size_t{6} * 4);
     CHECK_FALSE(planes.contains("corners"));
     CHECK_FALSE(solids.contains("tensors"));
 }

@@ -89,12 +89,15 @@ TEST_CASE("REQ-028-13: the mesh settings change as an edit, undone and redone",
     CHECK(drawing.meshSettings() == quadratic);
 
     // Folded into one step, the first "before" and the last "after".
-    DrawingEdit back = changeMeshSettings(drawing, MeshSettings{});
+    const DrawingEdit back = changeMeshSettings(drawing, MeshSettings{});
     DrawingEdit both = edit;
     both.append(back);
-    REQUIRE(both.meshSettings.has_value());
-    CHECK(both.meshSettings->first == MeshSettings{});
-    CHECK(both.meshSettings->second == MeshSettings{});
+    const auto& folded = both.meshSettings;
+    REQUIRE(folded.has_value());
+    if (folded) {
+        CHECK(folded->first == MeshSettings{});
+        CHECK(folded->second == MeshSettings{});
+    }
 
     // Setting it directly (the project) is no edit; restore gives the default.
     drawing.setMeshSettings(quadratic);
@@ -116,9 +119,12 @@ TEST_CASE("REQ-028-13: MESHORDER sets the order with one undo step", "[geom][mes
     CHECK(run.order() == ElementOrder::Quadratic);
     CHECK(run.said(MessageId::MeshOrderQuadratic));
     REQUIRE(run.edits.size() == 1);
-    REQUIRE(run.edits[0].meshSettings.has_value());
-    CHECK(run.edits[0].meshSettings->first.order == ElementOrder::Linear);
-    CHECK(run.edits[0].meshSettings->second.order == ElementOrder::Quadratic);
+    const auto& settings = run.edits[0].meshSettings;
+    REQUIRE(settings.has_value());
+    if (settings) {
+        CHECK(settings->first.order == ElementOrder::Linear);
+        CHECK(settings->second.order == ElementOrder::Quadratic);
+    }
 
     // Undo and redo.
     run.drawing.revert(run.edits[0]);

@@ -116,8 +116,8 @@ onde der.
 - [x] **T15** `specs/architecture.md`, `README.md`, `specs/roadmap.md`.
 - [ ] **T16** [M] O roteiro do AC-8. Cobre: 23.
 - [ ] **T90** Build e testes verdes nas três plataformas (CI). Cobre: N05.
-- [ ] **T91** `clang-format` e `clang-tidy` sem pendências.
-- [ ] **T92** Conferir os critérios de aceite.
+- [x] **T91** `clang-format` e `clang-tidy` sem pendências.
+- [x] **T92** Conferir os critérios de aceite.
 
 ## Matriz de rastreabilidade
 
