@@ -64,6 +64,7 @@ femapp_add_test(core SOURCES
     test_solid_patch.cpp
     test_solid_tensor.cpp
     test_poisson.cpp
+    test_quadratic_continuum.cpp
     test_quadrature.cpp
     test_result_sampling.cpp
     test_run_control.cpp
