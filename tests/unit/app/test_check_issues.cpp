@@ -118,6 +118,14 @@ TEST_CASE("the texts of the problems of the solids", "[app][check][sweep]")
           "The solid or swept region 12 has no face 9: pick the faces again.");
     CHECK(text(K::IgnoredBySweep, "3") ==
           "The region 3 is swept: its 2D assignments have no effect.");
+    // REQ-027-28: the surfaces, out of the analysis.
+    CHECK(text(K::SolidNotMeshed, "12:surface") ==
+          "The solid 12 has no 3D mesh: its mesh type is Surface, which takes no part in the "
+          "analysis yet; set it to Sweep.");
+    CHECK(text(K::IgnoredSurfaces, "40") == "40 elements of surfaces take no part in the "
+                                            "analysis: shell elements are not available yet.");
+    CHECK(text(K::SurfaceTarget, "7") ==
+          "The surface 7 takes no assignment: shell elements are not available yet.");
 }
 
 TEST_CASE("each reason a solid is left out has its text", "[app][check][sweep]")
@@ -126,11 +134,12 @@ TEST_CASE("each reason a solid is left out has its text", "[app][check][sweep]")
     std::set<QString> texts;
     for (const R reason :
          {R::NotSweepable, R::ModeNotAvailable, R::ZeroSize, R::DirectionInPlane, R::AxisOutOfPlane,
-          R::AxisCrosses, R::Failed, R::SectionFailed, R::Inverted}) {
+          R::AxisCrosses, R::Failed, R::SectionFailed, R::Inverted, R::SurfaceOnly}) {
         texts.insert(fem::app::sweepLeftOutText(reason));
     }
-    CHECK(texts.size() == 9);
+    CHECK(texts.size() == 10);
     CHECK_FALSE(texts.contains(QString()));
-    // REQ-026-04: the hint to cut it.
+    // REQ-026-04: the hint to cut it; REQ-027-13: or to mesh its faces.
     CHECK(fem::app::sweepLeftOutText(R::NotSweepable).contains(QStringLiteral("SLICE")));
+    CHECK(fem::app::sweepLeftOutText(R::NotSweepable).contains(QStringLiteral("Surface")));
 }

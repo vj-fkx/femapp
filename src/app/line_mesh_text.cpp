@@ -125,6 +125,13 @@ QString solidsIgnored(int count)
     return LineMeshText::tr("%n solid(s) ignored: this is not assigned to solids.", nullptr, count);
 }
 
+QString surfacesIgnored(int count)
+{
+    return LineMeshText::tr("%n surface(s) ignored: surfaces take no assignment until shell "
+                            "elements are available.",
+                            nullptr, count);
+}
+
 QStringList meshReportLines(const mesher::LineMeshReport& report, int maxSplits)
 {
     QStringList lines;
@@ -247,6 +254,9 @@ QString named(geom::EntityId entity, const geom::Drawing* drawing)
     if (found != nullptr && geom::isRegion(*found)) {
         return LineMeshText::tr("Region %1").arg(id(entity));
     }
+    if (found != nullptr && geom::isSurface(*found)) {
+        return LineMeshText::tr("Surface %1").arg(id(entity));
+    }
     return LineMeshText::tr("Entity %1").arg(id(entity));
 }
 
@@ -314,6 +324,130 @@ void appendSweeps(QStringList& lines, const mesher::SweepReport& report, int max
         lines.append(LineMeshText::tr("Touching a solid but not tied to it: entities %1.")
                          .arg(ids({shown.begin(), shown.end()})));
         appendMore(lines, report.touching.size(), max);
+    }
+}
+
+// REQ-027-19: why a Structured face was meshed Free.
+QString fallbackText(mesher::SurfaceFallback reason)
+{
+    switch (reason) {
+    case mesher::SurfaceFallback::Holes:
+        return LineMeshText::tr("it has holes");
+    case mesher::SurfaceFallback::TooFewCorners:
+        return LineMeshText::tr("it has fewer than three corners");
+    case mesher::SurfaceFallback::TooManyCorners:
+        return LineMeshText::tr("it has more than four corners");
+    case mesher::SurfaceFallback::UnequalSides:
+        return LineMeshText::tr("its opposite sides cannot have the same divisions");
+    case mesher::SurfaceFallback::Poles:
+        return LineMeshText::tr("it has a pole");
+    case mesher::SurfaceFallback::Inverted:
+        return LineMeshText::tr("elements would be inverted");
+    }
+    return {};
+}
+
+// REQ-027-20: why a surface has no mesh.
+QString failureText(mesher::SurfaceFailure reason)
+{
+    switch (reason) {
+    case mesher::SurfaceFailure::Inverted:
+        return LineMeshText::tr("elements would be inverted; change the mesh size");
+    case mesher::SurfaceFailure::Degenerate:
+        return LineMeshText::tr("its edges do not bound an area in its parameters");
+    case mesher::SurfaceFailure::TooManyPoints:
+        return LineMeshText::tr("too many elements: raise the mesh size");
+    case mesher::SurfaceFailure::Empty:
+        return LineMeshText::tr("it has no faces");
+    }
+    return {};
+}
+
+// REQ-027-20: an item without a mesh, the face that failed if one did.
+QString surfaceLeftOutText(const mesher::SurfaceLeftOut& out, const geom::Drawing* drawing)
+{
+    if (out.face < 0) {
+        return LineMeshText::tr("  %1 not meshed: %2.")
+            .arg(named(out.id, drawing), failureText(out.reason));
+    }
+    return LineMeshText::tr("  %1 not meshed: its face %2 failed, %3.")
+        .arg(named(out.id, drawing))
+        .arg(out.face)
+        .arg(failureText(out.reason));
+}
+
+// REQ-027-23 to 25: what the mesh does not tie, and where.
+QString surfaceWarningText(const mesher::SurfaceWarning& w, const geom::Drawing* drawing)
+{
+    QString text;
+    switch (w.kind) {
+    case mesher::SurfaceWarning::Kind::BarCrossing:
+        text = LineMeshText::tr("  %2 crosses %1, or lies on it only in part, at %3: not tied "
+                                "there.");
+        break;
+    case mesher::SurfaceWarning::Kind::Crossing:
+        text = LineMeshText::tr("  %1 and %2 cross away from their edges at %3: not tied there.");
+        break;
+    case mesher::SurfaceWarning::Kind::Overlap:
+        text = LineMeshText::tr("  %1 and %2 share part of a face at %3: not tied there.");
+        break;
+    case mesher::SurfaceWarning::Kind::PartialSolid:
+        text = LineMeshText::tr("  %1 touches %2 in only part of a face at %3: not tied there.");
+        break;
+    }
+    return text.arg(named(w.first, drawing), named(w.second, drawing), point(w.point));
+}
+
+// REQ-027-26: the surfaces and the solids of kind Surface.
+void appendSurfaces(QStringList& lines, const mesher::SurfaceReport& report, int max,
+                    const geom::Drawing* drawing)
+{
+    if (report.meshed.empty() && report.leftOut.empty() && report.warnings.empty()) {
+        return;
+    }
+    lines.append(LineMeshText::tr("Surfaces: %1 meshed, %2 not meshed.")
+                     .arg(report.meshed.size())
+                     .arg(report.leftOut.size()));
+    const auto angle = [](double degrees) { return QString::number(degrees, 'f', 1); };
+    if (!report.meshed.empty()) {
+        const auto worst =
+            std::ranges::min_element(report.meshed, {}, &mesher::SurfaceSummary::minAngle);
+        lines.append(LineMeshText::tr("Least angle of them: %1°, in %2.")
+                         .arg(angle(worst->minAngle), named(worst->id, drawing)));
+    }
+    for (const mesher::SurfaceSummary& s : firstOf(report.meshed, max)) {
+        QString line =
+            LineMeshText::tr("  %1: %2, %3, least angle %4°.")
+                .arg(named(s.id, drawing),
+                     s.method == geom::RegionMethod::Free ? LineMeshText::tr("free")
+                                                          : LineMeshText::tr("structured"),
+                     typesText(s.elementsByType), angle(s.minAngle));
+        if (s.sweptFaces > 0) {
+            line +=
+                QLatin1Char(' ') + LineMeshText::tr("%n face(s) on a swept solid, its mesh kept.",
+                                                    nullptr, s.sweptFaces);
+        }
+        lines.append(line);
+    }
+    appendMore(lines, report.meshed.size(), max);
+    for (const mesher::SurfaceFellBack& f : firstOf(report.fellBack, max)) {
+        lines.append(LineMeshText::tr("  %1, face %2, meshed free: %3.")
+                         .arg(named(f.id, drawing))
+                         .arg(f.face)
+                         .arg(fallbackText(f.reason)));
+    }
+    appendMore(lines, report.fellBack.size(), max);
+    for (const mesher::SurfaceLeftOut& out : firstOf(report.leftOut, max)) {
+        lines.append(surfaceLeftOutText(out, drawing));
+    }
+    appendMore(lines, report.leftOut.size(), max);
+    if (!report.warnings.empty()) {
+        lines.append(LineMeshText::tr("%n place(s) where surfaces are not tied:", nullptr,
+                                      static_cast<int>(report.warnings.size())));
+        for (const mesher::SurfaceWarning& w : firstOf(report.warnings, max)) {
+            lines.append(surfaceWarningText(w, drawing));
+        }
+        appendMore(lines, report.warnings.size(), max);
     }
 }
 
@@ -409,6 +543,7 @@ QStringList meshReportLines(const mesher::DrawingMeshReport& report, int maxRegi
                                       static_cast<int>(r.snapped.size())));
     }
     appendSweeps(lines, report.sweeps, maxRegions, drawing);
+    appendSurfaces(lines, report.surfaces, maxRegions, drawing); // REQ-027-26
     return lines;
 }
 
@@ -425,6 +560,11 @@ QStringList meshErrorLines(const mesher::DrawingMeshError& error, const geom::Dr
                              .arg(id(region), leftOutText(reason)));
         }
         appendLeftOut(lines, error.sweepsLeftOut, maxItems, drawing); // REQ-026-04
+        // REQ-027-20: the surfaces that could not be meshed.
+        for (const mesher::SurfaceLeftOut& out : firstOf(error.surfacesLeftOut, maxItems)) {
+            lines.append(surfaceLeftOutText(out, drawing));
+        }
+        appendMore(lines, error.surfacesLeftOut.size(), maxItems);
         break;
     case Kind::Lines:
         return meshErrorLines(error.lines);

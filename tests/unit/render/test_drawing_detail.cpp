@@ -8,6 +8,7 @@
 #include <fem/geom/drawing.hpp>
 #include <fem/geom/region.hpp>
 #include <fem/geom/solid.hpp>
+#include <fem/geom/surface.hpp>
 #include <fem/render/camera.hpp>
 #include <fem/render/drawing_picker.hpp>
 
@@ -475,6 +476,78 @@ TEST_CASE("the faces and the edges of a solid, in both styles", "[render][drawin
     const auto markers = detail::markersOf(box);
     REQUIRE(markers.size() == 1);
     CHECK((markers[0] - Vec3(3, 3, 3.5)).norm() < 1e-9);
+}
+
+TEST_CASE("REQ-027-08: the faces, edges and isolines of a surface", "[render][drawing][surface]")
+{
+    namespace geom = fem::geom;
+    // A half cylinder of radius 1 about y, 3 long: one curved face, open.
+    const auto profile = geom::surfaceProfileOf(geom::ArcEntity{.center = Vec3::Zero(),
+                                                                .radius = 1.0,
+                                                                .normal = Vec3::UnitY(),
+                                                                .startAngle = 0.0,
+                                                                .endAngle = std::numbers::pi},
+                                                1e-9);
+    REQUIRE(profile.has_value());
+    const auto made = geom::extrudeSurface(*profile, Vec3(0, 3, 0), 1e-9);
+    REQUIRE(made.has_value());
+    const geom::Entity vault{.id = EntityId{11}, .shape = *made};
+    CHECK_FALSE(detail::straightEntity(vault));
+
+    // The box of its edges is the box of the surface.
+    const auto box = detail::edgesBox(vault);
+    REQUIRE(box.has_value());
+    const geom::Box& own = geom::solidBox(*made);
+    CHECK((box.value_or(geom::Box{}).min - own.min).norm() < 1e-9);
+    CHECK((box.value_or(geom::Box{}).max - own.max).norm() < 1e-9);
+    CHECK(std::abs(own.max.y() - own.min.y() - 3.0) < 1e-6);
+
+    // Its edges (two arcs and two lines), all on the cylinder, under its id.
+    const auto edges = detail::drawnSegments(vault, 1e-3);
+    CHECK(edges.size() > 4);
+    for (const geom::Segment& segment : edges) {
+        CHECK(segment.entity == vault.id);
+        CHECK(std::abs(std::hypot(segment.a.x(), segment.a.z()) - 1.0) < 1e-6);
+        CHECK(std::abs(std::hypot(segment.b.x(), segment.b.z()) - 1.0) < 1e-6);
+    }
+    // Its curved face has isolines, also on it.
+    const auto withIsolines = detail::drawnSegments(vault, 1e-3, 4);
+    CHECK(withIsolines.size() > edges.size());
+    for (const geom::Segment& segment : withIsolines) {
+        CHECK(std::abs(std::hypot(segment.a.x(), segment.a.z()) - 1.0) < 1e-6);
+    }
+
+    // Shaded: its triangles, half the side of the cylinder, in its color.
+    const Vec3 origin(0, 1, 0);
+    const std::uint32_t color = 0x01405060U;
+    detail::FaceBatch batch;
+    batch.add(vault, origin, color, geom::VisualStyle::ShadedWithEdges);
+    const geom::SolidMesh& mesh = geom::solidMesh(*made);
+    REQUIRE(batch.vertices.size() == mesh.positions.size());
+    REQUIRE(batch.indices.size() == mesh.indices.size());
+    REQUIRE_FALSE(batch.indices.empty());
+    double area = 0.0;
+    for (std::size_t t = 0; t < batch.indices.size(); t += 3) {
+        std::array<Vec3, 3> corners;
+        for (std::size_t k = 0; k < 3; ++k) {
+            const auto& p = batch.vertices[batch.indices[t + k]].position;
+            corners.at(k) = Vec3(p[0], p[1], p[2]) + origin;
+        }
+        area += 0.5 * (corners[1] - corners[0]).cross(corners[2] - corners[0]).norm();
+    }
+    CHECK(std::abs(area / (3.0 * std::numbers::pi) - 1.0) < 0.02);
+    for (const detail::FaceVertex& v : batch.vertices) {
+        CHECK(v.color == color);
+    }
+    // Wireframe: no faces.
+    detail::FaceBatch wire;
+    wire.add(vault, origin, color, geom::VisualStyle::Wireframe);
+    CHECK(wire.indices.empty());
+
+    // A selected surface is marked at its centroid, its grip.
+    const auto markers = detail::markersOf(vault);
+    REQUIRE(markers.size() == 1);
+    CHECK((markers[0] - geom::surfaceSummary(*made).centroid).norm() < 1e-6);
 }
 
 namespace {

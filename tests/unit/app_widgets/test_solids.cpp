@@ -331,10 +331,11 @@ TEST_CASE("the properties of a solid", "[app][solid][properties]")
     CHECK(labels == QStringList{QStringLiteral("Type"), QStringLiteral("Layer"),
                                 QStringLiteral("Color"), QStringLiteral("Volume"),
                                 QStringLiteral("Surface area"), QStringLiteral("Faces"),
-                                QStringLiteral("Centroid"), QStringLiteral("Mesh size"),
-                                QStringLiteral("Mesh element"), QStringLiteral("Start face mesh"),
-                                QStringLiteral("Layers"), QStringLiteral("Layer grading"),
-                                QStringLiteral("Sweep mode"), QStringLiteral("Sweep direction")});
+                                QStringLiteral("Centroid"), QStringLiteral("Mesh type"),
+                                QStringLiteral("Mesh size"), QStringLiteral("Mesh element"),
+                                QStringLiteral("Start face mesh"), QStringLiteral("Layers"),
+                                QStringLiteral("Layer grading"), QStringLiteral("Sweep mode"),
+                                QStringLiteral("Sweep direction")});
     CHECK(fieldOf(fields, QStringLiteral("Type"))->text == QStringLiteral("Solid"));
     CHECK(fieldOf(fields, QStringLiteral("Faces"))->text == QStringLiteral("6"));
     CHECK(std::abs(fieldOf(fields, QStringLiteral("Volume"))->text.toDouble() - 16.0) < 1e-6);

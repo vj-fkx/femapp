@@ -2113,6 +2113,10 @@ setup::Targets MainWindow::selectedTargets(bool withRegions, bool withSolids) co
         if (const int solids = count(&geom::isSolid); solids > 0 && !withSolids) {
             warnings.append(solidsIgnored(solids));
         }
+        // REQ-027-28: the surfaces take no assignment (shells, 035).
+        if (const int surfaces = count(&geom::isSurface); surfaces > 0) {
+            warnings.append(surfacesIgnored(surfaces));
+        }
         if (!warnings.isEmpty()) {
             statusBar()->showMessage(warnings.join(QLatin1Char(' ')), 5000);
         }
@@ -2541,6 +2545,15 @@ void MainWindow::createDraftingMenus()
     solidsMenu->addSeparator();
     command(solidsMenu, tr("E&xtrude"), CommandName::Extrude);
     command(solidsMenu, tr("&Revolve"), CommandName::Revolve);
+    // REQ-027-32: the surfaces (EXTRUDE and REVOLVE make them with their
+    // option Mode).
+    QMenu* surfacesMenu = drawMenu->addMenu(tr("Sur&faces"));
+    command(surfacesMenu, tr("&Planar Surface"), CommandName::PlaneSurf)
+        ->setStatusTip(tr("Make a planar surface from two corners or from regions (PLANESURF)"));
+    command(surfacesMenu, tr("&Edge Surface"), CommandName::EdgeSurf)
+        ->setStatusTip(tr("Make a surface between four curves that meet end to end (EDGESURF)"));
+    command(surfacesMenu, tr("E&xtract Faces"), CommandName::ExtractFaces)
+        ->setStatusTip(tr("Copy faces of solids as surfaces (EXTRACTFACES)"));
     drawMenu->addSeparator();
     // REQ-016-24
     command(drawMenu, tr("Layers..."), CommandName::Layer);
@@ -2707,6 +2720,10 @@ void MainWindow::createDraftingMenus()
     command(toolsMenu, tr("Solid &Mesh Options"), CommandName::MeshSolid)
         ->setStatusTip(tr("Set the size, the element, the layers and the sweep of the mesh of "
                           "solids (MESHSOLID)"));
+    // REQ-027-12, 32: how the surfaces are meshed.
+    command(toolsMenu, tr("Sur&face Mesh Options"), CommandName::MeshSurface)
+        ->setStatusTip(tr("Set the size, the element and the method of the mesh of surfaces "
+                          "(MESHSURFACE)"));
     command(toolsMenu, tr("Region S&weep"), CommandName::MeshSweep)
         ->setStatusTip(tr("Sweep regions into 3D elements when they are meshed, by extrusion or "
                           "revolution (MESHSWEEP)"));

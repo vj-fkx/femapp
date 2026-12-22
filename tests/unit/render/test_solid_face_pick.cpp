@@ -2,12 +2,14 @@
 
 #include <fem/geom/drawing.hpp>
 #include <fem/geom/solid.hpp>
+#include <fem/geom/surface.hpp>
 #include <fem/render/camera.hpp>
 #include <fem/render/solid_face_pick.hpp>
 
 #include <catch2/catch_test_macros.hpp>
 
 #include <Eigen/Geometry>
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <initializer_list>
@@ -177,4 +179,36 @@ TEST_CASE("the nearest solid is picked, and none on a hidden layer", "[render][s
     drawing.apply(hide);
     CHECK(fem::render::pickSolidFace(drawing, camera, kCentre) ==
           SolidFacePick{.solid = lowId, .face = faceAt(low, 2, 1.0)});
+}
+
+TEST_CASE("REQ-027-09: the faces of a surface are picked too", "[render][solid_face_pick][surface]")
+{
+    // A plate 4 x 4 at z = 2 (EDGESURF of four lines) over a box 4 x 4 x 1.
+    Drawing drawing;
+    const auto line = [](const Vec3& a, const Vec3& b) {
+        return fem::geom::EntityShape(fem::geom::LineEntity{.start = a, .end = b});
+    };
+    const std::array<fem::geom::EntityShape, 4> sides{
+        line(Vec3(0, 0, 2), Vec3(4, 0, 2)), line(Vec3(4, 0, 2), Vec3(4, 4, 2)),
+        line(Vec3(4, 4, 2), Vec3(0, 4, 2)), line(Vec3(0, 4, 2), Vec3(0, 0, 2))};
+    const auto plate = fem::geom::edgeSurface(sides, 1e-6);
+    REQUIRE(plate.has_value());
+    const auto low = box(Vec3::Zero(), Vec3(4, 4, 1));
+    const EntityId lowId = add(drawing, low);
+    const EntityId plateId = drawing.nextId();
+    drawing.apply({.removed = {}, .added = {{.id = plateId, .shape = *plate}}});
+
+    // From above the plate hides the box; from below the box is nearer.
+    const Camera top = looking(StandardView::Top, Vec3::Zero(), Vec3(4, 4, 2));
+    CHECK(fem::render::pickSolidFace(drawing, top, kCentre) ==
+          SolidFacePick{.solid = plateId, .face = 0});
+    const Camera bottom = looking(StandardView::Bottom, Vec3::Zero(), Vec3(4, 4, 2));
+    CHECK(fem::render::pickSolidFace(drawing, bottom, kCentre) ==
+          SolidFacePick{.solid = lowId, .face = faceAt(low, 2, 0.0)});
+
+    // Without the box, the plate from below too: it has two sides.
+    const fem::geom::Entity lowEntity = *drawing.find(lowId);
+    drawing.apply({.removed = {lowEntity}, .added = {}});
+    CHECK(fem::render::pickSolidFace(drawing, bottom, kCentre) ==
+          SolidFacePick{.solid = plateId, .face = 0});
 }
