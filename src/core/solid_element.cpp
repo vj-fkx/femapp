@@ -554,8 +554,8 @@ Expected<void> SolidElement::compute(const ElementNodes& nodes, ElementIndex ele
 }
 
 // REQ-025-21.
-Expected<SolidResult> solidResult(const ElementNodes& nodes, const SolidData& data,
-                                  std::span<const Eigen::Vector3d> displacements)
+Expected<void> appendSolidResult(const ElementNodes& nodes, const SolidData& data,
+                                 std::span<const Eigen::Vector3d> displacements, SolidTensors& out)
 {
     const auto pts = evaluatePoints(nodes, data);
     if (!pts) {
@@ -590,9 +590,9 @@ Expected<SolidResult> solidResult(const ElementNodes& nodes, const SolidData& da
         centroid += stress[qi] / pts->count;
     }
 
-    SolidResult result;
-    result.corners = static_cast<std::uint8_t>(corners);
-    result.centroidStress = toTensor(centroid);
+    // The linear types: the corners are all the nodes of the element.
+    const std::uint32_t first = out.appendElement(static_cast<std::uint32_t>(corners));
+    out.centroidStress.back() = toTensor(centroid);
     for (int c = 0; c < corners; ++c) {
         Vector6 s = Vector6::Zero();
         Vector6 e = Vector6::Zero();
@@ -602,18 +602,18 @@ Expected<SolidResult> solidResult(const ElementNodes& nodes, const SolidData& da
             s += w * stress[qi];
             e += w * strain[qi];
         }
-        result.stress[static_cast<std::size_t>(c)] = toTensor(s);
-        result.strain[static_cast<std::size_t>(c)] = toTensor(e);
+        out.stress[first + static_cast<std::size_t>(c)] = toTensor(s);
+        out.strain[first + static_cast<std::size_t>(c)] = toTensor(e);
     }
-    return result;
+    return {};
 }
 
 // REQ-025-13.
-std::array<Eigen::Vector3d, 8> faceSpringForces(const ElementNodes& nodes, const SolidData& data,
-                                                std::span<const Eigen::Vector3d> displacements)
+std::vector<Eigen::Vector3d> faceSpringForces(const ElementNodes& nodes, const SolidData& data,
+                                              std::span<const Eigen::Vector3d> displacements)
 {
-    std::array<Eigen::Vector3d, 8> forces{};
-    forces.fill(Eigen::Vector3d::Zero());
+    std::vector<Eigen::Vector3d> forces(static_cast<std::size_t>(std::max(nodes.count, 0)),
+                                        Eigen::Vector3d::Zero());
     if (!data.hasFaces || !kindOf(nodes)) {
         return forces;
     }

@@ -771,9 +771,10 @@ setup::AnalysisResult surfacedResult(const std::shared_ptr<const core::Mesh>& me
     data.mesh = mesh;
     data.displacements.assign(9, Eigen::Vector3d(0.25, 0.5, -1));
     data.axialForce = {8.0};
-    data.solids.resize(3);
-    data.solids[2].corners = 8;
-    data.solids[2].centroidStress.xx = 4.0;
+    data.solids.appendElement(0);
+    data.solids.appendElement(0);
+    data.solids.appendElement(8);
+    data.solids.centroidStress[2].xx = 4.0;
     result.data = data;
     return result;
 }

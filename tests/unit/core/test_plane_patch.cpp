@@ -3,6 +3,8 @@
 // on the four outer nodes; the inner nodes and every stress must come out
 // exact, in the three states and for Tri3, Quad4 and QM6.
 
+#include "element_results.hpp"
+
 #include <fem/core/plane_element.hpp>
 
 #include <catch2/catch_test_macros.hpp>
@@ -189,7 +191,7 @@ TEST_CASE("distorted patch test", "[plane][patch]")
         for (const int node : elements[e]) {
             local.emplace_back(u.segment<2>(Eigen::Index{2} * node));
         }
-        const auto result = checked(fem::core::planeResult(nodesOf[e], data, local));
+        const auto result = checked(fem::test::planeResultOf(nodesOf[e], data, local));
         stressError = std::max(stressError, relativeError(result.centroidStress, stress, scale));
         for (std::size_t c = 0; c < result.corners; ++c) {
             stressError = std::max(stressError, relativeError(result.stress[c], stress, scale));

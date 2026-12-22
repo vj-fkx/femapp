@@ -1,6 +1,7 @@
 #include <fem/core/plane.hpp>
 #include <fem/core/plane_element.hpp>
 #include <fem/core/plane_fields.hpp>
+#include <fem/core/shape_functions.hpp>
 
 #include <tbb/blocked_range.h>
 #include <tbb/parallel_for.h>
@@ -105,15 +106,15 @@ PlaneCorners planeCorners(const StaticResult& result)
     }
     const Mesh& mesh = *result.mesh;
     corners.offsets.push_back(0U);
-    const auto count = static_cast<ElementIndex>(result.planes.size());
+    const auto count = static_cast<ElementIndex>(result.planes.elementCount());
     for (ElementIndex e = 0; e < count; ++e) {
-        const PlaneResult& plane = result.planes[static_cast<std::size_t>(e)];
-        if (plane.corners == 0) {
+        const std::uint32_t nodeCount = result.planes.count(e);
+        if (nodeCount == 0) {
             continue;
         }
         const auto nodes = mesh.elementNodes(e);
         corners.elements.push_back(e);
-        for (int k = 0; k < plane.corners; ++k) {
+        for (std::uint32_t k = 0; k < nodeCount; ++k) {
             corners.nodes.push_back(nodes[static_cast<std::size_t>(k)]);
         }
         corners.offsets.push_back(static_cast<std::uint32_t>(corners.nodes.size()));
@@ -124,12 +125,8 @@ PlaneCorners planeCorners(const StaticResult& result)
 double cornerValue(const StaticResult& result, ElementIndex element, int corner,
                    ResultQuantity quantity)
 {
-    const auto e = static_cast<std::size_t>(element);
-    if (!result.mesh || element < 0 || e >= result.planes.size()) {
-        return kNoValue;
-    }
-    const PlaneResult& plane = result.planes[e];
-    if (corner < 0 || corner >= plane.corners) {
+    if (!result.mesh || corner < 0 ||
+        std::cmp_greater_equal(corner, result.planes.count(element))) {
         return kNoValue;
     }
     const auto k = static_cast<std::size_t>(corner);
@@ -142,7 +139,8 @@ double cornerValue(const StaticResult& result, ElementIndex element, int corner,
     if (!isPlaneQuantity(quantity)) {
         return kNoValue; // forces and rotations
     }
-    return tensorValue(plane.stress.at(k), plane.strain.at(k), quantity);
+    return tensorValue(result.planes.stressOf(element)[k], result.planes.strainOf(element)[k],
+                       quantity);
 }
 
 PlaneField planeField(const StaticResult& result, const PlaneCorners& corners,
@@ -223,26 +221,40 @@ PlaneField planeField(const StaticResult& result, const PlaneCorners& corners,
     return field;
 }
 
-double interpolateCorners(ElementType type, std::span<const double> cornerValues,
-                          const Eigen::Vector2d& xi)
+double interpolateNodes(ElementType type, std::span<const double> nodeValues,
+                        const Eigen::Vector2d& xi)
 {
-    if (type == ElementType::Tri3 && cornerValues.size() >= 3) {
+    // Tri3 and Quad4 by their closed forms (the values of 024, bit for bit).
+    if (type == ElementType::Tri3 && nodeValues.size() >= 3) {
         const double u = xi.x();
         const double v = xi.y();
-        return (1.0 - u - v) * cornerValues[0] + u * cornerValues[1] + v * cornerValues[2];
+        return (1.0 - u - v) * nodeValues[0] + u * nodeValues[1] + v * nodeValues[2];
     }
-    if (type == ElementType::Quad4 && cornerValues.size() >= 4) {
+    if (type == ElementType::Quad4 && nodeValues.size() >= 4) {
         constexpr std::array<std::array<double, 2>, 4> kCorners = {
             {{-1.0, -1.0}, {1.0, -1.0}, {1.0, 1.0}, {-1.0, 1.0}}};
         double value = 0.0;
         for (std::size_t k = 0; k < 4; ++k) {
             const double n =
                 0.25 * (1.0 + xi.x() * kCorners.at(k)[0]) * (1.0 + xi.y() * kCorners.at(k)[1]);
-            value += n * cornerValues[k];
+            value += n * nodeValues[k];
         }
         return value;
     }
-    return kNoValue;
+    // Any other surface type with shape functions, by them.
+    if (!hasShapeFunctions(type) || elementTypeInfo(type).dimension != 2) {
+        return kNoValue;
+    }
+    ShapeValues shape;
+    evaluateShape(type, {xi.x(), xi.y(), 0.0}, shape);
+    if (nodeValues.size() < static_cast<std::size_t>(shape.count)) {
+        return kNoValue;
+    }
+    double value = 0.0;
+    for (int k = 0; k < shape.count; ++k) {
+        value += shape.n.at(static_cast<std::size_t>(k)) * nodeValues[static_cast<std::size_t>(k)];
+    }
+    return value;
 }
 
 } // namespace fem::core

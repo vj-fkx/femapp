@@ -141,15 +141,15 @@ TEST_CASE("a block under pressure has the exact uniform stress", "[solid][solid_
     const SolidTensor stress{.xx = -kPressure};
     const SolidTensor strain{
         .xx = -kPressure / kE, .yy = kNu * kPressure / kE, .zz = kNu * kPressure / kE};
-    REQUIRE(result.solids.size() == static_cast<std::size_t>(mesh.elementCount()));
-    for (std::size_t e = 0; e < result.solids.size(); ++e) {
-        const auto& solid = result.solids[e];
-        REQUIRE(solid.corners == 8);
+    REQUIRE(result.solids.elementCount() == static_cast<std::size_t>(mesh.elementCount()));
+    for (std::size_t e = 0; e < result.solids.elementCount(); ++e) {
+        const auto element = static_cast<fem::core::ElementIndex>(e);
+        REQUIRE(result.solids.count(element) == 8);
         CHECK(result.solidGroup[e] == 0);
-        checkTensor(solid.centroidStress, stress, kPressure);
+        checkTensor(result.solids.centroidOf(element), stress, kPressure);
         for (std::size_t k = 0; k < 8; ++k) {
-            checkTensor(solid.stress.at(k), stress, kPressure);
-            checkTensor(solid.strain.at(k), strain, kPressure / kE);
+            checkTensor(result.solids.stressOf(element)[k], stress, kPressure);
+            checkTensor(result.solids.strainOf(element)[k], strain, kPressure / kE);
         }
     }
     // The reactions balance the pressure on the 1 x 1 face x = 2.
@@ -253,10 +253,9 @@ TEST_CASE("the 2D and line elements of a 3D mesh are inactive", "[solid][solid_a
     const fem::core::Mesh& mesh = *result.mesh;
     for (fem::core::ElementIndex e = 0; e < mesh.elementCount(); ++e) {
         const bool solid = fem::core::elementTypeInfo(mesh.elementType(e)).dimension == 3;
-        CHECK((result.solids[static_cast<std::size_t>(e)].corners > 0) == solid);
+        CHECK((result.solids.count(e) > 0) == solid);
         if (solid) {
-            CHECK(result.solids[static_cast<std::size_t>(e)].centroidStress.xx ==
-                  Catch::Approx(-kPressure).epsilon(1e-10));
+            CHECK(result.solids.centroidOf(e).xx == Catch::Approx(-kPressure).epsilon(1e-10));
         }
     }
     CHECK(std::isnan(result.axialForce[0]));
@@ -280,8 +279,8 @@ TEST_CASE("3D elements without an assignment are a warning", "[solid][solid_anal
     CHECK(issues[0].message == "1 3D element has no solid assignment (for example in the group "
                                "\"spare\"): it is left out of the analysis.");
     const StaticResult result = checked(fem::core::runLinearStatic(model));
-    CHECK(result.solids[0].corners == 8);
-    CHECK(result.solids[1].corners == 0);
+    CHECK(result.solids.count(0) == 8);
+    CHECK(result.solids.count(1) == 0);
     CHECK(result.solidGroup[1] == -1);
 }
 
@@ -465,9 +464,7 @@ TEST_CASE("the direct solution of 3D elements does not depend on the threads",
     for (std::size_t n = 0; n < a.displacements.size(); ++n) {
         CHECK(a.displacements[n] == b.displacements[n]);
     }
-    for (std::size_t e = 0; e < a.solids.size(); ++e) {
-        CHECK(a.solids[e].centroidStress == b.solids[e].centroidStress);
-    }
+    CHECK(a.solids.centroidStress == b.solids.centroidStress);
 }
 
 TEST_CASE("temperature and initial strain of 3D elements", "[solid][solid_analysis]")
@@ -491,7 +488,7 @@ TEST_CASE("temperature and initial strain of 3D elements", "[solid][solid_analys
         CHECK(result.displacements[corner].x() ==
               Catch::Approx(2.0 * kAlpha * kDeltaT).epsilon(1e-10));
         CHECK(result.displacements[corner].z() == Catch::Approx(kAlpha * kDeltaT).epsilon(1e-10));
-        CHECK(std::abs(result.solids[0].centroidStress.xx) <= 1e-8);
+        CHECK(std::abs(result.solids.centroidOf(0).xx) <= 1e-8);
     }
     SECTION("initial strain")
     {

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <fem/core/element_formulation.hpp>
+#include <fem/core/element_tensors.hpp>
 #include <fem/core/solid.hpp>
 
 #include <Eigen/Core>
@@ -62,25 +63,18 @@ private:
     std::span<const SolidData> m_data;
 };
 
-// REQ-025-21: the stresses and strains of one 3D element at its corners
+// REQ-025-21: the stresses and strains of one 3D element at all its nodes
 // (extrapolated from the integration points; design 025 §5.1) and at its
-// centroid (the mean of the points). Empty (corners 0) for other elements.
-struct SolidResult
-{
-    std::uint8_t corners = 0; // 4, 5, 6 or 8
-    std::array<SolidTensor, 8> stress{};
-    std::array<SolidTensor, 8> strain{}; // total strains
-    SolidTensor centroidStress{};
-};
-
-// The result of one element from the displacements of its nodes (local
-// order); recovers the incompatible modes of a Hex8.
-[[nodiscard]] Expected<SolidResult> solidResult(const ElementNodes& nodes, const SolidData& data,
-                                                std::span<const Eigen::Vector3d> displacements);
+// centroid (the mean of the points), appended to `out` as one more element
+// (ADR 0027). Recovers the incompatible modes of a Hex8. `displacements`
+// are per node, in local order. On failure `out` is left unchanged.
+[[nodiscard]] Expected<void> appendSolidResult(const ElementNodes& nodes, const SolidData& data,
+                                               std::span<const Eigen::Vector3d> displacements,
+                                               SolidTensors& out);
 
 // REQ-025-13: the forces of the springs of the element's faces on its nodes
-// (K_s u, per node in local order); zero without springs.
-[[nodiscard]] std::array<Eigen::Vector3d, 8>
+// (K_s u, one per node in local order); zero without springs.
+[[nodiscard]] std::vector<Eigen::Vector3d>
 faceSpringForces(const ElementNodes& nodes, const SolidData& data,
                  std::span<const Eigen::Vector3d> displacements);
 

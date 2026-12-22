@@ -432,8 +432,8 @@ Expected<void> PlaneElement::compute(const ElementNodes& nodes, ElementIndex ele
 }
 
 // REQ-024-05.
-Expected<PlaneResult> planeResult(const ElementNodes& nodes, const PlaneData& data,
-                                  std::span<const Eigen::Vector2d> displacements)
+Expected<void> appendPlaneResult(const ElementNodes& nodes, const PlaneData& data,
+                                 std::span<const Eigen::Vector2d> displacements, PlaneTensors& out)
 {
     const auto pts = evaluatePoints(nodes, data);
     if (!pts) {
@@ -483,8 +483,9 @@ Expected<PlaneResult> planeResult(const ElementNodes& nodes, const PlaneData& da
         }
     }
 
-    PlaneResult result;
-    result.corners = static_cast<std::uint8_t>(corners);
+    // The linear types: the corners are all the nodes of the element.
+    const std::uint32_t first = out.appendElement(static_cast<std::uint32_t>(corners));
+    PlaneTensor& centroid = out.centroidStress.back();
     const auto add = [](PlaneTensor& to, const PlaneTensor& from, double w) {
         to.xx += w * from.xx;
         to.yy += w * from.yy;
@@ -492,10 +493,12 @@ Expected<PlaneResult> planeResult(const ElementNodes& nodes, const PlaneData& da
         to.zz += w * from.zz;
     };
     for (int q = 0; q < pts->count; ++q) {
-        add(result.centroidStress, stress[static_cast<std::size_t>(q)], 1.0 / pts->count);
+        add(centroid, stress[static_cast<std::size_t>(q)], 1.0 / pts->count);
     }
     for (int c = 0; c < corners; ++c) {
         const auto ci = static_cast<std::size_t>(c);
+        PlaneTensor& nodeStress = out.stress[first + ci];
+        PlaneTensor& nodeStrain = out.strain[first + ci];
         for (int q = 0; q < pts->count; ++q) {
             const auto qi = static_cast<std::size_t>(q);
             double w = 1.0;
@@ -509,19 +512,19 @@ Expected<PlaneResult> planeResult(const ElementNodes& nodes, const PlaneData& da
                 // (point q lies next to corner q).
                 w = c == q ? 5.0 / 3.0 : -1.0 / 3.0;
             }
-            add(result.stress[ci], stress[qi], w);
-            add(result.strain[ci], strain[qi], w);
+            add(nodeStress, stress[qi], w);
+            add(nodeStrain, strain[qi], w);
         }
     }
-    return result;
+    return {};
 }
 
 // REQ-024-14.
-std::array<Eigen::Vector2d, 4> sideSpringForces(const ElementNodes& nodes, const PlaneData& data,
-                                                std::span<const Eigen::Vector2d> displacements)
+std::vector<Eigen::Vector2d> sideSpringForces(const ElementNodes& nodes, const PlaneData& data,
+                                              std::span<const Eigen::Vector2d> displacements)
 {
-    std::array<Eigen::Vector2d, 4> forces{};
-    forces.fill(Eigen::Vector2d::Zero());
+    std::vector<Eigen::Vector2d> forces(static_cast<std::size_t>(std::max(nodes.count, 0)),
+                                        Eigen::Vector2d::Zero());
     if (!data.hasSides || nodes.count < 3 || nodes.count > 4) {
         return forces;
     }

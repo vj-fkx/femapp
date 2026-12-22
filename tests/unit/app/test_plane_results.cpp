@@ -86,18 +86,17 @@ c::StaticResult planeResult(std::optional<c::PlaneState> state = c::PlaneState::
     r.strain.assign(2, nan);
     r.stress.assign(2, nan);
     r.beams.resize(2);
-    r.planes.resize(2);
+    r.planes.clear();
     r.planeGroup = {0, 0};
     r.planeState = state;
     const std::array<double, 2> sxx = {1.0, 3.0};
     for (std::size_t e = 0; e < 2; ++e) {
-        c::PlaneResult& plane = r.planes[e];
-        plane.corners = 4;
+        const std::uint32_t first = r.planes.appendElement(4);
         for (std::size_t k = 0; k < 4; ++k) {
-            plane.stress.at(k) = {.xx = sxx.at(e), .yy = 0.0, .xy = 0.0, .zz = 0.0};
-            plane.strain.at(k) = {.xx = 1e-3 * sxx.at(e), .yy = 0.0, .xy = 0.0, .zz = 0.0};
+            r.planes.stress[first + k] = {.xx = sxx.at(e), .yy = 0.0, .xy = 0.0, .zz = 0.0};
+            r.planes.strain[first + k] = {.xx = 1e-3 * sxx.at(e), .yy = 0.0, .xy = 0.0, .zz = 0.0};
         }
-        plane.centroidStress = plane.stress[0];
+        r.planes.centroidStress.back() = r.planes.stress[first];
     }
     r.springForces.assign(nodes, Eigen::Vector3d::Zero());
     r.springForces[2] = Eigen::Vector3d(5.0, 0.0, 0.0);

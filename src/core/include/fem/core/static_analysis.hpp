@@ -1,6 +1,7 @@
 #pragma once
 
 #include <fem/core/beam_result.hpp>
+#include <fem/core/element_tensors.hpp>
 #include <fem/core/expected.hpp>
 #include <fem/core/mesh.hpp>
 #include <fem/core/model.hpp>
@@ -55,19 +56,20 @@ struct StaticResult
     // summed over the u, v, w dofs, settlements apart), which the reactions
     // balance; zero for a buckling mode.
     Eigen::Vector3d appliedForce = Eigen::Vector3d::Zero();
-    // Feature 024: per element, the stresses of the 2D elements (empty for
-    // the others); per node, the forces and moments on the springs (nodal
-    // and of the sides, REQ-024-14); the state of the 2D elements, if any.
-    std::vector<PlaneResult> planes;
+    // Feature 024: per element, the stresses of the 2D elements at all their
+    // nodes (an empty range for the others, ADR 0027); per node, the forces and moments on the
+    // springs (nodal and of the sides, REQ-024-14); the state of the 2D elements, if any.
+    PlaneTensors planes;
     std::vector<Eigen::Vector3d> springForces;
     std::vector<Eigen::Vector3d> springMoments;
     std::optional<PlaneState> planeState;
     // REQ-024-18: per element, the index of its PlaneAssignment (-1 for the
     // others): nodal averages do not mix assignments.
     std::vector<std::int32_t> planeGroup;
-    // Feature 025: per element, the stresses of the 3D elements (empty for
-    // the others) and the index of its SolidAssignment (-1 for the others).
-    std::vector<SolidResult> solids;
+    // Feature 025: per element, the stresses of the 3D elements at all their
+    // nodes (an empty range for the others) and the index of its SolidAssignment (-1 for the
+    // others).
+    SolidTensors solids;
     std::vector<std::int32_t> solidGroup;
     // REQ-025-20: the solver used and the time of each stage.
     struct SolverReport

@@ -107,12 +107,8 @@ void forEach(std::size_t count, int threads, const Body& body)
 double cornerOf(const StaticResult& result, ElementIndex element, int corner,
                 ResultQuantity quantity)
 {
-    const auto e = static_cast<std::size_t>(element);
-    if (!result.mesh || element < 0 || e >= result.solids.size()) {
-        return kNoValue;
-    }
-    const SolidResult& solid = result.solids[e];
-    if (corner < 0 || corner >= solid.corners) {
+    if (!result.mesh || corner < 0 ||
+        std::cmp_greater_equal(corner, result.solids.count(element))) {
         return kNoValue;
     }
     const auto k = static_cast<std::size_t>(corner);
@@ -125,7 +121,8 @@ double cornerOf(const StaticResult& result, ElementIndex element, int corner,
     if (!isPlaneQuantity(quantity)) {
         return kNoValue; // forces and rotations
     }
-    return tensorValue(solid.stress.at(k), solid.strain.at(k), quantity);
+    return tensorValue(result.solids.stressOf(element)[k], result.solids.strainOf(element)[k],
+                       quantity);
 }
 
 } // namespace
@@ -138,15 +135,15 @@ SolidCorners solidCorners(const StaticResult& result)
     }
     const Mesh& mesh = *result.mesh;
     corners.offsets.push_back(0U);
-    const auto count = static_cast<ElementIndex>(result.solids.size());
+    const auto count = static_cast<ElementIndex>(result.solids.elementCount());
     for (ElementIndex e = 0; e < count; ++e) {
-        const SolidResult& solid = result.solids[static_cast<std::size_t>(e)];
-        if (solid.corners == 0) {
+        const std::uint32_t nodeCount = result.solids.count(e);
+        if (nodeCount == 0) {
             continue;
         }
         const auto nodes = mesh.elementNodes(e);
         corners.elements.push_back(e);
-        for (int k = 0; k < solid.corners; ++k) {
+        for (std::uint32_t k = 0; k < nodeCount; ++k) {
             corners.nodes.push_back(nodes[static_cast<std::size_t>(k)]);
         }
         corners.offsets.push_back(static_cast<std::uint32_t>(corners.nodes.size()));
@@ -157,9 +154,7 @@ SolidCorners solidCorners(const StaticResult& result)
 std::optional<double> solidCornerValue(const StaticResult& result, ElementIndex element, int corner,
                                        ResultQuantity quantity)
 {
-    const auto e = static_cast<std::size_t>(element);
-    if (element < 0 || e >= result.solids.size() || corner < 0 ||
-        corner >= result.solids[e].corners ||
+    if (corner < 0 || std::cmp_greater_equal(corner, result.solids.count(element)) ||
         (!isDisplacement(quantity) && !isPlaneQuantity(quantity))) {
         return std::nullopt;
     }

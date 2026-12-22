@@ -1421,21 +1421,26 @@ void writePlaneResults(Json& object, const core::StaticResult& result)
         return std::ranges::any_of(vectors,
                                    [](const Eigen::Vector3d& v) { return !v.isZero(0.0); });
     };
-    if (std::ranges::any_of(result.planes,
-                            [](const core::PlaneResult& p) { return p.corners != 0; })) {
+    if (result.planes.any()) {
+        // Version 11 keeps 4 tensors per element: the element's nodes, then
+        // zeros up to 4.
+        const core::PlaneTensors& planes = result.planes;
+        const std::size_t count = planes.elementCount();
         std::vector<std::uint8_t> corners;
         std::vector<double> values;
-        corners.reserve(result.planes.size());
-        values.reserve(kPlaneDoubles * result.planes.size());
-        for (const core::PlaneResult& plane : result.planes) {
-            corners.push_back(plane.corners);
-            for (const core::PlaneTensor& t : plane.stress) {
-                appendTensor(values, t);
+        corners.reserve(count);
+        values.reserve(kPlaneDoubles * count);
+        const auto appendPadded = [&](std::span<const core::PlaneTensor> tensors) {
+            for (std::size_t k = 0; k < 4; ++k) {
+                appendTensor(values, k < tensors.size() ? tensors[k] : core::PlaneTensor{});
             }
-            for (const core::PlaneTensor& t : plane.strain) {
-                appendTensor(values, t);
-            }
-            appendTensor(values, plane.centroidStress);
+        };
+        for (std::size_t e = 0; e < count; ++e) {
+            const auto element = static_cast<core::ElementIndex>(e);
+            corners.push_back(static_cast<std::uint8_t>(planes.count(element)));
+            appendPadded(planes.stressOf(element));
+            appendPadded(planes.strainOf(element));
+            appendTensor(values, planes.centroidOf(element));
         }
         object["planes"] = {{"corners", writeBlob<std::uint8_t>(corners)},
                             {"tensors", writeBlob<double>(values)}};
@@ -1461,20 +1466,20 @@ Decoded<void> readPlaneResults(const JsonReader& value, std::size_t nodes, std::
         FEM_IO_ASSIGN(planes, value.at("planes"));
         FEM_IO_ASSIGN(corners, blobAt<std::uint8_t>(planes, "corners", elements));
         FEM_IO_ASSIGN(tensors, blobAt<double>(planes, "tensors", kPlaneDoubles * elements));
-        result.planes.resize(elements);
+        core::PlaneTensors& table = result.planes;
+        table.clear();
         for (std::size_t e = 0; e < elements; ++e) {
             if (corners[e] != 0 && corners[e] != 3 && corners[e] != 4) {
                 return tl::unexpected(
                     planes.errorAt("corners", Kind::Inconsistent, "0, 3 or 4 corners"));
             }
-            core::PlaneResult& plane = result.planes[e];
-            plane.corners = corners[e];
+            const std::uint32_t first = table.appendElement(corners[e]);
             const double* at = tensors.data() + kPlaneDoubles * e;
-            for (std::size_t k = 0; k < 4; ++k) {
-                plane.stress.at(k) = tensorAt(at + 4 * k);
-                plane.strain.at(k) = tensorAt(at + 4 * (4 + k));
+            for (std::size_t k = 0; k < corners[e]; ++k) {
+                table.stress[first + k] = tensorAt(at + 4 * k);
+                table.strain[first + k] = tensorAt(at + 4 * (4 + k));
             }
-            plane.centroidStress = tensorAt(at + std::ptrdiff_t{4} * 8);
+            table.centroidStress.back() = tensorAt(at + std::ptrdiff_t{4} * 8);
         }
     }
     if (value.has("planeGroup")) {
@@ -1530,22 +1535,27 @@ bool validCorners(std::uint8_t corners)
 // keep writing the file of version 8.
 void writeSolidResults(Json& object, const core::StaticResult& result)
 {
-    const bool anySolid = std::ranges::any_of(
-        result.solids, [](const core::SolidResult& s) { return s.corners != 0; });
+    const bool anySolid = result.solids.any();
     if (anySolid) {
+        // Version 11 keeps 8 tensors per element: the element's nodes, then
+        // zeros up to 8.
+        const core::SolidTensors& solids = result.solids;
+        const std::size_t count = solids.elementCount();
         std::vector<std::uint8_t> corners;
         std::vector<double> values;
-        corners.reserve(result.solids.size());
-        values.reserve(kSolidDoubles * result.solids.size());
-        for (const core::SolidResult& solid : result.solids) {
-            corners.push_back(solid.corners);
-            for (const core::SolidTensor& t : solid.stress) {
-                appendSolidTensor(values, t);
+        corners.reserve(count);
+        values.reserve(kSolidDoubles * count);
+        const auto appendPadded = [&](std::span<const core::SolidTensor> tensors) {
+            for (std::size_t k = 0; k < 8; ++k) {
+                appendSolidTensor(values, k < tensors.size() ? tensors[k] : core::SolidTensor{});
             }
-            for (const core::SolidTensor& t : solid.strain) {
-                appendSolidTensor(values, t);
-            }
-            appendSolidTensor(values, solid.centroidStress);
+        };
+        for (std::size_t e = 0; e < count; ++e) {
+            const auto element = static_cast<core::ElementIndex>(e);
+            corners.push_back(static_cast<std::uint8_t>(solids.count(element)));
+            appendPadded(solids.stressOf(element));
+            appendPadded(solids.strainOf(element));
+            appendSolidTensor(values, solids.centroidOf(element));
         }
         object["solids"] = {{"corners", writeBlob<std::uint8_t>(corners)},
                             {"tensors", writeBlob<double>(values)}};
@@ -1584,20 +1594,20 @@ Decoded<void> readSolidResults(const JsonReader& value, std::size_t elements,
         FEM_IO_ASSIGN(solids, value.at("solids"));
         FEM_IO_ASSIGN(corners, blobAt<std::uint8_t>(solids, "corners", elements));
         FEM_IO_ASSIGN(tensors, blobAt<double>(solids, "tensors", kSolidDoubles * elements));
-        result.solids.resize(elements);
+        core::SolidTensors& table = result.solids;
+        table.clear();
         for (std::size_t e = 0; e < elements; ++e) {
             if (!validCorners(corners[e])) {
                 return tl::unexpected(
                     solids.errorAt("corners", Kind::Inconsistent, "0, 4, 5, 6 or 8 corners"));
             }
-            core::SolidResult& solid = result.solids[e];
-            solid.corners = corners[e];
+            const std::uint32_t first = table.appendElement(corners[e]);
             const double* at = tensors.data() + kSolidDoubles * e;
-            for (std::size_t k = 0; k < 8; ++k) {
-                solid.stress.at(k) = solidTensorAt(at + 6 * k);
-                solid.strain.at(k) = solidTensorAt(at + 6 * (8 + k));
+            for (std::size_t k = 0; k < corners[e]; ++k) {
+                table.stress[first + k] = solidTensorAt(at + 6 * k);
+                table.strain[first + k] = solidTensorAt(at + 6 * (8 + k));
             }
-            solid.centroidStress = solidTensorAt(at + std::ptrdiff_t{6} * 16);
+            table.centroidStress.back() = solidTensorAt(at + std::ptrdiff_t{6} * 16);
         }
     }
     if (value.has("solidGroup")) {

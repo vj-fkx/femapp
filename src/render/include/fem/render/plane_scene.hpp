@@ -69,7 +69,7 @@ private:
     std::vector<std::uint32_t> m_triangleElements;
 };
 
-// The 2D elements of `result` (those with a PlaneResult); an empty scene
+// The 2D elements of `result` (those with values in result.planes); an empty scene
 // without any.
 [[nodiscard]] std::shared_ptr<const PlaneScene> buildPlaneScene(const core::StaticResult& result);
 

@@ -65,11 +65,11 @@ fem::core::StaticResult twoElements()
     result.mesh = mesh;
     result.displacements.assign(6, Vec::Zero());
     result.displacements[4] = Vec(1, 0, 0);
-    result.planes.resize(3);
     for (fem::core::ElementIndex e = 0; e < 3; ++e) {
         const ElementType type = mesh->elementType(e);
-        result.planes[static_cast<std::size_t>(e)].corners =
-            type == ElementType::Quad4 ? 4 : (type == ElementType::Tri3 ? 3 : 0);
+        result.planes.appendElement(type == ElementType::Quad4  ? 4U
+                                    : type == ElementType::Tri3 ? 3U
+                                                                : 0U);
     }
     return result;
 }
@@ -155,7 +155,7 @@ TEST_CASE("the plane scene has a vertex per corner, triangles and outlines", "[p
     SECTION("without 2D elements the scene is empty")
     {
         fem::core::StaticResult bars = result;
-        bars.planes.assign(3, {});
+        bars.planes.clear();
         CHECK(fem::render::buildPlaneScene(bars)->empty());
     }
 }

@@ -313,19 +313,19 @@ TEST_CASE("Lame's cylinder drawn, meshed and calculated", "[setup][sweep][benchm
     std::vector<double> sum(static_cast<std::size_t>(mesh.nodeCount()), 0.0);
     std::vector<int> uses(sum.size(), 0);
     for (c::ElementIndex e = 0; e < mesh.elementCount(); ++e) {
-        const c::SolidResult& solid = result.solids[static_cast<std::size_t>(e)];
-        REQUIRE(solid.corners == 8);
+        const auto solid = result.solids.stressOf(e);
+        REQUIRE(solid.size() == 8);
         Vec3 centre = Vec3::Zero();
         const auto nodes = mesh.elementNodes(e);
         for (std::size_t k = 0; k < 8; ++k) {
             const Vec3 p = mesh.nodeCoordinates(nodes[k]);
             centre += p / 8.0;
-            sum[static_cast<std::size_t>(nodes[k])] += hoop(solid.stress.at(k), p);
+            sum[static_cast<std::size_t>(nodes[k])] += hoop(solid[k], p);
             ++uses[static_cast<std::size_t>(nodes[k])];
         }
         const double exact = stress(std::hypot(centre.x(), centre.y()));
-        worstCentre =
-            std::max(worstCentre, std::abs(hoop(solid.centroidStress, centre) - exact) / exact);
+        worstCentre = std::max(worstCentre,
+                               std::abs(hoop(result.solids.centroidOf(e), centre) - exact) / exact);
     }
     double worstNode = 0.0;
     for (c::NodeIndex n = 0; n < mesh.nodeCount(); ++n) {
