@@ -5,11 +5,14 @@
 // (circumcentres, encroached segments split on their curve, concentric
 // shells at acute corners, frozen runs never split).
 // REQ-022-04, REQ-022-05, NFR-022-02, NFR-022-04.
+// Feature 027 (design §5.5 step 3): the refinement in a metric
+// (RefineOptions::metric). REQ-027-14, REQ-027-15.
 
 #include "detail/cdt.hpp"
 
 #include "detail/predicates.hpp"
 
+#include <Eigen/Core>
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -39,6 +42,8 @@ constexpr double kAngleSlack = 1e-12;
 constexpr double kMinSizeFactor = 100.0;
 constexpr double kShellMin = 0.25;
 constexpr double kShellMax = 0.75;
+// 027: the largest stretch ratio of a metric where the shape is refined.
+constexpr double kMaxAnisotropy = 4.0;
 constexpr std::uint32_t kHilbertSide = 1U << 16U;
 constexpr double kHilbertMax = kHilbertSide - 1;
 
@@ -1170,11 +1175,20 @@ private:
             }
             double sum = 0.0;
             bool allInside = true;
+            // 027: the angles in the metric of the corner.
+            const bool metric = hasMetric();
+            const Eigen::Matrix2d m = metric ? metricAt(pt(v)) : Eigen::Matrix2d::Identity();
+            const double stretch = metric ? std::sqrt(std::max(0.0, m.determinant())) : 1.0;
             for (std::size_t step = 1; step <= n; ++step) {
                 const auto [tt, i] = ring[(j0 + step) % n];
                 const Vec2 e1 = pt(m_v[ix(tt)][next3(i)]) - pt(v);
                 const Vec2 e2 = pt(m_v[ix(tt)][prev3(i)]) - pt(v);
-                sum += std::atan2(e1.x() * e2.y() - e1.y() * e2.x(), e1.dot(e2));
+                if (metric) {
+                    sum +=
+                        std::atan2(stretch * (e1.x() * e2.y() - e1.y() * e2.x()), e1.dot(m * e2));
+                } else {
+                    sum += std::atan2(e1.x() * e2.y() - e1.y() * e2.x(), e1.dot(e2));
+                }
                 allInside = allInside && isDomain(tt);
                 if (m_s[ix(tt)][next3(i)] >= 0) {
                     if (allInside && sum < kAcuteAngle - kAngleSlack) {
@@ -1191,6 +1205,9 @@ private:
     [[nodiscard]] double segLength(std::int32_t sid) const
     {
         const Seg& s = m_segs[ix(sid)];
+        if (hasMetric()) {
+            return metricNorm(metricAt(0.5 * (pt(s.a) + pt(s.b))), pt(s.b) - pt(s.a));
+        }
         return (pt(s.b) - pt(s.a)).norm();
     }
 
@@ -1224,6 +1241,13 @@ private:
     [[nodiscard]] bool encroachesBy(std::int32_t sid, const Vec2& p) const
     {
         const Seg& s = m_segs[ix(sid)];
+        if (hasMetric()) {
+            if (m_input.runs[ix(s.run)].degenerate) {
+                return false;
+            }
+            const Eigen::Matrix2d m = metricAt(0.5 * (pt(s.a) + pt(s.b)));
+            return (pt(s.a) - p).dot(m * (pt(s.b) - p)) < 0.0;
+        }
         return (pt(s.a) - p).dot(pt(s.b) - p) < 0.0;
     }
 
@@ -1254,6 +1278,9 @@ private:
     // Whether triangle t must be split, and its circumcentre c.
     bool needsSplit(std::int32_t t, Vec2& c) const
     {
+        if (hasMetric()) {
+            return needsSplitInMetric(t, c);
+        }
         const Tri& v = m_v[ix(t)];
         const Vec2& pa = pt(v[0]);
         const Vec2 b = pt(v[1]) - pa;
@@ -1294,6 +1321,131 @@ private:
             return false;
         }
         return !cornerSkinny(v[next3(shortest)], v[prev3(shortest)]);
+    }
+
+    // --- Refinement in a metric (027) ----------------------------------------
+
+    [[nodiscard]] bool hasMetric() const
+    {
+        return m_refine != nullptr && static_cast<bool>(m_refine->metric);
+    }
+
+    [[nodiscard]] Eigen::Matrix2d metricAt(const Vec2& p) const { return m_refine->metric(p); }
+
+    [[nodiscard]] static double metricNorm(const Eigen::Matrix2d& m, const Vec2& d)
+    {
+        return std::sqrt(std::max(0.0, d.dot(m * d)));
+    }
+
+    // Whether triangle t has an edge on a degenerate run (a pole).
+    [[nodiscard]] bool onPole(std::int32_t t) const
+    {
+        for (const std::int32_t sid : m_s[ix(t)]) {
+            if (sid >= 0 && m_input.runs[ix(m_segs[ix(sid)].run)].degenerate) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    // needsSplit in the metric of the centroid of t (design §5.5 step 3):
+    // the circumcentre, circumradius, shortest edge and size measured there.
+    // The point is the circumcentre in the metric when it lies strictly
+    // inside the Euclidean circumcircle of t (so that the insertion removes
+    // t); else the Euclidean circumcentre when t is too big, or skinny in the
+    // plane too; else t stays, for the caller's own pass.
+    bool needsSplitInMetric(std::int32_t t, Vec2& c) const
+    {
+        const Tri& v = m_v[ix(t)];
+        const Vec2& pa = pt(v[0]);
+        const Vec2 b = pt(v[1]) - pa;
+        const Vec2 d = pt(v[2]) - pa;
+        if (!(b.x() * d.y() - b.y() * d.x() > 0.0)) {
+            return false;
+        }
+        const Eigen::Matrix2d m = metricAt(centroid(t));
+        // Where the metric is too anisotropic (near a pole), the Euclidean
+        // connectivity can not give good shapes in it, and the circumradius
+        // of a flat triangle says nothing of its size: there the longest
+        // edge is split at its middle when over the size, and the shape is
+        // the caller's.
+        const double half = 0.5 * m.trace();
+        const double root = std::sqrt(std::max(0.0, (half * half) - m.determinant()));
+        const bool isotropic =
+            half - root > 0.0 && half + root <= kMaxAnisotropy * kMaxAnisotropy * (half - root);
+        if (!isotropic) {
+            if (!m_refine->size) {
+                return false;
+            }
+            std::size_t longest = 0;
+            double lmax = -1.0;
+            for (std::size_t k = 0; k < 3; ++k) {
+                const double l = metricNorm(m, pt(v[next3(k)]) - pt(v[prev3(k)]));
+                if (l > lmax) {
+                    lmax = l;
+                    longest = k;
+                }
+            }
+            c = 0.5 * (pt(v[next3(longest)]) + pt(v[prev3(longest)]));
+            const double h = m_refine->size(c);
+            return finite(c) && h > 0.0 && lmax > m_refine->sizeFactor * h &&
+                   0.5 * lmax >= m_minSize;
+        }
+        const Vec2 mb = m * b;
+        const Vec2 md = m * d;
+        const double det = 2.0 * (mb.x() * md.y() - mb.y() * md.x());
+        if (!(std::abs(det) > 0.0)) {
+            return false;
+        }
+        const double rb = b.dot(mb);
+        const double rd = d.dot(md);
+        const Vec2 u((rb * md.y() - mb.y() * rd) / det, (mb.x() * rd - md.x() * rb) / det);
+        c = pa + u;
+        const double radius = metricNorm(m, u);
+        if (!finite(c) || radius < m_minSize) {
+            return false;
+        }
+        bool big = false;
+        if (m_refine->size) {
+            const double h = m_refine->size(c);
+            big = h > 0.0 && radius > m_refine->sizeFactor * h / std::numbers::sqrt3;
+        }
+        if (!big) {
+            if (onPole(t) || m_acute[ix(v[0])] != 0 || m_acute[ix(v[1])] != 0 ||
+                m_acute[ix(v[2])] != 0) {
+                return false;
+            }
+            std::size_t shortest = 0;
+            double lmin = std::numeric_limits<double>::infinity();
+            for (std::size_t k = 0; k < 3; ++k) {
+                const double l = metricNorm(m, pt(v[next3(k)]) - pt(v[prev3(k)]));
+                if (l < lmin) {
+                    lmin = l;
+                    shortest = k;
+                }
+            }
+            if (!(radius > m_refine->maxRatio * lmin) ||
+                cornerSkinny(v[next3(shortest)], v[prev3(shortest)])) {
+                return false;
+            }
+        }
+        if (incircle(pt(v[0]), pt(v[1]), pt(v[2]), c) > 0.0) {
+            return true;
+        }
+        // The Euclidean circumcentre and shape.
+        const double det2 = 2.0 * (b.x() * d.y() - b.y() * d.x());
+        const double b2 = b.squaredNorm();
+        const double d2 = d.squaredNorm();
+        const Vec2 ue((d.y() * b2 - b.y() * d2) / det2, (b.x() * d2 - d.x() * b2) / det2);
+        double lmin = std::numeric_limits<double>::infinity();
+        for (std::size_t k = 0; k < 3; ++k) {
+            lmin = std::min(lmin, (pt(v[next3(k)]) - pt(v[prev3(k)])).norm());
+        }
+        if (big || ue.norm() > m_refine->maxRatio * lmin) {
+            c = pa + ue;
+            return finite(c);
+        }
+        return false;
     }
 
     // Adds to the touched triangles those inside the triangle a, m, b: the
@@ -1640,12 +1792,89 @@ private:
     std::deque<TriTask> m_triQueue;
 };
 
+// 027 (RefineOptions::metric): the constant map A with A^T A = the mean
+// metric over the input points (upper Cholesky factor), or nothing when the
+// mean is not positive definite.
+std::optional<Eigen::Matrix2d> metricMap(const CdtInput& input, const RefineOptions& refine)
+{
+    Eigen::Matrix2d mean = Eigen::Matrix2d::Zero();
+    std::size_t count = 0;
+    for (const Vec2& p : input.points) {
+        const Eigen::Matrix2d m = refine.metric(p);
+        if (m.allFinite()) {
+            mean += m;
+            ++count;
+        }
+    }
+    if (count == 0) {
+        return std::nullopt;
+    }
+    mean /= static_cast<double>(count);
+    const double a = mean(0, 0);
+    const double b = 0.5 * (mean(0, 1) + mean(1, 0));
+    if (!(a > 0.0)) {
+        return std::nullopt;
+    }
+    const double c = mean(1, 1) - (b * b / a);
+    if (!(c > 1e-12 * a)) {
+        return std::nullopt;
+    }
+    Eigen::Matrix2d map;
+    map << std::sqrt(a), b / std::sqrt(a), 0.0, std::sqrt(c);
+    return map;
+}
+
 } // namespace
 
 tl::expected<PlanarMesh, CdtError> triangulate(const CdtInput& input, const RefineOptions* refine)
 {
-    Cdt cdt(input, refine);
-    return cdt.run();
+    if (refine == nullptr || !refine->metric) {
+        Cdt cdt(input, refine);
+        return cdt.run();
+    }
+    // 027: the triangulation of the input mapped by A, in the metric
+    // A^-T M A^-1 (the identity for a constant metric).
+    const std::optional<Eigen::Matrix2d> found = metricMap(input, *refine);
+    Eigen::Matrix2d map = Eigen::Matrix2d::Identity();
+    if (found) {
+        map = *found;
+    }
+    // A is upper triangular with a positive diagonal.
+    Eigen::Matrix2d inverse;
+    inverse << 1.0 / map(0, 0), -map(0, 1) / (map(0, 0) * map(1, 1)), 0.0, 1.0 / map(1, 1);
+    CdtInput mapped;
+    mapped.points.reserve(input.points.size());
+    for (const Vec2& p : input.points) {
+        mapped.points.emplace_back(map * p);
+    }
+    mapped.runs = input.runs;
+    for (CdtRun& run : mapped.runs) {
+        if (run.curve) {
+            run.curve = [curve = run.curve, map](double t) -> Vec2 { return map * curve(t); };
+        }
+    }
+    // The least eigenvalue of A^T A: the square of the least stretch.
+    const Eigen::Matrix2d mean = map.transpose() * map;
+    const double half = 0.5 * mean.trace();
+    const double least = half - std::sqrt(std::max(0.0, (half * half) - mean.determinant()));
+    mapped.tolerance = input.tolerance * std::sqrt(std::max(0.0, least));
+    RefineOptions options = *refine;
+    if (refine->size) {
+        options.size = [size = refine->size, inverse](const Vec2& p) { return size(inverse * p); };
+    }
+    options.metric = [metric = refine->metric, inverse](const Vec2& p) -> Eigen::Matrix2d {
+        return inverse.transpose() * metric(inverse * p) * inverse;
+    };
+    Cdt cdt(mapped, &options);
+    auto result = cdt.run();
+    if (result) {
+        for (std::size_t i = 0; i < result->points.size(); ++i) {
+            const std::int32_t from = result->inputPoint[i];
+            result->points[i] =
+                from >= 0 ? input.points[ix(from)] : Vec2(inverse * result->points[i]);
+        }
+    }
+    return result;
 }
 
 bool isConstrainedDelaunay(const PlanarMesh& mesh)

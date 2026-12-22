@@ -7,6 +7,7 @@
 
 #include <tl/expected.hpp>
 
+#include <Eigen/Core>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -28,6 +29,11 @@ struct CdtRun
     bool loop = true;
     // Shared or carrying a bar (ADR 0021): no Steiner point on it.
     bool frozen = false;
+    // 027 (design §5.5): a pole of a surface in its parameters, all its
+    // points one point of the surface. Never split, and a triangle on it is
+    // refined for its size only (with a metric, its shape there is
+    // meaningless).
+    bool degenerate = false;
     std::vector<double> at{}; // NOLINT(readability-redundant-member-init): per point
     double atEnd = 0.0;
     // The point at a parameter (on the curve); empty: straight segments,
@@ -52,6 +58,22 @@ struct RefineOptions
     std::size_t maxPoints = 50'000'000;
     double minSize = 0.0;   // no split below it
     std::stop_token stop{}; // NOLINT(readability-redundant-member-init)
+    // 027 (design §5.5 step 3; REQ-027-14, 15): the metric at a point, a
+    // symmetric positive definite matrix (the first fundamental form of a
+    // surface in its parameters). When set, the refinement measures the
+    // circumradius, the shortest edge, the size, the encroachment and the
+    // acute corners in the metric (of the centroid of a triangle, of the
+    // middle of a segment, of a corner) and inserts the circumcentre in the
+    // metric. Where the metric stretches by more than 4 (near a pole) only
+    // the size is refined, by the longest edge. The connectivity stays the
+    // Euclidean constrained Delaunay one, with the exact predicates, of the
+    // input mapped by the constant affine map A (A^T A = the mean metric
+    // over the input points), so that a constant metric meshes exactly the
+    // affinely mapped domain. `size` and `minSize` are then lengths in the
+    // metric, and `tolerance` is scaled by the least stretch of A. Empty:
+    // the Euclidean refinement of 022, unchanged.
+    std::function<Eigen::Matrix2d(const Vec2&)>
+        metric{}; // NOLINT(readability-redundant-member-init)
 };
 
 enum class CdtError : std::uint8_t {
