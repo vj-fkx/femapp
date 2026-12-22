@@ -26,10 +26,10 @@ onde der.
   leitores em `render`, `app`, `io` (`project_results`, `.vtu`) e os
   testes. Sem comportamento novo: os testes da 024 e da 025 passam iguais.
   Cobre: 18 (estrutura).
-- [ ] **T02** [P] `Pyramid13` em `shape_functions.cpp` (Bedrosian, ordem do
+- [x] **T02** [P] `Pyramid13` em `shape_functions.cpp` (Bedrosian, ordem do
   Gmsh, limite no ápice) com os testes de partição, Kronecker, completude
   linear e das faces contra `Tet10` e `Hex20`. Cobre: 02.
-- [ ] **T03** [P] `element_integration.hpp/.cpp`: `Integration`,
+- [x] **T03** [P] `element_integration.hpp/.cpp`: `Integration`,
   `hasReducedIntegration`, `integrationRule` (tabela do design §5.2) e
   `recoveryRule` (pontos de Barlow e `toNodes`, §5.3), com testes (grau de
   exatidão das regras, `toNodes` reproduz campo linear). Cobre: 03, 18.
