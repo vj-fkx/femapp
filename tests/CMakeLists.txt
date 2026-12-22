@@ -271,6 +271,7 @@ femapp_add_test(render SOURCES
     test_grid_spacing.cpp
     test_mesh_picker.cpp
     test_mesh_scene.cpp
+    test_quadratic_faces.cpp
     test_quality_display.cpp
     test_result_overlay.cpp
     test_result_scene.cpp
@@ -331,6 +332,12 @@ femapp_set_warnings(bench_gmsh_read)
 add_executable(bench_mesh_scene perf/bench_mesh_scene.cpp)
 target_link_libraries(bench_mesh_scene PRIVATE fem::io fem::render)
 femapp_set_warnings(bench_mesh_scene)
+
+# REQ-028-23: the scenes of a quadratic result, run by hand on a Release
+# build (not registered with CTest).
+add_executable(bench_quadratic_scene perf/bench_quadratic_scene.cpp)
+target_link_libraries(bench_quadratic_scene PRIVATE fem::render)
+femapp_set_warnings(bench_quadratic_scene)
 
 # NFR-014-01, 02: saving and opening a project through the job of the
 # window, against the interface, run by hand on a Release build.

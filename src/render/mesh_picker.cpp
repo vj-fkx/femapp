@@ -9,6 +9,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <limits>
+#include <optional>
 #include <span>
 #include <utility>
 
@@ -216,24 +217,33 @@ std::optional<PickedItem> MeshPicker::pick(const Camera& camera, const Vec2& pix
             Vec2 through = Vec2::Zero();
         };
         std::vector<Candidate> candidates;
-        // Edge i is segment firstEdge + i (MeshScene::edge).
-        const std::uint32_t firstEdge = scene.lines(LineSet::Edges2d).first;
+        // The segments of each edge (MeshScene::edgeSegments; several along
+        // a quadratic edge, feature 028), the nearest one per edge.
         const auto vertices = scene.lineVertices();
-        for (std::uint32_t s = firstEdge;
-             s < firstEdge + static_cast<std::uint32_t>(scene.edgeCount()); ++s) {
-            if (!display.isVisible(scene.edgeDimension(static_cast<int>(s - firstEdge)))) {
+        for (int e = 0; e < scene.edgeCount(); ++e) {
+            if (!display.isVisible(scene.edgeDimension(e))) {
                 continue;
             }
-            const ScreenPoint a = projector.project(vertices[2 * static_cast<std::size_t>(s)]);
-            const ScreenPoint b = projector.project(vertices[2 * static_cast<std::size_t>(s) + 1]);
-            if (!a.inFront || !b.inFront) {
-                continue;
+            const Range segments = scene.edgeSegments(e);
+            std::optional<Candidate> nearest;
+            double nearestDistance = kInfinity;
+            for (std::uint32_t s = segments.first; s < segments.first + segments.count; ++s) {
+                const ScreenPoint a = projector.project(vertices[2 * static_cast<std::size_t>(s)]);
+                const ScreenPoint b =
+                    projector.project(vertices[2 * static_cast<std::size_t>(s) + 1]);
+                if (!a.inFront || !b.inFront) {
+                    continue;
+                }
+                const auto [distance, u] = distanceToSegment(pixel, a.pixel, b.pixel);
+                if (distance <= tolerancePx && distance < nearestDistance) {
+                    nearestDistance = distance;
+                    nearest = Candidate{.depth = a.depth + u * (b.depth - a.depth),
+                                        .edge = e,
+                                        .through = a.pixel + u * (b.pixel - a.pixel)};
+                }
             }
-            const auto [distance, u] = distanceToSegment(pixel, a.pixel, b.pixel);
-            if (distance <= tolerancePx) {
-                candidates.push_back({.depth = a.depth + u * (b.depth - a.depth),
-                                      .edge = static_cast<int>(s - firstEdge),
-                                      .through = a.pixel + u * (b.pixel - a.pixel)});
+            if (nearest) {
+                candidates.push_back(*nearest);
             }
         }
         std::ranges::sort(candidates, {}, &Candidate::depth);

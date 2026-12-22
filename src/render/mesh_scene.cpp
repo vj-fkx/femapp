@@ -1,3 +1,5 @@
+#include "detail/quadratic_faces.hpp"
+
 #include <fem/render/mesh_scene.hpp>
 
 #include <Eigen/Geometry>
@@ -6,6 +8,7 @@
 #include <cmath>
 #include <cstddef>
 #include <map>
+#include <span>
 #include <utility>
 
 namespace fem::render {
@@ -144,6 +147,18 @@ const core::SurfaceEdge& MeshScene::edge(int index) const
     return i < flat ? m_surface.edges2d.at(i) : m_surface.edges3d.at(i - flat);
 }
 
+Range MeshScene::edgeSegments(int index) const noexcept
+{
+    if (index < 0 || index >= edgeCount()) {
+        return {};
+    }
+    const auto i = static_cast<std::size_t>(index);
+    if (m_edgeSegments.empty()) {
+        return {.first = m_lineRanges[1].first + static_cast<std::uint32_t>(i), .count = 1};
+    }
+    return {.first = m_edgeSegments[i], .count = m_edgeSegments[i + 1] - m_edgeSegments[i]};
+}
+
 int MeshScene::edgeDimension(int index) const noexcept
 {
     return static_cast<std::size_t>(index) < m_surface.edges2d.size() ? 2 : 3;
@@ -260,11 +275,44 @@ std::shared_ptr<const MeshScene> buildMeshScene(std::shared_ptr<const core::Mesh
         return nullptr;
     }
 
+    // Feature 028 (REQ-028-20, 23): the subdivision of the quadratic faces.
+    std::size_t quadraticFaces = 0;
+    for (const auto* faces : {&scene->m_surface.faces2d, &scene->m_surface.faces3d}) {
+        for (const core::SurfaceFace& face : *faces) {
+            quadraticFaces += detail::isQuadraticFace(core::surfaceFaceType(face)) ? 1 : 0;
+        }
+    }
+    scene->m_level = detail::subdivisionLevel(quadraticFaces);
+    const int level = scene->m_level;
+
     // Triangles: 2D faces, then 3D outer faces.
     const auto addFaces = [&](const std::vector<core::SurfaceFace>& faces) {
         const auto first = static_cast<std::uint32_t>(scene->m_triangleElements.size());
         for (std::size_t f = 0; f < faces.size(); ++f) {
             const core::SurfaceFace& face = faces[f];
+            const core::ElementType type = core::surfaceFaceType(face);
+            if (detail::isQuadraticFace(type)) {
+                const detail::FaceSubdivision& sub = detail::faceSubdivision(type, level);
+                std::array<Eigen::Vector3f, 9> nodes{};
+                const auto n = static_cast<std::size_t>(sub.nodeCount);
+                for (std::size_t k = 0; k < n; ++k) {
+                    nodes.at(k) = at(core::surfaceFaceNode(face, k));
+                }
+                const std::span<const Eigen::Vector3f> points(nodes.data(), n);
+                std::array<Eigen::Vector3f, 25> subVertices{};
+                for (std::size_t v = 0; v < sub.vertexCount(); ++v) {
+                    subVertices.at(v) = detail::blend(sub, v, points);
+                }
+                for (const auto& t : sub.triangles) {
+                    for (const int k : t) {
+                        scene->m_triangleVertices.push_back(
+                            subVertices.at(static_cast<std::size_t>(k)));
+                    }
+                    scene->m_triangleElements.push_back(face.element);
+                    scene->m_triangleFaces.push_back(static_cast<std::uint32_t>(f));
+                }
+                continue;
+            }
             const auto triangle = [&](std::size_t a, std::size_t b, std::size_t c) {
                 scene->m_triangleVertices.push_back(at(face.nodes.at(a)));
                 scene->m_triangleVertices.push_back(at(face.nodes.at(b)));
@@ -346,17 +394,41 @@ std::shared_ptr<const MeshScene> buildMeshScene(std::shared_ptr<const core::Mesh
     }
     scene->m_lineRanges[0] = {.first = first, .count = segmentCount() - first};
 
+    // Feature 028: a quadratic edge as `level` segments along its curve.
+    const bool curved =
+        std::ranges::any_of(scene->m_surface.edges2d, [](const auto& e) { return e.mid >= 0; }) ||
+        std::ranges::any_of(scene->m_surface.edges3d, [](const auto& e) { return e.mid >= 0; });
+    const auto addEdge = [&](const core::SurfaceEdge& edge) {
+        if (curved) {
+            scene->m_edgeSegments.push_back(segmentCount());
+        }
+        if (edge.mid < 0) {
+            addSegment(edge.a, edge.b, edge.element);
+            return;
+        }
+        const Eigen::Vector3f a = at(edge.a);
+        const Eigen::Vector3f b = at(edge.b);
+        const Eigen::Vector3f mid = at(edge.mid);
+        for (int k = 0; k < level; ++k) {
+            scene->m_lineVertices.push_back(detail::edgePoint(a, mid, b, k, level));
+            scene->m_lineVertices.push_back(detail::edgePoint(a, mid, b, k + 1, level));
+            scene->m_lineElements.push_back(edge.element);
+        }
+    };
     first = segmentCount();
     for (const core::SurfaceEdge& edge : scene->m_surface.edges2d) {
-        addSegment(edge.a, edge.b, edge.element);
+        addEdge(edge);
     }
     scene->m_lineRanges[1] = {.first = first, .count = segmentCount() - first};
 
     first = segmentCount();
     for (const core::SurfaceEdge& edge : scene->m_surface.edges3d) {
-        addSegment(edge.a, edge.b, edge.element);
+        addEdge(edge);
     }
     scene->m_lineRanges[2] = {.first = first, .count = segmentCount() - first};
+    if (curved) {
+        scene->m_edgeSegments.push_back(segmentCount());
+    }
     if (stopped()) {
         return nullptr;
     }

@@ -1,15 +1,20 @@
 #include "solid_util.hpp"
 
+#include <fem/core/mesh_surface.hpp>
+#include <fem/core/shape_functions.hpp>
 #include <fem/render/cut_scene.hpp>
 
 #include <tbb/blocked_range.h>
 #include <tbb/parallel_for.h>
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
+#include <initializer_list>
 #include <limits>
 #include <span>
 #include <utility>
+#include <vector>
 
 namespace fem::render {
 
@@ -80,6 +85,171 @@ int splitIntoTets(std::span<const core::NodeIndex> nodes, std::array<Tet, 6>& te
     }
 }
 
+// Feature 028 (design §5.6): a quadratic 3D element as linear
+// sub-elements over its nodes and a few points evaluated by its shape
+// functions (the face and body centres a Hex20 lacks, the centres of the
+// quadrilaterals of a Wedge15, the centre of the base of a Pyramid13).
+// Sub-node k < nodeCount is node k; the others are evaluated.
+struct SubElements
+{
+    int nodeCount = 0;
+    std::vector<std::array<double, 3>> points;    // per evaluated sub-node, its reference point
+    std::vector<std::vector<double>> weights;     // per evaluated sub-node, N_i there
+    std::vector<std::vector<std::uint8_t>> cells; // Tet4, Pyramid5, Wedge6 or Hex8 order
+
+    [[nodiscard]] std::size_t subNodeCount() const noexcept
+    {
+        return static_cast<std::size_t>(nodeCount) + points.size();
+    }
+};
+
+SubElements buildSubElements(core::ElementType type)
+{
+    SubElements sub;
+    const core::ElementTypeInfo& info = core::elementTypeInfo(type);
+    sub.nodeCount = info.nodeCount;
+    const auto reference = core::referenceNodeCoordinates(type);
+    using Point = Eigen::Vector3d;
+    const auto nodePoint = [&](std::size_t k) {
+        return Point(reference[k][0], reference[k][1], reference[k][2]);
+    };
+    // The sub-node at reference point p: a node, else an evaluated point.
+    const auto at = [&](const Point& p) -> std::uint8_t {
+        constexpr double kTolerance = 1e-9;
+        for (std::size_t k = 0; k < reference.size(); ++k) {
+            if ((nodePoint(k) - p).norm() <= kTolerance) {
+                return static_cast<std::uint8_t>(k);
+            }
+        }
+        for (std::size_t k = 0; k < sub.points.size(); ++k) {
+            if ((Point(sub.points[k][0], sub.points[k][1], sub.points[k][2]) - p).norm() <=
+                kTolerance) {
+                return static_cast<std::uint8_t>(reference.size() + k);
+            }
+        }
+        sub.points.push_back({p.x(), p.y(), p.z()});
+        core::ShapeValues shape;
+        core::evaluateShape(type, sub.points.back(), shape);
+        sub.weights.emplace_back(shape.n.begin(), shape.n.begin() + shape.count);
+        return static_cast<std::uint8_t>(reference.size() + sub.points.size() - 1);
+    };
+    const auto cell = [&](std::initializer_list<Point> points) {
+        std::vector<std::uint8_t> nodes;
+        for (const Point& p : points) {
+            nodes.push_back(at(p));
+        }
+        sub.cells.push_back(std::move(nodes));
+    };
+    const auto mid = [](const Point& a, const Point& b) { return Point(0.5 * (a + b)); };
+
+    switch (info.family) {
+    case core::ElementFamily::Tetrahedron: {
+        // Tet10: 8 Tet4, four at the corners and four round the diagonal of
+        // the inner octahedron from the middle of 0-1 to that of 2-3.
+        const Point v0 = nodePoint(0);
+        const Point v1 = nodePoint(1);
+        const Point v2 = nodePoint(2);
+        const Point v3 = nodePoint(3);
+        const Point m01 = mid(v0, v1);
+        const Point m02 = mid(v0, v2);
+        const Point m03 = mid(v0, v3);
+        const Point m12 = mid(v1, v2);
+        const Point m13 = mid(v1, v3);
+        const Point m23 = mid(v2, v3);
+        cell({v0, m01, m02, m03});
+        cell({m01, v1, m12, m13});
+        cell({m02, m12, v2, m23});
+        cell({m03, m13, m23, v3});
+        cell({m01, m23, m02, m12});
+        cell({m01, m23, m12, m13});
+        cell({m01, m23, m13, m03});
+        cell({m01, m23, m03, m02});
+        break;
+    }
+    case core::ElementFamily::Hexahedron: {
+        // Hex20, Hex27: 8 Hex8 on the 3 x 3 x 3 grid of the reference cube.
+        const auto g = [](int i, int j, int k) { return Point(-1.0 + i, -1.0 + j, -1.0 + k); };
+        for (int c = 0; c < 2; ++c) {
+            for (int b = 0; b < 2; ++b) {
+                for (int a = 0; a < 2; ++a) {
+                    cell({g(a, b, c), g(a + 1, b, c), g(a + 1, b + 1, c), g(a, b + 1, c),
+                          g(a, b, c + 1), g(a + 1, b, c + 1), g(a + 1, b + 1, c + 1),
+                          g(a, b + 1, c + 1)});
+                }
+            }
+        }
+        break;
+    }
+    case core::ElementFamily::Wedge: {
+        // Wedge15, Wedge18: 4 triangles in each of 2 layers, 8 Wedge6.
+        const auto t = [](int i, int j, int layer) {
+            return Point(0.5 * i, 0.5 * j, -1.0 + layer);
+        };
+        const std::array<std::array<std::array<int, 2>, 3>, 4> triangles = {{
+            {{{0, 0}, {1, 0}, {0, 1}}},
+            {{{1, 0}, {2, 0}, {1, 1}}},
+            {{{0, 1}, {1, 1}, {0, 2}}},
+            {{{1, 0}, {1, 1}, {0, 1}}},
+        }};
+        for (int layer = 0; layer < 2; ++layer) {
+            for (const auto& tri : triangles) {
+                cell({t(tri[0][0], tri[0][1], layer), t(tri[1][0], tri[1][1], layer),
+                      t(tri[2][0], tri[2][1], layer), t(tri[0][0], tri[0][1], layer + 1),
+                      t(tri[1][0], tri[1][1], layer + 1), t(tri[2][0], tri[2][1], layer + 1)});
+            }
+        }
+        break;
+    }
+    case core::ElementFamily::Pyramid: {
+        // Pyramid13: 6 Pyramid5 (four on the base, one at the apex, one
+        // upside down on the centre of the base) and 4 Tet4.
+        const std::array<Point, 4> v = {nodePoint(0), nodePoint(1), nodePoint(2), nodePoint(3)};
+        const Point apex = nodePoint(4);
+        const Point centre = 0.25 * (v[0] + v[1] + v[2] + v[3]);
+        std::array<Point, 4> m{};    // middles of the base sides k to k + 1
+        std::array<Point, 4> side{}; // middles of the edges from vertex k to the apex
+        for (std::size_t k = 0; k < 4; ++k) {
+            m.at(k) = mid(v.at(k), v.at((k + 1) % 4));
+            side.at(k) = mid(v.at(k), apex);
+        }
+        cell({v[0], m[0], centre, m[3], side[0]});
+        cell({m[0], v[1], m[1], centre, side[1]});
+        cell({centre, m[1], v[2], m[2], side[2]});
+        cell({m[3], centre, m[2], v[3], side[3]});
+        cell({side[0], side[1], side[2], side[3], apex});
+        cell({side[0], side[3], side[2], side[1], centre});
+        for (std::size_t k = 0; k < 4; ++k) {
+            cell({m.at(k), side.at(k), side.at((k + 1) % 4), centre});
+        }
+        break;
+    }
+    default:
+        break;
+    }
+    return sub;
+}
+
+// The sub-elements of a quadratic 3D type; nullptr for the others (cut as a
+// whole, by their corners).
+const SubElements* subElementsOf(core::ElementType type)
+{
+    static const std::array<SubElements, core::kElementTypeCount> tables = [] {
+        std::array<SubElements, core::kElementTypeCount> all{};
+        for (const core::ElementType t : core::allElementTypes()) {
+            const core::ElementTypeInfo& info = core::elementTypeInfo(t);
+            if (info.dimension == 3 && core::hasQuadraticFaces(t)) {
+                all.at(static_cast<std::size_t>(t)) = buildSubElements(t);
+            }
+        }
+        return all;
+    }();
+    const SubElements& sub = tables.at(static_cast<std::size_t>(type));
+    return sub.cells.empty() ? nullptr : &sub;
+}
+
+// A cut vertex's ends: sub-nodes at and above this are evaluated points.
+constexpr std::uint32_t kLocalEvaluated = 0x100U;
+
 // The section of one element.
 struct ElementCut
 {
@@ -93,6 +263,9 @@ struct ElementCut
 };
 
 constexpr std::size_t kCancelGrain = 1024;
+
+// Nodes and evaluated points of an element: 27 at most (Hex20, Hex27).
+constexpr std::size_t kMaxSubNodes = 27;
 
 bool cancelled(const std::atomic<bool>* cancel)
 {
@@ -160,15 +333,42 @@ std::shared_ptr<const CutScene> buildCutScene(const core::StaticResult& result,
                 const std::uint32_t first = corners.offsets[out.position];
                 const std::span<const core::NodeIndex> nodes(
                     corners.nodes.data() + first, corners.offsets[out.position + 1] - first);
-                std::array<double, 8> d{};
-                std::array<Eigen::Vector3d, 8> p{};
-                std::array<Eigen::Vector3d, 8> u{};
+                const core::ElementType type = mesh.elementType(corners.elements[out.position]);
+                // Feature 028: the sub-elements of a quadratic element with
+                // values at all its nodes; else the element by its corners.
+                const SubElements* sub = subElementsOf(type);
+                if (sub != nullptr && std::cmp_not_equal(nodes.size(), sub->nodeCount)) {
+                    sub = nullptr;
+                }
+                if (sub == nullptr && nodes.size() > 8) {
+                    continue;
+                }
+                const std::size_t subNodes = sub != nullptr ? sub->subNodeCount() : nodes.size();
+                std::array<double, kMaxSubNodes> d{};
+                std::array<Eigen::Vector3d, kMaxSubNodes> p{};
+                std::array<Eigen::Vector3d, kMaxSubNodes> u{};
+                std::array<core::NodeIndex, kMaxSubNodes> ids{};
                 for (std::size_t k = 0; k < nodes.size(); ++k) {
                     p.at(k) = mesh.nodeCoordinates(nodes[k]);
                     d.at(k) = (p.at(k) - plane.point).dot(plane.normal);
                     const auto n = static_cast<std::size_t>(nodes[k]);
                     u.at(k) = n < result.displacements.size() ? result.displacements[n]
                                                               : Eigen::Vector3d::Zero();
+                    ids.at(k) = nodes[k];
+                }
+                for (std::size_t k = nodes.size(); k < subNodes; ++k) {
+                    // An evaluated point: after every node in the choice of
+                    // the diagonals, so that neighbours agree.
+                    const std::vector<double>& w = sub->weights[k - nodes.size()];
+                    p.at(k).setZero();
+                    u.at(k).setZero();
+                    for (std::size_t j = 0; j < nodes.size(); ++j) {
+                        p.at(k) += w[j] * p.at(j);
+                        u.at(k) += w[j] * u.at(j);
+                    }
+                    d.at(k) = (p.at(k) - plane.point).dot(plane.normal);
+                    ids.at(k) = std::numeric_limits<core::NodeIndex>::max() -
+                                static_cast<core::NodeIndex>(k);
                 }
                 // The vertex on the edge a-b (a on the positive side), shared
                 // by the tetrahedra of the element.
@@ -209,35 +409,62 @@ std::shared_ptr<const CutScene> buildCutScene(const core::StaticResult& result,
                         out.triangles.insert(out.triangles.end(), {a, b, c});
                     }
                 };
-                std::array<Tet, 6> tets{};
-                const int tetCount = splitIntoTets(nodes, tets);
-                for (int t = 0; t < tetCount; ++t) {
-                    const Tet& tet = tets.at(static_cast<std::size_t>(t));
-                    std::array<std::uint8_t, 4> in{};
-                    std::array<std::uint8_t, 4> outside{};
-                    int inCount = 0;
-                    int outCount = 0;
-                    for (const std::uint8_t k : tet) {
-                        if (d.at(k) > 0.0) {
-                            in.at(inCount++) = k;
-                        } else {
-                            outside.at(outCount++) = k;
+                // Marching tetrahedra in each cell (the element itself, or
+                // each of its sub-elements).
+                std::array<std::uint8_t, 8> whole{};
+                for (std::size_t k = 0; k < whole.size(); ++k) {
+                    whole.at(k) = static_cast<std::uint8_t>(k);
+                }
+                const std::size_t cellCount = sub != nullptr ? sub->cells.size() : 1;
+                for (std::size_t cell = 0; cell < cellCount; ++cell) {
+                    const std::span<const std::uint8_t> map =
+                        sub != nullptr ? std::span<const std::uint8_t>(sub->cells[cell])
+                                       : std::span<const std::uint8_t>(whole.data(), nodes.size());
+                    std::array<core::NodeIndex, 8> cellIds{};
+                    for (std::size_t k = 0; k < map.size(); ++k) {
+                        cellIds.at(k) = ids.at(map[k]);
+                    }
+                    std::array<Tet, 6> tets{};
+                    const int tetCount = splitIntoTets(
+                        std::span<const core::NodeIndex>(cellIds.data(), map.size()), tets);
+                    for (int t = 0; t < tetCount; ++t) {
+                        const Tet& tet = tets.at(static_cast<std::size_t>(t));
+                        std::array<std::uint8_t, 4> in{};
+                        std::array<std::uint8_t, 4> outside{};
+                        int inCount = 0;
+                        int outCount = 0;
+                        for (const std::uint8_t local : tet) {
+                            const std::uint8_t k = map[local];
+                            if (d.at(k) > 0.0) {
+                                in.at(inCount++) = k;
+                            } else {
+                                outside.at(outCount++) = k;
+                            }
+                        }
+                        if (inCount == 1 || inCount == 3) {
+                            // One corner alone on its side: a triangle.
+                            const bool single = inCount == 1;
+                            const std::uint8_t lone = single ? in[0] : outside[0];
+                            const auto& rest = single ? outside : in;
+                            triangle(vertexOn(lone, rest[0]), vertexOn(lone, rest[1]),
+                                     vertexOn(lone, rest[2]));
+                        } else if (inCount == 2) {
+                            const std::uint32_t v0 = vertexOn(in[0], outside[0]);
+                            const std::uint32_t v1 = vertexOn(in[0], outside[1]);
+                            const std::uint32_t v2 = vertexOn(in[1], outside[1]);
+                            const std::uint32_t v3 = vertexOn(in[1], outside[0]);
+                            triangle(v0, v1, v2);
+                            triangle(v0, v2, v3);
                         }
                     }
-                    if (inCount == 1 || inCount == 3) {
-                        // One corner alone on its side: a triangle.
-                        const bool single = inCount == 1;
-                        const std::uint8_t lone = single ? in[0] : outside[0];
-                        const auto& rest = single ? outside : in;
-                        triangle(vertexOn(lone, rest[0]), vertexOn(lone, rest[1]),
-                                 vertexOn(lone, rest[2]));
-                    } else if (inCount == 2) {
-                        const std::uint32_t v0 = vertexOn(in[0], outside[0]);
-                        const std::uint32_t v1 = vertexOn(in[0], outside[1]);
-                        const std::uint32_t v2 = vertexOn(in[1], outside[1]);
-                        const std::uint32_t v3 = vertexOn(in[1], outside[0]);
-                        triangle(v0, v1, v2);
-                        triangle(v0, v2, v3);
+                }
+                // The ends of the vertices that are evaluated points.
+                for (std::array<std::uint32_t, 2>& pair : out.corners) {
+                    for (std::uint32_t& end : pair) {
+                        if (end >= nodes.size()) {
+                            end =
+                                kLocalEvaluated + (end - static_cast<std::uint32_t>(nodes.size()));
+                        }
                     }
                 }
                 // The outline: the triangle sides seen once.
@@ -280,8 +507,24 @@ std::shared_ptr<const CutScene> buildCutScene(const core::StaticResult& result,
         const auto base = static_cast<std::uint32_t>(vertices.size());
         const std::uint32_t first = corners.offsets[c.position];
         vertices.insert(vertices.end(), c.vertices.begin(), c.vertices.end());
+        // Feature 028: an evaluated point once per element.
+        std::array<std::uint32_t, kMaxSubNodes> pointOf{};
+        pointOf.fill(kNoCorner);
+        const auto endOf = [&](std::uint32_t end) {
+            if (end < kLocalEvaluated) {
+                return first + end;
+            }
+            const std::uint32_t k = end - kLocalEvaluated;
+            if (pointOf.at(k) == kNoCorner) {
+                pointOf.at(k) = static_cast<std::uint32_t>(scene->m_points.size());
+                scene->m_points.push_back({.firstCorner = first,
+                                           .type = mesh.elementType(corners.elements[c.position]),
+                                           .point = static_cast<std::uint8_t>(k)});
+            }
+            return kEvaluatedCorner | pointOf.at(k);
+        };
         for (const std::array<std::uint32_t, 2>& pair : c.corners) {
-            scene->m_corners.push_back({first + pair[0], first + pair[1]});
+            scene->m_corners.push_back({endOf(pair[0]), endOf(pair[1])});
         }
         scene->m_weights.insert(scene->m_weights.end(), c.weights.begin(), c.weights.end());
         for (const std::uint32_t v : c.triangles) {
@@ -318,8 +561,32 @@ std::shared_ptr<const std::vector<float>> cutValues(const CutScene& scene,
     const auto weights = scene.weights();
     auto values = std::make_shared<std::vector<float>>(corners.size(),
                                                        std::numeric_limits<float>::quiet_NaN());
-    const auto valueAt = [&](std::uint32_t c) {
+    const auto cornerValue = [&](std::uint32_t c) {
         return c < field.values.size() ? field.values[c] : std::numeric_limits<float>::quiet_NaN();
+    };
+    // Feature 028: an evaluated point of a quadratic element from its nodes.
+    const auto points = scene.evaluatedPoints();
+    const auto valueAt = [&](std::uint32_t c) {
+        if ((c & kEvaluatedCorner) == 0U) {
+            return cornerValue(c);
+        }
+        const std::uint32_t index = c & ~kEvaluatedCorner;
+        if (index >= points.size()) {
+            return std::numeric_limits<float>::quiet_NaN();
+        }
+        const CutPoint& point = points[index];
+        const SubElements* sub = subElementsOf(point.type);
+        if (sub == nullptr || point.point >= sub->weights.size()) {
+            return std::numeric_limits<float>::quiet_NaN();
+        }
+        const std::vector<double>& w = sub->weights[point.point];
+        double sum = 0.0;
+        for (std::size_t j = 0; j < w.size(); ++j) {
+            if (w[j] != 0.0) {
+                sum += w[j] * cornerValue(point.firstCorner + static_cast<std::uint32_t>(j));
+            }
+        }
+        return static_cast<float>(sum);
     };
     for (std::size_t v = 0; v < corners.size(); ++v) {
         const float w = weights[v];

@@ -3,6 +3,8 @@
 // elements of a result, drawn by the PlaneLayer of 024: one vertex per face
 // corner, each showing the value of an element corner (core::SolidCorners
 // order), so that both the nodal averages and the element values show.
+// Feature 028 (design §5.6; REQ-028-20): the faces of quadratic elements
+// subdivided (PlaneScene::quadraticFaces()).
 
 #include <fem/core/solid_fields.hpp>
 #include <fem/core/static_analysis.hpp>
@@ -39,26 +41,27 @@ public:
         return m_surface;
     }
     [[nodiscard]] const core::SolidCorners& corners() const noexcept { return m_corners; }
-    // Per vertex of surface(): its corner in corners() order.
+    // Per vertex of surface(): its corner in corners() order; kNoCorner for
+    // a sub-vertex of a quadratic face away from its nodes.
     [[nodiscard]] std::span<const std::uint32_t> vertexCorners() const noexcept
     {
-        return m_vertexCorners;
+        return m_surface ? m_surface->vertexCorners() : std::span<const std::uint32_t>();
     }
     [[nodiscard]] bool empty() const noexcept { return !m_surface || m_surface->empty(); }
 
 private:
-    friend std::shared_ptr<const SolidScene> buildSolidScene(const core::StaticResult& result,
-                                                             const core::SolidCorners& corners);
+    friend std::shared_ptr<const SolidScene>
+    buildSolidScene(const core::StaticResult& result, const core::SolidCorners& corners, int level);
 
     std::shared_ptr<const PlaneScene> m_surface;
     core::SolidCorners m_corners;
-    std::vector<std::uint32_t> m_vertexCorners;
 };
 
 // The outer faces of the elements with values in result.solids; an empty scene
-// without any.
-[[nodiscard]] std::shared_ptr<const SolidScene> buildSolidScene(const core::StaticResult& result,
-                                                                const core::SolidCorners& corners);
+// without any. `level`: the subdivision of the faces of quadratic elements
+// (2 or 4; 0 chooses it by their number, REQ-028-23). In parallel.
+[[nodiscard]] std::shared_ptr<const SolidScene>
+buildSolidScene(const core::StaticResult& result, const core::SolidCorners& corners, int level = 0);
 
 // REQ-025-22: the values of a field (core::solidField) per vertex of the
 // surface, as the GPU takes them.
@@ -66,8 +69,8 @@ private:
                                                                     const core::SolidField& field);
 
 // REQ-025-24: the 3D element under `pixel` on the surface drawn (deformed by
-// `scale`), the nearest of its corners and the point hit; with `clip`, the
-// removed side is skipped.
+// `scale`), the nearest of its nodes on the surface (REQ-028-21: middle
+// nodes too) and the point hit; with `clip`, the removed side is skipped.
 struct SolidPick
 {
     core::ElementIndex element = -1;

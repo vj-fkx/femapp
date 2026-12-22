@@ -1,4 +1,5 @@
 #include <fem/core/mesh_surface.hpp>
+#include <fem/core/shape_functions.hpp>
 
 #include <tbb/blocked_range.h>
 #include <tbb/parallel_for.h>
@@ -59,6 +60,90 @@ struct FaceRecord
     std::uint8_t localFace = 0;
 };
 
+bool isQuadratic(ElementType type) noexcept
+{
+    const ElementTypeInfo& info = elementTypeInfo(type);
+    return info.order == 2 && info.dimension >= 2 && hasShapeFunctions(type);
+}
+
+// Feature 028: the local nodes of every face of every 3D type, by the
+// reference coordinates (a middle node at the middle of the side, a centre
+// at the mean of the four vertices).
+class FaceNodeTables
+{
+public:
+    FaceNodeTables()
+    {
+        for (const ElementType type : allElementTypes()) {
+            const ElementTypeInfo& info = elementTypeInfo(type);
+            auto& faces = m_faces.at(static_cast<std::size_t>(type));
+            if (info.dimension != 3) {
+                continue;
+            }
+            const auto reference = referenceNodeCoordinates(type);
+            const auto point = [&](std::size_t k) {
+                const std::array<double, 3>& p = reference[k];
+                return Eigen::Vector3d(p[0], p[1], p[2]);
+            };
+            const auto nodeAt = [&](const Eigen::Vector3d& p) -> int {
+                constexpr double kTolerance = 1e-9;
+                for (std::size_t k = 0; k < reference.size(); ++k) {
+                    if ((point(k) - p).norm() <= kTolerance) {
+                        return static_cast<int>(k);
+                    }
+                }
+                return -1;
+            };
+            const bool quadratic =
+                isQuadratic(type) && reference.size() == static_cast<std::size_t>(info.nodeCount);
+            for (const LocalFace& face : elementFaces(info.family)) {
+                std::vector<std::uint8_t> nodes(face.vertices.begin(),
+                                                face.vertices.begin() + face.vertexCount);
+                if (quadratic) {
+                    bool complete = true;
+                    for (std::size_t k = 0; k < face.vertexCount; ++k) {
+                        const int mid =
+                            nodeAt(0.5 * (point(face.vertices.at(k)) +
+                                          point(face.vertices.at((k + 1) % face.vertexCount))));
+                        complete = complete && mid >= 0;
+                        nodes.push_back(static_cast<std::uint8_t>(std::max(mid, 0)));
+                    }
+                    if (face.vertexCount == 4) {
+                        Eigen::Vector3d centre = Eigen::Vector3d::Zero();
+                        for (std::size_t k = 0; k < 4; ++k) {
+                            centre += 0.25 * point(face.vertices.at(k));
+                        }
+                        if (const int c = nodeAt(centre); c >= 0) {
+                            nodes.push_back(static_cast<std::uint8_t>(c));
+                        }
+                    }
+                    if (!complete) {
+                        nodes.resize(face.vertexCount);
+                    }
+                }
+                faces.push_back(std::move(nodes));
+            }
+        }
+    }
+
+    [[nodiscard]] std::span<const std::uint8_t> nodes(ElementType type,
+                                                      std::size_t face) const noexcept
+    {
+        const auto& faces = m_faces.at(static_cast<std::size_t>(type));
+        return face < faces.size() ? std::span<const std::uint8_t>(faces[face])
+                                   : std::span<const std::uint8_t>();
+    }
+
+private:
+    std::array<std::vector<std::vector<std::uint8_t>>, kElementTypeCount> m_faces;
+};
+
+const FaceNodeTables& faceNodeTables()
+{
+    static const FaceNodeTables tables;
+    return tables;
+}
+
 SurfaceFace orientedFace(const Mesh& mesh, ElementIndex element, const LocalFace& local)
 {
     const auto nodes = mesh.elementNodes(element);
@@ -71,6 +156,24 @@ SurfaceFace orientedFace(const Mesh& mesh, ElementIndex element, const LocalFace
     return face;
 }
 
+// Feature 028: the middle nodes of local face `localFace` of a 3D element.
+void addMidNodes(const Mesh& mesh, SurfaceFace& face, std::size_t localFace)
+{
+    const ElementType type = mesh.elementType(face.element);
+    if (!isQuadratic(type)) {
+        return;
+    }
+    const auto local = localFaceNodes(type, localFace);
+    if (local.size() <= face.nodeCount) {
+        return;
+    }
+    const auto nodes = mesh.elementNodes(face.element);
+    for (std::size_t k = face.nodeCount; k < local.size(); ++k) {
+        face.midNodes.at(k - face.nodeCount) = nodes[local[k]];
+    }
+    face.midCount = static_cast<std::uint8_t>(local.size() - face.nodeCount);
+}
+
 std::vector<SurfaceEdge> uniqueEdges(const std::vector<SurfaceFace>& faces)
 {
     std::vector<SurfaceEdge> edges;
@@ -79,11 +182,15 @@ std::vector<SurfaceEdge> uniqueEdges(const std::vector<SurfaceFace>& faces)
         for (std::size_t i = 0; i < face.nodeCount; ++i) {
             const NodeIndex a = face.nodes.at(i);
             const NodeIndex b = face.nodes.at((i + 1) % face.nodeCount);
-            edges.push_back({.a = std::min(a, b), .b = std::max(a, b), .element = face.element});
+            // Feature 028: the middle of side i of a quadratic face.
+            const NodeIndex mid = face.midCount > 0 ? face.midNodes.at(i) : NodeIndex{-1};
+            edges.push_back(
+                {.a = std::min(a, b), .b = std::max(a, b), .element = face.element, .mid = mid});
         }
     }
+    // A quadratic side wins over a linear one on the same vertices.
     std::ranges::sort(edges, [](const SurfaceEdge& x, const SurfaceEdge& y) {
-        return x.a != y.a ? x.a < y.a : x.b < y.b;
+        return x.a != y.a ? x.a < y.a : x.b != y.b ? x.b < y.b : x.mid > y.mid;
     });
     const auto duplicates = std::ranges::unique(
         edges, [](const SurfaceEdge& x, const SurfaceEdge& y) { return x.a == y.a && x.b == y.b; });
@@ -93,6 +200,26 @@ std::vector<SurfaceEdge> uniqueEdges(const std::vector<SurfaceFace>& faces)
 }
 
 } // namespace
+
+std::span<const std::uint8_t> localFaceNodes(ElementType type, std::size_t face) noexcept
+{
+    return faceNodeTables().nodes(type, face);
+}
+
+bool hasQuadraticFaces(ElementType type) noexcept
+{
+    return isQuadratic(type);
+}
+
+ElementType surfaceFaceType(const SurfaceFace& face) noexcept
+{
+    if (face.nodeCount == 3) {
+        return face.midCount >= 3 ? ElementType::Tri6 : ElementType::Tri3;
+    }
+    return face.midCount >= 5   ? ElementType::Quad9
+           : face.midCount >= 4 ? ElementType::Quad8
+                                : ElementType::Quad4;
+}
 
 std::span<const LocalFace> elementFaces(ElementFamily family) noexcept
 {
@@ -125,9 +252,20 @@ MeshSurface extractSurface(const Mesh& mesh, const std::vector<bool>* include)
         if (info.dimension == 2) {
             const LocalFace local{.vertices = {0, 1, 2, 3},
                                   .vertexCount = static_cast<std::uint8_t>(info.vertexCount)};
+            // Feature 028: a quadratic 2D element is its own face.
+            const bool quadratic = isQuadratic(block.type);
             for (int i = 0; i < count; ++i) {
                 if (included(block.firstElement + i)) {
-                    surface.faces2d.push_back(orientedFace(mesh, block.firstElement + i, local));
+                    SurfaceFace face = orientedFace(mesh, block.firstElement + i, local);
+                    if (quadratic) {
+                        const auto nodes = mesh.elementNodes(face.element);
+                        face.midCount = static_cast<std::uint8_t>(
+                            std::min<std::size_t>(nodes.size() - face.nodeCount, 5));
+                        for (std::size_t k = 0; k < face.midCount; ++k) {
+                            face.midNodes.at(k) = nodes[face.nodeCount + k];
+                        }
+                    }
+                    surface.faces2d.push_back(face);
                 }
             }
         } else if (info.dimension == 3) {
@@ -167,6 +305,7 @@ MeshSurface extractSurface(const Mesh& mesh, const std::vector<bool>* include)
             SurfaceFace face =
                 orientedFace(mesh, record.element, elementFaces(info.family)[record.localFace]);
             face.face = record.localFace; // REQ-025-09
+            addMidNodes(mesh, face, record.localFace);
             surface.faces3d.push_back(face);
         }
         i = j;

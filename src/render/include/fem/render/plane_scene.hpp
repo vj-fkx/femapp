@@ -6,6 +6,9 @@
 // each element. Each vertex keeps its node's displacement, so that the
 // shader draws the deformed shape (position + scale x displacement) without
 // a new scene. The corners are in core::PlaneCorners order.
+// Feature 028 (design §5.6; REQ-028-20): a quadratic element (Tri6, Quad8,
+// Quad9) is drawn subdivided, its sub-vertices interpolating the positions,
+// displacements and values of its nodes by its shape functions.
 
 #include <fem/core/plane_fields.hpp>
 #include <fem/core/static_analysis.hpp>
@@ -28,6 +31,21 @@ struct PlaneVertex
     std::array<float, 3> displacement{}; // of its node (global)
 };
 
+// A vertex that shows no single corner (vertexCorners()).
+inline constexpr std::uint32_t kNoCorner = 0xFFFFFFFFU;
+
+// Feature 028: a face of a quadratic element drawn subdivided: its
+// sub-vertices (detail::faceSubdivision(type, level) order) are the vertices
+// from firstVertex on, and their values interpolate those of the corners of
+// the face's nodes (local order of `type`).
+struct QuadraticFace
+{
+    std::uint32_t firstVertex = 0;
+    core::ElementType type = core::ElementType::Tri6; // Tri6, Quad8 or Quad9
+    std::uint8_t level = 2;                           // 2 or 4
+    std::array<std::uint32_t, 9> corners{};
+};
+
 class PlaneScene
 {
 public:
@@ -44,6 +62,24 @@ public:
     {
         return m_triangleElements;
     }
+    // Per vertex: the corner whose value it shows, or kNoCorner (a
+    // sub-vertex of a quadratic face away from the nodes); empty when vertex
+    // v is corner v.
+    [[nodiscard]] std::span<const std::uint32_t> vertexCorners() const noexcept
+    {
+        return m_vertexCorners;
+    }
+    // Per corner: its vertex; empty when corner c is vertex c (buildPlaneScene
+    // only).
+    [[nodiscard]] std::span<const std::uint32_t> cornerVertices() const noexcept
+    {
+        return m_cornerVertices;
+    }
+    // Feature 028: the subdivided faces, by ascending firstVertex.
+    [[nodiscard]] std::span<const QuadraticFace> quadraticFaces() const noexcept
+    {
+        return m_quadraticFaces;
+    }
     [[nodiscard]] bool empty() const noexcept { return m_vertices.empty(); }
     [[nodiscard]] std::size_t gpuBytes() const noexcept
     {
@@ -56,10 +92,13 @@ public:
     [[nodiscard]] static std::shared_ptr<const PlaneScene>
     fromParts(const Eigen::Vector3d& origin, std::vector<PlaneVertex> vertices,
               std::vector<std::uint32_t> triangles, std::vector<std::uint32_t> edges,
-              std::vector<std::uint32_t> triangleElements);
+              std::vector<std::uint32_t> triangleElements,
+              std::vector<std::uint32_t> vertexCorners = {},
+              std::vector<QuadraticFace> quadraticFaces = {});
 
 private:
-    friend std::shared_ptr<const PlaneScene> buildPlaneScene(const core::StaticResult& result);
+    friend std::shared_ptr<const PlaneScene> buildPlaneScene(const core::StaticResult& result,
+                                                             int level);
 
     Eigen::Vector3d m_origin = Eigen::Vector3d::Zero();
     core::PlaneCorners m_corners;
@@ -67,19 +106,35 @@ private:
     std::vector<std::uint32_t> m_triangles;
     std::vector<std::uint32_t> m_edges;
     std::vector<std::uint32_t> m_triangleElements;
+    std::vector<std::uint32_t> m_vertexCorners;
+    std::vector<std::uint32_t> m_cornerVertices;
+    std::vector<QuadraticFace> m_quadraticFaces;
 };
 
 // The 2D elements of `result` (those with values in result.planes); an empty scene
-// without any.
-[[nodiscard]] std::shared_ptr<const PlaneScene> buildPlaneScene(const core::StaticResult& result);
+// without any. `level`: the subdivision of the quadratic elements (2 or 4;
+// 0 chooses it by their number, REQ-028-23).
+[[nodiscard]] std::shared_ptr<const PlaneScene> buildPlaneScene(const core::StaticResult& result,
+                                                                int level = 0);
 
 // REQ-024-17: the values of a field (core::planeField, same corner order)
-// as the GPU takes them.
+// per vertex of `scene`, as the GPU takes them (REQ-028-20: interpolated on
+// the subdivided quadratic faces).
+[[nodiscard]] std::shared_ptr<const std::vector<float>> planeValues(const PlaneScene& scene,
+                                                                    const core::PlaneField& field);
+
+// The same for a scene of linear elements only (a vertex per corner): the
+// field's values as they are.
 [[nodiscard]] std::shared_ptr<const std::vector<float>> planeValues(const core::PlaneField& field);
 
+// Feature 028: the values per vertex of any plane scene from values per
+// corner (vertexCorners() and quadraticFaces()); NaN where there is none.
+[[nodiscard]] std::shared_ptr<const std::vector<float>>
+vertexValues(const PlaneScene& scene, std::span<const float> cornerValues);
+
 // REQ-024-19: a click on a face of the shape drawn with `scale`: the element,
-// its local coordinates (Tri3: u, v; Quad4: xi, eta in [-1, 1]) and its
-// corner nearest to the point.
+// its local coordinates (Tri3, Tri6: u, v; Quad4, Quad8, Quad9: xi, eta in
+// [-1, 1]) and its node nearest to the point (REQ-028-21: middle nodes too).
 struct PlanePick
 {
     core::ElementIndex element = -1;
