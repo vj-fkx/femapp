@@ -16,6 +16,7 @@ femapp_add_module(core
         beam_loads.cpp
         beam_result.cpp
         beam_state.cpp
+        detail/quadratic_continuum.cpp
         dof_map.cpp
         element_integration.cpp
         element_reference_coordinates.inc
