@@ -1,6 +1,6 @@
 # Requisitos — 027 mesh-surface
 
-Status: rascunho · Data: 2026-12-21
+Status: aprovado · Data: 2026-12-21
 
 ## 1. Contexto e objetivo
 
@@ -175,14 +175,16 @@ REQ-G-05, REQ-G-07, REQ-G-07a, REQ-G-08, REQ-G-09, REQ-G-10, REQ-G-20.
 
 ## 8. Questões em aberto
 
-- [ ] **Aresta de uma superfície sobre a face de outra** (uma nervura em T
+- [x] **Aresta de uma superfície sobre a face de outra** (uma nervura em T
   sobre o costado). Proposta: fica de fora nesta feature, avisada como solta
   pelo REQ-027-25; a ligação no meio de uma face é da 036. Incluí-la aqui
   pede projetar a aresta no espaço paramétrico da outra face, como as barras
   do REQ-027-23, e é a forma mais comum de enrijecer uma casca.
-- [ ] **Uma superfície de várias faces** (REQ-027-01). Proposta: sim, como
+- [x] **Uma superfície de várias faces** (REQ-027-01). Proposta: sim, como
   uma casca aberta, para que uma polilinha extrudada ou uma casca importada
   seja uma entidade só; a outra opção, uma face por entidade, faria muitas
   entidades num STEP.
-- [ ] **Nome do comando de copiar faces.** Proposta: EXTRACTFACES (no AutoCAD
+- [x] **Nome do comando de copiar faces.** Proposta: EXTRACTFACES (no AutoCAD
   a cópia de faces fica dentro do SOLIDEDIT).
+
+As três propostas foram aprovadas pelo mantenedor em 2026-12-21.
