@@ -342,8 +342,10 @@ TEST_CASE("the plane fields in the properties panel", "[plane][plane_ui]")
     for (const fem::app::Field& f : fem::app::fieldsOf(*item, w.model->document())) {
         labels.append(f.label);
     }
+    // REQ-028-10: and the integration.
     CHECK(labels == QStringList{QStringLiteral("Material"), QStringLiteral("State"),
-                                QStringLiteral("Thickness"), QStringLiteral("Quad formulation")});
+                                QStringLiteral("Thickness"), QStringLiteral("Quad formulation"),
+                                QStringLiteral("Integration")});
 
     auto* panel = w.window->findChild<fem::app::PropertyPanel*>();
     REQUIRE(panel != nullptr);

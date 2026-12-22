@@ -5,6 +5,7 @@
 // quantities (with their axisymmetric names), of the springs and of the
 // edge loads. All through tr(), context fem::app::PlaneText.
 
+#include <fem/core/element_integration.hpp>
 #include <fem/core/plane.hpp>
 #include <fem/core/plane_element.hpp>
 #include <fem/core/result_sampling.hpp>
@@ -24,6 +25,15 @@ namespace fem::app {
 [[nodiscard]] QString quadFormulationName(core::QuadFormulation formulation);
 // In the order of core::QuadFormulation.
 [[nodiscard]] QStringList quadFormulationNames();
+// REQ-028-10: the integration of the 2D and 3D assignments, "Full" and
+// "Reduced (may show spurious modes)", in the order of core::Integration.
+[[nodiscard]] QString integrationName(core::Integration integration);
+[[nodiscard]] QStringList integrationNames();
+// The note shown with Reduced: the 2D (or 3D) types it applies to, the
+// others being integrated in full.
+[[nodiscard]] QString reducedIntegrationNote(bool solids);
+// The words of the model tree after an assignment with Reduced.
+[[nodiscard]] QString reducedIntegrationText(); // "reduced integration"
 
 // "Global (x, y)", "Normal and tangent".
 [[nodiscard]] QString edgeAxesName(core::EdgeAxes axes);

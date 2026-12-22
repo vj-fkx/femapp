@@ -32,6 +32,9 @@ public:
         // Feature 024 (REQ-024-17, 20): per 2D element, its stresses at the
         // centroid (σx, σy, τxy, σz, von Mises; axisymmetric: σr, σz, τrz,
         // σθ); per node with a spring, its forces and moments.
+        // REQ-028-21: per 2D (and 3D) element, a row at its centroid, then
+        // one at each of its nodes (the mid-edge ones included), the second
+        // column saying which.
         PlaneStresses,
         SpringForces,
         // Feature 025 (REQ-025-24): per 3D element, its stresses at the
@@ -78,6 +81,9 @@ private:
     [[nodiscard]] bool hasBimoments() const;
     // The internal index of the node or element of a row.
     [[nodiscard]] int itemOf(int row) const;
+    // REQ-028-21: of a row of the stress tables, 0 for the centroid, k for
+    // the node k of the element (from 1).
+    [[nodiscard]] int pointOf(int row) const;
     [[nodiscard]] QVariant value(int row, int column) const;
     // The columns of what is shown, kept so that data() does not look for
     // the warping in every cell (NFR-011-04); called inside each reset.
@@ -90,7 +96,11 @@ private:
     std::vector<core::ElementIndex> m_bars;   // the elements with forces
     std::vector<core::ElementIndex> m_planes; // the 2D elements
     std::vector<core::ElementIndex> m_solids; // the 3D elements
-    std::vector<core::NodeIndex> m_springs;   // the nodes with spring forces
+    // REQ-028-21: the first row of each of m_planes (m_solids), one more at
+    // the end: the centroid, then the nodes of the element.
+    std::vector<int> m_planeRows{0};
+    std::vector<int> m_solidRows{0};
+    std::vector<core::NodeIndex> m_springs; // the nodes with spring forces
     int m_columns = 0;
 };
 

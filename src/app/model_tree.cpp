@@ -344,6 +344,10 @@ QString ModelTree::label(const setup::Item& item) const
                 if (i.data.state == core::PlaneState::PlaneStress) {
                     what += tr(", t = %1").arg(QString::number(i.data.thickness, 'g', 6));
                 }
+                // REQ-028-10: the integration, when reduced.
+                if (i.data.integration == core::Integration::Reduced) {
+                    what += QStringLiteral(", ") + reducedIntegrationText();
+                }
                 return tr("%1: %2%3 (%4)")
                     .arg(planeAssignmentText(), text(i.data.material), QStringLiteral(", ") + what,
                          targets(i.targets));
@@ -356,10 +360,14 @@ QString ModelTree::label(const setup::Item& item) const
                 }
                 return tr("%1 (%2)").arg(kind, targets(i.targets));
             } else if constexpr (std::is_same_v<T, setup::SolidAssignmentItem>) {
-                // REQ-025-06: the material and the formulation of the Hex8.
+                // REQ-025-06: the material and the formulation of the Hex8;
+                // REQ-028-10: the integration, when reduced.
+                QString how = hexFormulationName(i.data.hex);
+                if (i.data.integration == core::Integration::Reduced) {
+                    how += QStringLiteral(", ") + reducedIntegrationText();
+                }
                 return tr("%1: %2, %3 (%4)")
-                    .arg(solidAssignmentText(), text(i.data.material),
-                         hexFormulationName(i.data.hex), targets(i.targets));
+                    .arg(solidAssignmentText(), text(i.data.material), how, targets(i.targets));
             } else if constexpr (std::is_same_v<T, setup::LoadCase>) {
                 if (i.standard.empty()) {
                     return text(i.name) + resultText(i.id);

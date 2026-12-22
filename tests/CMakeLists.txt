@@ -631,6 +631,7 @@ catch_discover_tests(test_app DISCOVERY_MODE PRE_TEST)
 get_property(FEMAPP_APP_SOURCES GLOBAL PROPERTY FEMAPP_APP_SOURCES)
 add_executable(test_app_widgets
     unit/app_widgets/test_plane_ui.cpp
+    unit/app_widgets/test_quadratic_ui.cpp
     unit/app_widgets/test_solid_ui.cpp
     unit/app_widgets/test_sweep_ui.cpp
     unit/app_widgets/test_solid_i18n.cpp

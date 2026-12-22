@@ -883,6 +883,26 @@
         <source>Set the size, the element and the method of the mesh of surfaces (MESHSURFACE)</source>
         <translation>Define o tamanho, o elemento e o método da malha das superfícies (MESHSURFACE)</translation>
     </message>
+    <message>
+        <source>Mesh &amp;Order</source>
+        <translation>&amp;Ordem da Malha</translation>
+    </message>
+    <message>
+        <source>Set the order of the elements made by MESH: linear, or quadratic with mid-edge nodes (MESHORDER)</source>
+        <translation>Define a ordem dos elementos feitos pelo MESH: linear, ou quadrática com nós de meio de aresta (MESHORDER)</translation>
+    </message>
+    <message>
+        <source>&amp;Quadratic</source>
+        <translation>&amp;Quadrática</translation>
+    </message>
+    <message>
+        <source>Mesh with linear elements (MESHORDER)</source>
+        <translation>Malha com elementos lineares (MESHORDER)</translation>
+    </message>
+    <message>
+        <source>Mesh with quadratic elements, with a node in the middle of each edge (MESHORDER)</source>
+        <translation>Malha com elementos quadráticos, com um nó no meio de cada aresta (MESHORDER)</translation>
+    </message>
 </context>
 <context>
     <name>fem::render::Viewport</name>
@@ -1435,6 +1455,26 @@
     <message>
         <source>Surface mesh (SU)</source>
         <translation>Malha de superfície (SU)</translation>
+    </message>
+    <message>
+        <source>Choose the element order (Enter keeps it)</source>
+        <translation>Escolha a ordem dos elementos (Enter mantém)</translation>
+    </message>
+    <message>
+        <source>Element order: linear.</source>
+        <translation>Ordem dos elementos: linear.</translation>
+    </message>
+    <message>
+        <source>Element order: quadratic.</source>
+        <translation>Ordem dos elementos: quadrática.</translation>
+    </message>
+    <message>
+        <source>Linear (L)</source>
+        <translation>Linear (L)</translation>
+    </message>
+    <message>
+        <source>Quadratic (Q)</source>
+        <translation>Quadrática (Q)</translation>
     </message>
 </context>
 <context>
@@ -2145,6 +2185,13 @@
             <numerusform>%n lugares onde as superfícies não estão ligadas:</numerusform>
         </translation>
     </message>
+    <message numerus="yes">
+        <source>Element order: quadratic (%n mid-edge node(s) added).</source>
+        <translation>
+            <numerusform>Ordem dos elementos: quadrática (%n nó de meio de aresta acrescentado).</numerusform>
+            <numerusform>Ordem dos elementos: quadrática (%n nós de meio de aresta acrescentados).</numerusform>
+        </translation>
+    </message>
 </context>
 <context>
     <name>fem::app::FieldText</name>
@@ -2420,6 +2467,14 @@
         <source>Centroid</source>
         <translation>Centroide</translation>
     </message>
+    <message>
+        <source>Integration</source>
+        <translation>Integração</translation>
+    </message>
+    <message>
+        <source>Note</source>
+        <translation>Observação</translation>
+    </message>
 </context>
 <context>
     <name>fem::app::QualityText</name>
@@ -2482,6 +2537,10 @@
     <message>
         <source>Meshing surface faces %1 of %2…</source>
         <translation>Malhando faces de superfícies %1 de %2…</translation>
+    </message>
+    <message>
+        <source>Adding mid-edge nodes…</source>
+        <translation>Acrescentando nós de meio de aresta…</translation>
     </message>
 </context>
 <context>
@@ -2660,6 +2719,18 @@ Ruins: %4, invertidos: %5</translation>
     <message>
         <source>von Mises = %1%2</source>
         <translation>von Mises = %1%2</translation>
+    </message>
+    <message>
+        <source>node %1: %2%3</source>
+        <translation>nó %1: %2%3</translation>
+    </message>
+    <message>
+        <source>Centroid: %1%2</source>
+        <translation>Centroide: %1%2</translation>
+    </message>
+    <message>
+        <source>%1 at the nodes: %2%3</source>
+        <translation>%1 nos nós: %2%3</translation>
     </message>
 </context>
 <context>
@@ -2842,6 +2913,26 @@ Ruins: %4, invertidos: %5</translation>
             <numerusform>%n bordas de região</numerusform>
         </translation>
     </message>
+    <message>
+        <source>Full</source>
+        <translation>Completa</translation>
+    </message>
+    <message>
+        <source>Reduced (may show spurious modes)</source>
+        <translation>Reduzida (pode mostrar modos espúrios)</translation>
+    </message>
+    <message>
+        <source>Reduced applies to Hex20, Hex27, Wedge15 and Wedge18; the other 3D elements are integrated in full.</source>
+        <translation>A reduzida vale para Hex20, Hex27, Wedge15 e Wedge18; os outros elementos 3D têm integração completa.</translation>
+    </message>
+    <message>
+        <source>Reduced applies to Quad8 and Quad9; the other 2D elements are integrated in full.</source>
+        <translation>A reduzida vale para Quad8 e Quad9; os outros elementos 2D têm integração completa.</translation>
+    </message>
+    <message>
+        <source>reduced integration</source>
+        <translation>integração reduzida</translation>
+    </message>
 </context>
 <context>
     <name>fem::app::ResultDisplayBar</name>
@@ -2903,6 +2994,18 @@ Ruins: %4, invertidos: %5</translation>
     <message>
         <source>von Mises</source>
         <translation>von Mises</translation>
+    </message>
+    <message>
+        <source>centroid</source>
+        <translation>centroide</translation>
+    </message>
+    <message>
+        <source>node %1</source>
+        <translation>nó %1</translation>
+    </message>
+    <message>
+        <source>Point</source>
+        <translation>Ponto</translation>
     </message>
 </context>
 <context>

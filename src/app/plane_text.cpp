@@ -51,6 +51,35 @@ QStringList quadFormulationNames()
             quadFormulationName(core::QuadFormulation::Standard)};
 }
 
+QString integrationName(core::Integration integration)
+{
+    switch (integration) {
+    case core::Integration::Full:
+        return PlaneText::tr("Full");
+    case core::Integration::Reduced:
+        return PlaneText::tr("Reduced (may show spurious modes)");
+    }
+    return {};
+}
+
+QStringList integrationNames()
+{
+    return {integrationName(core::Integration::Full), integrationName(core::Integration::Reduced)};
+}
+
+QString reducedIntegrationNote(bool solids)
+{
+    return solids ? PlaneText::tr("Reduced applies to Hex20, Hex27, Wedge15 and Wedge18; the "
+                                  "other 3D elements are integrated in full.")
+                  : PlaneText::tr("Reduced applies to Quad8 and Quad9; the other 2D elements "
+                                  "are integrated in full.");
+}
+
+QString reducedIntegrationText()
+{
+    return PlaneText::tr("reduced integration");
+}
+
 QString edgeAxesName(core::EdgeAxes axes)
 {
     switch (axes) {

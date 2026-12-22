@@ -402,18 +402,27 @@ TEST_CASE("the tables of the 2D elements and the springs", "[plane][plane_result
     CHECK(std::ranges::find(tables, Table::SpringForces) != tables.end());
 
     model.setTable(Table::PlaneStresses);
-    CHECK(model.rowCount() == 2);
-    CHECK(model.columnCount() == 6);
-    CHECK(model.headerData(1, Qt::Horizontal, Qt::DisplayRole)
+    // REQ-028-21: per element, the centroid and its four nodes.
+    CHECK(model.rowCount() == 10);
+    CHECK(model.columnCount() == 7);
+    CHECK(model.headerData(1, Qt::Horizontal, Qt::DisplayRole).toString() ==
+          QStringLiteral("Point"));
+    CHECK(model.headerData(2, Qt::Horizontal, Qt::DisplayRole)
               .toString()
               .startsWith(QStringLiteral("σx [")));
-    CHECK(model.headerData(5, Qt::Horizontal, Qt::DisplayRole)
+    CHECK(model.headerData(6, Qt::Horizontal, Qt::DisplayRole)
               .toString()
               .startsWith(QStringLiteral("von Mises [")));
     CHECK(model.data(model.index(0, 0), Qt::DisplayRole).toLongLong() == 1);
-    CHECK(model.data(model.index(1, 1), Qt::DisplayRole).toDouble() == 3.0);
-    CHECK(model.data(model.index(1, 5), Qt::DisplayRole).toDouble() == 3.0);
-    const fem::app::NamedIds ids = model.idsOf({model.index(1, 0)});
+    CHECK(model.data(model.index(0, 1), Qt::DisplayRole).toString() == QStringLiteral("centroid"));
+    CHECK(model.data(model.index(1, 1), Qt::DisplayRole)
+              .toString()
+              .startsWith(QStringLiteral("node ")));
+    CHECK(model.data(model.index(5, 0), Qt::DisplayRole).toLongLong() == 2);
+    CHECK(model.data(model.index(5, 2), Qt::DisplayRole).toDouble() == 3.0);
+    CHECK(model.data(model.index(5, 6), Qt::DisplayRole).toDouble() == 3.0);
+    CHECK(model.data(model.index(9, 2), Qt::DisplayRole).toDouble() == 3.0);
+    const fem::app::NamedIds ids = model.idsOf({model.index(5, 0), model.index(7, 3)});
     CHECK(ids.elements == std::vector<c::ExternalId>{2});
 
     model.setTable(Table::SpringForces);
@@ -424,7 +433,7 @@ TEST_CASE("the tables of the 2D elements and the springs", "[plane][plane_result
     const s::AnalysisResult axisymmetric = analysisOf(planeResult(c::PlaneState::Axisymmetric));
     model.setResult(&axisymmetric, s::UnitSystem::NewtonMetre);
     model.setTable(Table::PlaneStresses);
-    CHECK(model.headerData(4, Qt::Horizontal, Qt::DisplayRole)
+    CHECK(model.headerData(5, Qt::Horizontal, Qt::DisplayRole)
               .toString()
               .startsWith(QStringLiteral("σθ [")));
 
