@@ -17,6 +17,7 @@ femapp_add_module(core
         beam_result.cpp
         beam_state.cpp
         dof_map.cpp
+        element_integration.cpp
         element_reference_coordinates.inc
         element_type.cpp
         id_ranges.cpp

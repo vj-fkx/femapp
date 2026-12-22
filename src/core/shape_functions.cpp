@@ -7,6 +7,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <stdexcept>
+#include <utility>
 #include <vector>
 
 namespace fem::core {
@@ -167,7 +168,7 @@ const Basis& basisOf(ElementType type)
     static const auto tables = [] {
         std::array<Basis, kElementTypeCount> all{};
         for (const ElementType t : allElementTypes()) {
-            if (hasShapeFunctions(t) && t != ElementType::Pyramid5) {
+            if (hasShapeFunctions(t) && t != ElementType::Pyramid5 && t != ElementType::Pyramid13) {
                 all.at(static_cast<std::size_t>(t)) = makeBasis(t);
             }
         }
@@ -205,6 +206,72 @@ void evaluatePyramid(const std::array<double, 3>& xi, ShapeValues& out)
     out.dn.at(4) = {0.0, 0.0, 1.0};
 }
 
+// x / r and y / r of a pyramid point, r = 1 - z: bounded inside, as
+// |x|, |y| <= r; taken as 0 at the apex (their value along the axis).
+std::array<double, 2> pyramidRatios(double x, double y, double r)
+{
+    constexpr double kApex = 1e-12;
+    if (r < kApex) {
+        return {0.0, 0.0};
+    }
+    return {x / r, y / r};
+}
+
+// Pyramid13 (REQ-028-02): the rational serendipity functions of Bedrosian
+// (1992) on Gmsh's reference pyramid, in Gmsh's node order: base corners
+// 0..3, apex 4, then the edges 0-1, 0-3, 0-4, 1-2, 1-4, 2-3, 2-4, 3-4. With
+// r = 1 - z, u = x / r, v = y / r and P_i the Pyramid5 function of corner
+// i (signs sx, sy):
+//   corner i:          (sx x + sy y - 1) P_i
+//   apex:              z (2 z - 1)
+//   base edge along x: r (1 - u^2) (r + sy y) / 2
+//   base edge along y: r (1 - v^2) (r + sx x) / 2
+//   edge i to apex:    4 z P_i
+// They restrict to Tri6 on the triangular faces and to Quad8 on the base.
+// u and v are bounded; at the apex they take their value along the axis
+// (0), so values and derivatives are finite there.
+void evaluatePyramid13(const std::array<double, 3>& xi, ShapeValues& out)
+{
+    constexpr std::array<std::array<double, 2>, 4> kSigns = {
+        {{-1.0, -1.0}, {1.0, -1.0}, {1.0, 1.0}, {-1.0, 1.0}}};
+    // The node of the edge from corner i to the apex.
+    constexpr std::array<std::size_t, 4> kApexEdge = {7, 9, 11, 12};
+    const double x = xi[0];
+    const double y = xi[1];
+    const double z = xi[2];
+    const double r = 1.0 - z;
+    const auto [u, v] = pyramidRatios(x, y, r);
+    out.count = 13;
+    for (std::size_t i = 0; i < 4; ++i) {
+        const double sx = kSigns.at(i)[0];
+        const double sy = kSigns.at(i)[1];
+        // Pyramid5 function and its derivatives (x v = x y / r).
+        const double p = 0.25 * (r + sx * x + sy * y + sx * sy * x * v);
+        const std::array<double, 3> dp = {0.25 * (sx + sx * sy * v), 0.25 * (sy + sx * sy * u),
+                                          0.25 * (-1.0 + sx * sy * u * v)};
+        const double f = sx * x + sy * y - 1.0;
+        out.n.at(i) = f * p;
+        out.dn.at(i) = {sx * p + f * dp[0], sy * p + f * dp[1], f * dp[2]};
+        const std::size_t e = kApexEdge.at(i);
+        out.n.at(e) = 4.0 * z * p;
+        out.dn.at(e) = {4.0 * z * dp[0], 4.0 * z * dp[1], 4.0 * p + 4.0 * z * dp[2]};
+    }
+    out.n.at(4) = z * (2.0 * z - 1.0);
+    out.dn.at(4) = {0.0, 0.0, 4.0 * z - 1.0};
+    // Base edges along x: nodes 5 (y = -1) and 10 (y = 1).
+    for (const auto& [node, sy] : {std::pair<std::size_t, double>{5, -1.0}, {10, 1.0}}) {
+        out.n.at(node) = 0.5 * r * (1.0 - u * u) * (r + sy * y);
+        out.dn.at(node) = {-u * (r + sy * y), 0.5 * r * (1.0 - u * u) * sy,
+                           -u * u * (r + sy * y) - 0.5 * (1.0 - u * u) * (2.0 * r + sy * y)};
+    }
+    // Base edges along y: nodes 6 (x = -1) and 8 (x = 1).
+    for (const auto& [node, sx] : {std::pair<std::size_t, double>{6, -1.0}, {8, 1.0}}) {
+        out.n.at(node) = 0.5 * r * (1.0 - v * v) * (r + sx * x);
+        out.dn.at(node) = {0.5 * r * (1.0 - v * v) * sx, -v * (r + sx * x),
+                           -v * v * (r + sx * x) - 0.5 * (1.0 - v * v) * (2.0 * r + sx * x)};
+    }
+}
+
 } // namespace
 
 bool hasShapeFunctions(ElementType type) noexcept
@@ -226,6 +293,7 @@ bool hasShapeFunctions(ElementType type) noexcept
     case ElementType::Wedge15:
     case ElementType::Wedge18:
     case ElementType::Pyramid5:
+    case ElementType::Pyramid13:
         return true;
     default:
         return false;
@@ -237,6 +305,10 @@ void evaluateShape(ElementType type, const std::array<double, 3>& xi, ShapeValue
     assert(hasShapeFunctions(type));
     if (type == ElementType::Pyramid5) {
         evaluatePyramid(xi, out);
+        return;
+    }
+    if (type == ElementType::Pyramid13) {
+        evaluatePyramid13(xi, out);
         return;
     }
     const Basis& basis = basisOf(type);

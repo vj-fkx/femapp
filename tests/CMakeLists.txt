@@ -55,6 +55,7 @@ femapp_add_test(core SOURCES
     test_plane_tensor.cpp
     test_elasticity_2d_benchmarks.cpp
     test_elasticity_3d_benchmarks.cpp
+    test_element_integration.cpp
     test_face_index.cpp
     test_iterative_solver.cpp
     test_solid_analysis.cpp
@@ -72,6 +73,7 @@ femapp_add_test(core SOURCES
     test_section_solid.cpp
     test_section_thin_walled.cpp
     test_shape_functions.cpp
+    test_shape_functions_pyramid13.cpp
     test_static_validation.cpp
     test_truss_element.cpp
     test_truss_verification.cpp)

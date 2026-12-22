@@ -57,11 +57,12 @@ std::array<double, 3> randomPoint(ElementFamily family, std::mt19937& random)
     return {};
 }
 
-const auto kTypes = {
-    ElementType::Line2,  ElementType::Line3,   ElementType::Tri3,    ElementType::Tri6,
-    ElementType::Quad4,  ElementType::Quad8,   ElementType::Quad9,   ElementType::Tet4,
-    ElementType::Tet10,  ElementType::Hex8,    ElementType::Hex20,   ElementType::Hex27,
-    ElementType::Wedge6, ElementType::Wedge15, ElementType::Wedge18, ElementType::Pyramid5};
+const auto kTypes = {ElementType::Line2,    ElementType::Line3,    ElementType::Tri3,
+                     ElementType::Tri6,     ElementType::Quad4,    ElementType::Quad8,
+                     ElementType::Quad9,    ElementType::Tet4,     ElementType::Tet10,
+                     ElementType::Hex8,     ElementType::Hex20,    ElementType::Hex27,
+                     ElementType::Wedge6,   ElementType::Wedge15,  ElementType::Wedge18,
+                     ElementType::Pyramid5, ElementType::Pyramid13};
 
 } // namespace
 
@@ -144,6 +145,6 @@ TEST_CASE("shape function derivatives match finite differences", "[core][shape]"
 TEST_CASE("higher order types have no shape functions", "[core][shape]")
 {
     CHECK_FALSE(fem::core::hasShapeFunctions(ElementType::Tri10));
-    CHECK_FALSE(fem::core::hasShapeFunctions(ElementType::Pyramid13));
+    CHECK_FALSE(fem::core::hasShapeFunctions(ElementType::Pyramid14));
     CHECK_FALSE(fem::core::hasShapeFunctions(ElementType::Point1));
 }
