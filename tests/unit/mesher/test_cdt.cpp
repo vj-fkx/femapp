@@ -9,6 +9,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <Eigen/Core>
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -673,4 +674,202 @@ TEST_CASE("cdt: the limits of the refinement", "[mesher][cdt]")
         REQUIRE(mesh.has_value());
         CHECK(mesh->elements.size() == 2);
     }
+}
+
+// Feature 027, T08 (design §5.5 step 3): the refinement in a metric
+// (REQ-027-14, 15).
+
+namespace {
+
+using Matrix2 = Eigen::Matrix2d;
+
+// The least angle, in degrees, of triangle t mapped by `map`.
+double mappedMinAngle(const PlanarMesh& mesh, std::size_t t, const Matrix2& map)
+{
+    const auto c = corners(mesh, t);
+    const std::array<Vec2, 3> m{map * c[0], map * c[1], map * c[2]};
+    double least = 180.0;
+    for (std::size_t k = 0; k < 3; ++k) {
+        const Vec2 u = m[(k + 1) % 3] - m[k];
+        const Vec2 v = m[(k + 2) % 3] - m[k];
+        least =
+            std::min(least, kDeg * std::atan2(std::abs(u.x() * v.y() - u.y() * v.x()), u.dot(v)));
+    }
+    return least;
+}
+
+// The least angle in the metric of the centroid.
+double metricMinAngle(const PlanarMesh& mesh, std::size_t t, const Matrix2& m)
+{
+    const auto c = corners(mesh, t);
+    double least = 180.0;
+    for (std::size_t k = 0; k < 3; ++k) {
+        const Vec2 u = c[(k + 1) % 3] - c[k];
+        const Vec2 v = c[(k + 2) % 3] - c[k];
+        const double cross = std::sqrt(m.determinant()) * std::abs(u.x() * v.y() - u.y() * v.x());
+        least = std::min(least, kDeg * std::atan2(cross, u.dot(m * v)));
+    }
+    return least;
+}
+
+} // namespace
+
+TEST_CASE("cdt: a constant metric meshes the affinely mapped domain", "[mesher][cdt][metric]")
+{
+    // A maps the plate with a hole to a sheared, stretched one whose corners
+    // stay at or above 60 degrees.
+    Matrix2 map;
+    map << 2.0, 0.3, 0.0, 1.0;
+    const Matrix2 metric = map.transpose() * map;
+    const std::vector<Vec2> outer = rectangle(0.0, 0.0, 5.0, 8.0);
+    const std::vector<Vec2> hole{Vec2(2.0, 3.0), Vec2(3.0, 3.5), Vec2(2.4, 4.7)};
+    CdtInput input;
+    addPolygon(input, outer);
+    addPolygon(input, hole);
+    const double h = 0.6;
+    RefineOptions options = sizeOptions(h);
+    options.metric = [metric](const Vec2&) { return metric; };
+    const auto mesh = triangulate(input, &options);
+    REQUIRE(mesh.has_value());
+    CHECK(conforming(*mesh));
+    CHECK(allCounterclockwise(*mesh));
+    CHECK(std::abs(meshArea(*mesh) - (40.0 - polygonArea(hole))) < 1e-9);
+    // The input points keep their coordinates.
+    for (std::size_t i = 0; i < mesh->points.size(); ++i) {
+        if (mesh->inputPoint[i] >= 0) {
+            CHECK(mesh->points[i] == input.points[ix(mesh->inputPoint[i])]);
+        }
+    }
+
+    // The same domain mapped by A, meshed without a metric.
+    CdtInput mapped;
+    std::vector<Vec2> outerMapped;
+    std::vector<Vec2> holeMapped;
+    for (const Vec2& p : outer) {
+        outerMapped.emplace_back(map * p);
+    }
+    for (const Vec2& p : hole) {
+        holeMapped.emplace_back(map * p);
+    }
+    addPolygon(mapped, outerMapped);
+    addPolygon(mapped, holeMapped);
+    const RefineOptions plain = sizeOptions(h);
+    const auto reference = triangulate(mapped, &plain);
+    REQUIRE(reference.has_value());
+
+    double worst = 180.0;
+    double biggest = 0.0;
+    for (std::size_t t = 0; t < mesh->elements.size(); ++t) {
+        worst = std::min(worst, mappedMinAngle(*mesh, t, map));
+        const auto c = corners(*mesh, t);
+        const Vec2 a = map * c[0];
+        const Vec2 b = map * c[1];
+        const Vec2 d = map * c[2];
+        const double r = (b - d).norm() * (a - d).norm() * (a - b).norm() /
+                         (2.0 * std::abs((b - a).x() * (d - a).y() - (b - a).y() * (d - a).x()));
+        biggest = std::max(biggest, r);
+    }
+    double referenceWorst = 180.0;
+    for (std::size_t t = 0; t < reference->elements.size(); ++t) {
+        referenceWorst = std::min(referenceWorst, minAngle(*reference, t));
+    }
+    CHECK(worst >= kMinAngle - 1e-6);
+    CHECK(biggest <= 1.15 * h / std::numbers::sqrt3 * (1.0 + 1e-6));
+    CHECK(referenceWorst >= kMinAngle - 1e-6);
+    // The same mesh up to rounding: the counts agree.
+    const auto count = static_cast<double>(mesh->elements.size());
+    const auto referenceCount = static_cast<double>(reference->elements.size());
+    CHECK(std::abs(count - referenceCount) <= 0.02 * referenceCount);
+}
+
+TEST_CASE("cdt: a varying metric", "[mesher][cdt][metric]")
+{
+    // The metric of the surface z = x^2 / 4 over a rectangle: E = 1 + x^2 / 4.
+    const auto metricOf = [](const Vec2& p) {
+        Matrix2 m;
+        m << 1.0 + (0.25 * p.x() * p.x()), 0.0, 0.0, 1.0;
+        return m;
+    };
+    CdtInput input;
+    addPolygon(input, rectangle(0.0, 0.0, 4.0, 3.0));
+    RefineOptions options = sizeOptions(0.25);
+    options.metric = metricOf;
+    const auto mesh = triangulate(input, &options);
+    REQUIRE(mesh.has_value());
+    CHECK(conforming(*mesh));
+    CHECK(allCounterclockwise(*mesh));
+    CHECK(std::abs(meshArea(*mesh) - 12.0) < 1e-9);
+    std::size_t good = 0;
+    double biggest = 0.0;
+    for (std::size_t t = 0; t < mesh->elements.size(); ++t) {
+        const Matrix2 m = metricOf(centroid(*mesh, t));
+        good += metricMinAngle(*mesh, t, m) >= 20.0 ? 1 : 0;
+        const auto c = corners(*mesh, t);
+        for (std::size_t k = 0; k < 3; ++k) {
+            const Vec2 e = c[(k + 1) % 3] - c[k];
+            biggest = std::max(biggest, std::sqrt(e.dot(m * e)));
+        }
+    }
+    // Most triangles are good in the metric: the rest is for the caller's
+    // flips (design §5.5 step 4); no edge is longer than about twice h.
+    CHECK(static_cast<double>(good) >= 0.9 * static_cast<double>(mesh->elements.size()));
+    CHECK(biggest <= 2.0 * 0.25);
+    // Deterministic.
+    const auto again = triangulate(input, &options);
+    REQUIRE(again.has_value());
+    CHECK(again->points == mesh->points);
+    CHECK(again->elements == mesh->elements);
+}
+
+TEST_CASE("cdt: a degenerate run is a pole", "[mesher][cdt][metric]")
+{
+    // A cone in its parameters: the top side (y = 1) is the apex, where the
+    // metric loses its x direction.
+    const auto metricOf = [](const Vec2& p) {
+        const double r = std::max(1.0 - p.y(), 1e-6);
+        Matrix2 m;
+        m << r * r, 0.0, 0.0, 1.0;
+        return m;
+    };
+    CdtInput input;
+    for (int i = 0; i <= 8; ++i) {
+        input.points.emplace_back(i * 0.75, 0.0); // the base, 0 .. 6
+    }
+    const std::int32_t right = 9;
+    input.points.emplace_back(6.0, 1.0);
+    for (int i = 1; i < 6; ++i) {
+        input.points.emplace_back(6.0 - i, 1.0); // the apex, 5 .. 1
+    }
+    input.points.emplace_back(0.0, 1.0);
+    CdtRun base;
+    for (std::int32_t i = 0; i <= 8; ++i) {
+        base.points.push_back(i);
+    }
+    base.frozen = true;
+    CdtRun side1;
+    side1.points = {8, right};
+    CdtRun apex;
+    for (std::int32_t i = right; i <= right + 6; ++i) {
+        apex.points.push_back(i);
+    }
+    apex.frozen = true;
+    apex.degenerate = true;
+    CdtRun side2;
+    side2.points = {right + 6, 0};
+    input.runs = {base, side1, apex, side2};
+    RefineOptions options = sizeOptions(0.2);
+    options.metric = metricOf;
+    const auto mesh = triangulate(input, &options);
+    REQUIRE(mesh.has_value());
+    CHECK(conforming(*mesh));
+    CHECK(allCounterclockwise(*mesh));
+    CHECK(std::abs(meshArea(*mesh) - 6.0) < 1e-9);
+    // No new point on the apex, and the refinement stops near it.
+    for (std::size_t i = 0; i < mesh->points.size(); ++i) {
+        if (mesh->inputPoint[i] < 0) {
+            CHECK(mesh->place[i].run != 2);
+            CHECK(mesh->points[i].y() < 1.0);
+        }
+    }
+    CHECK(mesh->points.size() < 2000);
 }

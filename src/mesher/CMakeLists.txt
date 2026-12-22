@@ -6,6 +6,7 @@ femapp_add_module(mesher
         detail/quad_split.cpp
         detail/region_border.cpp
         detail/size_field.cpp
+        detail/surface_face.cpp
         detail/sweep_check.cpp
         detail/sweep_plan.cpp
         detail/sweep_volume.cpp

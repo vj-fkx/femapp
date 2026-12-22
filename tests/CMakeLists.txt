@@ -186,6 +186,7 @@ femapp_add_test(mesher SOURCES
     test_mesh_quality.cpp
     test_predicates.cpp
     test_size_field.cpp
+    test_surface_face.cpp
     test_sweep_volume.cpp
     test_sweep_plan.cpp
     test_sweep_mesher.cpp
