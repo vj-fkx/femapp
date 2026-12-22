@@ -721,6 +721,24 @@ mapa `LineMeshMap::surfaceFaces`. O `setup` deixa esses elementos inativos
 (`IssueKind::IgnoredSurfaces`) até as cascas (035). O `bench_surface` mede uma
 face de 1 milhão de `Tri3` e de `Quad4` e 1000 faces ligadas.
 
+**Elementos quadráticos (feature 028, ADR 0027):** o `PlaneElement` e o
+`SolidElement` mandam os tipos quadráticos (`Tri6`, `Quad8`, `Quad9`,
+`Tet10`, `Hex20`, `Hex27`, `Wedge15`, `Wedge18`, `Pyramid13`) ao caminho
+isoparamétrico genérico `detail/quadratic_continuum`, com as regras de
+`element_integration.hpp` (completa por padrão, o `Tet10` com 14 pontos;
+reduzida nos quadriláteros, hexaedros e prismas) e as bordas `Line3` e faces
+`Tri6`/`Quad8`/`Quad9` consistentes. As tensões são calculadas nos pontos de
+Barlow (`recoveryRule`) e levadas a todos os nós por um campo linear. Os
+resultados por elemento ficam em `ElementTensors` (offsets por elemento,
+valores por nó do elemento), no lugar dos arrays fixos de cantos. O
+`meshDrawing`, com `MeshSettings::order` Quadrática, termina com
+`detail/order_elevator` (etapa `MeshStage::Elevation`): um nó no meio de cada
+aresta única da malha já unida, com o mapa (bordas por região) estendido; a
+`MeshBuilder` ganhou um caminho em bloco para isso. O `render` subdivide as
+faces e bordas quadráticas (`detail/quadratic_faces`, nível 4 até 250 mil
+faces, 2 acima) e corta os elementos em subelementos lineares no plano de
+corte. Projeto versão 12.
+
 Erros: `std::expected`-like (`tl::expected` enquanto C++23 não for o piso) para
 falhas esperadas (arquivo inválido, modelo singular); exceções apenas para bugs.
 

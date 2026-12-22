@@ -168,6 +168,7 @@ AutoCAD:
 | `MESH` | `ME` | Gera a malha de barras, regiões, sólidos e superfícies do desenho (features 009, 021, 026 e 027) |
 | `MESHREGION` | `MR` | Opções de malha das regiões: método (`M`: `F`ree ou `S`tructured), tamanho (`S`, ou `A`uto), cantos (`C`, ou `A` para os automáticos), divisões (`D`) e elemento (`T`: `Q`uad ou `T`ri) |
 | `MESHSOLID` | `MSO` | Opções de malha dos sólidos: tamanho (`S`), elemento (`E`: `H`exahedra ou `P`risms), método da face de partida (`M`), camadas (`L`), graduação (`G`), modo de varredura (`W`) e tipo (`T`: varredura ou só a pele, `Surface`) |
+| `MESHORDER` | — | Ordem dos elementos do `MESH`: `L`inear ou `Q`uadrática (feature 028) |
 | `MESHSURFACE` | `MSU` | Opções de malha das superfícies: tamanho (`S`, ou `A`uto), elemento (`E`: `T`ri ou `Q`uad) e método (`M`: `F`ree ou `S`tructured) |
 | `MESHSWEEP` | `MSW` | Varredura das regiões: extrusão (`E`), revolução (`R`), camadas (`L`), graduação (`G`) ou nenhuma (`X`) |
 
@@ -452,6 +453,26 @@ viram avisos no relatório. Esses elementos ainda não entram na análise (as
 cascas são da feature 035): ela os deixa de fora com um aviso. Os projetos
 passam à versão 11 do formato. O `bench_surface` mede a malha:
 `build/release/bin/bench_surface`.
+
+### Elementos quadráticos
+
+Desde a feature 028, a análise aceita os elementos quadráticos: `Tri6`,
+`Quad8` e `Quad9` nos três estados planos, e `Tet10`, `Hex20`, `Hex27`,
+`Wedge15`, `Wedge18` e `Pyramid13` em 3D, importados de um `.msh` ou criados
+pelo `MESH` com a ordem **Quadrática** (`MESHORDER`, ou Tools ▸ Mesh Order):
+cada aresta da malha ganha um nó no meio, partilhado pelos itens vizinhos.
+Por enquanto esse nó fica no meio do segmento reto; sobre os arcos e as faces
+curvas, só com a feature 029.
+
+A integração é completa por padrão; a reduzida (painel de propriedades das
+atribuições) vale para os quadriláteros, hexaedros e prismas quadráticos e
+tira o travamento de peças esbeltas, mas pode deixar modos espúrios: uma
+análise singular com ela sugere a completa. As tensões são dadas em todos os
+nós do elemento, a média nos nós inclui os de meio de aresta, e o viewport
+desenha as faces subdivididas, de modo que as cores, a deformada e o corte
+seguem o campo quadrático. Os testes conferem as taxas de convergência e os
+benchmarks de Cook, NAFEMS LE1 e LE10, Lamé e da viga em balanço. Os
+projetos passam à versão 12 do formato.
 
 ### A análise (menu Analysis)
 
