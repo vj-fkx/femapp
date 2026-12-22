@@ -58,16 +58,16 @@ onde der.
   pontos e nos nós, aviso de malha não conforme, a dica da reduzida
   singular no solver; média nos nós com os meios. Cobre: 07, 08, 09, 11,
   19.
-- [ ] **T09** Testes de convergência (taxas) e os benchmarks Cook, LE1,
+- [x] **T09** Testes de convergência (taxas) e os benchmarks Cook, LE1,
   LE10, Lamé e balanço. Cobre: N01, N02.
 
 ## Fase 3 — Modelo, projeto, render e app
 
-- [ ] **T10** `core`/`setup`: `PlaneAssignment::integration`,
+- [x] **T10** `core`/`setup`: `PlaneAssignment::integration`,
   `SolidAssignment::integration`, montagem com a ordem do desenho no
   `MESH`; barras em nós de meio; testes com `.msh` de cada tipo. Cobre:
   10, 12, 13.
-- [ ] **T11** `io`: versão 12 (`meshSettings`, integração, resultados por
+- [x] **T11** `io`: versão 12 (`meshSettings`, integração, resultados por
   nó), migração da 11, recusa da 13; `.vtu` com `Wedge18` e `Pyramid13` e
   valores por nó. Cobre: 22, 24.
 - [x] **T12** [P] `render`: `detail/quadratic_faces`, faces externas com os
