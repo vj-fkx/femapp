@@ -563,6 +563,19 @@ struct Derivation
     friend bool operator==(const Derivation&, const Derivation&) = default;
 };
 
+// REQ-028-13: the order of the elements the MESH makes of the regions,
+// solids and surfaces (the bars stay Line2).
+enum class ElementOrder : std::uint8_t { Linear, Quadratic };
+
+// REQ-028-13: kept in the drawing and the project, changed as an edit (one
+// undo step, DrawingEdit::meshSettings).
+struct MeshSettings
+{
+    ElementOrder order = ElementOrder::Linear;
+
+    friend bool operator==(const MeshSettings&, const MeshSettings&) = default;
+};
+
 // One reversible change of a drawing (REQ-005-31, 32): the entities taken
 // out and the entities put in. An entity moved is taken out with its old
 // shape and put in with the new one, under the same id. REQ-016-27: the
@@ -595,6 +608,8 @@ struct DrawingEdit
     std::vector<NamedUcs> ucsRemoved{};
     std::vector<NamedUcs> ucsAdded{};
     // NOLINTEND(readability-redundant-member-init)
+    // REQ-028-13: the mesh settings before and after.
+    std::optional<std::pair<MeshSettings, MeshSettings>> meshSettings = std::nullopt;
 
     // A lineage and the copies always come with entities added, so they are
     // not looked at.
@@ -602,7 +617,8 @@ struct DrawingEdit
     {
         return removed.empty() && added.empty() && layersRemoved.empty() && layersAdded.empty() &&
                !current.has_value() && stylesRemoved.empty() && stylesAdded.empty() &&
-               !currentStyle.has_value() && ucsRemoved.empty() && ucsAdded.empty();
+               !currentStyle.has_value() && ucsRemoved.empty() && ucsAdded.empty() &&
+               !meshSettings.has_value();
     }
     // Folds `next` (applied after this edit) into this one, so that a whole
     // command is a single undo step. The lineages and the copies are
@@ -693,6 +709,12 @@ public:
     // and CHAMFEREDGE; saved, not undone.
     [[nodiscard]] const SolidSettings& solidSettings() const noexcept { return m_solidSettings; }
     void setSolidSettings(const SolidSettings& settings) noexcept { m_solidSettings = settings; }
+    // REQ-028-13: the order of the elements of the MESH. The commands change
+    // it with an edit (changeMeshSettings); setting it here is not an edit
+    // (no revision, nothing to undo): for loading a project, after restore(),
+    // which gives the default settings.
+    [[nodiscard]] const MeshSettings& meshSettings() const noexcept { return m_meshSettings; }
+    void setMeshSettings(const MeshSettings& settings) noexcept { m_meshSettings = settings; }
     // REQ-018-20, NFR-018-02 (design 018 §5.3): the dimensions with an
     // anchor on `entity`, in no particular order.
     [[nodiscard]] std::span<const EntityId> dimensionsOn(EntityId entity) const;
@@ -770,6 +792,7 @@ private:
     std::uint32_t m_lastUcsId = 0;
     bool m_keepRegionSources = false;
     SolidSettings m_solidSettings;
+    MeshSettings m_meshSettings;
     std::unordered_map<std::uint64_t, std::vector<EntityId>> m_dimensionsOn;
     std::uint64_t m_lastId = 0;
     std::uint64_t m_revision = 0;
@@ -779,6 +802,10 @@ private:
     std::uint64_t m_lastGeometryRevision = 0;
     std::vector<std::uint64_t> m_earlierGeometry; // the geometry revision before each apply
 };
+
+// REQ-028-13: the edit that makes `settings` the mesh settings of `drawing`
+// (one undo step); empty when they already are.
+[[nodiscard]] DrawingEdit changeMeshSettings(const Drawing& drawing, const MeshSettings& settings);
 
 // REQ-016-24: why a change of the layers was refused; nothing changes.
 enum class LayerRefusal : std::uint8_t {

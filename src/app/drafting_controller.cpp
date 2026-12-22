@@ -596,6 +596,7 @@ void DraftingController::enterMeshSize(const QString& text)
     m_meshPrompt = false;
     // REQ-021-06, 19: the size is also that of the regions, meshed with the bars.
     mesher::DrawingMeshOptions options;
+    options.order = m_drawing->meshSettings().order; // REQ-028-13, 14
     if (size.kind == MeshSize::Kind::Length) {
         options.lines.defaults.length = size.length;
     }
@@ -1476,6 +1477,9 @@ QString DraftingController::promptIdText(geom::PromptId id)
     case geom::PromptId::MeshSolidKind:
         text = tr("Choose the mesh type (Enter keeps it)");
         break;
+    case geom::PromptId::MeshOrder: // REQ-028-13
+        text = tr("Choose the element order (Enter keeps it)");
+        break;
     }
     return text;
 }
@@ -1787,6 +1791,10 @@ QString DraftingController::messageText(const geom::Message& message, const Meas
         return tr("The surface could not be made.");
     case geom::MessageId::FacesExtracted:
         return tr("%n face(s) extracted.", nullptr, message.count);
+    case geom::MessageId::MeshOrderLinear: // REQ-028-13
+        return tr("Element order: linear.");
+    case geom::MessageId::MeshOrderQuadratic:
+        return tr("Element order: quadratic.");
     case geom::MessageId::MeshOptionsSet:
         return tr("Mesh options of %n region(s) set.", nullptr, message.count);
     case geom::MessageId::MeshRegionHoles:
@@ -2015,6 +2023,10 @@ QString DraftingController::optionText(geom::OptionId option)
         return tr("Sweep (SW)");
     case geom::OptionId::KindSurface:
         return tr("Surface mesh (SU)");
+    case geom::OptionId::OrderLinear: // REQ-028-13
+        return tr("Linear (L)");
+    case geom::OptionId::OrderQuadratic:
+        return tr("Quadratic (Q)");
     }
     return {};
 }

@@ -40,7 +40,8 @@ bool changesGeometry(const DrawingEdit& edit)
     const auto geometric = [](const Entity& e) { return !isDimension(e); };
     return std::ranges::any_of(edit.removed, geometric) ||
            std::ranges::any_of(edit.added, geometric) || !edit.layersRemoved.empty() ||
-           !edit.layersAdded.empty() || edit.current.has_value();
+           !edit.layersAdded.empty() || edit.current.has_value() ||
+           edit.meshSettings.has_value(); // REQ-028-13: the mesh depends on its order
 }
 
 // The entities an anchor holds on to.
@@ -257,6 +258,10 @@ void DrawingEdit::append(const DrawingEdit& next)
         currentStyle = {currentStyle ? currentStyle->first : next.currentStyle->first,
                         next.currentStyle->second};
     }
+    if (next.meshSettings) {
+        meshSettings = {meshSettings ? meshSettings->first : next.meshSettings->first,
+                        next.meshSettings->second};
+    }
     // An entity this edit made and `next` took out for good has no lineage
     // left (one taken out and put back changed keeps it).
     for (const Entity& gone : next.removed) {
@@ -425,6 +430,9 @@ void Drawing::apply(const DrawingEdit& edit)
     for (const NamedUcs& ucs : edit.ucsAdded) {
         insertUcs(ucs);
     }
+    if (edit.meshSettings) {
+        m_meshSettings = edit.meshSettings->second;
+    }
     m_earlier.push_back(m_revision);
     m_revision = ++m_lastRevision;
     m_earlierGeometry.push_back(m_geometryRevision);
@@ -464,6 +472,9 @@ void Drawing::revert(const DrawingEdit& edit)
     }
     for (const NamedUcs& ucs : edit.ucsRemoved) {
         insertUcs(ucs);
+    }
+    if (edit.meshSettings) {
+        m_meshSettings = edit.meshSettings->first;
     }
     if (m_earlier.empty()) {
         m_revision = ++m_lastRevision; // not the inverse of an apply here
@@ -530,6 +541,7 @@ void Drawing::restore(std::vector<Entity> entities, std::vector<Layer> layers, L
                       UcsTable ucs, bool keepRegionSources, const SolidSettings& solids)
 {
     m_solidSettings = solids;
+    m_meshSettings = MeshSettings{};
     std::ranges::sort(ucs.named, {}, [](const NamedUcs& u) { return key(u.id); });
     m_namedUcs = std::move(ucs.named);
     m_lastUcsId = std::max(ucs.lastId, m_namedUcs.empty() ? 0U : key(m_namedUcs.back().id));
@@ -567,6 +579,15 @@ void Drawing::restore(std::vector<Entity> entities, std::vector<Layer> layers, L
     m_revision = ++m_lastRevision;
     m_earlierGeometry.clear();
     m_geometryRevision = ++m_lastGeometryRevision;
+}
+
+DrawingEdit changeMeshSettings(const Drawing& drawing, const MeshSettings& settings)
+{
+    DrawingEdit edit;
+    if (drawing.meshSettings() != settings) {
+        edit.meshSettings = {drawing.meshSettings(), settings};
+    }
+    return edit;
 }
 
 void Drawing::insert(const Entity& entity)

@@ -1,10 +1,15 @@
 // NFR-027-01: the surface mesher on one curved (B-spline-like) face of about
 // one million Tri3, the same face in Quad4, and 1000 linked faces of about
 // one million Tri3 in all. Release, the best of three. Run by hand.
+// NFR-028-04: with "--order quadratic", the mesh of each case is also
+// elevated (Tri6, Quad8) and the elevation's share of the surface mesher's
+// time is printed (limit 20%).
 
 #include "../unit/mesher/surface_test_shapes.hpp"
+#include "detail/order_elevator.hpp"
 
 #include <fem/core/element_type.hpp>
+#include <fem/core/mesh_builder.hpp>
 #include <fem/mesher/surface_mesher.hpp>
 
 #include <algorithm>
@@ -16,6 +21,7 @@
 #include <cstring>
 #include <memory>
 #include <optional>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -135,11 +141,49 @@ struct Run
     std::size_t elements = 0;
     std::size_t nodes = 0;
     double minAngle = 180.0; // degrees, the least of the items
+    double elevation = -1.0; // NFR-028-04: seconds; negative when not measured
+    std::size_t midNodes = 0;
 };
 
-Run bestOfThree(const std::vector<fem::mesher::SurfaceItem>& items)
+// The surface mesh as a core::Mesh, with the map of its nodes and elements
+// (the item of each), as meshDrawing has them.
+std::pair<fem::core::Mesh, fem::mesher::LineMeshMap>
+asMesh(const fem::mesher::SurfaceMesh& surfaces, const std::vector<fem::mesher::SurfaceItem>& items)
+{
+    fem::core::MeshBuilder builder;
+    builder.reserveNodes(surfaces.nodes.size());
+    for (std::size_t n = 0; n < surfaces.nodes.size(); ++n) {
+        (void)builder.addNode(static_cast<fem::core::ExternalId>(n + 1), surfaces.nodes[n]);
+    }
+    fem::mesher::LineMeshMap map;
+    map.nodes.resize(surfaces.nodes.size());
+    map.elements.resize(surfaces.types.size());
+    std::vector<fem::core::ExternalId> ids;
+    for (std::size_t i = 0; i + 1 < surfaces.firstElement.size(); ++i) {
+        for (auto e = static_cast<std::size_t>(surfaces.firstElement[i]);
+             e < static_cast<std::size_t>(surfaces.firstElement[i + 1]); ++e) {
+            ids.clear();
+            for (std::size_t k = surfaces.offsets[e]; k < surfaces.offsets[e + 1]; ++k) {
+                const auto n = static_cast<std::size_t>(surfaces.connectivity[k]);
+                ids.push_back(static_cast<fem::core::ExternalId>(n + 1));
+                auto& entities = map.nodes[n].entities;
+                if (std::find(entities.begin(), entities.end(), items[i].id) == entities.end()) {
+                    entities.push_back(items[i].id);
+                }
+            }
+            map.elements[e].entity = items[i].id;
+            (void)builder.addElement(surfaces.types[e], static_cast<fem::core::ExternalId>(e + 1),
+                                     ids);
+        }
+    }
+    auto mesh = builder.build();
+    return {mesh ? std::move(*mesh) : fem::core::Mesh{}, std::move(map)};
+}
+
+Run bestOfThree(const std::vector<fem::mesher::SurfaceItem>& items, bool quadratic)
 {
     Run best{.seconds = 1e30};
+    std::optional<fem::mesher::SurfaceMesh> kept;
     for (int k = 0; k < 3; ++k) {
         const auto start = std::chrono::steady_clock::now();
         const auto mesh = fem::mesher::meshSurfaces(items, {}, {.tolerance = 1e-7, .threads = 0});
@@ -154,6 +198,22 @@ Run bestOfThree(const std::vector<fem::mesher::SurfaceItem>& items)
             for (const auto& summary : mesh->summaries) {
                 best.minAngle = std::min(best.minAngle, summary.minAngle);
             }
+            if (quadratic) {
+                kept = *mesh;
+            }
+        }
+    }
+    if (quadratic && kept) {
+        for (int k = 0; k < 3; ++k) {
+            auto [mesh, map] = asMesh(*kept, items);
+            const auto start = std::chrono::steady_clock::now();
+            const auto report = fem::mesher::detail::elevateToQuadratic(mesh, map, {}, 0);
+            const double s =
+                std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+            if (best.elevation < 0.0 || s < best.elevation) {
+                best.elevation = s;
+                best.midNodes = static_cast<std::size_t>(report.midNodes);
+            }
         }
     }
     return best;
@@ -164,37 +224,50 @@ void print(const char* name, const Run& r, double limit)
     std::printf("%-26s %8zu elements %8zu nodes min %5.1f deg %6.2f s (limit %4.1f s) %s\n", name,
                 r.elements, r.nodes, r.minAngle, r.seconds, limit,
                 r.seconds <= limit ? "ok" : "SLOW");
+    if (r.elevation >= 0.0) {
+        const double share = r.elevation / r.seconds;
+        std::printf("%-26s %8zu mid nodes %.2f s, +%.1f%% (limit 20%%) %s\n", "  elevation",
+                    r.midNodes, r.elevation, 100.0 * share, share <= 0.2 ? "ok" : "SLOW");
+    }
 }
 
 } // namespace
 
 int main(int argc, char** argv)
 {
-    // Optional: run only the cases named ("tri", "quad", "many").
+    // Optional: run only the cases named ("tri", "quad", "many"); NFR-028-04:
+    // "--order quadratic" measures the elevation too.
+    bool quadratic = false;
+    std::vector<const char*> names;
+    for (int k = 1; k < argc; ++k) {
+        if (std::strcmp(argv[k], "--order") == 0 && k + 1 < argc) {
+            quadratic = std::strcmp(argv[k + 1], "quadratic") == 0;
+            ++k;
+        } else {
+            names.push_back(argv[k]);
+        }
+    }
     const auto wanted = [&](const char* name) {
-        if (argc < 2) {
-            return true;
-        }
-        for (int k = 1; k < argc; ++k) {
-            if (std::strcmp(argv[k], name) == 0) {
-                return true;
-            }
-        }
-        return false;
+        return names.empty() || std::any_of(names.begin(), names.end(), [name](const char* n) {
+                   return std::strcmp(n, name) == 0;
+               });
     };
     const double triSize = 0.0177;  // ~1M Tri3 on 10 x 10
     const double quadSize = 0.0131; // ~1M Quad4 on 10 x 10
     const ShellTopology one = tile(0.0, kSide, 0.0, kSide);
     if (wanted("tri")) {
         print("one face, Tri3",
-              bestOfThree({{.id = fem::geom::EntityId{1}, .shell = &one, .size = triSize}}), 10.0);
+              bestOfThree({{.id = fem::geom::EntityId{1}, .shell = &one, .size = triSize}},
+                          quadratic),
+              10.0);
     }
     if (wanted("quad")) {
         print("one face, Quad4",
               bestOfThree({{.id = fem::geom::EntityId{1},
                             .shell = &one,
                             .size = quadSize,
-                            .element = RegionElement::Quad}}),
+                            .element = RegionElement::Quad}},
+                          quadratic),
               12.0);
     }
     if (!wanted("many")) {
@@ -214,6 +287,6 @@ int main(int argc, char** argv)
     for (std::size_t k = 0; k < tiles.size(); ++k) {
         items.push_back({.id = fem::geom::EntityId{k + 1}, .shell = &tiles[k], .size = triSize});
     }
-    print("1000 linked faces, Tri3", bestOfThree(items), 10.0);
+    print("1000 linked faces, Tri3", bestOfThree(items, quadratic), 10.0);
     return 0;
 }

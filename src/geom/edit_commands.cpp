@@ -385,6 +385,8 @@ std::unique_ptr<DraftCommand> makeCommand(CommandName name)
         return makeSurfaceCommand(name);
     case CommandName::MeshSurface:
         return makeMeshSurfaceCommand();
+    case CommandName::MeshOrder:
+        return makeMeshOrderCommand();
     case CommandName::Undo:
     case CommandName::Redo:
     case CommandName::Layer:

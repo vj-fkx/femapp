@@ -1,7 +1,9 @@
 // NFR-026-01: the swept meshes: one block of 1 million Hex8, and 1000 linked
 // blocks of 1000 Hex8 each (structured sections, so that the count is
 // exact), from the drawing to the mesh; the best of three. Run by hand on a
-// Release build.
+// Release build. NFR-028-04: with "--order quadratic", each case is also
+// meshed in Hex20 and the elevation's share of the linear time is printed
+// (limit 20%).
 
 #include <fem/geom/drawing.hpp>
 #include <fem/geom/solid.hpp>
@@ -10,6 +12,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cstdio>
+#include <cstring>
 #include <exception>
 #include <limits>
 #include <utility>
@@ -29,6 +32,54 @@ void addBlock(Drawing& drawing, DrawingEdit& edit, const Vec3& corner, const Vec
     }
     solid->mesh.method = fem::geom::RegionMethod::Structured;
     edit.added.push_back({.id = drawing.nextId(), .shape = std::move(*solid), .layer = {}});
+}
+
+struct Best
+{
+    double seconds = std::numeric_limits<double>::infinity();
+    int elements = 0;
+    int nodes = 0;
+    bool ok = false;
+};
+
+Best bestOfThree(const char* name, const Drawing& drawing, double size,
+                 fem::geom::ElementOrder order)
+{
+    fem::mesher::DrawingMeshOptions options;
+    options.lines.defaults.length = size;
+    options.order = order;
+    Best best;
+    for (int k = 0; k < 3; ++k) {
+        const auto start = std::chrono::steady_clock::now();
+        const auto mesh = fem::mesher::meshDrawing(drawing, options);
+        const std::chrono::duration<double> seconds = std::chrono::steady_clock::now() - start;
+        if (!mesh) {
+            std::printf("%s: refused (kind %d)\n", name, static_cast<int>(mesh.error().kind));
+            return best;
+        }
+        best.elements = mesh->mesh.elementCount();
+        best.nodes = mesh->mesh.nodeCount();
+        best.seconds = std::min(best.seconds, seconds.count());
+    }
+    best.ok = true;
+    return best;
+}
+
+// NFR-028-04: the elevation adds at most 20% to the linear MESH.
+bool runQuadratic(const char* name, const Drawing& drawing, double size, int expected)
+{
+    const Best linear = bestOfThree(name, drawing, size, fem::geom::ElementOrder::Linear);
+    const Best quadratic = bestOfThree(name, drawing, size, fem::geom::ElementOrder::Quadratic);
+    if (!linear.ok || !quadratic.ok) {
+        return false;
+    }
+    const double share = (quadratic.seconds - linear.seconds) / linear.seconds;
+    const bool ok = quadratic.elements == expected && share <= 0.2;
+    std::printf("%s: linear %d nodes %.2f s; quadratic %d nodes %.2f s; elevation +%.1f%% "
+                "(limit 20%%) %s\n",
+                name, linear.nodes, linear.seconds, quadratic.nodes, quadratic.seconds,
+                100.0 * share, ok ? "ok" : "FAILED");
+    return ok;
 }
 
 bool run(const char* name, const Drawing& drawing, double size, int expected, double limit)
@@ -58,14 +109,17 @@ bool run(const char* name, const Drawing& drawing, double size, int expected, do
 
 } // namespace
 
-int main()
+int main(int argc, char** argv)
 {
+    const bool quadratic =
+        argc >= 3 && std::strcmp(argv[1], "--order") == 0 && std::strcmp(argv[2], "quadratic") == 0;
     try {
         Drawing one;
         DrawingEdit edit;
         addBlock(one, edit, Vec3::Zero(), Vec3::Constant(100.0));
         one.apply(edit);
-        bool ok = run("one block", one, 1.0, 1'000'000, 10.0);
+        bool ok = quadratic ? runQuadratic("one block", one, 1.0, 1'000'000)
+                            : run("one block", one, 1.0, 1'000'000, 10.0);
 
         Drawing many;
         DrawingEdit blocks;
@@ -78,7 +132,9 @@ int main()
             }
         }
         many.apply(blocks);
-        ok = run("1000 linked blocks", many, 1.0, 1'000'000, 15.0) && ok;
+        ok = (quadratic ? runQuadratic("1000 linked blocks", many, 1.0, 1'000'000)
+                        : run("1000 linked blocks", many, 1.0, 1'000'000, 15.0)) &&
+             ok;
         return ok ? 0 : 1;
     } catch (const std::exception& error) {
         std::printf("%s\n", error.what());

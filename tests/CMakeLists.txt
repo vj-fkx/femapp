@@ -148,7 +148,8 @@ femapp_add_test(geom SOURCES
     test_surface_commands.cpp
     test_surface_contacts.cpp
     test_ucs.cpp
-    test_ucs_commands.cpp)
+    test_ucs_commands.cpp
+    test_mesh_order_command.cpp)
 # 015: the private headers of geom (detail/) are tested directly.
 target_include_directories(test_geom PRIVATE "${PROJECT_SOURCE_DIR}/src/geom")
 # 020 (T03): the STEP and IGES tests make their documents with
@@ -199,7 +200,8 @@ femapp_add_test(mesher SOURCES
     test_sweep_mesher.cpp
     test_sweep_check.cpp
     test_drawing_mesher_sweep.cpp
-    test_transfinite.cpp)
+    test_transfinite.cpp
+    test_order_elevator.cpp)
 # 021: the anchors of the bars (src/mesher/detail/line_anchors.hpp).
 target_include_directories(test_mesher PRIVATE "${PROJECT_SOURCE_DIR}/src/mesher")
 # Feature 010: the model document.
