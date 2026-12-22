@@ -46,12 +46,12 @@ com o design e a ADR 0026, em paralelo onde der.
 
 ## Fase 3 — `mesher`
 
-- [ ] **T08** [P] A métrica no refinamento da CDT. Testes: `test_cdt.cpp`.
+- [x] **T08** [P] A métrica no refinamento da CDT. Testes: `test_cdt.cpp`.
   Cobre: 14, 15.
-- [ ] **T09** A malha de uma face (uv, escala, costura, polo, flips em 3D,
+- [x] **T09** A malha de uma face (uv, escala, costura, polo, flips em 3D,
   conferência) com superfícies analíticas de teste. Testes:
   `test_surface_face.cpp`. Cobre: 14 a 17, 20, N02, N03.
-- [ ] **T10** `Quad4`, suavização e estruturada nas faces. Testes:
+- [x] **T10** `Quad4`, suavização e estruturada nas faces. Testes:
   `test_surface_face.cpp`. Cobre: 18, 19.
 - [ ] **T11** O registro de arestas: partes comuns, nós fixos, divisão.
   Testes: `test_surface_edges.cpp`. Cobre: 16, 22.
