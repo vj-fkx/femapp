@@ -45,16 +45,16 @@ onde der.
 
 ## Fase 2 — Elementos (core)
 
-- [ ] **T06** `detail/quadratic_continuum`: rigidez, corpo, temperatura,
+- [x] **T06** `detail/quadratic_continuum`: rigidez, corpo, temperatura,
   deformação inicial dos 2D quadráticos (três estados) e despacho no
   `PlaneElement`; `PlaneData::integration`; bordas `Line3` (tração e
   molas); tensões em todos os nós. Testes: patch tests (distorcidos, meios
   deslocados), forças consistentes, flexão pura recuperada. Cobre: 01, 03,
   04, 05, 06, 18.
-- [ ] **T07** O mesmo para os 3D (`Tet10`, `Hex20`, `Hex27`, `Wedge15`,
+- [x] **T07** O mesmo para os 3D (`Tet10`, `Hex20`, `Hex27`, `Wedge15`,
   `Wedge18`, `Pyramid13`) no `SolidElement`; faces quadráticas (pressão,
   tração, molas). Cobre: 02, 03, 04, 05, 06, 18.
-- [ ] **T08** Validação (§5.7): tipos aceitos e recusados, jacobiano nos
+- [x] **T08** Validação (§5.7): tipos aceitos e recusados, jacobiano nos
   pontos e nos nós, aviso de malha não conforme, a dica da reduzida
   singular no solver; média nos nós com os meios. Cobre: 07, 08, 09, 11,
   19.
