@@ -654,13 +654,22 @@ private:
             return;
         }
         const int threads = m_options.threads > 0 ? m_options.threads : tbb::task_arena::automatic;
-        if (threads == 1 || count == 1) {
+        if (threads == 1) {
             for (std::size_t k = 0; k < count && !stopped(m_progress); ++k) {
                 work(k);
             }
             return;
         }
         tbb::task_arena arena(threads);
+        if (count == 1) {
+            // One face: its own parallel steps run on this arena.
+            arena.execute([&] {
+                if (!stopped(m_progress)) {
+                    work(0);
+                }
+            });
+            return;
+        }
         arena.execute([&] {
             tbb::parallel_for(std::size_t{0}, count, [&](std::size_t k) {
                 if (!stopped(m_progress)) {
@@ -926,6 +935,7 @@ private:
         input.method = item.method;
         input.tolerance = m_tol;
         input.stop = m_progress.stop;
+        input.threads = m_options.threads;
         return detail::meshFace(input);
     }
 

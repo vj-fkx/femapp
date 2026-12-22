@@ -69,6 +69,9 @@ struct SurfaceFaceInput
     double tolerance = 1e-6; // of the drawing
     std::size_t maxPoints = 5'000'000;
     std::stop_token stop{}; // NOLINT(readability-redundant-member-init)
+    // NFR-027-01: 1 meshes on the calling thread only; else the large steps
+    // run in parallel on the current task arena (the same result).
+    int threads = 0;
 };
 
 enum class SurfaceFaceFailure : std::uint8_t {

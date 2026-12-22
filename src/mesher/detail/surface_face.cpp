@@ -28,6 +28,9 @@
 #include "detail/cdt.hpp"
 #include "detail/predicates.hpp"
 
+#include <tbb/blocked_range.h>
+#include <tbb/parallel_for.h>
+
 #include <Eigen/Core>
 #include <Eigen/Geometry>
 #include <algorithm>
@@ -41,6 +44,7 @@
 #include <memory>
 #include <numbers>
 #include <optional>
+#include <span>
 #include <tuple>
 #include <unordered_map>
 #include <utility>
@@ -76,6 +80,15 @@ constexpr int kScaleSamples = 9;
 constexpr int kRingSamples = 32;
 constexpr int kMaxPoleCopies = 256;
 constexpr std::size_t kCheckEvery = 1024;
+// Gauss-Newton steps toward the nearest point of the face from a nearby
+// guess: the middles and centres of the quads, the smoothing.
+constexpr int kNearSteps = 3;
+// The parallel steps (the smoothing by colour, the qualities, the new nodes
+// of the quads) run in parallel from this many items.
+constexpr std::size_t kParallelItems = 512;
+constexpr std::size_t kGrain = 256;
+// A smoothing move under this fraction of the sides around is settled.
+constexpr double kSettle = 1e-2;
 
 constexpr std::size_t ix(std::int32_t i) noexcept
 {
@@ -317,16 +330,35 @@ private:
         return uv;
     }
 
-    // The scaled parameters of the point of the face nearest to p, searched
-    // near x; nothing when the projection fails.
-    [[nodiscard]] std::optional<Vec2> projectX(const Vec3& p, const Vec2& near) const
+    // The scaled parameters of the point of the face nearest to `target`, by
+    // at most `steps` Gauss-Newton steps from x (a nearby guess, so no
+    // global search and no period shift); nothing when a step fails.
+    [[nodiscard]] std::optional<Vec2> nearX(const Vec3& target, Vec2 x, int steps) const
     {
-        const Vec2 hint = toUv(near);
-        const std::optional<Vec2> uv = m_surf.project(p, &hint);
-        if (!uv || !uv->allFinite()) {
-            return std::nullopt;
+        for (int k = 0; k < steps; ++k) {
+            const geom::SurfacePoint sp = at(x);
+            const Vec3 ju = sp.du / m_su;
+            const Vec3 jv = sp.dv / m_sv;
+            const double a = ju.dot(ju);
+            const double b = ju.dot(jv);
+            const double c = jv.dot(jv);
+            const double det = (a * c) - (b * b);
+            if (!(det > 1e-24 * (a + c) * (a + c))) {
+                return std::nullopt;
+            }
+            const Vec3 r = target - sp.point;
+            const double ru = ju.dot(r);
+            const double rv = jv.dot(r);
+            const Vec2 step(((c * ru) - (b * rv)) / det, ((a * rv) - (b * ru)) / det);
+            if (!step.allFinite()) {
+                return std::nullopt;
+            }
+            x += step;
+            if (step.squaredNorm() <= 1e-28 * (1.0 + x.squaredNorm())) {
+                break;
+            }
         }
-        return toX(unwrap(*uv, hint));
+        return x;
     }
 
     // --- Nodes and verts ----------------------------------------------------
@@ -341,6 +373,7 @@ private:
         m_loopVerts.clear();
         m_odd.clear();
         m_middles.clear();
+        m_middleVerts.clear();
         m_tv.clear();
         m_tn.clear();
         m_alive.clear();
@@ -351,6 +384,7 @@ private:
         m_segs.clear();
         m_segOf.clear();
         m_elems.clear();
+        m_triOfElem.clear();
     }
 
     std::int32_t addNode(const Node& node)
@@ -774,6 +808,7 @@ private:
                 continue;
             }
             m_elems.push_back({v[0], v[1], v[2], kNone});
+            m_triOfElem.push_back(static_cast<std::int32_t>(t));
         }
 
         // 6. The quads.
@@ -871,20 +906,48 @@ private:
 
     void buildTriangles(const std::vector<Tri>& tris)
     {
-        std::unordered_map<std::uint64_t, std::pair<std::int32_t, std::size_t>> directed;
-        directed.reserve(tris.size() * 3);
+        m_tv.reserve(tris.size());
+        m_tn.reserve(tris.size());
+        m_alive.reserve(tris.size());
+        m_ver.reserve(tris.size());
+        m_done.reserve(tris.size());
         for (const Tri& v : tris) {
-            const std::int32_t t = newTri(v);
-            for (std::size_t k = 0; k < 3; ++k) {
-                const auto [a, b] = edgeOf(t, k);
-                directed[pairKey(a, b)] = {t, k};
+            newTri(v);
+        }
+        // The directed edges a -> b by their first vert a (in the order of
+        // the triangles): the neighbour across a -> b holds b -> a (the last
+        // one, if ever two did).
+        const std::size_t n = m_verts.size();
+        std::vector<std::uint32_t> start(n + 1, 0);
+        for (const Tri& v : m_tv) {
+            for (const std::int32_t a : v) {
+                ++start[ix(a) + 1];
+            }
+        }
+        for (std::size_t i = 0; i < n; ++i) {
+            start[i + 1] += start[i];
+        }
+        std::vector<std::pair<std::int32_t, std::int32_t>> out(start[n]); // (b, triangle)
+        {
+            std::vector<std::uint32_t> fill(start.begin(), start.end() - 1);
+            for (std::size_t t = 0; t < m_tv.size(); ++t) {
+                for (std::size_t k = 0; k < 3; ++k) {
+                    const auto [a, b] = edgeOf(static_cast<std::int32_t>(t), k);
+                    out[fill[ix(a)]++] = {b, static_cast<std::int32_t>(t)};
+                }
             }
         }
         for (std::size_t t = 0; t < m_tv.size(); ++t) {
             for (std::size_t k = 0; k < 3; ++k) {
                 const auto [a, b] = edgeOf(static_cast<std::int32_t>(t), k);
-                const auto found = directed.find(pairKey(b, a));
-                m_tn[t][k] = found == directed.end() ? kNone : found->second.first;
+                std::int32_t across = kNone;
+                for (std::uint32_t i = start[ix(b) + 1]; i > start[ix(b)]; --i) {
+                    if (out[i - 1].first == a) {
+                        across = out[i - 1].second;
+                        break;
+                    }
+                }
+                m_tn[t][k] = across;
             }
         }
     }
@@ -974,19 +1037,29 @@ private:
             return false;
         }
         const auto [b, c] = edgeOf(t, k);
-        if (segOf(b, c) >= 0) {
-            return false;
-        }
-        const std::int32_t a = m_tv[ix(t)][k];
         const std::size_t j = edgeIndex(u, c, b);
         if (j == 3) {
             return false;
         }
+        const std::int32_t a = m_tv[ix(t)][k];
         const std::int32_t d = m_tv[ix(u)][j];
-        if (nodeOf(a) == nodeOf(d) || !ccw(a, b, d) || !ccw(a, d, c)) {
+        // The angles alpha at a and beta at d sum over pi when
+        // sin(alpha + beta) < 0: |e1 x e2| (f1 . f2) + (e1 . e2) |f1 x f2|,
+        // over the product of the lengths (both angles in [0, pi]).
+        const Vec3& pb = P(b);
+        const Vec3& pc = P(c);
+        const Vec3 e1 = pb - P(a);
+        const Vec3 e2 = pc - P(a);
+        const Vec3 f1 = pc - P(d);
+        const Vec3 f2 = pb - P(d);
+        const double s1 = e1.cross(e2).norm();
+        const double s2 = f1.cross(f2).norm();
+        const double sum = (s1 * f1.dot(f2)) + (e1.dot(e2) * s2);
+        if (!(sum < -1e-10 * std::sqrt(e1.squaredNorm() * e2.squaredNorm() * f1.squaredNorm() *
+                                       f2.squaredNorm()))) {
             return false;
         }
-        return angle3(t, k) + angle3(u, j) > kPi + 1e-10;
+        return nodeOf(a) != nodeOf(d) && ccw(a, b, d) && ccw(a, d, c) && segOf(b, c) < 0;
     }
 
     // Flips the edge opposite corner k of t; returns the two new triangles.
@@ -1001,22 +1074,37 @@ private:
     }
 
     // The flips until none applies; returns how many.
+    // One sweep over the triangles, then only the triangles the flips made
+    // (a flip changes no other edge).
     std::size_t flipAll()
     {
         std::size_t flips = 0;
-        for (int sweep = 0; sweep < kFlipSweeps; ++sweep) {
-            bool changed = false;
-            for (std::size_t t = 0; t < m_tv.size(); ++t) {
+        std::vector<std::int32_t> stack;
+        const std::size_t limit = static_cast<std::size_t>(kFlipSweeps) * m_tv.size();
+        const auto settle = [&] {
+            while (!stack.empty() && flips < limit) {
+                const std::int32_t t = stack.back();
+                stack.pop_back();
                 for (std::size_t k = 0; k < 3; ++k) {
-                    if (m_alive[t] != 0 && shouldFlip(static_cast<std::int32_t>(t), k)) {
-                        flip(static_cast<std::int32_t>(t), k);
-                        changed = true;
+                    if (m_alive[ix(t)] != 0 && shouldFlip(t, k)) {
+                        const auto made = flip(t, k);
+                        stack.push_back(made[1]);
+                        stack.push_back(made[0]);
                         ++flips;
+                        break;
                     }
                 }
             }
-            if (!changed) {
-                break;
+        };
+        for (std::size_t t = 0; t < m_tv.size(); ++t) {
+            for (std::size_t k = 0; k < 3; ++k) {
+                if (m_alive[t] != 0 && shouldFlip(static_cast<std::int32_t>(t), k)) {
+                    const auto made = flip(static_cast<std::int32_t>(t), k);
+                    stack.push_back(made[1]);
+                    stack.push_back(made[0]);
+                    ++flips;
+                    settle();
+                }
             }
         }
         return flips;
@@ -1441,10 +1529,50 @@ private:
         return std::max(0.0, 1.0 - (worst / (kPi / 2.0)));
     }
 
+    // A new node of the quads whose place on the face is found later (in
+    // parallel): the point nearest `target` from xm, when nearer than
+    // `limit`, else at xm.
+    struct NearJob
+    {
+        std::int32_t vert = kNone;
+        Vec2 xm = Vec2::Zero();
+        Vec3 target = Vec3::Zero();
+        double limit = 0.0;
+    };
+
+    // A middle through other verts of nodes that already have one (across a
+    // seam): resolved once the jobs are done.
+    struct SeamMiddle
+    {
+        std::int32_t node = kNone;
+        Vec2 xm = Vec2::Zero();
+        std::uint64_t vertKey = 0;
+    };
+
+    void placeJobs(const std::vector<NearJob>& jobs)
+    {
+        forEach(jobs.size(), [&](std::size_t i) {
+            const NearJob& job = jobs[i];
+            Vec2 x = job.xm;
+            Vec3 p = point(job.xm);
+            if (const std::optional<Vec2> near = nearX(job.target, job.xm, kNearSteps)) {
+                const Vec3 q = point(*near);
+                if ((q - job.target).norm() < job.limit) {
+                    x = *near;
+                    p = q;
+                }
+            }
+            m_verts[ix(job.vert)].x = x;
+            m_nodes[ix(nodeOf(job.vert))].p = p;
+        });
+    }
+
     // The middle of the side a - b of an element (design §5.5 step 6): the
     // odd node of a Quad use, the edge's curve at the middle parameter, or
-    // the surface point nearest the 3D middle.
-    std::int32_t middleVert(std::int32_t a, std::int32_t b)
+    // the surface point nearest the 3D middle (a job). Returns the vert, or
+    // -2 - i for seams[i].
+    std::int32_t middleVert(std::int32_t a, std::int32_t b, std::vector<NearJob>& jobs,
+                            std::vector<SeamMiddle>& seams)
     {
         const std::int32_t na = nodeOf(a);
         const std::int32_t nb = nodeOf(b);
@@ -1479,24 +1607,25 @@ private:
             }
         }
         const auto key = undirectedKey(na, nb);
+        const auto vertKey = undirectedKey(a, b);
+        if (const auto found = m_middleVerts.find(vertKey); found != m_middleVerts.end()) {
+            return found->second;
+        }
         if (const auto found = m_middles.find(key); found != m_middles.end()) {
-            const std::int32_t node = found->second;
-            const std::optional<Vec2> x = projectX(m_nodes[ix(node)].p, xm);
-            return vertFor(node, x.value_or(xm));
+            seams.push_back({.node = found->second, .xm = xm, .vertKey = vertKey});
+            return -2 - static_cast<std::int32_t>(seams.size() - 1);
         }
-        const Vec3 target = 0.5 * (P(a) + P(b));
-        Vec2 x = xm;
-        if (const std::optional<Vec2> projected = projectX(target, xm);
-            projected && (point(*projected) - target).norm() < (P(a) - P(b)).norm()) {
-            x = *projected;
-        }
-        const std::int32_t node = addNode(Node{.p = point(x), .boundary = s >= 0});
+        const std::int32_t node = addNode(Node{.boundary = s >= 0});
         m_nodes[ix(node)].frozen = s >= 0;
         m_middles.emplace(key, node);
-        return addVert(x, node);
+        const std::int32_t v = addVert(xm, node);
+        m_middleVerts.emplace(vertKey, v);
+        jobs.push_back(
+            {.vert = v, .xm = xm, .target = 0.5 * (P(a) + P(b)), .limit = (P(a) - P(b)).norm()});
+        return v;
     }
 
-    std::int32_t centreVert(const Elem& e)
+    std::int32_t centreVert(const Elem& e, std::vector<NearJob>& jobs)
     {
         const int n = cornerCount(e);
         Vec2 xm = Vec2::Zero();
@@ -1507,32 +1636,18 @@ private:
         }
         xm /= n;
         target /= n;
-        Vec2 x = xm;
-        if (const std::optional<Vec2> projected = projectX(target, xm);
-            projected && (point(*projected) - target).norm() <
-                             (P(e[0]) - P(e[static_cast<std::size_t>(n / 2)])).norm()) {
-            x = *projected;
-        }
-        return addVert(x, addNode(Node{.p = point(x)}));
+        const std::int32_t v = addVert(xm, addNode(Node{}));
+        jobs.push_back({.vert = v,
+                        .xm = xm,
+                        .target = target,
+                        .limit = (P(e[0]) - P(e[static_cast<std::size_t>(n / 2)])).norm()});
+        return v;
     }
 
     // REQ-027-18 (022 §5.7.2, 5.7.3): the triangles paired across free edges
     // by their quality in 3D, then every element split into quads.
     void recombineAndSplit3d()
     {
-        std::unordered_map<std::uint64_t, std::array<std::pair<std::int32_t, int>, 2>> sides;
-        for (std::size_t t = 0; t < m_elems.size(); ++t) {
-            const Elem& e = m_elems[t];
-            for (int k = 0; k < 3; ++k) {
-                const std::int32_t a = e[static_cast<std::size_t>(k)];
-                const std::int32_t b = e[static_cast<std::size_t>((k + 1) % 3)];
-                auto& pair = sides
-                                 .try_emplace(undirectedKey(a, b),
-                                              std::array{std::pair{kNone, 0}, std::pair{kNone, 0}})
-                                 .first->second;
-                (pair[0].first < 0 ? pair[0] : pair[1]) = {static_cast<std::int32_t>(t), k};
-            }
-        }
         struct Candidate
         {
             double quality;
@@ -1541,27 +1656,39 @@ private:
             std::int32_t second;
             Elem quad;
         };
+        // The pairs across the free sides, from the neighbours of step 4.
+        std::vector<std::int32_t> elemOfTri(m_tv.size(), kNone);
+        for (std::size_t t = 0; t < m_elems.size(); ++t) {
+            elemOfTri[ix(m_triOfElem[t])] = static_cast<std::int32_t>(t);
+        }
+        std::vector<Candidate> pairs;
+        for (std::size_t t = 0; t < m_elems.size(); ++t) {
+            const Elem& t1 = m_elems[t];
+            const std::int32_t tri = m_triOfElem[t];
+            for (std::size_t k = 0; k < 3; ++k) {
+                const std::int32_t u = m_tn[ix(tri)][(k + 2) % 3];
+                if (u < 0 || m_alive[ix(u)] == 0 ||
+                    elemOfTri[ix(u)] <= static_cast<std::int32_t>(t)) {
+                    continue;
+                }
+                const std::int32_t a = t1[k];
+                const std::int32_t b = t1[(k + 1) % 3];
+                const std::int32_t c = t1[(k + 2) % 3];
+                const std::size_t j = edgeIndex(u, b, a);
+                if (j == 3 || segOf(a, b) >= 0) {
+                    continue;
+                }
+                const std::int32_t d = m_tv[ix(u)][j];
+                pairs.push_back({0.0, undirectedKey(a, b), static_cast<std::int32_t>(t),
+                                 elemOfTri[ix(u)], Elem{a, d, b, c}});
+            }
+        }
+        forEach(pairs.size(), [&](std::size_t i) { pairs[i].quality = quality(pairs[i].quad); });
         std::vector<Candidate> candidates;
-        for (const auto& [key, pair] : sides) {
-            if (pair[1].first < 0) {
-                continue;
+        for (const Candidate& c : pairs) {
+            if (!(c.quality < kQuadMinQuality || c.quality <= 0.0)) {
+                candidates.push_back(c);
             }
-            const Elem& t1 = m_elems[ix(pair[0].first)];
-            const Elem& t2 = m_elems[ix(pair[1].first)];
-            const int k = pair[0].second;
-            const std::int32_t a = t1[static_cast<std::size_t>(k)];
-            const std::int32_t b = t1[static_cast<std::size_t>((k + 1) % 3)];
-            const std::int32_t c = t1[static_cast<std::size_t>((k + 2) % 3)];
-            const std::int32_t d = t2[static_cast<std::size_t>((pair[1].second + 2) % 3)];
-            if (segOf(a, b) >= 0) {
-                continue;
-            }
-            const Elem quad{a, d, b, c};
-            const double q = quality(quad);
-            if (q < kQuadMinQuality || q <= 0.0) {
-                continue;
-            }
-            candidates.push_back({q, key, pair[0].first, pair[1].first, quad});
         }
         std::ranges::sort(candidates, [](const Candidate& x, const Candidate& y) {
             if (x.quality != y.quality) {
@@ -1571,6 +1698,7 @@ private:
         });
         std::vector<char> paired(m_elems.size(), 0);
         std::vector<Elem> coarse;
+        coarse.reserve(m_elems.size());
         for (const Candidate& c : candidates) {
             if (paired[ix(c.first)] != 0 || paired[ix(c.second)] != 0) {
                 continue;
@@ -1586,17 +1714,46 @@ private:
         }
         std::vector<Elem> fine;
         fine.reserve(coarse.size() * 4);
+        std::vector<NearJob> jobs;
+        jobs.reserve(coarse.size() * 3);
+        std::vector<SeamMiddle> seams;
+        m_nodes.reserve(m_nodes.size() + (coarse.size() * 3));
+        m_verts.reserve(m_verts.size() + (coarse.size() * 3));
+        m_vertsOfNode.reserve(m_vertsOfNode.size() + (coarse.size() * 3));
         for (const Elem& e : coarse) {
             const int n = cornerCount(e);
             std::array<std::int32_t, 4> mid{kNone, kNone, kNone, kNone};
             for (int k = 0; k < n; ++k) {
-                mid[static_cast<std::size_t>(k)] = middleVert(
-                    e[static_cast<std::size_t>(k)], e[static_cast<std::size_t>((k + 1) % n)]);
+                mid[static_cast<std::size_t>(k)] =
+                    middleVert(e[static_cast<std::size_t>(k)],
+                               e[static_cast<std::size_t>((k + 1) % n)], jobs, seams);
             }
-            const std::int32_t c = centreVert(e);
+            const std::int32_t c = centreVert(e, jobs);
             for (int k = 0; k < n; ++k) {
                 fine.push_back({e[static_cast<std::size_t>(k)], mid[static_cast<std::size_t>(k)], c,
                                 mid[static_cast<std::size_t>((k + n - 1) % n)]});
+            }
+        }
+        placeJobs(jobs);
+        if (!seams.empty()) {
+            std::vector<std::int32_t> seamVert(seams.size(), kNone);
+            for (std::size_t i = 0; i < seams.size(); ++i) {
+                const SeamMiddle& m = seams[i];
+                if (const auto found = m_middleVerts.find(m.vertKey);
+                    found != m_middleVerts.end()) {
+                    seamVert[i] = found->second;
+                    continue;
+                }
+                const std::optional<Vec2> x = nearX(m_nodes[ix(m.node)].p, m.xm, kNearSteps);
+                seamVert[i] = vertFor(m.node, x.value_or(m.xm));
+                m_middleVerts.emplace(m.vertKey, seamVert[i]);
+            }
+            for (Elem& e : fine) {
+                for (std::int32_t& v : e) {
+                    if (v <= -2) {
+                        v = seamVert[ix(-2 - v)];
+                    }
+                }
             }
         }
         m_elems = std::move(fine);
@@ -1606,77 +1763,192 @@ private:
 
     // REQ-027-18 (022 §5.8): each free node moves to the surface point
     // nearest the mean of its neighbours (in 3D), kept only when the worst
-    // element around does not get worse.
+    // element around does not get worse. The verts go by colours (no two of
+    // a colour share an element), so that those of a colour move at once,
+    // in parallel, with the same result on any number of threads; after the
+    // first pass, a vert is tried again only when a corner of its elements
+    // moved since its last try.
     void smooth3d()
     {
         const std::size_t n = m_verts.size();
-        std::vector<std::vector<std::int32_t>> elemsOf(n);
-        std::vector<std::vector<std::int32_t>> nextOf(n);
-        for (std::size_t e = 0; e < m_elems.size(); ++e) {
-            const Elem& el = m_elems[e];
-            const int c = cornerCount(el);
-            for (int k = 0; k < c; ++k) {
-                const auto v = ix(el[static_cast<std::size_t>(k)]);
-                elemsOf[v].push_back(static_cast<std::int32_t>(e));
-                for (const int d : {1, c - 1}) {
-                    const std::int32_t w = el[static_cast<std::size_t>((k + d) % c)];
-                    if (std::ranges::find(nextOf[v], w) == nextOf[v].end()) {
-                        nextOf[v].push_back(w);
+        // The elements of each vert, in their order (CSR).
+        std::vector<std::uint32_t> elemStart(n + 1, 0);
+        for (const Elem& el : m_elems) {
+            for (int k = 0; k < cornerCount(el); ++k) {
+                ++elemStart[ix(el[static_cast<std::size_t>(k)]) + 1];
+            }
+        }
+        for (std::size_t i = 0; i < n; ++i) {
+            elemStart[i + 1] += elemStart[i];
+        }
+        std::vector<std::int32_t> elemList(elemStart[n]);
+        {
+            std::vector<std::uint32_t> fill(elemStart.begin(), elemStart.end() - 1);
+            for (std::size_t e = 0; e < m_elems.size(); ++e) {
+                const Elem& el = m_elems[e];
+                for (int k = 0; k < cornerCount(el); ++k) {
+                    elemList[fill[ix(el[static_cast<std::size_t>(k)])]++] =
+                        static_cast<std::int32_t>(e);
+                }
+            }
+        }
+        const auto elemsOf = [&](std::size_t v) {
+            return std::span<const std::int32_t>(elemList.data() + elemStart[v],
+                                                 elemStart[v + 1] - elemStart[v]);
+        };
+        // The neighbours along the sides, in the order they first come: at
+        // most two per element, from 2 * elemStart[v].
+        std::vector<std::int32_t> nextList(2 * static_cast<std::size_t>(elemStart[n]));
+        std::vector<std::uint32_t> nextCount(n, 0);
+        const auto nextOf = [&](std::size_t v) {
+            return std::span<const std::int32_t>(nextList.data() + (2 * elemStart[v]),
+                                                 nextCount[v]);
+        };
+        forEach(n, [&](std::size_t v) {
+            const auto first = nextList.begin() + (2 * static_cast<std::ptrdiff_t>(elemStart[v]));
+            std::uint32_t count = 0;
+            for (const std::int32_t e : elemsOf(v)) {
+                const Elem& el = m_elems[ix(e)];
+                const int c = cornerCount(el);
+                for (int k = 0; k < c; ++k) {
+                    if (ix(el[static_cast<std::size_t>(k)]) != v) {
+                        continue;
+                    }
+                    for (const int d : {1, c - 1}) {
+                        const std::int32_t w = el[static_cast<std::size_t>((k + d) % c)];
+                        if (std::find(first, first + count, w) == first + count) {
+                            *(first + count) = w;
+                            ++count;
+                        }
                     }
                 }
             }
-        }
-        std::vector<double> q(m_elems.size());
-        for (std::size_t e = 0; e < m_elems.size(); ++e) {
-            q[e] = quality(m_elems[e]);
-        }
-        std::vector<double> moved;
-        for (int pass = 0; pass < kSmoothPasses; ++pass) {
-            for (std::size_t v = 0; v < n; ++v) {
-                const Node& node = m_nodes[ix(m_verts[v].node)];
-                if (node.boundary || node.frozen || node.pole || node.global >= 0 ||
-                    m_vertsOfNode[ix(m_verts[v].node)].size() != 1 || nextOf[v].empty() ||
-                    elemsOf[v].empty()) {
-                    continue;
-                }
-                Vec3 target = Vec3::Zero();
-                Vec2 xMean = Vec2::Zero();
-                for (const std::int32_t w : nextOf[v]) {
-                    target += P(w);
-                    xMean += X(w);
-                }
-                target /= static_cast<double>(nextOf[v].size());
-                xMean /= static_cast<double>(nextOf[v].size());
-                const Vec2 x = projectX(target, m_verts[v].x).value_or(xMean);
-                double before = std::numeric_limits<double>::infinity();
-                for (const std::int32_t e : elemsOf[v]) {
-                    before = std::min(before, q[ix(e)]);
-                }
-                const Vec2 oldX = m_verts[v].x;
-                const Vec3 oldP = node.p;
-                m_verts[v].x = x;
-                m_nodes[ix(m_verts[v].node)].p = point(x);
-                moved.clear();
-                double after = std::numeric_limits<double>::infinity();
-                // No element drops under the bounds of REQ-027-15, 18
-                // either, unless it was already there.
-                bool kept = true;
-                for (const std::int32_t e : elemsOf[v]) {
-                    moved.push_back(quality(m_elems[ix(e)]));
-                    after = std::min(after, moved.back());
-                    const double bound = cornerCount(m_elems[ix(e)]) == 3 ? kTriBound : kQuadBound;
-                    kept = kept && moved.back() >= std::min(q[ix(e)], bound);
-                }
-                if (after < 0.0 || after < before || !kept) {
-                    m_verts[v].x = oldX;
-                    m_nodes[ix(m_verts[v].node)].p = oldP;
-                    continue;
-                }
-                for (std::size_t k = 0; k < elemsOf[v].size(); ++k) {
-                    q[ix(elemsOf[v][k])] = moved[k];
+            nextCount[v] = count;
+        });
+        // The verts that may move, by colour (greedy, in their order).
+        std::vector<char> movable(n, 0);
+        forEach(n, [&](std::size_t v) {
+            const Node& node = m_nodes[ix(m_verts[v].node)];
+            movable[v] =
+                static_cast<char>(!(node.boundary || node.frozen || node.pole || node.global >= 0 ||
+                                    m_vertsOfNode[ix(m_verts[v].node)].size() != 1 ||
+                                    nextCount[v] == 0 || elemStart[v + 1] == elemStart[v]));
+        });
+        std::vector<std::int32_t> colour(n, kNone);
+        std::vector<std::size_t> takenBy;
+        std::vector<std::vector<std::int32_t>> byColour;
+        for (std::size_t v = 0; v < n; ++v) {
+            if (movable[v] == 0) {
+                continue;
+            }
+            for (const std::int32_t e : elemsOf(v)) {
+                const Elem& el = m_elems[ix(e)];
+                for (int k = 0; k < cornerCount(el); ++k) {
+                    const std::int32_t c = colour[ix(el[static_cast<std::size_t>(k)])];
+                    if (c >= 0) {
+                        takenBy[ix(c)] = v + 1;
+                    }
                 }
             }
+            std::size_t c = 0;
+            while (c < takenBy.size() && takenBy[c] == v + 1) {
+                ++c;
+            }
+            if (c == takenBy.size()) {
+                takenBy.push_back(0);
+                byColour.emplace_back();
+            }
+            colour[v] = static_cast<std::int32_t>(c);
+            byColour[c].push_back(static_cast<std::int32_t>(v));
         }
+        std::vector<double> q(m_elems.size());
+        forEach(m_elems.size(), [&](std::size_t e) { q[e] = quality(m_elems[e]); });
+        // The pass of the last move of each vert.
+        std::vector<int> lastMove(n, -1);
+        const auto tryMove = [&](std::size_t v, int pass) {
+            if (pass > 0) {
+                bool changed = false;
+                for (const std::int32_t e : elemsOf(v)) {
+                    const Elem& el = m_elems[ix(e)];
+                    for (int k = 0; k < cornerCount(el) && !changed; ++k) {
+                        changed = lastMove[ix(el[static_cast<std::size_t>(k)])] >= pass - 1;
+                    }
+                }
+                if (!changed) {
+                    return;
+                }
+            }
+            Vec3 target = Vec3::Zero();
+            Vec2 xMean = Vec2::Zero();
+            double spread = 0.0;
+            for (const std::int32_t w : nextOf(v)) {
+                target += P(w);
+                xMean += X(w);
+                spread += (P(w) - P(static_cast<std::int32_t>(v))).squaredNorm();
+            }
+            const auto count = static_cast<double>(nextCount[v]);
+            target /= count;
+            xMean /= count;
+            const Vec2 x = nearX(target, m_verts[v].x, 1).value_or(xMean);
+            double before = std::numeric_limits<double>::infinity();
+            for (const std::int32_t e : elemsOf(v)) {
+                before = std::min(before, q[ix(e)]);
+            }
+            Node& node = m_nodes[ix(m_verts[v].node)];
+            const Vec2 oldX = m_verts[v].x;
+            const Vec3 oldP = node.p;
+            m_verts[v].x = x;
+            node.p = point(x);
+            const std::span<const std::int32_t> elems = elemsOf(v);
+            thread_local std::vector<double> moved;
+            moved.clear();
+            double after = std::numeric_limits<double>::infinity();
+            // No element drops under the bounds of REQ-027-15, 18 either,
+            // unless it was already there.
+            bool kept = true;
+            for (const std::int32_t e : elems) {
+                moved.push_back(quality(m_elems[ix(e)]));
+                after = std::min(after, moved.back());
+                const double bound = cornerCount(m_elems[ix(e)]) == 3 ? kTriBound : kQuadBound;
+                kept = kept && moved.back() >= std::min(q[ix(e)], bound);
+            }
+            if (after < 0.0 || after < before || !kept) {
+                m_verts[v].x = oldX;
+                node.p = oldP;
+                return;
+            }
+            for (std::size_t k = 0; k < elems.size(); ++k) {
+                q[ix(elems[k])] = moved[k];
+            }
+            // A move under kSettle of the sides wakes no neighbour.
+            if ((node.p - oldP).squaredNorm() > kSettle * kSettle * spread / count) {
+                lastMove[v] = pass;
+            }
+        };
+        for (int pass = 0; pass < kSmoothPasses; ++pass) {
+            for (const std::vector<std::int32_t>& verts : byColour) {
+                forEach(verts.size(), [&](std::size_t i) { tryMove(ix(verts[i]), pass); });
+            }
+        }
+    }
+
+    // work(i) for i in [0, count), in parallel when count is large (work
+    // that writes only its own slots).
+    template <typename Work>
+    void forEach(std::size_t count, const Work& work) const
+    {
+        if (count < kParallelItems || m_in.threads == 1) {
+            for (std::size_t i = 0; i < count; ++i) {
+                work(i);
+            }
+            return;
+        }
+        tbb::parallel_for(tbb::blocked_range<std::size_t>(0, count, kGrain),
+                          [&](const tbb::blocked_range<std::size_t>& range) {
+                              for (std::size_t i = range.begin(); i != range.end(); ++i) {
+                                  work(i);
+                              }
+                          });
     }
 
     // --- 8. Structured ------------------------------------------------------
@@ -1956,12 +2228,16 @@ private:
                                                 .edge = node.edge,
                                                 .t = node.t});
         }
-        double least = 180.0;
-        for (const Elem& e : m_elems) {
-            // REQ-027-20: counterclockwise in (u, v), the normal along du x dv.
+        // REQ-027-20: counterclockwise in (u, v), the normal along du x dv;
+        // the least angle of each element (in parallel, the same result).
+        std::vector<double> leastOf(m_elems.size());
+        forEach(m_elems.size(), [&](std::size_t i) {
+            const Elem& e = m_elems[i];
             if (quality(e) < 0.0) {
-                return tl::unexpected(SurfaceFaceFailure::Inverted);
+                leastOf[i] = -1.0;
+                return;
             }
+            double least = 180.0;
             const int n = cornerCount(e);
             for (int k = 0; k < n; ++k) {
                 const std::int32_t prev = e[static_cast<std::size_t>((k + n - 1) % n)];
@@ -1970,6 +2246,18 @@ private:
                 least =
                     std::min(least, kDegrees * angleBetween(P(next) - P(here), P(prev) - P(here)));
             }
+            leastOf[i] = least;
+        });
+        double least = 180.0;
+        out.types.reserve(m_elems.size());
+        out.connectivity.reserve(4 * m_elems.size());
+        for (std::size_t i = 0; i < m_elems.size(); ++i) {
+            const Elem& e = m_elems[i];
+            if (leastOf[i] < 0.0) {
+                return tl::unexpected(SurfaceFaceFailure::Inverted);
+            }
+            least = std::min(least, leastOf[i]);
+            const int n = cornerCount(e);
             out.types.push_back(n == 3 ? core::ElementType::Tri3 : core::ElementType::Quad4);
             if (m_face.reversed) {
                 out.connectivity.push_back(refOf[ix(nodeOf(e[0]))]);
@@ -2011,6 +2299,7 @@ private:
     std::vector<std::vector<std::int32_t>> m_loopVerts;
     std::map<std::tuple<std::int32_t, std::int32_t, std::int32_t>, OddMiddle> m_odd;
     std::unordered_map<std::uint64_t, std::int32_t> m_middles;
+    std::unordered_map<std::uint64_t, std::int32_t> m_middleVerts; // by the verts a, b
 
     std::vector<Tri> m_tv;
     std::vector<Tri> m_tn;
@@ -2023,6 +2312,7 @@ private:
     std::unordered_map<std::uint64_t, std::int32_t> m_segOf;
 
     std::vector<Elem> m_elems;
+    std::vector<std::int32_t> m_triOfElem; // the triangle of each element of step 5
 };
 
 } // namespace

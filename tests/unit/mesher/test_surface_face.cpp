@@ -1094,6 +1094,32 @@ TEST_CASE("surface face: deterministic, and cancelled", "[mesher][surface]")
     CHECK(tooMany.error() == SurfaceFaceFailure::TooManyPoints);
 }
 
+TEST_CASE("NFR-027-01: the same mesh on one thread and on many", "[mesher][surface]")
+{
+    // Large enough for the parallel steps (smoothing, qualities, quad nodes).
+    for (const RegionElement element : {RegionElement::Tri, RegionElement::Quad}) {
+        const Case c = sphere(0.05, element == RegionElement::Quad);
+        SurfaceFaceInput serial = c.input(element, RegionMethod::Free);
+        serial.threads = 1;
+        SurfaceFaceInput parallel = c.input(element, RegionMethod::Free);
+        parallel.threads = 0;
+        const auto a = meshFace(serial);
+        const auto b = meshFace(parallel);
+        REQUIRE(a.has_value());
+        REQUIRE(b.has_value());
+        CHECK(a->types == b->types);
+        CHECK(a->connectivity == b->connectivity);
+        REQUIRE(a->nodes.size() == b->nodes.size());
+        bool same = true;
+        for (std::size_t i = 0; i < a->nodes.size(); ++i) {
+            same =
+                same && a->nodes[i].point == b->nodes[i].point && a->nodes[i].uv == b->nodes[i].uv;
+        }
+        CHECK(same);
+        CHECK(a->minAngle == b->minAngle);
+    }
+}
+
 TEST_CASE("surface face: a bar inside the face is a frozen chain", "[mesher][surface]")
 {
     // REQ-027-23: a bar along a generator of the cylinder patch.
