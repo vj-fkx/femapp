@@ -5,6 +5,9 @@
 #include <fem/io/project.hpp>
 
 #include <cassert>
+#include <cstddef>
+#include <cstdint>
+#include <vector>
 
 namespace fem::io::detail {
 
@@ -144,6 +147,82 @@ void fromVersion9(Json& /*tree*/)
 void fromVersion10(Json& /*tree*/)
 {}
 
+// Feature 028 (design §5.8, REQ-028-24, ADR 0027): the 2D and 3D results of
+// version 11 kept `slots` tensors per element (4 and 8): "corners" (the count
+// of the element's) and "tensors" (the stresses of the slots, the strains of
+// the slots and the centroid stress, the corners first and zeros after
+// them). Version 12 keeps the tables of the values at the element's nodes;
+// the elements of version 11 were linear, so their corners are their nodes.
+// A table that cannot be read is left as it is, for the reading to refuse.
+void tableFromCorners(Json& result, const char* key, std::size_t size, std::size_t slots)
+{
+    if (!result.is_object() || !result.contains(key) || !result[key].is_object()) {
+        return;
+    }
+    Json& old = result[key];
+    if (!old.contains("corners") || !old.contains("tensors")) {
+        return;
+    }
+    const JsonReader reader(old);
+    const auto corners =
+        reader.at("corners").and_then([](const JsonReader& r) { return r.blob<std::uint8_t>(); });
+    const auto tensors =
+        reader.at("tensors").and_then([](const JsonReader& r) { return r.blob<double>(); });
+    const std::size_t perElement = size * ((2 * slots) + 1);
+    if (!corners || !tensors || tensors->size() != perElement * corners->size()) {
+        return;
+    }
+    std::vector<std::uint64_t> offsets{0};
+    std::vector<double> stress;
+    std::vector<double> strain;
+    std::vector<double> centroid;
+    for (std::size_t e = 0; e < corners->size(); ++e) {
+        const std::size_t count = (*corners)[e];
+        if (count > slots) {
+            return;
+        }
+        const auto at = tensors->begin() + static_cast<std::ptrdiff_t>(perElement * e);
+        const auto take = [&](std::vector<double>& to, std::size_t from, std::size_t n) {
+            to.insert(to.end(), at + static_cast<std::ptrdiff_t>(size * from),
+                      at + static_cast<std::ptrdiff_t>(size * (from + n)));
+        };
+        take(stress, 0, count);
+        take(strain, slots, count);
+        take(centroid, 2 * slots, 1);
+        offsets.push_back(offsets.back() + count);
+    }
+    old = Json{{"offsets", writeBlob<std::uint64_t>(offsets)},
+               {"stress", writeBlob<double>(stress)},
+               {"strain", writeBlob<double>(strain)},
+               {"centroid", writeBlob<double>(centroid)}};
+}
+
+// The order of the elements (Linear) and the integration of the assignments
+// (Full) are absent, which the reading takes as such.
+void fromVersion11(Json& tree)
+{
+    if (!tree.is_object() || !tree.contains("results") || !tree["results"].is_array()) {
+        return;
+    }
+    for (Json& result : tree["results"]) {
+        if (!result.is_object()) {
+            continue;
+        }
+        std::vector<Json*> statics;
+        if (result.contains("static")) {
+            statics.push_back(&result["static"]);
+        }
+        if (result.contains("secondOrder") && result["secondOrder"].is_object() &&
+            result["secondOrder"].contains("result")) {
+            statics.push_back(&result["secondOrder"]["result"]);
+        }
+        for (Json* data : statics) {
+            tableFromCorners(*data, "planes", 4, 4);
+            tableFromCorners(*data, "solids", 6, 8);
+        }
+    }
+}
+
 } // namespace
 
 void migrate(Json& tree, int from)
@@ -152,7 +231,7 @@ void migrate(Json& tree, int from)
     // One step per version, in order, each changing the tree in place. A
     // new version must add its step here, and the frame_v1 to frame_v4
     // files of the tests must keep opening.
-    static_assert(kProjectFormatVersion == 11, "add the step to the new version below");
+    static_assert(kProjectFormatVersion == 12, "add the step to the new version below");
     if (from < 2) {
         fromVersion1(tree);
     }
@@ -182,6 +261,9 @@ void migrate(Json& tree, int from)
     }
     if (from < 11) {
         fromVersion10(tree);
+    }
+    if (from < 12) {
+        fromVersion11(tree);
     }
 }
 

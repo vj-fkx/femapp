@@ -6,6 +6,7 @@
 #include "json_codec.hpp"
 
 #include <fem/core/dof_map.hpp>
+#include <fem/core/element_integration.hpp>
 #include <fem/core/model.hpp>
 #include <fem/geom/drawing.hpp>
 #include <fem/setup/analysis_settings.hpp>
@@ -133,6 +134,21 @@ struct EnumNames<core::HexFormulation>
     static constexpr std::array kNames{
         std::pair{core::HexFormulation::IncompatibleModes, "IncompatibleModes"},
         std::pair{core::HexFormulation::Standard, "Standard"}};
+};
+
+// Feature 028 (REQ-028-24).
+template <>
+struct EnumNames<core::Integration>
+{
+    static constexpr std::array kNames{std::pair{core::Integration::Full, "Full"},
+                                       std::pair{core::Integration::Reduced, "Reduced"}};
+};
+
+template <>
+struct EnumNames<geom::ElementOrder>
+{
+    static constexpr std::array kNames{std::pair{geom::ElementOrder::Linear, "Linear"},
+                                       std::pair{geom::ElementOrder::Quadratic, "Quadratic"}};
 };
 
 template <>

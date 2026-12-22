@@ -182,8 +182,8 @@ TEST_CASE("REQ-027-29: a project with surfaces goes to version 11 and back in bo
           "[io][surface]")
 {
     const ProjectFormat format = GENERATE(ProjectFormat::Binary, ProjectFormat::Text);
-    CHECK(fem::io::kProjectFormatVersion == 11);
-    CHECK(detail::kBinaryFormatVersion == 11U);
+    CHECK(fem::io::kProjectFormatVersion >= 11);
+    CHECK(detail::kBinaryFormatVersion >= 11U);
     const Project project = surfaceProject();
     const std::string file = fem::io::writeProject(project, "test", format);
     const auto opened = fem::io::readProject(file);
@@ -221,7 +221,7 @@ TEST_CASE("REQ-027-29: a project with surfaces goes to version 11 and back in bo
 TEST_CASE("REQ-027-29: version 11 writes the keys of the design", "[io][surface]")
 {
     Json tree = textTree(surfaceProject());
-    CHECK(tree.at("formatVersion") == 11);
+    CHECK(tree.at("formatVersion") == fem::io::kProjectFormatVersion);
     // The record of an open shell: one shell, open.
     const Json& shells = bodyOf(tree, 1, "surface").at("shells");
     REQUIRE(shells.is_array());
@@ -265,24 +265,24 @@ TEST_CASE("REQ-027-29: a version 10 file opens as before", "[io][surface]")
     REQUIRE(read.meshes.size() == 1);
     CHECK(read.meshes[0].map->surfaceFaces.empty());
     // Written again, the same tree but for the version.
-    tree["formatVersion"] = 11;
+    tree["formatVersion"] = fem::io::kProjectFormatVersion;
     CHECK(textTree(read) == tree);
 }
 
-TEST_CASE("REQ-027-29: version 12 is refused as too new", "[io][surface]")
+TEST_CASE("REQ-027-29: a newer version is refused as too new", "[io][surface]")
 {
     Json tree = textTree(surfaceProject());
-    tree["formatVersion"] = 12;
+    tree["formatVersion"] = fem::io::kProjectFormatVersion + 1;
     const auto read = fem::io::readProject(detail::writeText(tree));
     REQUIRE_FALSE(read.has_value());
     CHECK(read.error().kind == ProjectError::Kind::NewerFormat);
-    CHECK(read.error().version == 12);
+    CHECK(read.error().version == fem::io::kProjectFormatVersion + 1);
 
     const std::string binary =
         fem::io::writeProject(surfaceProject(), "test", ProjectFormat::Binary);
     const auto decoded = detail::decodeBinary(binary);
     REQUIRE(decoded.has_value());
-    CHECK(decoded->version == 11U);
+    CHECK(decoded->version == detail::kBinaryFormatVersion);
 }
 
 TEST_CASE("REQ-027-29: bad surfaces and mesh types are refused where they are", "[io][surface]")

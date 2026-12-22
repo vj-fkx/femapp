@@ -447,12 +447,13 @@ TEST_CASE("bad 2D records are refused", "[plane][io_plane]")
         }
         CHECK(refused(bad).kind == fem::io::ProjectError::Kind::WrongType);
     }
-    SECTION("a plane of 5 corners")
+    SECTION("a plane with values at 5 nodes")
     {
+        // Version 12: the table of the values at the element's nodes.
         Json bad = good;
-        Json& corners = bad["results"][0]["static"]["planes"]["corners"];
-        REQUIRE(corners.is_array());
-        corners[0] = 5;
+        Json& offsets = bad["results"][0]["static"]["planes"]["offsets"];
+        REQUIRE(offsets.is_array());
+        offsets[1] = offsets[1].get<int>() + 1;
         CHECK(refused(bad).kind == fem::io::ProjectError::Kind::Inconsistent);
     }
     SECTION("borders of another size")
