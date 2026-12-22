@@ -1,6 +1,7 @@
 #pragma once
 
 #include <fem/core/element_formulation.hpp>
+#include <fem/core/element_integration.hpp>
 #include <fem/core/element_tensors.hpp>
 #include <fem/core/solid.hpp>
 
@@ -41,13 +42,18 @@ struct SolidData
     Eigen::Vector3d bodyForce = Eigen::Vector3d::Zero(); // rho * g, per volume
     std::array<SolidFace, 6> faces{};
     bool hasFaces = false; // any face loaded or sprung
+    // REQ-028-03, 10: the rule of the stiffness of a quadratic element (the
+    // linear ones ignore it).
+    Integration integration = Integration::Full;
 };
 
 // REQ-025-01 to 05, 11, 13: the 3D elasticity element on Tet4, Wedge6,
-// Pyramid5 and Hex8, with u, v, w per node. The matrix includes the springs
-// of its faces; the vector, the equivalent loads of the temperature, the
-// initial strain, the body force and the loads of its faces. A Jacobian
-// determinant <= 0 at an integration point is an error naming the element.
+// Pyramid5 and Hex8, and (REQ-028-02 to 06) on Tet10, Hex20, Hex27,
+// Wedge15, Wedge18 and Pyramid13, with u, v, w per node. The matrix
+// includes the springs of its faces; the vector, the equivalent loads of the
+// temperature, the initial strain, the body force and the loads of its
+// faces. A Jacobian determinant <= 0 at an integration point is an error
+// naming the element.
 class SolidElement final : public ElementFormulation
 {
 public:

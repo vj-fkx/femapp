@@ -1,6 +1,7 @@
 #pragma once
 
 #include <fem/core/element_formulation.hpp>
+#include <fem/core/element_integration.hpp>
 #include <fem/core/element_tensors.hpp>
 #include <fem/core/plane.hpp>
 
@@ -52,12 +53,16 @@ struct PlaneData
     Eigen::Vector2d bodyForce = Eigen::Vector2d::Zero(); // rho * g (x, y), per volume
     std::array<PlaneSide, 4> sides{};
     bool hasSides = false; // any side loaded or sprung
+    // REQ-028-03, 10: the rule of the stiffness of a quadratic element (the
+    // linear ones ignore it).
+    Integration integration = Integration::Full;
 };
 
 // REQ-024-01 to 04, 11, 14: the 2D elasticity element on Tri3 and Quad4,
-// with u, v per node. The matrix includes the springs of its sides; the
-// vector, the equivalent loads of the temperature, the initial strain, the
-// body force and the tractions of its sides.
+// and (REQ-028-01, 03 to 06) on Tri6, Quad8 and Quad9, with u, v per node.
+// The matrix includes the springs of its sides; the vector, the equivalent
+// loads of the temperature, the initial strain, the body force and the
+// tractions of its sides.
 class PlaneElement final : public ElementFormulation
 {
 public:

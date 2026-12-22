@@ -143,6 +143,7 @@ std::vector<PlaneData> planeData(const Model& model, const detail::ValidationTab
         data.youngsModulus = material->youngsModulus.value_or(0.0);
         data.poissonsRatio = material->poissonsRatio.value_or(0.0);
         data.thickness = plane.state == PlaneState::PlaneStress ? plane.thickness : 1.0;
+        data.integration = plane.integration; // REQ-028-10
         if (model.gravity) {
             data.bodyForce = material->density.value_or(0.0) * model.gravity->head<2>();
         }
@@ -250,6 +251,7 @@ std::vector<SolidData> solidData(const Model& model, const detail::ValidationTab
         materials[e] = material;
         SolidData& data = solids[e];
         data.hex = solid.hex;
+        data.integration = solid.integration; // REQ-028-10
         data.youngsModulus = material->youngsModulus.value_or(0.0);
         data.poissonsRatio = material->poissonsRatio.value_or(0.0);
         if (model.gravity) {
@@ -1235,11 +1237,12 @@ Expected<StaticResult> StaticProblem::recover(const Eigen::VectorXd& values, boo
     const auto planeOf = [&](std::size_t e) {
         const auto element = static_cast<ElementIndex>(e);
         const auto ids = mesh.elementNodes(element);
-        const int corners = elementTypeInfo(mesh.elementType(element)).vertexCount;
+        // ADR 0027: every node (the mid nodes of the quadratic types too).
+        const int corners = elementTypeInfo(mesh.elementType(element)).nodeCount;
         ElementNodes nodes;
         nodes.type = mesh.elementType(element);
         nodes.count = corners;
-        std::array<Eigen::Vector2d, 4> u{};
+        std::array<Eigen::Vector2d, kMaxNodes> u{};
         for (int k = 0; k < corners; ++k) {
             const auto node = static_cast<std::size_t>(ids[static_cast<std::size_t>(k)]);
             nodes.x.at(static_cast<std::size_t>(k)) =
@@ -1278,11 +1281,11 @@ Expected<StaticResult> StaticProblem::recover(const Eigen::VectorXd& values, boo
     const auto solidOf = [&](std::size_t e) {
         const auto element = static_cast<ElementIndex>(e);
         const auto ids = mesh.elementNodes(element);
-        const int corners = elementTypeInfo(mesh.elementType(element)).vertexCount;
+        const int corners = elementTypeInfo(mesh.elementType(element)).nodeCount;
         ElementNodes nodes;
         nodes.type = mesh.elementType(element);
         nodes.count = corners;
-        std::array<Eigen::Vector3d, 8> u{};
+        std::array<Eigen::Vector3d, kMaxNodes> u{};
         for (int k = 0; k < corners; ++k) {
             const auto node = static_cast<std::size_t>(ids[static_cast<std::size_t>(k)]);
             nodes.x.at(static_cast<std::size_t>(k)) =
