@@ -74,7 +74,7 @@ onde der.
   nós de face em `mesh_surface`, subdivisão nas cenas da malha, dos
   resultados e da deformada, bordas, picking e o corte por subelementos.
   Cobre: 20, 23.
-- [ ] **T13** `app`: integração no painel e na árvore (com desfazer),
+- [x] **T13** `app`: integração no painel e na árvore (com desfazer),
   Tools ▸ Mesh Order, ordem e elevação no relatório do `MESH`, o clique e
   as tabelas com todos os nós, textos e pt_BR com o teste. Cobre: 10, 13,
   17, 21, 25.
@@ -84,7 +84,7 @@ onde der.
 - [ ] **T14** `bench_elasticity_3d` (`hex20`, `tet10`) e `bench_sweep`/
   `bench_surface` com `--order quadratic`, com os números aqui. Cobre: N03,
   N04.
-- [ ] **T15** `specs/architecture.md`, `README.md`, `specs/roadmap.md`.
+- [x] **T15** `specs/architecture.md`, `README.md`, `specs/roadmap.md`.
 - [ ] **T16** [M] O roteiro do AC-8. Cobre: 23.
 - [ ] **T90** Build e testes verdes nas três plataformas (CI). Cobre: N05.
 - [ ] **T91** `clang-format` e `clang-tidy` sem pendências.
