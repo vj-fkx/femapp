@@ -190,10 +190,15 @@ Kronecker, completude linear e compatibilidade das faces com `Tet10`
 |------|----------|----------|
 | `Tri6` | 3 pontos (grau 2); axissimétrico 6 pontos (grau 4) | — |
 | `Quad8`, `Quad9` | 3×3 | 2×2 |
-| `Tet10` | 4 pontos (grau 2) | — |
+| `Tet10` | 14 pontos (grau 5) | — |
 | `Hex20`, `Hex27` | 3×3×3 | 2×2×2 |
 | `Wedge15`, `Wedge18` | 6 pontos no triângulo × 3 | 3 × 2 |
 | `Pyramid13` | a regra de pirâmide colapsada de 27 pontos | — |
+
+O `Tet10` usa 14 pontos (grau 5, pesos positivos) e não os 4 de grau 2:
+com os 4, o patch test falha (~1e-3) assim que os nós de meio saem do meio
+ou as arestas curvam (a 029 as curva); com 14 passa na precisão de máquina,
+a ~4 vezes o custo por elemento (decidido pelo mantenedor em 2026-12-22).
 
 A reduzida do `Quad8` e do `Hex20` tem modos espúrios que não se propagam
 numa malha de mais de um elemento; a do `Quad9` e do `Hex27`, modos que se
