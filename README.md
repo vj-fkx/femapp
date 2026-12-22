@@ -157,14 +157,18 @@ AutoCAD:
 | `BOX` / `WEDGE` | — / `WE` | Bloco ou cunha por dois cantos e a altura; `C` no primeiro canto (centro da base), `C` (cubo) e `L` (comprimento e largura) no segundo |
 | `CYLINDER` / `CONE` | `CYL` / — | Cilindro ou cone pelo centro da base, o raio (`D`: diâmetro) e a altura; `A` (ponta do eixo), `T` (raio do topo, no cone) |
 | `SPHERE` / `TORUS` | — / `TOR` | Esfera pelo centro e o raio; toro pelo centro, o raio e o raio do tubo |
-| `EXTRUDE` / `REVOLVE` | `EXT` / `REV` | Sólidos de perfis fechados (curvas ou regiões): extrusão por uma altura ou direção (`D`); revolução em torno de um eixo (`O`, `X`, `Y`, `Z`) por um ângulo |
+| `EXTRUDE` / `REVOLVE` | `EXT` / `REV` | Sólidos de perfis fechados (curvas ou regiões): extrusão por uma altura ou direção (`D`); revolução em torno de um eixo (`O`, `X`, `Y`, `Z`) por um ângulo. As curvas abertas dão superfícies; `MO` (Mode) escolhe `Solid` ou `Surface` para os perfis fechados (feature 027) |
+| `EDGESURF` | — | Superfície de Coons entre quatro curvas que se encontram pelas pontas (as curvas ficam) |
+| `PLANESURF` | — | Superfície plana por dois cantos no plano de trabalho, ou de regiões e curvas planas fechadas (`O`) |
+| `EXTRACTFACES` | — | Copia as faces clicadas de sólidos como superfícies (uma por grupo de faces ligadas) |
 | `SLICE` | `SL` | Corta sólidos por um plano (3 pontos, `O` objeto, `XY`/`YZ`/`ZX`), mantendo um lado ou os dois (`B`) |
 | `FILLETEDGE` / `CHAMFEREDGE` | — | Arredonda ou chanfra as arestas escolhidas (`C`: cadeia tangente); `R` raio, `D` distâncias |
 | `ISOLINES` | — | Número de isolinhas por direção nas faces curvas dos sólidos, de 0 a 2047 |
 | `UNDO` / `REDO` | Ctrl+Z / Ctrl+Y | Desfaz e refaz um comando inteiro |
-| `MESH` | `ME` | Gera a malha de barras, regiões e sólidos do desenho (features 009, 021 e 026) |
+| `MESH` | `ME` | Gera a malha de barras, regiões, sólidos e superfícies do desenho (features 009, 021, 026 e 027) |
 | `MESHREGION` | `MR` | Opções de malha das regiões: método (`M`: `F`ree ou `S`tructured), tamanho (`S`, ou `A`uto), cantos (`C`, ou `A` para os automáticos), divisões (`D`) e elemento (`T`: `Q`uad ou `T`ri) |
-| `MESHSOLID` | `MSO` | Opções de malha dos sólidos: tamanho (`S`), elemento (`E`: `H`exahedra ou `P`risms), método da face de partida (`M`), camadas (`L`), graduação (`G`) e modo de varredura (`W`) |
+| `MESHSOLID` | `MSO` | Opções de malha dos sólidos: tamanho (`S`), elemento (`E`: `H`exahedra ou `P`risms), método da face de partida (`M`), camadas (`L`), graduação (`G`), modo de varredura (`W`) e tipo (`T`: varredura ou só a pele, `Surface`) |
+| `MESHSURFACE` | `MSU` | Opções de malha das superfícies: tamanho (`S`, ou `A`uto), elemento (`E`: `T`ri ou `Q`uad) e método (`M`: `F`ree ou `S`tructured) |
 | `MESHSWEEP` | `MSW` | Varredura das regiões: extrusão (`E`), revolução (`R`), camadas (`L`), graduação (`G`) ou nenhuma (`X`) |
 
 Pontos digitados: `x,y` ou `x,y,z` (absoluto), `@dx,dy[,dz]` (relativo ao
@@ -424,6 +428,31 @@ perderam. As barras e as regiões 2D não se ligam aos sólidos. Os projetos
 passam à versão 10 do formato. O `bench_sweep` mede a malha:
 `build/release/bin/bench_sweep`.
 
+### Superfícies e malha de superfície
+
+Desde a feature 027, o desenho tem **superfícies**: cascas abertas de uma ou
+mais faces de qualquer forma (planas, cilíndricas, esféricas, de revolução,
+B-spline), com furos. Elas vêm do `EXTRUDE` e do `REVOLVE` de curvas abertas
+(ou de perfis fechados com `Mode` `Surface`), do `EDGESURF` (quatro curvas que
+se encontram), do `PLANESURF`, do `EXTRACTFACES` (cópia de faces de sólidos) e
+dos STEP e IGES, cujas faces soltas e cascas abertas antes eram descartadas.
+São desenhadas, escolhidas, movidas e copiadas como os sólidos (Draw ▸
+Surfaces).
+
+O `MESH` malha as superfícies em triângulos (`Tri3`, o padrão) ou
+quadriláteros (`Quad4`), livre ou estruturada, com o tamanho do
+`MESHSURFACE` ou do painel. Cada face é malhada no espaço paramétrico dela,
+mas os tamanhos e os ângulos são medidos sobre a superfície, e a malha fica
+mais fina onde ela curva mais; a costura de um cilindro não aparece e um polo
+é um nó só. O tipo `Surface` do `MESHSOLID` malha só a pele de um sólido. As
+superfícies que se tocam por uma aresta (ou parte dela) partilham os nós; as
+barras sobre uma aresta ou dentro de uma face, também; e uma superfície sobre
+a face de um sólido varrido usa os nós dela. Cruzamentos e contatos parciais
+viram avisos no relatório. Esses elementos ainda não entram na análise (as
+cascas são da feature 035): ela os deixa de fora com um aviso. Os projetos
+passam à versão 11 do formato. O `bench_surface` mede a malha:
+`build/release/bin/bench_surface`.
+
 ### A análise (menu Analysis)
 
 Com o modelo pronto, o menu **Analysis** roda a análise (feature 011):
@@ -546,15 +575,16 @@ O femapp troca geometria com outros programas de CAD (feature 020):
   na janela) lê **STEP** (AP203, AP214, AP242), **IGES** e **DXF** ASCII
   das versões R12 a 2018. O formato é reconhecido pelo conteúdo. Os
   sólidos entram como sólidos (reparados quando preciso; faces soltas que
-  fecham são costuradas), as curvas como curvas e as cotas do DXF como
+  fecham são costuradas), as faces e cascas abertas como superfícies
+  (feature 027), as curvas como curvas e as cotas do DXF como
   cotas, com as camadas, as cores e os nomes. Os blocos do DXF são
   explodidos. A importação é um passo só do desfazer, e os objetos novos
   ficam selecionados. Um relatório diz o que entrou, o que foi reparado e
-  o que ficou de fora (texto, hachura, superfícies...), e a unidade do
+  o que ficou de fora (texto, hachura...), e a unidade do
   arquivo é convertida para a do projeto.
 - **Export CAD...** (ou `EXPORT`) grava o desenho, ou só a seleção, em
   **STEP** AP214 ou **DXF** 2013. No DXF, as regiões e os sólidos vão como
-  as suas arestas.
+  as suas arestas, e as superfícies ficam de fora (contadas).
 - DWG e DXF binário não são lidos: salve-os como DXF ASCII no programa de
   origem.
 

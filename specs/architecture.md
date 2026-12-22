@@ -692,6 +692,35 @@ nós. O mapa da malha guarda os elementos de cada face geométrica
 (`LineMeshMap::solidFaces`), por onde o `setup` resolve as atribuições. O
 `bench_sweep` mede um bloco de 1 milhão de `Hex8` e 1000 blocos ligados.
 
+**Superfícies e malha de superfície (feature 027, ADR 0026):** a
+`SurfaceEntity` é uma casca aberta guardada na mesma `SolidShape` dos sólidos
+(raiz sólido ou casca; `bodyOf` dá a forma dos dois ao `render`). O `geom`
+entrega ao `mesher` a topologia sem OpenCASCADE (`shellTopology`,
+`face_geometry.hpp`): por face uma `FaceSurface` (ponto com derivadas e
+projeção) e os laços de usos de arestas com a curva no espaço paramétrico
+(`FaceCurve2d`); por aresta a `Curve` 3D ou o polo. O `meshSurfaces`
+(`surface_mesher.hpp`):
+
+1. **arestas** (`detail/surface_edges`): um registro global das arestas de
+   todas as superfícies e peles e das cadeias fixas (barras, arestas de faces
+   varridas); partes comuns cortadas e casadas por union-find; cada trecho
+   dividido uma vez por ∫ds/h (pares no `Quad`);
+2. **faces** (`detail/surface_face`), em paralelo: a borda levada a uv pelas
+   curvas 2D, costuras como o mesmo nó e polos como um nó só; uv escalado por
+   √E e √G médios; a CDT da 022 com a **métrica** (primeira forma fundamental)
+   no refinamento (`RefineOptions::metric`); flips e refinamento pelo ângulo
+   em 3D; `Quad4` e suavização com a qualidade em 3D; estruturada pela
+   transfinita em uv;
+3. **ligações**: barras como restrições congeladas; faces iguais a faces de
+   sólidos varridos usam as faces de elemento deles; `surfaceContacts`
+   (OpenCASCADE, no `geom`) dá os avisos de cruzamento e contato parcial.
+
+O `meshDrawing` roda as superfícies depois das varreduras (etapa
+`MeshStage::Surfaces`), com um grupo `entity <id>` de dimensão 2 por item e o
+mapa `LineMeshMap::surfaceFaces`. O `setup` deixa esses elementos inativos
+(`IssueKind::IgnoredSurfaces`) até as cascas (035). O `bench_surface` mede uma
+face de 1 milhão de `Tri3` e de `Quad4` e 1000 faces ligadas.
+
 Erros: `std::expected`-like (`tl::expected` enquanto C++23 não for o piso) para
 falhas esperadas (arquivo inválido, modelo singular); exceções apenas para bugs.
 
