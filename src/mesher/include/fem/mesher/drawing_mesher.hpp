@@ -9,6 +9,7 @@
 #include <fem/geom/drawing.hpp>
 #include <fem/mesher/line_mesher.hpp>
 #include <fem/mesher/mesh_progress.hpp>
+#include <fem/mesher/surface_mesher.hpp>
 #include <fem/mesher/sweep_mesher.hpp>
 #include <fem/mesher/transfinite_mesher.hpp>
 
@@ -50,11 +51,33 @@ struct SweepReport
     // NOLINTEND(readability-redundant-member-init)
 };
 
+// REQ-027-26: a Structured face meshed Free.
+struct SurfaceFellBack
+{
+    geom::EntityId id{};
+    int face = -1;
+    SurfaceFallback reason = SurfaceFallback::Holes;
+
+    friend bool operator==(const SurfaceFellBack&, const SurfaceFellBack&) = default;
+};
+
+// REQ-027-20, 23 to 26: the surfaces and the solids of kind Surface.
+struct SurfaceReport
+{
+    // NOLINTBEGIN(readability-redundant-member-init): designated initializers.
+    std::vector<SurfaceSummary> meshed{};
+    std::vector<SurfaceLeftOut> leftOut{};
+    std::vector<SurfaceFellBack> fellBack{};
+    std::vector<SurfaceWarning> warnings{};
+    // NOLINTEND(readability-redundant-member-init)
+};
+
 struct DrawingMeshReport
 {
     LineMeshReport lines{};     // NOLINT(readability-redundant-member-init)
     RegionMeshReport regions{}; // NOLINT(readability-redundant-member-init)
     SweepReport sweeps{};       // NOLINT(readability-redundant-member-init): 026
+    SurfaceReport surfaces{};   // NOLINT(readability-redundant-member-init): 027
     std::array<int, core::kElementTypeCount> elementsByType{};
     int nodes = 0;
     int elements = 0;
@@ -86,6 +109,7 @@ struct DrawingMeshError
     std::vector<std::pair<geom::EntityId, RegionLeftOut>> leftOut{};
     std::vector<SweepConflict> sweepConflicts{};
     std::vector<std::pair<geom::EntityId, SweepLeftOut>> sweepsLeftOut{}; // Nothing
+    std::vector<SurfaceLeftOut> surfacesLeftOut{};                        // Nothing (027)
     // NOLINTEND(readability-redundant-member-init)
 };
 
@@ -94,7 +118,9 @@ struct DrawingMeshError
 // mesh, the nodes on the region borders shared with the neighbouring regions
 // and the bars that run over them; the bars and points inside a free region
 // are edges and nodes of its mesh. REQ-026-01 to 16: and the solids and the
-// swept regions, in 3D elements, not tied to the others.
+// swept regions, in 3D elements, not tied to the others. REQ-027-13, 21 to
+// 26: and the surfaces and the skins of the solids of kind Surface, in Tri3
+// and Quad4, on the nodes of the bars and of the swept solids they touch.
 [[nodiscard]] tl::expected<DrawingMeshResult, DrawingMeshError>
 meshDrawing(const geom::Drawing& drawing, const DrawingMeshOptions& options,
             const MeshProgress& progress = {});

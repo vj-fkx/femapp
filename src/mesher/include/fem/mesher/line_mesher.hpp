@@ -87,6 +87,17 @@ struct SolidFaceOrigin
     friend bool operator==(const SolidFaceOrigin&, const SolidFaceOrigin&) = default;
 };
 
+// REQ-027-21, 30: the Tri3/Quad4 elements on a face of a surface or of the
+// skin of a solid of kind Surface (the faces of geom::shellTopology).
+struct SurfaceFaceOrigin
+{
+    geom::EntityId entity{};
+    int face = 0;
+    std::vector<core::ElementIndex> elements{}; // NOLINT(readability-redundant-member-init)
+
+    friend bool operator==(const SurfaceFaceOrigin&, const SurfaceFaceOrigin&) = default;
+};
+
 struct LineMeshMap
 {
     std::vector<ElementOrigin> elements; // per element (internal index)
@@ -98,6 +109,9 @@ struct LineMeshMap
     // order of the drawing and of the faces; and the ones left out.
     std::vector<SolidFaceOrigin> solidFaces;
     std::vector<std::pair<geom::EntityId, SweepLeftOut>> solidsLeftOut;
+    // Feature 027: every face of the surfaces (and skins) meshed, in the order
+    // of the drawing and of the faces.
+    std::vector<SurfaceFaceOrigin> surfaceFaces;
 };
 
 // REQ-009-11

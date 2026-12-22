@@ -7,16 +7,20 @@
 
 #include <fem/core/element_type.hpp>
 #include <fem/core/mesh_builder.hpp>
+#include <fem/core/mesh_surface.hpp>
 #include <fem/geom/box_tree.hpp>
 #include <fem/geom/curve.hpp>
 #include <fem/geom/curve_algorithms.hpp>
+#include <fem/geom/face_geometry.hpp>
 #include <fem/geom/plane_frame.hpp>
 #include <fem/geom/region.hpp>
 #include <fem/geom/region_corners.hpp>
 #include <fem/geom/solid.hpp>
+#include <fem/geom/surface_contacts.hpp>
 #include <fem/geom/sweep.hpp>
 #include <fem/mesher/drawing_mesher.hpp>
 #include <fem/mesher/free_mesher.hpp>
+#include <fem/mesher/surface_mesher.hpp>
 #include <fem/mesher/sweep_mesher.hpp>
 
 #include <Eigen/Core>
@@ -32,6 +36,7 @@
 #include <optional>
 #include <span>
 #include <stdexcept>
+#include <string>
 #include <thread>
 #include <unordered_map>
 #include <utility>
@@ -1507,6 +1512,352 @@ std::vector<EntityId> touchingOf(const geom::Drawing& drawing,
     return detail::touchingSweeps(drawing, others, volumes, drawing.tolerance());
 }
 
+// --- Feature 027 (design §5.7, §5.8) -----------------------------------------
+
+// REQ-027-13: a surface, or a solid of kind Surface (its skin).
+bool isSurfaceItem(const geom::Entity& entity)
+{
+    if (geom::isSurface(entity)) {
+        return true;
+    }
+    const auto* solid = std::get_if<geom::SolidEntity>(&entity.shape);
+    return solid != nullptr && solid->mesh.kind == geom::SolidMeshKind::Surface;
+}
+
+// The item of a surface or of the skin of a solid; the size of the entity,
+// else of the MESH, else (0) 1/20 of its box (meshSurfaces).
+SurfaceItem surfaceItem(const geom::Entity& entity, const std::optional<double>& meshSize)
+{
+    SurfaceItem item;
+    item.id = entity.id;
+    std::optional<double> own;
+    if (const auto* surface = std::get_if<geom::SurfaceEntity>(&entity.shape)) {
+        item.shell = surface->shape ? &geom::shellTopology(*surface) : nullptr;
+        item.element = surface->mesh.element;
+        item.method = surface->mesh.method;
+        own = surface->mesh.size;
+    } else {
+        const auto& solid = std::get<geom::SolidEntity>(entity.shape);
+        item.shell = solid.shape ? &geom::shellTopology(solid) : nullptr;
+        item.element = solid.mesh.element;
+        item.method = solid.mesh.method;
+        own = solid.mesh.size;
+    }
+    if (own && *own > 0.0) {
+        item.size = *own;
+    } else if (meshSize && *meshSize > 0.0) {
+        item.size = *meshSize;
+    }
+    return item;
+}
+
+// Design §5.7: the nodes of the mesh so far, the node chains of its bars and
+// the element faces on the faces of its swept solids.
+SurfaceFixed fixedOf(const DrawingMeshResult& result, const geom::Drawing& drawing)
+{
+    SurfaceFixed fixed;
+    const core::Mesh& mesh = result.mesh;
+    const auto nodeCount = static_cast<std::size_t>(mesh.nodeCount());
+    fixed.nodes.reserve(nodeCount);
+    for (std::size_t n = 0; n < nodeCount; ++n) {
+        fixed.nodes.push_back(mesh.nodeCoordinates(static_cast<core::NodeIndex>(n)));
+    }
+    // The bars: per entity, the chains of its Line2/Line3 elements.
+    std::unordered_map<std::uint64_t, std::size_t> chainOf; // entity -> its last chain
+    for (const core::ElementBlock& block : mesh.blocks()) {
+        if (core::elementTypeInfo(block.type).family != core::ElementFamily::Line) {
+            continue;
+        }
+        for (int e = 0; e < block.elementCount(); ++e) {
+            const core::ElementIndex index = block.firstElement + e;
+            const std::span<const core::NodeIndex> nodes = mesh.elementNodes(index);
+            if (nodes.size() < 2) {
+                continue;
+            }
+            std::vector<std::int32_t> piece{nodes[0]};
+            if (nodes.size() >= 3) {
+                piece.push_back(nodes[2]); // Line3: the middle node is the third
+            }
+            piece.push_back(nodes[1]);
+            const EntityId id = static_cast<std::size_t>(index) < result.map.elements.size()
+                                    ? result.map.elements[static_cast<std::size_t>(index)].entity
+                                    : EntityId{};
+            const auto found = chainOf.find(static_cast<std::uint64_t>(id));
+            if (found != chainOf.end()) {
+                std::vector<std::int32_t>& chain = fixed.bars[found->second];
+                if (chain.back() == piece.front()) {
+                    chain.insert(chain.end(), piece.begin() + 1, piece.end());
+                    continue;
+                }
+                if (chain.back() == piece.back()) {
+                    chain.insert(chain.end(), piece.rbegin() + 1, piece.rend());
+                    continue;
+                }
+            }
+            chainOf[static_cast<std::uint64_t>(id)] = fixed.bars.size();
+            fixed.bars.push_back(std::move(piece));
+            fixed.barEntities.push_back(id);
+        }
+    }
+    // The swept solids: the faces of solids (the swept regions have no
+    // shell to compare with).
+    for (const SolidFaceOrigin& origin : result.map.solidFaces) {
+        const geom::Entity* entity = drawing.find(origin.solid);
+        const auto* solid =
+            entity != nullptr ? std::get_if<geom::SolidEntity>(&entity->shape) : nullptr;
+        if (solid == nullptr || !solid->shape) {
+            continue;
+        }
+        const geom::ShellTopology& shell = geom::shellTopology(*solid);
+        if (origin.face < 0 || static_cast<std::size_t>(origin.face) >= shell.faces.size()) {
+            continue;
+        }
+        SweptFace face{.solid = origin.solid,
+                       .index = origin.face,
+                       .face = &shell.faces[static_cast<std::size_t>(origin.face)],
+                       .edges = shell.edges,
+                       .elements = {}};
+        face.elements.reserve(origin.faces.size());
+        for (const core::FaceRef& ref : origin.faces) {
+            const core::ElementType type = mesh.elementType(ref.element);
+            const auto locals = core::elementFaces(core::elementTypeInfo(type).family);
+            if (ref.face >= locals.size()) {
+                continue;
+            }
+            const core::LocalFace& local = locals[ref.face];
+            const std::span<const core::NodeIndex> nodes = mesh.elementNodes(ref.element);
+            std::array<std::int32_t, 4> element{-1, -1, -1, -1};
+            for (std::size_t k = 0; k < local.vertexCount; ++k) {
+                element[k] = nodes[local.vertices[k]];
+            }
+            face.elements.push_back(element);
+        }
+        fixed.sweptFaces.push_back(std::move(face));
+    }
+    return fixed;
+}
+
+// REQ-027-21, 22, 30: the Tri3 and Quad4 of `surfaces` after the elements of
+// `result`, their new nodes after its nodes; one group per item, all the
+// groups in drawing order; the map.
+void joinSurfaces(DrawingMeshResult& result, const SurfaceMesh& surfaces,
+                  const std::vector<SurfaceItem>& items, const geom::Drawing& drawing)
+{
+    using LocalCounts = std::array<core::ElementIndex, core::kElementTypeCount>;
+    const auto typeIndex = [](core::ElementType t) { return static_cast<std::size_t>(t); };
+    const core::Mesh& old = result.mesh;
+    const auto oldNodes = static_cast<std::size_t>(old.nodeCount());
+    const auto oldElements = static_cast<std::size_t>(old.elementCount());
+    const std::size_t nodeCount = oldNodes + surfaces.nodes.size();
+
+    core::MeshBuilder builder;
+    builder.reserveNodes(nodeCount);
+    for (std::size_t n = 0; n < oldNodes; ++n) {
+        check(builder.addNode(externalId(n), old.nodeCoordinates(static_cast<core::NodeIndex>(n))));
+    }
+    for (std::size_t n = 0; n < surfaces.nodes.size(); ++n) {
+        check(builder.addNode(externalId(oldNodes + n), surfaces.nodes[n]));
+    }
+
+    LocalCounts all{};
+    for (const core::ElementBlock& block : old.blocks()) {
+        all[typeIndex(block.type)] += block.elementCount();
+    }
+    for (const core::ElementType t : surfaces.types) {
+        ++all[typeIndex(t)];
+    }
+    for (std::size_t t = 0; t < all.size(); ++t) {
+        if (all[t] > 0) {
+            builder.reserveElements(static_cast<core::ElementType>(t),
+                                    static_cast<std::size_t>(all[t]));
+        }
+    }
+    std::vector<core::ElementHandle> oldHandles;
+    oldHandles.reserve(oldElements);
+    std::vector<core::ExternalId> nodeIds;
+    core::ExternalId nextElementId = 0;
+    for (const core::ElementBlock& block : old.blocks()) {
+        for (int e = 0; e < block.elementCount(); ++e) {
+            const core::ElementIndex index = block.firstElement + e;
+            nodeIds.clear();
+            for (const core::NodeIndex n : old.elementNodes(index)) {
+                nodeIds.push_back(externalId(static_cast<std::size_t>(n)));
+            }
+            const core::ExternalId id = old.elementId(index);
+            nextElementId = std::max(nextElementId, id + 1);
+            oldHandles.push_back(check(builder.addElement(block.type, id, nodeIds)));
+        }
+    }
+    nextElementId =
+        std::max<core::ExternalId>(nextElementId, static_cast<core::ExternalId>(oldElements + 1));
+    std::vector<core::ElementHandle> handles;
+    handles.reserve(surfaces.types.size());
+    for (std::size_t e = 0; e < surfaces.types.size(); ++e) {
+        nodeIds.clear();
+        for (std::size_t k = surfaces.offsets[e]; k < surfaces.offsets[e + 1]; ++k) {
+            nodeIds.push_back(externalId(static_cast<std::size_t>(surfaces.connectivity[k])));
+        }
+        handles.push_back(check(builder.addElement(
+            surfaces.types[e], nextElementId + static_cast<core::ExternalId>(e), nodeIds)));
+    }
+
+    struct Group
+    {
+        std::string name;
+        int dimension = 0;
+        std::vector<core::ElementHandle> handles;
+    };
+    std::unordered_map<std::uint64_t, std::vector<Group>> groups;
+    std::vector<Group> others; // not named after an entity of the drawing
+    for (const core::Group& g : old.groups()) {
+        Group group{.name = g.name, .dimension = g.dimension, .handles = {}};
+        group.handles.reserve(g.elements.size());
+        for (const core::ElementIndex e : g.elements) {
+            group.handles.push_back(oldHandles[static_cast<std::size_t>(e)]);
+        }
+        const EntityId id =
+            g.elements.empty()
+                ? EntityId{}
+                : result.map.elements[static_cast<std::size_t>(g.elements.front())].entity;
+        if (g.elements.empty() || g.name != entityGroupName(id)) {
+            others.push_back(std::move(group));
+        } else {
+            groups[static_cast<std::uint64_t>(id)].push_back(std::move(group));
+        }
+    }
+    for (std::size_t i = 0; i < items.size(); ++i) {
+        const auto from = handles.begin() + surfaces.firstElement[i];
+        const auto to = handles.begin() + surfaces.firstElement[i + 1];
+        if (from != to) {
+            groups[static_cast<std::uint64_t>(items[i].id)].push_back(
+                {.name = entityGroupName(items[i].id),
+                 .dimension = 2,
+                 .handles = std::vector(from, to)});
+        }
+    }
+    for (const geom::Entity& entity : drawing.entities()) {
+        const auto found = groups.find(static_cast<std::uint64_t>(entity.id));
+        if (found != groups.end()) {
+            for (Group& g : found->second) {
+                check(builder.addGroup(g.name, g.dimension, std::move(g.handles)));
+            }
+        }
+    }
+    for (Group& g : others) {
+        check(builder.addGroup(g.name, g.dimension, std::move(g.handles)));
+    }
+    std::vector<ElementOrigin> oldOrigins = std::move(result.map.elements);
+    result.mesh = check(builder.build());
+
+    // The map, by the internal numbers.
+    LocalCounts first{};
+    for (const core::ElementBlock& block : result.mesh.blocks()) {
+        first[typeIndex(block.type)] = block.firstElement;
+    }
+    const auto indexOf = [&](const core::ElementHandle& h) {
+        return first[typeIndex(h.type)] + h.local;
+    };
+    std::vector<core::ElementIndex> moved(oldElements);
+    for (std::size_t e = 0; e < oldElements; ++e) {
+        moved[e] = indexOf(oldHandles[e]);
+    }
+    std::vector<ElementOrigin> origins(oldElements + handles.size());
+    for (std::size_t e = 0; e < oldElements && e < oldOrigins.size(); ++e) {
+        origins[static_cast<std::size_t>(moved[e])] = oldOrigins[e];
+    }
+    for (SolidFaceOrigin& origin : result.map.solidFaces) {
+        for (core::FaceRef& ref : origin.faces) {
+            ref.element = moved[static_cast<std::size_t>(ref.element)];
+        }
+    }
+    for (SurfaceFaceOrigin& origin : result.map.surfaceFaces) {
+        for (core::ElementIndex& e : origin.elements) {
+            e = moved[static_cast<std::size_t>(e)];
+        }
+    }
+    std::unordered_map<std::uint64_t, std::size_t> drawingOrder;
+    for (std::size_t k = 0; k < drawing.entities().size(); ++k) {
+        drawingOrder.emplace(static_cast<std::uint64_t>(drawing.entities()[k].id), k);
+    }
+    const auto orderOf = [&](EntityId id) {
+        const auto found = drawingOrder.find(static_cast<std::uint64_t>(id));
+        return found == drawingOrder.end() ? drawingOrder.size() : found->second;
+    };
+    result.map.nodes.resize(nodeCount);
+    result.map.borders.resize(nodeCount);
+    std::vector<std::int32_t> last(nodeCount, -1); // the last item on each node
+    for (std::size_t i = 0; i < items.size(); ++i) {
+        for (auto e = static_cast<std::size_t>(surfaces.firstElement[i]);
+             e < static_cast<std::size_t>(surfaces.firstElement[i + 1]); ++e) {
+            origins[static_cast<std::size_t>(indexOf(handles[e]))] = {.entity = items[i].id,
+                                                                      .segment = 0};
+            for (std::size_t k = surfaces.offsets[e]; k < surfaces.offsets[e + 1]; ++k) {
+                const auto n = static_cast<std::size_t>(surfaces.connectivity[k]);
+                if (last[n] == static_cast<std::int32_t>(i)) {
+                    continue;
+                }
+                last[n] = static_cast<std::int32_t>(i);
+                std::vector<EntityId>& through = result.map.nodes[n].entities;
+                if (std::ranges::find(through, items[i].id) == through.end()) {
+                    const auto at =
+                        std::ranges::upper_bound(through, orderOf(items[i].id), {}, orderOf);
+                    through.insert(at, items[i].id);
+                }
+            }
+        }
+    }
+    result.map.elements = std::move(origins);
+    for (const SurfaceFaceElements& face : surfaces.faces) {
+        SurfaceFaceOrigin origin{.entity = items[face.item].id, .face = face.face, .elements = {}};
+        origin.elements.reserve(face.elements.size());
+        for (const std::int32_t e : face.elements) {
+            origin.elements.push_back(indexOf(handles[static_cast<std::size_t>(e)]));
+        }
+        result.map.surfaceFaces.push_back(std::move(origin));
+    }
+}
+
+// REQ-027-24, 25: the contacts of geom (crossings, overlaps, partial
+// contacts with swept solids) as warnings.
+std::vector<SurfaceWarning> contactWarnings(const geom::Drawing& drawing,
+                                            const std::vector<SurfaceItem>& items,
+                                            const std::vector<SweepSummary>& swept)
+{
+    std::vector<EntityId> surfaces;
+    surfaces.reserve(items.size());
+    for (const SurfaceItem& item : items) {
+        surfaces.push_back(item.id);
+    }
+    std::vector<EntityId> solids;
+    for (const SweepSummary& s : swept) {
+        const geom::Entity* e = drawing.find(s.id);
+        if (e != nullptr && geom::isSolid(*e)) {
+            solids.push_back(s.id);
+        }
+    }
+    std::vector<SurfaceWarning> out;
+    for (const geom::SurfaceContact& c :
+         geom::surfaceContacts(drawing, surfaces, solids, drawing.tolerance())) {
+        SurfaceWarning w{.kind = SurfaceWarning::Kind::Crossing,
+                         .first = c.first,
+                         .second = c.second,
+                         .point = c.point};
+        switch (c.kind) {
+        case geom::SurfaceContact::Kind::Crossing:
+            w.kind = SurfaceWarning::Kind::Crossing;
+            break;
+        case geom::SurfaceContact::Kind::Overlap:
+            w.kind = SurfaceWarning::Kind::Overlap;
+            break;
+        case geom::SurfaceContact::Kind::PartialSolid:
+            w.kind = SurfaceWarning::Kind::PartialSolid;
+            break;
+        }
+        out.push_back(w);
+    }
+    return out;
+}
+
 } // namespace
 
 tl::expected<DrawingMeshResult, DrawingMeshError> meshDrawing(const geom::Drawing& drawing,
@@ -1516,15 +1867,18 @@ tl::expected<DrawingMeshResult, DrawingMeshError> meshDrawing(const geom::Drawin
     const double tolerance = drawing.tolerance();
     const std::vector<const geom::Entity*> chosen = chosenEntities(drawing, options);
     std::vector<const geom::Entity*> swept;
+    std::vector<const geom::Entity*> surfaced; // 027: surfaces and solids of kind Surface
     bool anyFlat = false;
     for (const geom::Entity* e : chosen) {
-        if (geom::isSolid(*e) || isSwept(*e)) {
+        if (isSurfaceItem(*e)) {
+            surfaced.push_back(e);
+        } else if (geom::isSolid(*e) || isSwept(*e)) {
             swept.push_back(e);
         } else {
             anyFlat = anyFlat || !geom::isDimension(*e);
         }
     }
-    if (swept.empty()) {
+    if (swept.empty() && surfaced.empty()) {
         return meshFlat(drawing, options, progress);
     }
 
@@ -1548,11 +1902,12 @@ tl::expected<DrawingMeshResult, DrawingMeshError> meshDrawing(const geom::Drawin
         return tl::unexpected(errorOf(DrawingMeshError::Kind::Cancelled));
     }
     const double sweepsStart = flatEnd + 0.03;
+    const double sweepsEnd = surfaced.empty() ? 0.9 : (swept.empty() ? sweepsStart : 0.6);
     report(progress, sweepsStart);
     SweepMesh sweeps;
     if (!items.empty()) {
         auto mesh = meshSweeps(items, {.tolerance = tolerance, .threads = options.threads},
-                               partOf(progress, sweepsStart, 0.9));
+                               partOf(progress, sweepsStart, sweepsEnd));
         if (!mesh) {
             DrawingMeshError e = errorOf(mesh.error().cancelled ? DrawingMeshError::Kind::Cancelled
                                                                 : DrawingMeshError::Kind::Sweeps);
@@ -1566,13 +1921,22 @@ tl::expected<DrawingMeshResult, DrawingMeshError> meshDrawing(const geom::Drawin
     }
     leftOut.insert(leftOut.end(), sweeps.leftOut.begin(), sweeps.leftOut.end());
     std::unordered_map<std::uint64_t, std::size_t> orderOf;
-    for (std::size_t k = 0; k < swept.size(); ++k) {
-        orderOf.emplace(static_cast<std::uint64_t>(swept[k]->id), k);
+    for (std::size_t k = 0; k < chosen.size(); ++k) {
+        orderOf.emplace(static_cast<std::uint64_t>(chosen[k]->id), k);
     }
-    std::ranges::sort(leftOut, {}, [&](const auto& item) {
+    const auto byOrder = [&](const auto& item) {
         return orderOf.at(static_cast<std::uint64_t>(item.first));
-    });
-    if (!haveFlat && sweeps.types.empty()) {
+    };
+    std::ranges::sort(leftOut, {}, byOrder);
+    // REQ-027-13, 28: the solids of kind Surface have no 3D mesh.
+    SweepsLeftOut solidsLeftOut = leftOut;
+    for (const geom::Entity* e : surfaced) {
+        if (geom::isSolid(*e)) {
+            solidsLeftOut.emplace_back(e->id, SweepLeftOut::SurfaceOnly);
+        }
+    }
+    std::ranges::stable_sort(solidsLeftOut, {}, byOrder);
+    if (!haveFlat && sweeps.types.empty() && surfaced.empty()) {
         DrawingMeshError e = errorOf(DrawingMeshError::Kind::Nothing);
         e.leftOut = std::move(result.report.regions.leftOut);
         e.sweepsLeftOut = std::move(leftOut);
@@ -1582,15 +1946,62 @@ tl::expected<DrawingMeshResult, DrawingMeshError> meshDrawing(const geom::Drawin
     // 3. One mesh, one map, one report.
     SweepReport& sweepReport = result.report.sweeps;
     sweepReport.leftOut = leftOut;
-    result.map.solidsLeftOut = std::move(leftOut);
-    if (!sweeps.types.empty()) {
+    result.map.solidsLeftOut = std::move(solidsLeftOut);
+    const bool haveSweeps = !sweeps.types.empty();
+    if (haveSweeps) {
         sweepReport.meshed = std::move(sweeps.summaries);
         if (haveFlat) {
             sweepReport.touching =
                 touchingOf(drawing, chosen, result.report.regions, items, sweepReport.meshed);
         }
-        report(progress, 0.93);
+        report(progress, surfaced.empty() ? 0.93 : sweepsEnd);
         join(result, std::move(sweeps), items, drawing);
+    }
+    if (stopped(progress)) {
+        return tl::unexpected(errorOf(DrawingMeshError::Kind::Cancelled));
+    }
+
+    // 4. The surfaces and the skins (027), on the nodes so far.
+    bool haveSurfaces = false;
+    if (!surfaced.empty()) {
+        std::vector<SurfaceItem> surfaceItems;
+        surfaceItems.reserve(surfaced.size());
+        for (const geom::Entity* e : surfaced) {
+            surfaceItems.push_back(surfaceItem(*e, options.lines.defaults.length));
+        }
+        const SurfaceFixed fixed = fixedOf(result, drawing);
+        auto mesh =
+            meshSurfaces(surfaceItems, fixed, {.tolerance = tolerance, .threads = options.threads},
+                         partOf(progress, sweepsEnd, 0.97));
+        if (!mesh || stopped(progress)) {
+            return tl::unexpected(errorOf(DrawingMeshError::Kind::Cancelled));
+        }
+        SurfaceReport& surfaceReport = result.report.surfaces;
+        surfaceReport.meshed = mesh->summaries;
+        surfaceReport.leftOut = mesh->leftOut;
+        for (const SurfaceSummary& s : mesh->summaries) {
+            for (const auto& [face, reason] : s.fellBack) {
+                surfaceReport.fellBack.push_back({.id = s.id, .face = face, .reason = reason});
+            }
+        }
+        surfaceReport.warnings =
+            contactWarnings(drawing, surfaceItems, result.report.sweeps.meshed);
+        surfaceReport.warnings.insert(surfaceReport.warnings.end(), mesh->warnings.begin(),
+                                      mesh->warnings.end());
+        haveSurfaces = !mesh->types.empty();
+        if (!haveFlat && !haveSweeps && !haveSurfaces) {
+            DrawingMeshError e = errorOf(DrawingMeshError::Kind::Nothing);
+            e.leftOut = std::move(result.report.regions.leftOut);
+            e.sweepsLeftOut = std::move(leftOut);
+            e.surfacesLeftOut = std::move(mesh->leftOut);
+            return tl::unexpected(std::move(e));
+        }
+        if (haveSurfaces) {
+            report(progress, 0.97);
+            joinSurfaces(result, *mesh, surfaceItems, drawing);
+        }
+    }
+    if (haveSweeps || haveSurfaces) {
         result.report.nodes = result.mesh.nodeCount();
         result.report.elements = result.mesh.elementCount();
         for (int t = 0; t < core::kElementTypeCount; ++t) {
