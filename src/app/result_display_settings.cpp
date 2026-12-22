@@ -1,5 +1,6 @@
 #include "result_display_settings.hpp"
 
+#include <fem/core/element_type.hpp>
 #include <fem/core/solid.hpp>
 
 #include <QCoreApplication>
@@ -12,6 +13,7 @@
 #include <cstddef>
 #include <iterator>
 #include <optional>
+#include <span>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -184,6 +186,41 @@ std::optional<ExtremeAt> planeExtreme(const core::Mesh& mesh, const core::Static
                                   .arg(mesh.nodeId(node))};
 }
 
+// REQ-028-21: whether an element is quadratic (its query lists the stresses
+// at all its nodes).
+bool isQuadratic(const core::Mesh& mesh, core::ElementIndex element)
+{
+    return core::elementTypeInfo(mesh.elementType(element)).order >= 2;
+}
+
+// The components of a 2D stress, "σx = 1, σy = 2, τxy = 3, σz = 4" (the
+// axisymmetric names in that state).
+QString planeStressText(const core::PlaneTensor& t, bool axisymmetric)
+{
+    return (axisymmetric ? QStringLiteral("σr = %1, σz = %2, τrz = %3, σθ = %4")
+                         : QStringLiteral("σx = %1, σy = %2, τxy = %3, σz = %4"))
+        .arg(formatResult(t.xx), formatResult(t.yy), formatResult(t.xy), formatResult(t.zz));
+}
+
+QString solidStressText(const core::SolidTensor& t)
+{
+    return QStringLiteral("σx = %1, σy = %2, σz = %3, τxy = %4, τyz = %5, τzx = %6")
+        .arg(formatResult(t.xx), formatResult(t.yy), formatResult(t.zz), formatResult(t.xy),
+             formatResult(t.yz), formatResult(t.zx));
+}
+
+// REQ-028-21: one line per node of a quadratic element, "node 12: σx = ...",
+// its mid-edge nodes included, in the local order of the element.
+template <typename Tensor, typename Text>
+void appendNodeStresses(QStringList& lines, const core::Mesh& mesh, core::ElementIndex element,
+                        std::span<const Tensor> stresses, const QString& unit, const Text& text)
+{
+    const auto nodes = mesh.elementNodes(element);
+    for (std::size_t k = 0; k < stresses.size() && k < nodes.size(); ++k) {
+        lines.append(tr("node %1: %2%3").arg(mesh.nodeId(nodes[k])).arg(text(stresses[k]), unit));
+    }
+}
+
 // REQ-024-19: the query of a point of a 2D element: the element, the node
 // nearest, the quantity there (nodal average and the element's own,
 // interpolated from the corners) and the displacement.
@@ -261,6 +298,19 @@ std::optional<render::ResultLabel> planeQueryLabel(const PlaneQueryInput& in,
             lines.append(QStringLiteral("%1 = %2%3").arg(in.name, formatResult(value), in.unit));
         }
     }
+    // REQ-028-21: of a quadratic element, the stresses at its centroid and
+    // at all its nodes.
+    if (isQuadratic(mesh, pick.element)) {
+        const bool axisymmetric = in.solved->planeState == core::PlaneState::Axisymmetric;
+        const QString stress = unitText(ResultQuantity::Sxx, in.units, false);
+        const auto text = [axisymmetric](const core::PlaneTensor& t) {
+            return planeStressText(t, axisymmetric);
+        };
+        lines.append(
+            tr("Centroid: %1%2").arg(text(in.solved->planes.centroidOf(pick.element)), stress));
+        appendNodeStresses(lines, mesh, pick.element, in.solved->planes.stressOf(pick.element),
+                           stress, text);
+    }
     lines.append(QStringLiteral("u = %1 %2").arg(vectorText(displacement), lengthText(in.units)));
     return render::ResultLabel{.kind = render::ResultLabel::Kind::Query,
                                .at = position,
@@ -304,6 +354,7 @@ std::optional<render::ResultLabel> solidQueryLabel(const SolidQueryInput& in,
     const auto corner =
         std::min<std::uint32_t>(static_cast<std::uint32_t>(std::max(pick.corner, 0)), count - 1);
     const core::NodeIndex node = pick.node >= 0 ? pick.node : corners.nodes[first + corner];
+    const bool quadratic = isQuadratic(mesh, pick.element);
     QStringList lines;
     lines.append(
         tr("element %1, node %2").arg(mesh.elementId(pick.element)).arg(mesh.nodeId(node)));
@@ -327,7 +378,8 @@ std::optional<render::ResultLabel> solidQueryLabel(const SolidQueryInput& in,
                                                          : QStringLiteral("-"));
         }
         if (any) {
-            lines.append(tr("%1 at the corners: %2%3")
+            // REQ-028-21: a quadratic element has values at all its nodes.
+            lines.append((quadratic ? tr("%1 at the nodes: %2%3") : tr("%1 at the corners: %2%3"))
                              .arg(in.name, values.join(QStringLiteral("; ")), in.unit));
         }
     }
@@ -338,6 +390,10 @@ std::optional<render::ResultLabel> solidQueryLabel(const SolidQueryInput& in,
     lines.append(tr("τxy = %1, τyz = %2, τzx = %3%4")
                      .arg(formatResult(t.xy), formatResult(t.yz), formatResult(t.zx), stress));
     lines.append(tr("von Mises = %1%2").arg(formatResult(core::vonMises(t)), stress));
+    if (quadratic) {
+        appendNodeStresses(lines, mesh, pick.element, in.solved->solids.stressOf(pick.element),
+                           stress, solidStressText);
+    }
     const Eigen::Vector3d displacement = displacementOf(*in.solved, node);
     lines.append(QStringLiteral("u = %1 %2").arg(vectorText(displacement), lengthText(in.units)));
     return render::ResultLabel{.kind = render::ResultLabel::Kind::Query,

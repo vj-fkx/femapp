@@ -490,6 +490,11 @@ QStringList meshReportLines(const mesher::DrawingMeshReport& report, int maxRegi
     if (const QString types = typesText(report.elementsByType); !types.isEmpty()) {
         lines.append(LineMeshText::tr("Elements: %1.").arg(types));
     }
+    // REQ-028-17: the order of the elements, when quadratic.
+    if (report.order == geom::ElementOrder::Quadratic) {
+        lines.append(LineMeshText::tr("Element order: quadratic (%n mid-edge node(s) added).",
+                                      nullptr, report.midNodes));
+    }
     // The bars' lines, without their counts (the first line).
     QStringList bars = meshReportLines(report.lines, 20);
     bars.removeFirst();

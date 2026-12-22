@@ -909,8 +909,24 @@ void loadFields(std::vector<Field>& out, const setup::LoadItem& item)
         item.action);
 }
 
+// REQ-028-10: the integration of a 2D or 3D assignment (Full or Reduced),
+// and with Reduced the note of the types it applies to: the others take
+// Full whatever the choice.
+template <typename T>
+void integrationFields(Fields<T>& f, core::Integration current, bool solids)
+{
+    f.choice(
+        FieldText::tr("Integration"), integrationNames(),
+        [](const auto& p) { return indexOf(p.data.integration); },
+        [](auto& p, int i) { p.data.integration = fromIndex<core::Integration>(i); });
+    if (current == core::Integration::Reduced) {
+        f.info(FieldText::tr("Note"),
+               [solids](const auto&) { return reducedIntegrationNote(solids); });
+    }
+}
+
 // REQ-024-06, 07: material, state, thickness (plane stress only) and the
-// formulation of the Quad4.
+// formulation of the Quad4; REQ-028-10: the integration.
 void planeFields(std::vector<Field>& out, const setup::PlaneAssignmentItem& item,
                  const setup::Document& document)
 {
@@ -930,9 +946,11 @@ void planeFields(std::vector<Field>& out, const setup::PlaneAssignmentItem& item
         FieldText::tr("Quad formulation"), quadFormulationNames(),
         [](const auto& p) { return indexOf(p.data.quad); },
         [](auto& p, int i) { p.data.quad = fromIndex<core::QuadFormulation>(i); });
+    integrationFields(f, item.data.integration, false);
 }
 
-// REQ-025-06: the material and the formulation of the Hex8.
+// REQ-025-06: the material and the formulation of the Hex8; REQ-028-10: the
+// integration.
 void solidFields(std::vector<Field>& out, const setup::SolidAssignmentItem& item,
                  const setup::Document& document)
 {
@@ -944,6 +962,7 @@ void solidFields(std::vector<Field>& out, const setup::SolidAssignmentItem& item
         FieldText::tr("Hex8 formulation"), hexFormulationNames(),
         [](const auto& p) { return indexOf(p.data.hex); },
         [](auto& p, int i) { p.data.hex = fromIndex<core::HexFormulation>(i); });
+    integrationFields(f, item.data.integration, true);
 }
 
 // REQ-024-14: on region edges, a stiffness per length per length in the

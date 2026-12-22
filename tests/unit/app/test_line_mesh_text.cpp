@@ -416,3 +416,21 @@ TEST_CASE("REQ-027-28: surfaces left out of an assignment", "[app][mesh][surface
     CHECK(text(fem::app::surfacesIgnored(2)) == "2 surface(s) ignored: surfaces take no "
                                                 "assignment until shell elements are available.");
 }
+
+TEST_CASE("REQ-028-17: the report says when the elements are quadratic", "[app][mesh][quadratic]")
+{
+    fem::mesher::DrawingMeshReport report;
+    report.nodes = 37;
+    report.elements = 8;
+    report.elementsByType[static_cast<std::size_t>(fem::core::ElementType::Quad8)] = 8;
+    // Linear: nothing about the order.
+    const QStringList linear = fem::app::meshReportLines(report);
+    CHECK_FALSE(linear.join(QLatin1Char('\n')).contains(QStringLiteral("Element order")));
+
+    report.order = fem::geom::ElementOrder::Quadratic;
+    report.midNodes = 22;
+    const QStringList quadratic = fem::app::meshReportLines(report);
+    REQUIRE(quadratic.size() == linear.size() + 1);
+    CHECK(text(quadratic[1]) == "Elements: 8 Quad8.");
+    CHECK(text(quadratic[2]) == "Element order: quadratic (22 mid-edge node(s) added).");
+}

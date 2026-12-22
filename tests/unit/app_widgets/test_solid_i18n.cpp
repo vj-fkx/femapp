@@ -1,5 +1,6 @@
 // T13 (REQ-025-27) and T18 (REQ-026-28): the texts of 3D elasticity and of the
-// swept mesh have their pt_BR translation.
+// swept mesh have their pt_BR translation; T13 of 028 (REQ-028-25): of the
+// quadratic elements.
 
 #include <QFile>
 #include <QString>
@@ -160,5 +161,31 @@ TEST_CASE("REQ-027-32: the texts of the surfaces are translated", "[surface][i18
           "%1 elements of surfaces take no part in the analysis: shell elements are not available "
           "yet.",
           "The surface %1 takes no assignment: shell elements are not available yet."}},
+    });
+}
+
+TEST_CASE("REQ-028-25: the texts of the quadratic elements are translated", "[quadratic][i18n]")
+{
+    checkTranslated({
+        {"fem::app::PlaneText",
+         {"Full", "Reduced (may show spurious modes)",
+          "Reduced applies to Hex20, Hex27, Wedge15 and Wedge18; the other 3D elements are "
+          "integrated in full.",
+          "Reduced applies to Quad8 and Quad9; the other 2D elements are integrated in full.",
+          "reduced integration"}},
+        {"fem::app::FieldText", {"Integration", "Note"}},
+        {"fem::app::MainWindow",
+         {"Mesh &amp;Order", "&amp;Linear", "&amp;Quadratic",
+          "Set the order of the elements made by MESH: linear, or quadratic with mid-edge nodes "
+          "(MESHORDER)",
+          "Mesh with linear elements (MESHORDER)",
+          "Mesh with quadratic elements, with a node in the middle of each edge (MESHORDER)"}},
+        {"fem::app::LineMeshText", {"Element order: quadratic (%n mid-edge node(s) added)."}},
+        {"fem::app::ResultsModel", {"centroid", "node %1", "Point"}},
+        {"fem::app::ResultDisplay", {"node %1: %2%3", "Centroid: %1%2", "%1 at the nodes: %2%3"}},
+        {"fem::app::DraftingController",
+         {"Choose the element order (Enter keeps it)", "Element order: linear.",
+          "Element order: quadratic.", "Linear (L)", "Quadratic (Q)"}},
+        {"fem::app::QualityText", {"Adding mid-edge nodes…"}},
     });
 }

@@ -271,7 +271,8 @@ TEST_CASE("a volume group assigned as 3D elements", "[solid][solid_ui]")
     CHECK(solids.front().data.hex == c::HexFormulation::IncompatibleModes);
     // REQ-025-06: material and formulation of the Hex8.
     CHECK(labelsOf(solids.front(), w.model->document()) ==
-          QStringList{QStringLiteral("Material"), QStringLiteral("Hex8 formulation")});
+          QStringList{QStringLiteral("Material"), QStringLiteral("Hex8 formulation"),
+                      QStringLiteral("Integration")}); // REQ-028-10
 
     // A solid initial strain on the volume group: six components.
     acceptNextDialog(true);

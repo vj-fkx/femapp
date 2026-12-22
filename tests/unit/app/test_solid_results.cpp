@@ -438,21 +438,26 @@ TEST_CASE("the table of the 3D elements", "[solid][solid_results]")
                                                Table::SpringForces});
 
     model.setTable(Table::SolidStresses);
-    CHECK(model.rowCount() == 2);
-    CHECK(model.columnCount() == 8);
+    // REQ-028-21: per element, the centroid and its eight nodes.
+    CHECK(model.rowCount() == 18);
+    CHECK(model.columnCount() == 9);
     CHECK(model.headerData(0, Qt::Horizontal, Qt::DisplayRole).toString() ==
           QStringLiteral("Element"));
-    CHECK(model.headerData(3, Qt::Horizontal, Qt::DisplayRole)
+    CHECK(model.headerData(1, Qt::Horizontal, Qt::DisplayRole).toString() ==
+          QStringLiteral("Point"));
+    CHECK(model.headerData(4, Qt::Horizontal, Qt::DisplayRole)
               .toString()
               .startsWith(QStringLiteral("σz [")));
-    CHECK(model.headerData(6, Qt::Horizontal, Qt::DisplayRole)
-              .toString()
-              .startsWith(QStringLiteral("τzx [")));
     CHECK(model.headerData(7, Qt::Horizontal, Qt::DisplayRole)
               .toString()
+              .startsWith(QStringLiteral("τzx [")));
+    CHECK(model.headerData(8, Qt::Horizontal, Qt::DisplayRole)
+              .toString()
               .startsWith(QStringLiteral("von Mises [")));
-    CHECK(model.data(model.index(1, 0), Qt::DisplayRole).toLongLong() == 2);
-    CHECK(model.data(model.index(1, 1), Qt::DisplayRole).toDouble() == 3.0);
-    CHECK(model.data(model.index(0, 7), Qt::DisplayRole).toDouble() == 1.0);
-    CHECK(model.idsOf({model.index(1, 0)}).elements == std::vector<c::ExternalId>{2});
+    CHECK(model.data(model.index(9, 0), Qt::DisplayRole).toLongLong() == 2);
+    CHECK(model.data(model.index(9, 1), Qt::DisplayRole).toString() == QStringLiteral("centroid"));
+    CHECK(model.data(model.index(9, 2), Qt::DisplayRole).toDouble() == 3.0);
+    CHECK(model.data(model.index(17, 2), Qt::DisplayRole).toDouble() == 3.0);
+    CHECK(model.data(model.index(0, 8), Qt::DisplayRole).toDouble() == 1.0);
+    CHECK(model.idsOf({model.index(9, 0)}).elements == std::vector<c::ExternalId>{2});
 }

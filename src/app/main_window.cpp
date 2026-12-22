@@ -104,6 +104,7 @@
 #include <numbers>
 #include <span>
 #include <string_view>
+#include <tuple>
 #include <type_traits>
 #include <utility>
 #include <variant>
@@ -2727,6 +2728,34 @@ void MainWindow::createDraftingMenus()
     command(toolsMenu, tr("Region S&weep"), CommandName::MeshSweep)
         ->setStatusTip(tr("Sweep regions into 3D elements when they are meshed, by extrusion or "
                           "revolution (MESHSWEEP)"));
+    // REQ-028-13: the order of the elements MESH makes, by MESHORDER (one
+    // undo step); the check follows the drawing (an undo, a project opened).
+    QMenu* orderMenu = toolsMenu->addMenu(tr("Mesh &Order"));
+    orderMenu->menuAction()->setStatusTip(
+        tr("Set the order of the elements made by MESH: linear, or quadratic with mid-edge nodes "
+           "(MESHORDER)"));
+    // NOLINTNEXTLINE(cppcoreguidelines-owning-memory): owned by its Qt parent.
+    auto* orderGroup = new QActionGroup(orderMenu);
+    const std::array<std::tuple<QString, QString, geom::ElementOrder>, 2> orders{{
+        {tr("&Linear"), QStringLiteral("L"), geom::ElementOrder::Linear},
+        {tr("&Quadratic"), QStringLiteral("Q"), geom::ElementOrder::Quadratic},
+    }};
+    for (const auto& [text, option, order] : orders) {
+        QAction* action = withOption(orderMenu, text, CommandName::MeshOrder, {option});
+        action->setCheckable(true);
+        action->setData(static_cast<int>(order));
+        action->setStatusTip(order == geom::ElementOrder::Linear
+                                 ? tr("Mesh with linear elements (MESHORDER)")
+                                 : tr("Mesh with quadratic elements, with a node in the middle "
+                                      "of each edge (MESHORDER)"));
+        orderGroup->addAction(action);
+    }
+    connect(orderMenu, &QMenu::aboutToShow, this, [this, orderMenu] {
+        const auto order = static_cast<int>(m_drafting->drawing().meshSettings().order);
+        for (QAction* action : orderMenu->actions()) {
+            action->setChecked(action->data().toInt() == order);
+        }
+    });
 
     // REQ-018-32: the measurements.
     toolsMenu->addSeparator();

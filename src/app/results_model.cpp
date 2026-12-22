@@ -8,6 +8,7 @@
 #include <array>
 #include <cmath>
 #include <cstddef>
+#include <iterator>
 #include <variant>
 
 namespace fem::app {
@@ -17,9 +18,30 @@ namespace {
 constexpr int kNodeColumns = 7; // id, three displacements, three rotations
 constexpr int kBarColumns = 8;  // id, end, six forces
 constexpr int kEnds = 2;
-constexpr int kForce = 3;        // the columns of a group of three
-constexpr int kPlaneColumns = 6; // id, σx, σy, τxy, σz, von Mises
-constexpr int kSolidColumns = 8; // id, σx, σy, σz, τxy, τyz, τzx, von Mises
+constexpr int kForce = 3; // the columns of a group of three
+// REQ-028-21: the second column is the point: the centroid or a node.
+constexpr int kPlaneColumns = 7; // id, point, σx, σy, τxy, σz, von Mises
+constexpr int kSolidColumns = 9; // id, point, σx, σy, σz, τxy, τyz, τzx, von Mises
+
+// REQ-028-21: the first row of each element (one row at its centroid, one
+// at each node), one more at the end.
+template <typename Tensors>
+std::vector<int> rowsOf(const Tensors& tensors, const std::vector<core::ElementIndex>& elements)
+{
+    std::vector<int> rows{0};
+    rows.reserve(elements.size() + 1);
+    for (const core::ElementIndex e : elements) {
+        rows.push_back(rows.back() + 1 + static_cast<int>(tensors.count(e)));
+    }
+    return rows;
+}
+
+// The element (its index in `elements`) of a row, by the first rows.
+std::size_t elementOfRow(const std::vector<int>& rows, int row)
+{
+    const auto after = std::ranges::upper_bound(rows, row);
+    return static_cast<std::size_t>(std::distance(rows.begin(), after)) - 1;
+}
 
 bool anyNonZero(const std::vector<double>& values)
 {
@@ -57,6 +79,8 @@ void ResultsModel::setResult(const setup::AnalysisResult* result, setup::UnitSys
     m_bars.clear();
     m_planes.clear();
     m_solids.clear();
+    m_planeRows = {0};
+    m_solidRows = {0};
     m_springs.clear();
     if (const core::StaticResult* r = staticResult()) {
         for (std::size_t e = 0; e < r->planes.elementCount(); ++e) {
@@ -69,6 +93,8 @@ void ResultsModel::setResult(const setup::AnalysisResult* result, setup::UnitSys
                 m_solids.push_back(static_cast<core::ElementIndex>(e));
             }
         }
+        m_planeRows = rowsOf(r->planes, m_planes);
+        m_solidRows = rowsOf(r->solids, m_solids);
         const std::size_t nodes = std::max(r->springForces.size(), r->springMoments.size());
         for (std::size_t n = 0; n < nodes; ++n) {
             const bool force = n < r->springForces.size() && !r->springForces[n].isZero();
@@ -223,11 +249,11 @@ int ResultsModel::rowCount(const QModelIndex& parent) const
     case Table::BarForces:
         return kEnds * static_cast<int>(m_bars.size());
     case Table::PlaneStresses:
-        return staticResult() != nullptr ? static_cast<int>(m_planes.size()) : 0;
+        return staticResult() != nullptr ? m_planeRows.back() : 0;
     case Table::SpringForces:
         return staticResult() != nullptr ? static_cast<int>(m_springs.size()) : 0;
     case Table::SolidStresses:
-        return staticResult() != nullptr ? static_cast<int>(m_solids.size()) : 0;
+        return staticResult() != nullptr ? m_solidRows.back() : 0;
     case Table::Buckling:
         return bucklingMode() != nullptr ? static_cast<int>(bucklingMode()->displacements.size())
                                          : 0;
@@ -274,16 +300,22 @@ int ResultsModel::itemOf(int row) const
     case Table::BarForces:
         return m_bars[static_cast<std::size_t>(row / kEnds)];
     case Table::PlaneStresses:
-        return m_planes[static_cast<std::size_t>(row)];
+        return m_planes[elementOfRow(m_planeRows, row)];
     case Table::SpringForces:
         return m_springs[static_cast<std::size_t>(row)];
     case Table::SolidStresses:
-        return m_solids[static_cast<std::size_t>(row)];
+        return m_solids[elementOfRow(m_solidRows, row)];
     case Table::Displacements:
     case Table::Buckling:
         break;
     }
     return row;
+}
+
+int ResultsModel::pointOf(int row) const
+{
+    const std::vector<int>& rows = m_table == Table::SolidStresses ? m_solidRows : m_planeRows;
+    return row - rows[elementOfRow(rows, row)];
 }
 
 QVariant ResultsModel::value(int row, int column) const
@@ -327,17 +359,34 @@ QVariant ResultsModel::value(int row, int column) const
         // A truss: N alone, the same at both ends.
         return column == 2 ? QVariant(r->axialForce[at]) : QVariant();
     }
-    case Table::PlaneStresses: {
-        const core::PlaneTensor t = r->planes.centroidOf(static_cast<core::ElementIndex>(at));
-        const std::array<double, kPlaneColumns - 1> values{t.xx, t.yy, t.xy, t.zz,
-                                                           core::vonMises(t)};
-        return values.at(static_cast<std::size_t>(column - 1));
-    }
+    case Table::PlaneStresses:
     case Table::SolidStresses: {
-        const core::SolidTensor t = r->solids.centroidOf(static_cast<core::ElementIndex>(at));
-        const std::array<double, kSolidColumns - 1> values{
+        // REQ-028-21: the centroid, or node k of the element.
+        const int point = pointOf(row);
+        const auto element = static_cast<core::ElementIndex>(at);
+        if (column == 1) {
+            if (point == 0) {
+                return tr("centroid");
+            }
+            const auto nodes = mesh()->elementNodes(element);
+            const auto k = static_cast<std::size_t>(point - 1);
+            return k < nodes.size() ? tr("node %1").arg(mesh()->nodeId(nodes[k])) : QVariant();
+        }
+        const auto k = static_cast<std::size_t>(column - 2);
+        if (m_table == Table::PlaneStresses) {
+            const core::PlaneTensor t =
+                point == 0 ? r->planes.centroidOf(element)
+                           : r->planes.stressOf(element)[static_cast<std::size_t>(point - 1)];
+            const std::array<double, kPlaneColumns - 2> values{t.xx, t.yy, t.xy, t.zz,
+                                                               core::vonMises(t)};
+            return values.at(k);
+        }
+        const core::SolidTensor t =
+            point == 0 ? r->solids.centroidOf(element)
+                       : r->solids.stressOf(element)[static_cast<std::size_t>(point - 1)];
+        const std::array<double, kSolidColumns - 2> values{
             t.xx, t.yy, t.zz, t.xy, t.yz, t.zx, core::vonMises(t)};
-        return values.at(static_cast<std::size_t>(column - 1));
+        return values.at(k);
     }
     case Table::SpringForces:
         if (column <= kForce) {
@@ -425,10 +474,13 @@ QVariant ResultsModel::headerData(int section, Qt::Orientation orientation, int 
         // REQ-024-17, 23: the names of the state (x = r, y = z, z = θ).
         const core::StaticResult* r = staticResult();
         const bool axisymmetric = r != nullptr && r->planeState == core::PlaneState::Axisymmetric;
-        static constexpr std::array<const char*, kPlaneColumns> kPlane{"",    "σx", "σy",
+        if (section == 1) {
+            return tr("Point"); // REQ-028-21
+        }
+        static constexpr std::array<const char*, kPlaneColumns> kPlane{"",    "",   "σx", "σy",
                                                                        "τxy", "σz", ""};
-        static constexpr std::array<const char*, kPlaneColumns> kAxisymmetric{"",    "σr", "σz",
-                                                                              "τrz", "σθ", ""};
+        static constexpr std::array<const char*, kPlaneColumns> kAxisymmetric{
+            "", "", "σr", "σz", "τrz", "σθ", ""};
         const QString stress = unit(m_units, setup::quantity::kStress);
         if (section == kPlaneColumns - 1) {
             return QStringLiteral("%1 [%2]").arg(tr("von Mises"), stress);
@@ -444,8 +496,11 @@ QVariant ResultsModel::headerData(int section, Qt::Orientation orientation, int 
         if (section == 0) {
             return tr("Element");
         }
-        static constexpr std::array<const char*, kSolidColumns> kSolid{"",    "σx",  "σy",  "σz",
-                                                                       "τxy", "τyz", "τzx", ""};
+        if (section == 1) {
+            return tr("Point"); // REQ-028-21
+        }
+        static constexpr std::array<const char*, kSolidColumns> kSolid{
+            "", "", "σx", "σy", "σz", "τxy", "τyz", "τzx", ""};
         const QString stress = unit(m_units, setup::quantity::kStress);
         if (section == kSolidColumns - 1) {
             return QStringLiteral("%1 [%2]").arg(tr("von Mises"), stress);
