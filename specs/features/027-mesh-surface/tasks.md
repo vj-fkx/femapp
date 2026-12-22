@@ -63,9 +63,9 @@ com o design e a ADR 0026, em paralelo onde der.
 
 ## Fase 4 — `setup` e `io`
 
-- [ ] **T14** [P] Elementos de superfície inativos e o aviso. Testes:
+- [x] **T14** [P] Elementos de superfície inativos e o aviso. Testes:
   `test_build` (casos novos). Cobre: 28.
-- [ ] **T15** [P] Projeto na versão 11, a entidade e as opções; o DXF que
+- [x] **T15** [P] Projeto na versão 11, a entidade e as opções; o DXF que
   deixa as superfícies de fora. Testes: `test_project_v11.cpp`,
   `test_dxf_writer`. Cobre: 07, 29, 30.
 
