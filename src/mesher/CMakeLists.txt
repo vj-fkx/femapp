@@ -1,3 +1,6 @@
+# 027 (design §5.8): the faces of the surfaces meshed in parallel.
+find_package(TBB CONFIG REQUIRED)
+
 femapp_add_module(mesher
     SOURCES
         detail/cdt.cpp
@@ -6,6 +9,7 @@ femapp_add_module(mesher
         detail/quad_split.cpp
         detail/region_border.cpp
         detail/size_field.cpp
+        detail/surface_edges.cpp
         detail/surface_face.cpp
         detail/sweep_check.cpp
         detail/sweep_plan.cpp
@@ -14,11 +18,14 @@ femapp_add_module(mesher
         free_mesher.cpp
         line_mesher.cpp
         mesh_quality.cpp
+        surface_mesher.cpp
         sweep_mesher.cpp
         transfinite_mesher.cpp
     PUBLIC_DEPS
         fem::core
-        fem::geom)
+        fem::geom
+    PRIVATE_DEPS
+        TBB::tbb)
 
 # 015: the contact of two pieces (geom detail/segment_contact.hpp), until the
 # mesher reads the drawing through the curves of geom (015 T14).

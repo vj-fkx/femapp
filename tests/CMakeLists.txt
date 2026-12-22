@@ -188,6 +188,9 @@ femapp_add_test(mesher SOURCES
     test_predicates.cpp
     test_size_field.cpp
     test_surface_face.cpp
+    test_surface_edges.cpp
+    test_surface_mesher.cpp
+    test_drawing_mesher_surface.cpp
     test_sweep_volume.cpp
     test_sweep_plan.cpp
     test_sweep_mesher.cpp
@@ -437,6 +440,12 @@ femapp_set_warnings(bench_elasticity_3d)
 add_executable(bench_sweep perf/bench_sweep.cpp)
 target_link_libraries(bench_sweep PRIVATE fem::mesher)
 femapp_set_warnings(bench_sweep)
+
+# NFR-027-01: the surface meshes, run by hand on a Release build.
+add_executable(bench_surface perf/bench_surface.cpp)
+target_link_libraries(bench_surface PRIVATE fem::mesher)
+target_include_directories(bench_surface PRIVATE "${PROJECT_SOURCE_DIR}/src/mesher")
+femapp_set_warnings(bench_surface)
 
 # NFR-007-02: truss analysis benchmark, run by hand on a Release build.
 add_executable(bench_truss perf/bench_truss.cpp)
