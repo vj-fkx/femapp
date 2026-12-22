@@ -41,6 +41,26 @@ public:
     [[nodiscard]] Expected<ElementHandle> addElement(ElementType type, ExternalId id,
                                                      std::span<const ExternalId> nodeIds);
 
+    // Feature 028 (NFR-028-04): the bulk path, for a mesh made from another
+    // one. The nodes of `mesh`, with their ids and positions, as addNode would
+    // add them one by one; they get the indices first + their index in
+    // `mesh`, where first is the index returned.
+    [[nodiscard]] Expected<NodeIndex> addNodesOf(const Mesh& mesh);
+    // x.size() nodes with the ids firstId, firstId + 1, ... at (x[i], y[i],
+    // z[i]), as addNode would add them one by one; returns the index of the
+    // first. The three spans have the same size.
+    [[nodiscard]] Expected<NodeIndex> addNodes(ExternalId firstId, std::span<const double> x,
+                                               std::span<const double> y,
+                                               std::span<const double> z);
+    // ids.size() elements of `type`, element i with the id ids[i] and the
+    // nodes nodes[i * n, (i + 1) * n), n the node count of `type`, given by
+    // node index (as addNode returns it), not by id. Checked like addElement
+    // (each node exists, none twice in an element), in parallel in the
+    // current TBB arena; a refusal names the first bad element and adds none.
+    // Returns the handle of the first element; element i is local + i.
+    [[nodiscard]] Expected<ElementHandle>
+    addElements(ElementType type, std::span<const ExternalId> ids, std::vector<NodeIndex> nodes);
+
     [[nodiscard]] Expected<void> addGroup(std::string name, int dimension,
                                           std::vector<ElementHandle> elements);
 

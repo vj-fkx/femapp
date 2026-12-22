@@ -3,7 +3,10 @@
 // exact), from the drawing to the mesh; the best of three. Run by hand on a
 // Release build. NFR-028-04: with "--order quadratic", each case is also
 // meshed in Hex20 and the elevation's share of the linear time is printed
-// (limit 20%).
+// (limit 20%), with the time of the elevation alone (on a copy of the linear
+// mesh, the best of three).
+
+#include "detail/order_elevator.hpp"
 
 #include <fem/geom/drawing.hpp>
 #include <fem/geom/solid.hpp>
@@ -79,6 +82,24 @@ bool runQuadratic(const char* name, const Drawing& drawing, double size, int exp
                 "(limit 20%%) %s\n",
                 name, linear.nodes, linear.seconds, quadratic.nodes, quadratic.seconds,
                 100.0 * share, ok ? "ok" : "FAILED");
+
+    // The elevation alone, on a copy of the linear mesh.
+    fem::mesher::DrawingMeshOptions options;
+    options.lines.defaults.length = size;
+    const auto mesh = fem::mesher::meshDrawing(drawing, options);
+    if (mesh) {
+        double alone = std::numeric_limits<double>::infinity();
+        for (int k = 0; k < 3; ++k) {
+            fem::core::Mesh copy = mesh->mesh;
+            fem::mesher::LineMeshMap map = mesh->map;
+            const auto start = std::chrono::steady_clock::now();
+            (void)fem::mesher::detail::elevateToQuadratic(copy, map, {}, 0);
+            const std::chrono::duration<double> seconds = std::chrono::steady_clock::now() - start;
+            alone = std::min(alone, seconds.count());
+        }
+        std::printf("%s: the elevation alone %.3f s (+%.1f%% of the linear time)\n", name, alone,
+                    100.0 * alone / linear.seconds);
+    }
     return ok;
 }
 

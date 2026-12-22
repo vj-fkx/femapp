@@ -5,6 +5,7 @@
 #include <catch2/matchers/catch_matchers_string.hpp>
 
 #include <Eigen/Core>
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <optional>
@@ -433,4 +434,121 @@ TEST_CASE("mesh memory stays within 1.5 times the raw data", "[core][mesh][memor
     INFO("memory / raw data = " << ratio);
     CHECK(mesh->elementCount() == 6 * kCells * kCells * kCells);
     CHECK(ratio <= 1.5);
+}
+
+// Feature 028 (NFR-028-04): the bulk path gives the same mesh as one by one.
+TEST_CASE("NFR-028-04: nodes and elements added in bulk make the same mesh", "[core][mesh][bulk]")
+{
+    const MixedMesh source = buildMixedMesh();
+    const Mesh& from = source.mesh;
+
+    // One by one: the nodes of the mixed mesh, two more, and the elements by id.
+    MeshBuilder single;
+    for (NodeIndex n = 0; n < from.nodeCount(); ++n) {
+        REQUIRE(single.addNode(from.nodeId(n), from.nodeCoordinates(n)).has_value());
+    }
+    REQUIRE(single.addNode(200, Eigen::Vector3d(5, 6, 7)).has_value());
+    REQUIRE(single.addNode(201, Eigen::Vector3d(8, 9, 1)).has_value());
+    for (const fem::core::ElementBlock& block : from.blocks()) {
+        for (int e = 0; e < block.elementCount(); ++e) {
+            const fem::core::ElementIndex index = block.firstElement + e;
+            std::vector<ExternalId> ids;
+            for (const NodeIndex n : from.elementNodes(index)) {
+                ids.push_back(from.nodeId(n));
+            }
+            add(single, block.type, from.elementId(index), ids);
+        }
+    }
+    const fem::core::ElementHandle wedge =
+        add(single, ElementType::Wedge6, 900, {101, 102, 103, 105, 106, 107});
+    REQUIRE(single.addGroup("wedge", 3, {wedge}).has_value());
+    const auto expected = single.build();
+    REQUIRE(expected.has_value());
+
+    // In bulk.
+    MeshBuilder bulk;
+    bulk.reserveNodes(static_cast<std::size_t>(from.nodeCount()) + 2);
+    const auto old = bulk.addNodesOf(from);
+    REQUIRE(old.has_value());
+    CHECK(*old == 0);
+    const std::array<double, 2> x = {5, 8};
+    const std::array<double, 2> y = {6, 9};
+    const std::array<double, 2> z = {7, 1};
+    const auto added = bulk.addNodes(200, x, y, z);
+    REQUIRE(added.has_value());
+    CHECK(*added == from.nodeCount());
+    for (const fem::core::ElementBlock& block : from.blocks()) {
+        std::vector<ExternalId> ids;
+        for (int e = 0; e < block.elementCount(); ++e) {
+            ids.push_back(from.elementId(block.firstElement + e));
+        }
+        const auto first = bulk.addElements(block.type, ids, block.connectivity);
+        REQUIRE(first.has_value());
+        CHECK(first->type == block.type);
+        CHECK(first->local == 0);
+    }
+    const std::array<ExternalId, 1> wedgeId = {900};
+    const auto bulkWedge = bulk.addElements(ElementType::Wedge6, wedgeId, {0, 1, 2, 4, 5, 6});
+    REQUIRE(bulkWedge.has_value());
+    REQUIRE(bulk.addGroup("wedge", 3, {*bulkWedge}).has_value());
+    const auto built = bulk.build();
+    REQUIRE(built.has_value());
+
+    REQUIRE(built->nodeCount() == expected->nodeCount());
+    for (NodeIndex n = 0; n < expected->nodeCount(); ++n) {
+        CHECK(built->nodeId(n) == expected->nodeId(n));
+        CHECK(built->nodeCoordinates(n) == expected->nodeCoordinates(n));
+    }
+    REQUIRE(built->elementCount() == expected->elementCount());
+    for (fem::core::ElementIndex e = 0; e < expected->elementCount(); ++e) {
+        CHECK(built->elementType(e) == expected->elementType(e));
+        CHECK(built->elementId(e) == expected->elementId(e));
+        CHECK(std::ranges::equal(built->elementNodes(e), expected->elementNodes(e)));
+    }
+    REQUIRE(built->findGroup("wedge", 3) != nullptr);
+    CHECK(built->findGroup("wedge", 3)->elements == expected->findGroup("wedge", 3)->elements);
+    CHECK(built->findNode(201) == expected->findNode(201));
+    CHECK(built->liesInXYPlane() == expected->liesInXYPlane());
+}
+
+TEST_CASE("NFR-028-04: elements added in bulk are checked as one by one",
+          "[core][mesh][bulk][error]")
+{
+    MeshBuilder builder;
+    const std::array<double, 4> x = {0, 1, 0, 1};
+    const std::array<double, 4> y = {0, 0, 1, 1};
+    const std::array<double, 4> z = {0, 0, 0, 0};
+    REQUIRE(builder.addNodes(11, x, y, z).has_value());
+    const std::array<double, 1> one = {0};
+    CHECK_THAT(errorOf(builder.addNodes(20, one, y, z)), ContainsSubstring("differ"));
+
+    const std::array<ExternalId, 3> ids = {1, 2, 3};
+    CHECK_THAT(errorOf(builder.addElements(ElementType::Tri3, ids, {0, 1, 2})),
+               ContainsSubstring("need 9 nodes"));
+    CHECK_THAT(errorOf(builder.addElements(ElementType::Tri3, ids, {0, 1, 2, 1, 3, 2, 0, 4, 1})),
+               ContainsSubstring("Element 3 (Tri3)") && ContainsSubstring("node index 4"));
+    CHECK_THAT(errorOf(builder.addElements(ElementType::Tri3, ids, {0, 1, 2, 1, 3, 3, 0, 0, 1})),
+               ContainsSubstring("Element 2 (Tri3)") && ContainsSubstring("node 14") &&
+                   ContainsSubstring("more than once"));
+    // Many elements in parallel: the first bad one is named.
+    std::vector<ExternalId> many(50'000);
+    std::vector<NodeIndex> nodes;
+    for (std::size_t e = 0; e < many.size(); ++e) {
+        many[e] = static_cast<ExternalId>(100 + e);
+        nodes.insert(nodes.end(), {0, 1, 2});
+    }
+    nodes[(30'000 * 3) + 2] = 1;
+    nodes[(40'000 * 3) + 2] = -1;
+    CHECK_THAT(errorOf(builder.addElements(ElementType::Tri3, many, nodes)),
+               ContainsSubstring("Element 30100 (Tri3)"));
+    CHECK_THAT(errorOf(builder.addNodesOf(Mesh{})), ContainsSubstring("nodes must come first"));
+
+    // The refused ones left nothing behind.
+    const auto good = builder.addElements(ElementType::Tri3, ids, {0, 1, 2, 1, 3, 2, 0, 3, 2});
+    REQUIRE(good.has_value());
+    CHECK(good->local == 0);
+    const auto mesh = builder.build();
+    REQUIRE(mesh.has_value());
+    CHECK(mesh->elementCount() == 3);
+    CHECK(mesh->elementId(2) == 3);
 }

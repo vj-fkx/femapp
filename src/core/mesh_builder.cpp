@@ -1,7 +1,15 @@
 #include <fem/core/mesh_builder.hpp>
 
+#include <tbb/blocked_range.h>
+#include <tbb/enumerable_thread_specific.h>
+#include <tbb/parallel_for.h>
+#include <tbb/parallel_invoke.h>
+
 #include <algorithm>
+#include <atomic>
 #include <cmath>
+#include <cstdint>
+#include <limits>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -123,6 +131,140 @@ Expected<ElementHandle> MeshBuilder::addElement(ElementType type, ExternalId id,
     return ElementHandle{.type = type, .local = local};
 }
 
+Expected<NodeIndex> MeshBuilder::addNodesOf(const Mesh& mesh)
+{
+    if (m_nodesFinished) {
+        return makeError("Nodes were added after the first element; nodes must come first.");
+    }
+    if (m_x.size() + mesh.m_x.size() > kMaxCount) {
+        return makeError("The mesh has more than " + std::to_string(kMaxCount) + " nodes.");
+    }
+    const auto first = static_cast<NodeIndex>(m_x.size());
+    m_x.insert(m_x.end(), mesh.m_x.begin(), mesh.m_x.end());
+    m_y.insert(m_y.end(), mesh.m_y.begin(), mesh.m_y.end());
+    m_z.insert(m_z.end(), mesh.m_z.begin(), mesh.m_z.end());
+    m_nodeIds.appendAll(mesh.m_nodeIds);
+    return first;
+}
+
+Expected<NodeIndex> MeshBuilder::addNodes(ExternalId firstId, std::span<const double> x,
+                                          std::span<const double> y, std::span<const double> z)
+{
+    if (m_nodesFinished) {
+        return makeError("Node " + std::to_string(firstId) +
+                         " was added after the first element; nodes must come first.");
+    }
+    if (y.size() != x.size() || z.size() != x.size()) {
+        return makeError("The coordinates of the nodes added at once differ in count.");
+    }
+    if (m_x.size() + x.size() > kMaxCount) {
+        return makeError("The mesh has more than " + std::to_string(kMaxCount) + " nodes.");
+    }
+    const auto first = static_cast<NodeIndex>(m_x.size());
+    tbb::parallel_invoke([&] { m_x.insert(m_x.end(), x.begin(), x.end()); },
+                         [&] { m_y.insert(m_y.end(), y.begin(), y.end()); },
+                         [&] { m_z.insert(m_z.end(), z.begin(), z.end()); });
+    m_nodeIds.appendRun(firstId, x.size());
+    return first;
+}
+
+Expected<ElementHandle> MeshBuilder::addElements(ElementType type, std::span<const ExternalId> ids,
+                                                 std::vector<NodeIndex> nodes)
+{
+    if (const Expected<void> finished = finishNodes(); !finished) {
+        return tl::unexpected(finished.error());
+    }
+    const ElementTypeInfo& info = elementTypeInfo(type);
+    const auto n = static_cast<std::size_t>(info.nodeCount);
+    if (nodes.size() != ids.size() * n) {
+        return makeError(std::to_string(ids.size()) + " elements " + std::string(info.name) +
+                         " need " + std::to_string(ids.size() * n) + " nodes, not " +
+                         std::to_string(nodes.size()) + ".");
+    }
+    if (m_elementCount + ids.size() > kMaxCount) {
+        return makeError("The mesh has more than " + std::to_string(kMaxCount) + " elements.");
+    }
+
+    // The first element with a missing or a repeated node, the same with any
+    // number of threads.
+    const auto nodeCount = static_cast<NodeIndex>(m_x.size());
+    constexpr std::size_t kNone = std::numeric_limits<std::size_t>::max();
+    std::atomic<std::size_t> firstBad = kNone;
+    constexpr std::size_t kGrain = 4096;
+    // A bit per node and thread: a node met twice in an element is a repeat,
+    // in O(n) per element.
+    const std::size_t words = (static_cast<std::size_t>(nodeCount) + 63) / 64;
+    tbb::enumerable_thread_specific<std::vector<std::uint64_t>> seenBits;
+    tbb::parallel_for(tbb::blocked_range<std::size_t>(0, ids.size(), kGrain),
+                      [&](const tbb::blocked_range<std::size_t>& range) {
+                          std::vector<std::uint64_t>& seen = seenBits.local();
+                          if (seen.empty()) {
+                              seen.assign(words, 0);
+                          }
+                          for (std::size_t e = range.begin(); e != range.end(); ++e) {
+                              if (e >= firstBad.load(std::memory_order_relaxed)) {
+                                  return;
+                              }
+                              const NodeIndex* element = nodes.data() + (e * n);
+                              bool bad = false;
+                              for (std::size_t i = 0; i < n; ++i) {
+                                  bad = bad || element[i] < 0 || element[i] >= nodeCount;
+                              }
+                              if (!bad) {
+                                  for (std::size_t i = 0; i < n; ++i) {
+                                      const auto node = static_cast<std::size_t>(element[i]);
+                                      const std::uint64_t bit = std::uint64_t{1} << (node % 64);
+                                      bad = bad || (seen[node / 64] & bit) != 0;
+                                      seen[node / 64] |= bit;
+                                  }
+                                  for (std::size_t i = 0; i < n; ++i) {
+                                      const auto node = static_cast<std::size_t>(element[i]);
+                                      seen[node / 64] &= ~(std::uint64_t{1} << (node % 64));
+                                  }
+                              }
+                              if (bad) {
+                                  std::size_t first = firstBad.load(std::memory_order_relaxed);
+                                  while (e < first && !firstBad.compare_exchange_weak(first, e)) {
+                                  }
+                                  return;
+                              }
+                          }
+                      });
+    if (const std::size_t e = firstBad.load(); e != kNone) {
+        const std::span<const NodeIndex> element(nodes.data() + (e * n), n);
+        for (std::size_t i = 0; i < n; ++i) {
+            if (element[i] < 0 || element[i] >= nodeCount) {
+                return makeError(describe(ids[e], type) + " references node index " +
+                                 std::to_string(element[i]) + ", which does not exist.");
+            }
+        }
+        for (std::size_t i = 0; i < n; ++i) {
+            if (std::ranges::count(element, element[i]) > 1) {
+                return makeError(describe(ids[e], type) + " uses node " +
+                                 std::to_string(m_nodeIds.idAt(element[i])) + " more than once.");
+            }
+        }
+    }
+
+    PendingBlock& block = m_blocks[indexOf(type)];
+    if (block.connectivity.empty()) {
+        block.connectivity = std::move(nodes);
+    } else {
+        block.connectivity.insert(block.connectivity.end(), nodes.begin(), nodes.end());
+    }
+    const auto local = static_cast<std::int32_t>(block.ids.size());
+    for (std::size_t i = 0; i < ids.size();) { // by runs of consecutive ids
+        std::size_t end = i + 1;
+        while (end < ids.size() && ids[end] == ids[end - 1] + 1) {
+            ++end;
+        }
+        block.ids.appendRun(ids[i], end - i);
+        i = end;
+    }
+    m_elementCount += ids.size();
+    return ElementHandle{.type = type, .local = local};
+}
+
 ExternalId MeshBuilder::pendingElementId(ElementHandle handle) const
 {
     return m_blocks[indexOf(handle.type)].ids.idAt(handle.local);
@@ -213,7 +355,9 @@ Expected<Mesh> MeshBuilder::build()
         for (const ElementHandle handle : pending.elements) {
             group.elements.push_back(firstElement[indexOf(handle.type)] + handle.local);
         }
-        std::ranges::sort(group.elements);
+        if (!std::ranges::is_sorted(group.elements)) {
+            std::ranges::sort(group.elements);
+        }
         const auto duplicates = std::ranges::unique(group.elements);
         group.elements.erase(duplicates.begin(), duplicates.end());
         group.elements.shrink_to_fit();
