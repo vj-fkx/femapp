@@ -86,17 +86,20 @@ s::Targets group(const std::string& name, int dimension)
 int hexFace(const std::set<int>& local)
 {
     const auto faces = c::elementFaces(c::ElementFamily::Hexahedron);
+    int found = -1;
     for (std::size_t f = 0; f < faces.size(); ++f) {
         std::set<int> vertices;
         for (std::size_t k = 0; k < faces[f].vertexCount; ++k) {
             vertices.insert(faces[f].vertices.at(k));
         }
         if (vertices == local) {
-            return static_cast<int>(f);
+            found = static_cast<int>(f);
+            break;
         }
     }
-    FAIL("no such face");
-    return -1;
+    INFO("no such face");
+    REQUIRE(found >= 0);
+    return found;
 }
 
 // The node ids of a face of the mesh.

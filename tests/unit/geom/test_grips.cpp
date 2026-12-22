@@ -66,13 +66,12 @@ Shape stretched(const EntityShape& shape, const Grip& grip, const Vec3& to)
 // The grip of that kind and index.
 Grip gripOf(const EntityShape& shape, Kind kind, std::size_t index = 0)
 {
-    for (const Grip& g : fem::geom::gripsOf(make(shape))) {
-        if (g.kind == kind && g.index == index) {
-            return g;
-        }
-    }
-    FAIL("no such grip");
-    return Grip{};
+    const auto grips = fem::geom::gripsOf(make(shape));
+    const auto g = std::ranges::find_if(
+        grips, [&](const Grip& c) { return c.kind == kind && c.index == index; });
+    INFO("no such grip");
+    REQUIRE(g != grips.end());
+    return *g;
 }
 
 double toCurve(const EntityShape& shape, const Vec3& x)

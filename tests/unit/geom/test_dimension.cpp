@@ -96,13 +96,11 @@ bool hasArrowAt(const fem::geom::DimensionGraphics& g, const Vec3& tip)
 // The arrow with its tip at `tip`: the direction it points to.
 Vec3 arrowDirection(const fem::geom::DimensionGraphics& g, const Vec3& tip)
 {
-    for (const auto& t : g.triangles) {
-        if (near(t[0], tip)) {
-            return (t[0] - (t[1] + t[2]) / 2.0).normalized();
-        }
-    }
-    FAIL("no arrow there");
-    return Vec3::Zero();
+    const auto t =
+        std::ranges::find_if(g.triangles, [&](const auto& c) { return near(c[0], tip); });
+    INFO("no arrow there");
+    REQUIRE(t != g.triangles.end());
+    return ((*t)[0] - ((*t)[1] + (*t)[2]) / 2.0).normalized();
 }
 
 double textWidth(const DimensionEntity& d, const DimStyle& s)

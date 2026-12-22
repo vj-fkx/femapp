@@ -37,6 +37,7 @@ EdgeDivision divided(const std::vector<const ShellTopology*>& shells, double h, 
                      const std::vector<std::array<std::int32_t, 2>>& segments = {})
 {
     std::vector<EdgeItem> items;
+    items.reserve(shells.size());
     for (const ShellTopology* s : shells) {
         items.push_back({.shell = s, .even = even});
     }
@@ -54,6 +55,7 @@ EdgeDivision divided(const std::vector<const ShellTopology*>& shells, double h, 
 std::vector<std::int32_t> ids(const FaceEdgeNodes& e)
 {
     std::vector<std::int32_t> out;
+    out.reserve(e.nodes.size());
     for (const FaceNode& n : e.nodes) {
         out.push_back(n.node);
     }
@@ -81,16 +83,19 @@ void checkOnCurve(const ShellTopology& shell, const std::vector<FaceEdgeNodes>& 
 const FaceEdgeNodes& edgeAt(const EdgeDivision& d, std::size_t item, const ShellTopology& shell,
                             const Vec3& a, const Vec3& b)
 {
+    const FaceEdgeNodes* found = nullptr;
     for (std::size_t e = 0; e < shell.edges.size(); ++e) {
         const Vec3 p = shell.edges[e].curve->point(shell.edges[e].first);
         const Vec3 q = shell.edges[e].curve->point(shell.edges[e].last);
         if (((p - a).norm() < 1e-9 && (q - b).norm() < 1e-9) ||
             ((p - b).norm() < 1e-9 && (q - a).norm() < 1e-9)) {
-            return d.edges[item][e];
+            found = &d.edges[item][e];
+            break;
         }
     }
-    FAIL("no such edge");
-    return d.edges[item][0];
+    INFO("no such edge");
+    REQUIRE(found != nullptr);
+    return *found;
 }
 
 } // namespace

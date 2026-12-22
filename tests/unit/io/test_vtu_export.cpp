@@ -34,6 +34,7 @@
 #include <memory>
 #include <optional>
 #include <sstream>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -64,24 +65,30 @@ struct XmlNode
 
     [[nodiscard]] const XmlNode& child(std::string_view tag) const
     {
+        const XmlNode* found = nullptr;
         for (const XmlNode& node : children) {
             if (node.name == tag) {
-                return node;
+                found = &node;
+                break;
             }
         }
-        FAIL("no <" << tag << "> in <" << name << ">");
-        return *this;
+        INFO("no <" << tag << "> in <" << name << ">");
+        REQUIRE(found != nullptr);
+        return *found;
     }
     // The DataArray of that Name among the children.
     [[nodiscard]] const XmlNode& array(std::string_view arrayName) const
     {
+        const XmlNode* found = nullptr;
         for (const XmlNode& node : children) {
             if (node.name == "DataArray" && node.attributes.at("Name") == arrayName) {
-                return node;
+                found = &node;
+                break;
             }
         }
-        FAIL("no array \"" << arrayName << "\" in <" << name << ">");
-        return *this;
+        INFO("no array \"" << arrayName << "\" in <" << name << ">");
+        REQUIRE(found != nullptr);
+        return *found;
     }
     [[nodiscard]] bool hasArray(std::string_view arrayName) const
     {
@@ -289,8 +296,7 @@ std::vector<std::array<double, 3>> vtkVertices(std::uint8_t linear)
     case 14:
         return {{0, 0, 0}, {1, 0, 0}, {1, 1, 0}, {0, 1, 0}, {0.5, 0.5, 1}};
     default:
-        FAIL("not a linear VTK cell: " << int{linear});
-        return {};
+        throw std::logic_error("not a linear VTK cell: " + std::to_string(int{linear}));
     }
 }
 
@@ -357,8 +363,7 @@ VtkLayout vtkLayout(std::uint8_t type)
         return {.linear = 14,
                 .derived = {{0, 1}, {1, 2}, {2, 3}, {3, 0}, {0, 4}, {1, 4}, {2, 4}, {3, 4}}};
     default:
-        FAIL("unexpected VTK cell " << int{type});
-        return {};
+        throw std::logic_error("unexpected VTK cell " + std::to_string(int{type}));
     }
 }
 

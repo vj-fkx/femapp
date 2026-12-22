@@ -28,13 +28,16 @@ bool close(double a, double b, double tol = 1e-12)
 
 const s::LibraryMaterial& find(const std::string& standard, const std::string& grade)
 {
+    const s::LibraryMaterial* found = nullptr;
     for (const s::LibraryMaterial& m : s::materialLibrary()) {
         if (m.standard == standard && m.grade == grade) {
-            return m;
+            found = &m;
+            break;
         }
     }
-    FAIL("no " << grade << " in " << standard);
-    throw std::logic_error("unreachable");
+    INFO("no " << grade << " in " << standard);
+    REQUIRE(found != nullptr);
+    return *found;
 }
 
 // For two literals: the strings live in this call, not in the caller's

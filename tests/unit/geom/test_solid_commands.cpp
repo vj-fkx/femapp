@@ -1243,6 +1243,7 @@ using FacePairs = std::vector<std::pair<int, int>>;
 int faceOn(const SolidEntity& solid, int axis, double value)
 {
     const auto& mesh = fem::geom::solidMesh(solid);
+    int found = -1;
     for (std::size_t f = 0; f < mesh.faceStart.size(); ++f) {
         const std::size_t end =
             f + 1 < mesh.faceStart.size() ? mesh.faceStart[f + 1] : mesh.indices.size();
@@ -1251,11 +1252,13 @@ int faceOn(const SolidEntity& solid, int axis, double value)
             on = on && std::abs(mesh.positions[mesh.indices[i]][axis] - value) < 1e-9;
         }
         if (on) {
-            return static_cast<int>(f);
+            found = static_cast<int>(f);
+            break;
         }
     }
-    FAIL("no face on the plane");
-    return -1;
+    INFO("no face on the plane");
+    REQUIRE(found >= 0);
+    return found;
 }
 
 // The pairs of the faces on each of `planes` (axis, value), sorted.

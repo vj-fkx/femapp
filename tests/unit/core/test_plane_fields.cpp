@@ -81,13 +81,17 @@ TEST_CASE("values per element and nodal averages per assignment", "[plane][plane
     const auto& mesh = *result.mesh;
     // The corners of element `e` at node `node`.
     const auto cornerAt = [&](std::size_t i, fem::core::NodeIndex node) {
-        for (std::uint32_t c = corners.offsets[i]; c < corners.offsets[i + 1]; ++c) {
+        const std::uint32_t end = corners.offsets[i + 1];
+        std::uint32_t found = end;
+        for (std::uint32_t c = corners.offsets[i]; c < end; ++c) {
             if (corners.nodes[c] == node) {
-                return c;
+                found = c;
+                break;
             }
         }
-        FAIL("no corner");
-        return 0U;
+        INFO("no corner");
+        REQUIRE(found < end);
+        return found;
     };
     // Node (1, 0) is shared by quads 0 and 1 (same assignment); node (2, 0)
     // by quads 1 and 2 (different ones).

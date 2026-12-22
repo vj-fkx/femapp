@@ -166,13 +166,16 @@ struct Window
 
     [[nodiscard]] QAction* action(const QString& text) const
     {
+        QAction* found = nullptr;
         for (QAction* a : window->findChildren<QAction*>()) {
             if (a->text() == text) {
-                return a;
+                found = a;
+                break;
             }
         }
-        FAIL("no action " << text.toStdString());
-        return nullptr;
+        INFO("no action " << text.toStdString());
+        REQUIRE(found != nullptr);
+        return found;
     }
 
     [[nodiscard]] const geom::Drawing& drawing() const { return drafting->drawing(); }

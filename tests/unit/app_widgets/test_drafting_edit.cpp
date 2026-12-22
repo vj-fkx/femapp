@@ -28,6 +28,7 @@
 #include <cstddef>
 #include <initializer_list>
 #include <memory>
+#include <stdexcept>
 #include <string>
 #include <utility>
 #include <variant>
@@ -147,8 +148,7 @@ std::vector<std::pair<Vec3, Vec3>> displacements(const Window& w, s::ItemId item
     const s::CaseOutcome outcome =
         s::runCase(w.model->document(), w.drafting->drawing(), mesh, item, {});
     if (!outcome.result) {
-        FAIL("no result");
-        return {};
+        throw std::logic_error("no result");
     }
     const auto* result = std::get_if<c::StaticResult>(&outcome.result->data);
     REQUIRE(result != nullptr);

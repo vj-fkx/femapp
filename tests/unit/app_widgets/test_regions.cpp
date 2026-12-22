@@ -160,13 +160,16 @@ QStringList textsOf(const QMenu& menu)
 
 QAction* actionIn(const QMenu& menu, const QString& text)
 {
+    QAction* found = nullptr;
     for (QAction* action : menu.actions()) {
         if (action->text() == text) {
-            return action;
+            found = action;
+            break;
         }
     }
-    FAIL("no action " << text.toStdString());
-    return nullptr;
+    INFO("no action " << text.toStdString());
+    REQUIRE(found != nullptr);
+    return found;
 }
 
 const fem::app::EntityField* fieldOf(const std::vector<fem::app::EntityField>& fields,
