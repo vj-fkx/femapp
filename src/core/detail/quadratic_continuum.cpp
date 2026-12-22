@@ -78,29 +78,30 @@ struct PlaneFrame
     double sign = 0.0;
 };
 
-struct PlanePoint
+// The geometry of an element at one point: per node the derivatives of N in
+// x and y and, axisymmetric, N / r (else 0), and the weight of the point.
+struct PlaneGeometry
 {
-    ShapeValues shape;
-    PlaneB b;            // (eps_x, eps_y, gamma_xy, eps_theta) per node dof
-    double volume = 0.0; // |det J| w (x t, or x 2 pi r)
+    std::array<std::array<double, 3>, kMaxNodes> g{}; // dN/dx, dN/dy, N/r
+    double volume = 0.0;                              // |det J| w (x t, or x 2 pi r)
 };
 
-Expected<void> evaluatePlanePoint(const ElementNodes& nodes, const PlaneData& data,
-                                  const QuadraturePoint& qp, PlaneFrame& frame, PlanePoint& p)
+Expected<void> planeGeometry(const ElementNodes& nodes, const PlaneData& data,
+                             const ShapeValues& shape, double weight, PlaneFrame& frame,
+                             PlaneGeometry& p)
 {
-    evaluateShape(nodes.type, qp.xi, p.shape);
     const int n = nodes.count;
     Eigen::Matrix2d j = Eigen::Matrix2d::Zero(); // rows xi, eta; columns x, y
     double r = 0.0;
     for (int i = 0; i < n; ++i) {
         const auto k = static_cast<std::size_t>(i);
         const Eigen::Vector3d& x = nodes.x[k];
-        const auto& dn = p.shape.dn[k];
+        const auto& dn = shape.dn[k];
         j(0, 0) += dn[0] * x.x();
         j(0, 1) += dn[0] * x.y();
         j(1, 0) += dn[1] * x.x();
         j(1, 1) += dn[1] * x.y();
-        r += p.shape.n[k] * x.x();
+        r += shape.n[k] * x.x();
     }
     const double det = j.determinant();
     if (frame.sign == 0.0) {
@@ -122,22 +123,45 @@ Expected<void> evaluatePlanePoint(const ElementNodes& nodes, const PlaneData& da
         }
         factor = 2.0 * std::numbers::pi * r;
     }
-    p.volume = std::abs(det) * qp.weight * factor;
+    p.volume = std::abs(det) * weight * factor;
     const Eigen::Matrix2d inv = j.inverse();
-    p.b.setZero(4, Eigen::Index{2} * n);
     for (int i = 0; i < n; ++i) {
         const auto k = static_cast<std::size_t>(i);
-        const auto& dn = p.shape.dn[k];
-        const double dx = inv(0, 0) * dn[0] + inv(0, 1) * dn[1];
-        const double dy = inv(1, 0) * dn[0] + inv(1, 1) * dn[1];
+        const auto& dn = shape.dn[k];
+        p.g[k][0] = inv(0, 0) * dn[0] + inv(0, 1) * dn[1];
+        p.g[k][1] = inv(1, 0) * dn[0] + inv(1, 1) * dn[1];
+        p.g[k][2] = axisymmetric ? shape.n[k] / r : 0.0;
+    }
+    return {};
+}
+
+struct PlanePoint
+{
+    ShapeValues shape;
+    PlaneB b;            // (eps_x, eps_y, gamma_xy, eps_theta) per node dof
+    double volume = 0.0; // |det J| w (x t, or x 2 pi r)
+};
+
+// The strains of every node dof at a point (stress recovery).
+Expected<void> evaluatePlanePoint(const ElementNodes& nodes, const PlaneData& data,
+                                  const QuadraturePoint& qp, PlaneFrame& frame, PlanePoint& p)
+{
+    evaluateShape(nodes.type, qp.xi, p.shape);
+    PlaneGeometry geometry;
+    if (auto ok = planeGeometry(nodes, data, p.shape, qp.weight, frame, geometry); !ok) {
+        return ok;
+    }
+    p.volume = geometry.volume;
+    const int n = nodes.count;
+    p.b.setZero(4, Eigen::Index{2} * n);
+    for (int i = 0; i < n; ++i) {
+        const auto& g = geometry.g[static_cast<std::size_t>(i)];
         const Eigen::Index u = Eigen::Index{2} * i;
-        p.b(0, u) = dx;
-        p.b(1, u + 1) = dy;
-        p.b(2, u) = dy;
-        p.b(2, u + 1) = dx;
-        if (axisymmetric) {
-            p.b(3, u) = p.shape.n[k] / r;
-        }
+        p.b(0, u) = g[0];
+        p.b(1, u + 1) = g[1];
+        p.b(2, u) = g[1];
+        p.b(2, u + 1) = g[0];
+        p.b(3, u) = g[2];
     }
     return {};
 }
@@ -268,6 +292,38 @@ PlaneTensor planeTensor(const Eigen::Vector4d& v)
 // ---------------------------------------------------------------------------
 // 3D
 
+// The geometry of an element at one point: per node the gradient of N in
+// x, y, z, and the weight of the point.
+struct SolidGeometry
+{
+    std::array<Eigen::Vector3d, kMaxNodes> g;
+    double volume = 0.0; // det J w
+};
+
+Expected<void> solidGeometry(const ElementNodes& nodes, const ShapeValues& shape, double weight,
+                             double tolerance, SolidGeometry& p)
+{
+    const int n = nodes.count;
+    Eigen::Matrix3d j = Eigen::Matrix3d::Zero(); // J(r, c) = d x_c / d xi_r
+    for (int i = 0; i < n; ++i) {
+        const auto k = static_cast<std::size_t>(i);
+        const auto& dn = shape.dn[k];
+        j += Eigen::Vector3d(dn[0], dn[1], dn[2]) * nodes.x[k].transpose();
+    }
+    const double det = j.determinant();
+    if (!(det > tolerance)) {
+        return makeError(kSolidDistorted);
+    }
+    p.volume = det * weight;
+    const Eigen::Matrix3d inv = j.inverse();
+    for (int i = 0; i < n; ++i) {
+        const auto k = static_cast<std::size_t>(i);
+        const auto& dn = shape.dn[k];
+        p.g[k] = inv * Eigen::Vector3d(dn[0], dn[1], dn[2]);
+    }
+    return {};
+}
+
 struct SolidPoint
 {
     ShapeValues shape;
@@ -298,29 +354,21 @@ void strainColumn(SolidB& b, Eigen::Index column, int c, const Eigen::Vector3d& 
     }
 }
 
+// The strains of every node dof at a point (stress recovery).
 Expected<void> evaluateSolidPoint(const ElementNodes& nodes, const QuadraturePoint& qp,
                                   double tolerance, SolidPoint& p)
 {
     evaluateShape(nodes.type, qp.xi, p.shape);
+    SolidGeometry geometry;
+    if (auto ok = solidGeometry(nodes, p.shape, qp.weight, tolerance, geometry); !ok) {
+        return ok;
+    }
+    p.volume = geometry.volume;
     const int n = nodes.count;
-    Eigen::Matrix3d j = Eigen::Matrix3d::Zero(); // J(r, c) = d x_c / d xi_r
-    for (int i = 0; i < n; ++i) {
-        const auto k = static_cast<std::size_t>(i);
-        const auto& dn = p.shape.dn[k];
-        j += Eigen::Vector3d(dn[0], dn[1], dn[2]) * nodes.x[k].transpose();
-    }
-    const double det = j.determinant();
-    if (!(det > tolerance)) {
-        return makeError(kSolidDistorted);
-    }
-    p.volume = det * qp.weight;
-    const Eigen::Matrix3d inv = j.inverse();
     p.b.setZero(6, Eigen::Index{3} * n);
     for (int i = 0; i < n; ++i) {
-        const auto& dn = p.shape.dn[static_cast<std::size_t>(i)];
-        const Eigen::Vector3d g = inv * Eigen::Vector3d(dn[0], dn[1], dn[2]);
         for (int c = 0; c < 3; ++c) {
-            strainColumn(p.b, Eigen::Index{3} * i + c, c, g);
+            strainColumn(p.b, Eigen::Index{3} * i + c, c, geometry.g[static_cast<std::size_t>(i)]);
         }
     }
     return {};
@@ -464,6 +512,150 @@ std::vector<QuadraticFace> buildFaces(ElementType type)
     return faces;
 }
 
+// ---------------------------------------------------------------------------
+// The kernels of the stiffness (T14: per pair of nodes, no dense B)
+
+// The shape functions of a rule at its points, computed once per type: they
+// do not depend on the element.
+struct CachedRule
+{
+    std::span<const QuadraturePoint> points;
+    std::vector<ShapeValues> shapes;
+};
+
+std::size_t cachedIndex(ElementType type, Integration integration, bool axisymmetric)
+{
+    return (static_cast<std::size_t>(type) * 4) + (static_cast<std::size_t>(integration) * 2) +
+           (axisymmetric ? 1 : 0);
+}
+
+const CachedRule& cachedRule(ElementType type, Integration integration, bool axisymmetric)
+{
+    static const auto tables = [] {
+        std::vector<CachedRule> all(static_cast<std::size_t>(kElementTypeCount) * 4);
+        for (const ElementType t : allElementTypes()) {
+            if (!isQuadraticPlane(t) && !isQuadraticSolid(t)) {
+                continue;
+            }
+            for (const Integration i : {Integration::Full, Integration::Reduced}) {
+                for (const bool a : {false, true}) {
+                    CachedRule& rule = all[cachedIndex(t, i, a)];
+                    rule.points = integrationRule(t, i, a);
+                    rule.shapes.resize(rule.points.size());
+                    for (std::size_t q = 0; q < rule.points.size(); ++q) {
+                        evaluateShape(t, rule.points[q].xi, rule.shapes[q]);
+                    }
+                }
+            }
+        }
+        return all;
+    }();
+    return tables[cachedIndex(type, integration, axisymmetric)];
+}
+
+using PlaneMatrix = Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic, Eigen::ColMajor,
+                                  kMaxPlaneDofs, kMaxPlaneDofs>;
+using SolidMatrix = Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic, Eigen::ColMajor,
+                                  kMaxSolidDofs, kMaxSolidDofs>;
+using PlaneW = Eigen::Matrix<double, 4, 2>;
+using SolidW = Eigen::Matrix<double, 6, 3>;
+
+// Adds B_a^T D B_b |det J| w to the 2 x 2 blocks a <= b of `k` (the upper
+// triangle of blocks; mirrorBlocks() fills the rest). B_a has the columns
+// (dx, 0, dy, N/r) and (0, dy, dx, 0).
+void addPlaneStiffness(int n, const Eigen::Matrix4d& d, const PlaneGeometry& p, PlaneMatrix& k)
+{
+    std::array<PlaneW, kMaxNodes> w;
+    for (int b = 0; b < n; ++b) {
+        const auto& g = p.g[static_cast<std::size_t>(b)];
+        PlaneW& wb = w[static_cast<std::size_t>(b)];
+        wb.col(0) = p.volume * (d.col(0) * g[0] + d.col(2) * g[1] + d.col(3) * g[2]);
+        wb.col(1) = p.volume * (d.col(1) * g[1] + d.col(2) * g[0]);
+    }
+    for (int b = 0; b < n; ++b) {
+        const PlaneW& wb = w[static_cast<std::size_t>(b)];
+        for (int a = 0; a <= b; ++a) {
+            const auto& g = p.g[static_cast<std::size_t>(a)];
+            const Eigen::Index row = Eigen::Index{2} * a;
+            const Eigen::Index column = Eigen::Index{2} * b;
+            for (int c = 0; c < 2; ++c) {
+                k(row, column + c) += wb(0, c) * g[0] + wb(2, c) * g[1] + wb(3, c) * g[2];
+                k(row + 1, column + c) += wb(1, c) * g[1] + wb(2, c) * g[0];
+            }
+        }
+    }
+}
+
+// Adds B^T stress0 + N body force, times |det J| w.
+void addPlaneLoad(int n, const ShapeValues& shape, const PlaneGeometry& p,
+                  const Eigen::Vector4d& stress0, const Eigen::Vector2d& body, PlaneU& f)
+{
+    const Eigen::Vector4d s = p.volume * stress0;
+    const Eigen::Vector2d force = p.volume * body;
+    for (int a = 0; a < n; ++a) {
+        const auto k = static_cast<std::size_t>(a);
+        const auto& g = p.g[k];
+        const Eigen::Index row = Eigen::Index{2} * a;
+        f(row) += g[0] * s(0) + g[1] * s(2) + g[2] * s(3) + shape.n[k] * force.x();
+        f(row + 1) += g[1] * s(1) + g[0] * s(2) + shape.n[k] * force.y();
+    }
+}
+
+// Adds B_a^T D B_b det J w to the 3 x 3 blocks a <= b of `k`. The columns of
+// B_a: (gx 0 0 gy 0 gz), (0 gy 0 gx gz 0), (0 0 gz 0 gy gx).
+void addSolidStiffness(int n, const Matrix6& d, const SolidGeometry& p, SolidMatrix& k)
+{
+    std::array<SolidW, kMaxNodes> w;
+    for (int b = 0; b < n; ++b) {
+        const Eigen::Vector3d g = p.volume * p.g[static_cast<std::size_t>(b)];
+        SolidW& wb = w[static_cast<std::size_t>(b)];
+        wb.col(0) = d.col(0) * g.x() + d.col(3) * g.y() + d.col(5) * g.z();
+        wb.col(1) = d.col(1) * g.y() + d.col(3) * g.x() + d.col(4) * g.z();
+        wb.col(2) = d.col(2) * g.z() + d.col(4) * g.y() + d.col(5) * g.x();
+    }
+    for (int b = 0; b < n; ++b) {
+        const SolidW& wb = w[static_cast<std::size_t>(b)];
+        const Eigen::Index column = Eigen::Index{3} * b;
+        for (int a = 0; a <= b; ++a) {
+            const Eigen::Vector3d& g = p.g[static_cast<std::size_t>(a)];
+            const Eigen::Index row = Eigen::Index{3} * a;
+            for (int c = 0; c < 3; ++c) {
+                k(row, column + c) += wb(0, c) * g.x() + wb(3, c) * g.y() + wb(5, c) * g.z();
+                k(row + 1, column + c) += wb(1, c) * g.y() + wb(3, c) * g.x() + wb(4, c) * g.z();
+                k(row + 2, column + c) += wb(2, c) * g.z() + wb(4, c) * g.y() + wb(5, c) * g.x();
+            }
+        }
+    }
+}
+
+// Adds B^T stress0 + N body force, times det J w.
+void addSolidLoad(int n, const ShapeValues& shape, const SolidGeometry& p, const Vector6& stress0,
+                  const Eigen::Vector3d& body, SolidU& f)
+{
+    const Vector6 s = p.volume * stress0;
+    const Eigen::Vector3d force = p.volume * body;
+    for (int a = 0; a < n; ++a) {
+        const auto k = static_cast<std::size_t>(a);
+        const Eigen::Vector3d& g = p.g[k];
+        const Eigen::Index row = Eigen::Index{3} * a;
+        f(row) += g.x() * s(0) + g.y() * s(3) + g.z() * s(5) + shape.n[k] * force.x();
+        f(row + 1) += g.y() * s(1) + g.x() * s(3) + g.z() * s(4) + shape.n[k] * force.y();
+        f(row + 2) += g.z() * s(2) + g.y() * s(4) + g.x() * s(5) + shape.n[k] * force.z();
+    }
+}
+
+// The lower triangle from the upper one (the stiffness is symmetric).
+template <class Matrix>
+void mirrorUpper(Matrix& k)
+{
+    const Eigen::Index size = k.rows();
+    for (Eigen::Index c = 0; c < size; ++c) {
+        for (Eigen::Index r = c + 1; r < size; ++r) {
+            k(r, c) = k(c, r);
+        }
+    }
+}
+
 } // namespace
 
 bool isQuadraticPlane(ElementType type) noexcept
@@ -508,29 +700,44 @@ Expected<void> quadraticPlaneStiffness(const ElementNodes& nodes, const PlaneDat
     if (!isQuadraticPlane(nodes.type) || !hasTypeCount(nodes)) {
         return makeError(kPlaneType);
     }
-    const Eigen::Index dofs = Eigen::Index{2} * nodes.count;
+    const int n = nodes.count;
+    const Eigen::Index dofs = Eigen::Index{2} * n;
     const bool axisymmetric = isAxisymmetric(data);
     const Eigen::Matrix4d d = elasticity(data.state, data.youngsModulus, data.poissonsRatio);
-    PlaneFrame frame = planeFrame(nodes);
-    PlanePoint p;
-    for (const QuadraturePoint& qp : integrationRule(nodes.type, integration, axisymmetric)) {
-        if (auto ok = evaluatePlanePoint(nodes, data, qp, frame, p); !ok) {
-            return ok;
-        }
-        matrix.topLeftCorner(dofs, dofs).noalias() += p.b.transpose() * (d * p.b) * p.volume;
-    }
-    // REQ-028-05: the loads with the full rule.
     const Eigen::Vector4d stress0 = d * planeInitialStrain(data);
-    for (const QuadraturePoint& qp : integrationRule(nodes.type, Integration::Full, axisymmetric)) {
-        if (auto ok = evaluatePlanePoint(nodes, data, qp, frame, p); !ok) {
+    const CachedRule& stiffnessRule = cachedRule(nodes.type, integration, axisymmetric);
+    // REQ-028-05: the loads with the full rule; in one pass when it is the
+    // rule of the stiffness.
+    const CachedRule& loadRule = cachedRule(nodes.type, Integration::Full, axisymmetric);
+    const bool together = stiffnessRule.points.data() == loadRule.points.data();
+    PlaneFrame frame = planeFrame(nodes);
+    PlaneGeometry p;
+    PlaneMatrix k = PlaneMatrix::Zero(dofs, dofs);
+    PlaneU f = PlaneU::Zero(dofs);
+    for (std::size_t q = 0; q < stiffnessRule.points.size(); ++q) {
+        const ShapeValues& shape = stiffnessRule.shapes[q];
+        if (auto ok = planeGeometry(nodes, data, shape, stiffnessRule.points[q].weight, frame, p);
+            !ok) {
             return ok;
         }
-        vector.head(dofs).noalias() += p.b.transpose() * stress0 * p.volume;
-        for (int i = 0; i < nodes.count; ++i) {
-            vector.segment<2>(Eigen::Index{2} * i) +=
-                p.shape.n[static_cast<std::size_t>(i)] * p.volume * data.bodyForce;
+        addPlaneStiffness(n, d, p, k);
+        if (together) {
+            addPlaneLoad(n, shape, p, stress0, data.bodyForce, f);
         }
     }
+    if (!together) {
+        for (std::size_t q = 0; q < loadRule.points.size(); ++q) {
+            const ShapeValues& shape = loadRule.shapes[q];
+            if (auto ok = planeGeometry(nodes, data, shape, loadRule.points[q].weight, frame, p);
+                !ok) {
+                return ok;
+            }
+            addPlaneLoad(n, shape, p, stress0, data.bodyForce, f);
+        }
+    }
+    mirrorUpper(k);
+    matrix.topLeftCorner(dofs, dofs) += k;
+    vector.head(dofs) += f;
     addSides(nodes, data, &matrix, &vector);
     return {};
 }
@@ -625,28 +832,43 @@ Expected<void> quadraticSolidStiffness(const ElementNodes& nodes, const SolidDat
     if (!isQuadraticSolid(nodes.type) || !hasTypeCount(nodes)) {
         return makeError(kSolidType);
     }
-    const Eigen::Index dofs = Eigen::Index{3} * nodes.count;
+    const int n = nodes.count;
+    const Eigen::Index dofs = Eigen::Index{3} * n;
     const Matrix6 d = elasticity3d(data.youngsModulus, data.poissonsRatio);
-    const double tolerance = solidTolerance(nodes);
-    SolidPoint p;
-    for (const QuadraturePoint& qp : integrationRule(nodes.type, integration)) {
-        if (auto ok = evaluateSolidPoint(nodes, qp, tolerance, p); !ok) {
-            return ok;
-        }
-        matrix.topLeftCorner(dofs, dofs).noalias() += p.b.transpose() * (d * p.b) * p.volume;
-    }
-    // REQ-028-05: the loads with the full rule.
     const Vector6 stress0 = d * solidInitialStrain(data);
-    for (const QuadraturePoint& qp : integrationRule(nodes.type, Integration::Full)) {
-        if (auto ok = evaluateSolidPoint(nodes, qp, tolerance, p); !ok) {
+    const double tolerance = solidTolerance(nodes);
+    const CachedRule& stiffnessRule = cachedRule(nodes.type, integration, false);
+    // REQ-028-05: the loads with the full rule; in one pass when it is the
+    // rule of the stiffness.
+    const CachedRule& loadRule = cachedRule(nodes.type, Integration::Full, false);
+    const bool together = stiffnessRule.points.data() == loadRule.points.data();
+    SolidGeometry p;
+    SolidMatrix k = SolidMatrix::Zero(dofs, dofs);
+    SolidU f = SolidU::Zero(dofs);
+    for (std::size_t q = 0; q < stiffnessRule.points.size(); ++q) {
+        const ShapeValues& shape = stiffnessRule.shapes[q];
+        if (auto ok = solidGeometry(nodes, shape, stiffnessRule.points[q].weight, tolerance, p);
+            !ok) {
             return ok;
         }
-        vector.head(dofs).noalias() += p.b.transpose() * stress0 * p.volume;
-        for (int i = 0; i < nodes.count; ++i) {
-            vector.segment<3>(Eigen::Index{3} * i) +=
-                p.shape.n[static_cast<std::size_t>(i)] * p.volume * data.bodyForce;
+        addSolidStiffness(n, d, p, k);
+        if (together) {
+            addSolidLoad(n, shape, p, stress0, data.bodyForce, f);
         }
     }
+    if (!together) {
+        for (std::size_t q = 0; q < loadRule.points.size(); ++q) {
+            const ShapeValues& shape = loadRule.shapes[q];
+            if (auto ok = solidGeometry(nodes, shape, loadRule.points[q].weight, tolerance, p);
+                !ok) {
+                return ok;
+            }
+            addSolidLoad(n, shape, p, stress0, data.bodyForce, f);
+        }
+    }
+    mirrorUpper(k);
+    matrix.topLeftCorner(dofs, dofs) += k;
+    vector.head(dofs) += f;
     addFaces(nodes, data, &matrix, &vector);
     return {};
 }
