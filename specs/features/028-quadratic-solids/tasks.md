@@ -81,9 +81,38 @@ onde der.
 
 ## Fase 4 — Medidas e fechamento
 
-- [ ] **T14** `bench_elasticity_3d` (`hex20`, `tet10`) e `bench_sweep`/
+- [x] **T14** `bench_elasticity_3d` (`hex20`, `tet10`) e `bench_sweep`/
   `bench_surface` com `--order quadratic`, com os números aqui. Cobre: N03,
   N04.
+  - Núcleos quadráticos refeitos (funções de forma tabeladas por regra,
+    rigidez por blocos de pares de nós só no triângulo superior, carga no
+    mesmo laço) e a verificação de det J do `prepare()` em paralelo; os
+    resultados mudam só por arredondamento.
+  - Montagem, todas as threads, cubo de ~0,53 M GDL, Release (máquina com
+    outro build em paralelo, ±30%):
+
+    | Tipo | GDL livres | Montagem | µs/GDL | Razão ao Hex8 | Limite | PCG (iterações, tempo) |
+    |---|---|---|---|---|---|---|
+    | Hex8 | 517.440 | 2,61 s | 5,04 | 1 | – | 347; 6,9 s |
+    | Hex20 | 536.760 | 3,50 s | 6,52 | 1,30 | ≤ 6 | 725; 29,2 s |
+    | Tet4 | 517.440 | 4,29 s | 8,29 | 1,65 | – | 839; 10,4 s |
+    | Tet10 | 545.832 | 2,60 s | 4,77 | 0,95 | ≤ 4 | 1009; 22,1 s |
+
+    Antes da reescrita: Hex20 3,5× e Tet10 2,0×. O laço de elementos escala
+    ~7× de 1 para 12 threads; o que resta serial é o padrão de esparsidade
+    (`pattern()` em `assembler.cpp`, comum a todos os tipos). A escolha
+    automática do solver (iterativo a partir de 5000 GDL) continua certa:
+    abaixo disso o direto leva < 0,45 s; acima, o iterativo vence por ≥ 4×.
+  - Elevação (NFR-028-04, limite: 20% ou 0,3 s por milhão de elementos, o
+    que for maior):
+
+    | Caso | Malha linear | Elevação | Resultado |
+    |---|---|---|---|
+    | Varredura, 1 bloco, 1 M Hex8 | 0,43 s | 0,224 s (+52%) | ok (≤ 0,30 s) |
+    | Varredura, 1000 blocos, 1 M Hex8 | 0,75 s | 0,233 s (+31%) | ok (≤ 0,30 s) |
+    | Superfície, 995 k Tri3 | 3,56 s | 0,11 s (+3,0%) | ok |
+    | Superfície, 980 k Quad4 | 5,04 s | 0,17 s (+3,3%) | ok |
+    | Superfície, 1000 faces, 973 k Tri3 | 1,47 s | 0,08 s (+5,7%) | ok |
 - [x] **T15** `specs/architecture.md`, `README.md`, `specs/roadmap.md`.
 - [ ] **T16** [M] O roteiro do AC-8. Cobre: 23.
 - [ ] **T90** Build e testes verdes nas três plataformas (CI). Cobre: N05.

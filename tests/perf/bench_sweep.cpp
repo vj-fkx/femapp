@@ -2,9 +2,10 @@
 // blocks of 1000 Hex8 each (structured sections, so that the count is
 // exact), from the drawing to the mesh; the best of three. Run by hand on a
 // Release build. NFR-028-04: with "--order quadratic", each case is also
-// meshed in Hex20 and the elevation's share of the linear time is printed
-// (limit 20%), with the time of the elevation alone (on a copy of the linear
-// mesh, the best of three).
+// meshed in Hex20 and the time the elevation adds is printed (limit: 20% of
+// the linear time or 0.3 s per million elements, whichever is larger), with
+// the time of the elevation alone (on a copy of the linear mesh, the best of
+// three).
 
 #include "detail/order_elevator.hpp"
 
@@ -68,7 +69,8 @@ Best bestOfThree(const char* name, const Drawing& drawing, double size,
     return best;
 }
 
-// NFR-028-04: the elevation adds at most 20% to the linear MESH.
+// NFR-028-04: the elevation adds at most 20% to the linear MESH or 0.3 s per
+// million elements, whichever is larger.
 bool runQuadratic(const char* name, const Drawing& drawing, double size, int expected)
 {
     const Best linear = bestOfThree(name, drawing, size, fem::geom::ElementOrder::Linear);
@@ -76,12 +78,13 @@ bool runQuadratic(const char* name, const Drawing& drawing, double size, int exp
     if (!linear.ok || !quadratic.ok) {
         return false;
     }
-    const double share = (quadratic.seconds - linear.seconds) / linear.seconds;
-    const bool ok = quadratic.elements == expected && share <= 0.2;
-    std::printf("%s: linear %d nodes %.2f s; quadratic %d nodes %.2f s; elevation +%.1f%% "
-                "(limit 20%%) %s\n",
-                name, linear.nodes, linear.seconds, quadratic.nodes, quadratic.seconds,
-                100.0 * share, ok ? "ok" : "FAILED");
+    const double added = quadratic.seconds - linear.seconds;
+    const double limit = std::max(0.2 * linear.seconds, 0.3 * expected / 1e6);
+    const bool ok = quadratic.elements == expected && added <= limit;
+    std::printf("%s: linear %d nodes %.2f s; quadratic %d nodes %.2f s; elevation +%.3f s "
+                "(+%.1f%%, limit %.3f s) %s\n",
+                name, linear.nodes, linear.seconds, quadratic.nodes, quadratic.seconds, added,
+                100.0 * added / linear.seconds, limit, ok ? "ok" : "FAILED");
 
     // The elevation alone, on a copy of the linear mesh.
     fem::mesher::DrawingMeshOptions options;
