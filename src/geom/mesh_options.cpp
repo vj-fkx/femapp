@@ -38,6 +38,12 @@ DrawingEdit changeSolidMesh(const Drawing& drawing, std::span<const EntityId> id
     return changed<SolidEntity>(drawing, ids, change);
 }
 
+DrawingEdit changeSurfaceMesh(const Drawing& drawing, std::span<const EntityId> ids,
+                              const std::function<void(SurfaceMeshOptions&)>& change)
+{
+    return changed<SurfaceEntity>(drawing, ids, change);
+}
+
 DrawingEdit changeRegionMesh(const Drawing& drawing, std::span<const EntityId> ids,
                              const std::function<void(RegionMeshOptions&)>& change)
 {

@@ -143,6 +143,9 @@ femapp_add_test(geom SOURCES
     test_mesh_solid_command.cpp
     test_mesh_sweep_command.cpp
     test_surface.cpp
+    test_surface_create.cpp
+    test_surface_commands.cpp
+    test_surface_contacts.cpp
     test_ucs.cpp
     test_ucs_commands.cpp)
 # 015: the private headers of geom (detail/) are tested directly.

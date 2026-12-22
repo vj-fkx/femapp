@@ -5,6 +5,7 @@
 
 #include <fem/geom/region.hpp>
 #include <fem/geom/solid.hpp>
+#include <fem/geom/surface.hpp>
 #include <fem/geom/sweep.hpp>
 #include <fem/geom/ucs.hpp>
 
@@ -19,6 +20,7 @@
 #include <optional>
 #include <span>
 #include <string_view>
+#include <type_traits>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -51,6 +53,16 @@ MessageId messageFor(SolidProblem problem) noexcept
 void addEdges(Preview& preview, const SolidEntity& solid)
 {
     for (const EdgeShape& edge : solidEdges(solid)) {
+        preview.ghosts.push_back(
+            {.id = EntityId{},
+             .shape = std::visit([](const auto& curve) { return EntityShape(curve); }, edge)});
+    }
+}
+
+// REQ-027-03: a surface likewise.
+void addEdges(Preview& preview, const SurfaceEntity& surface)
+{
+    for (const EdgeShape& edge : solidEdges(surface)) {
         preview.ghosts.push_back(
             {.id = EntityId{},
              .shape = std::visit([](const auto& curve) { return EntityShape(curve); }, edge)});
@@ -702,9 +714,12 @@ private:
     Vec3 m_first = Vec3::Zero(); // 2Point
 };
 
-// REQ-019b-07 to 10: what EXTRUDE and REVOLVE share. The profiles are
-// chosen first (profileOf, the others counted by reason); then the steps of
-// the command; then one solid of each profile, on its layer and in its
+// REQ-019b-07 to 10, REQ-027-03: what EXTRUDE and REVOLVE share. The
+// profiles are chosen first (profileOf for a solid, surfaceProfileOf for a
+// surface; the others counted by reason); then the steps of the command,
+// with the option Mode (Solid, the default, or Surface); then one solid of
+// each profile, or (open curves always, closed ones with Surface) one
+// surface of each chain (a region: one per loop), on its layer and in its
 // color, the profiles erased as REGION erases its sources, in one undo step.
 class ProfileCommand : public DraftCommand
 {
@@ -730,6 +745,10 @@ public:
 
     Outcome enter(Context& context) override
     {
+        if (m_choosingMode) {
+            m_choosingMode = false; // Enter keeps the mode
+            return Outcome::Continue;
+        }
         return m_selecting ? choose(context) : enterStep(context);
     }
 
@@ -739,7 +758,16 @@ protected:
     struct Profile
     {
         EntityId source;
-        RegionEntity region;
+        // The profile of a solid; else why not.
+        std::optional<RegionEntity> region;
+        ProfileRefusal refusal = ProfileRefusal::NotProfile;
+        // REQ-027-03: the chains of the surfaces; else why not.
+        std::vector<SurfaceProfile> chains;
+        ProfileRefusal chainRefusal = ProfileRefusal::NotProfile;
+        // The direction of a height (the normal of the profile, or the z of
+        // the work plane for a curve out of a plane), and a point of it.
+        Vec3 normal = Vec3::UnitZ();
+        Vec3 point = Vec3::Zero();
     };
 
     [[nodiscard]] bool selecting() const noexcept { return m_selecting; }
@@ -748,27 +776,118 @@ protected:
     // Enter at a step of the command.
     [[nodiscard]] virtual Outcome enterStep(Context& context) = 0;
 
-    // Makes a solid of each profile with `sweep`; the profiles it refuses
-    // are counted by reason.
-    template <typename Sweep>
-    Outcome makeAll(Context& context, const Sweep& sweep)
+    // REQ-027-03: the Mode step, asked from a step of the command.
+    [[nodiscard]] bool choosingMode() const noexcept { return m_choosingMode; }
+    [[nodiscard]] static Prompt modePrompt()
+    {
+        return {.id = PromptId::CreationMode,
+                .options = {OptionId::ModeSolid, OptionId::ModeSurface}};
+    }
+    [[nodiscard]] std::optional<OptionId> modeOption(std::string_view keyword) const
+    {
+        if (m_choosingMode) {
+            if (keyword == "SO" || keyword == "SOLID") {
+                return OptionId::ModeSolid;
+            }
+            if (keyword == "SU" || keyword == "SURFACE") {
+                return OptionId::ModeSurface;
+            }
+            return std::nullopt;
+        }
+        if (keyword == "MO" || keyword == "MODE") {
+            return OptionId::Mode;
+        }
+        return std::nullopt;
+    }
+    // Whether `option` was the Mode or one of its values (taken).
+    bool takeModeOption(OptionId option) noexcept
+    {
+        switch (option) {
+        case OptionId::Mode:
+            m_choosingMode = true;
+            return true;
+        case OptionId::ModeSolid:
+        case OptionId::ModeSurface:
+            m_surface = option == OptionId::ModeSurface;
+            m_choosingMode = false;
+            return true;
+        default:
+            break;
+        }
+        return false;
+    }
+
+    // REQ-027-03: whether a profile makes surfaces in the mode chosen.
+    [[nodiscard]] bool makesSurfaces(const Profile& profile) const noexcept
+    {
+        return !profile.chains.empty() &&
+               (m_surface || (!profile.region && profile.refusal == ProfileRefusal::Open));
+    }
+    [[nodiscard]] bool makesSomething(const Profile& profile) const noexcept
+    {
+        return makesSurfaces(profile) || (!m_surface && profile.region);
+    }
+    // The first profile that makes something, for the point of a height.
+    [[nodiscard]] const Profile* firstProfile() const noexcept
+    {
+        for (const Profile& profile : m_profiles) {
+            if (makesSomething(profile)) {
+                return &profile;
+            }
+        }
+        return m_profiles.empty() ? nullptr : &m_profiles.front();
+    }
+
+    // Makes a solid of each profile with `sweep`, or the surfaces of its
+    // chains with `sweepChain` (each given the profile too); what they
+    // refuse is counted by reason.
+    template <typename Sweep, typename SweepChain>
+    Outcome makeAll(Context& context, const Sweep& sweep, const SweepChain& sweepChain)
     {
         Drawing& drawing = context.drawing();
         DrawingEdit edit;
         std::vector<EntityId> used;
+        int solids = 0;
+        int surfaces = 0;
+        const auto add = [&](EntityShape shape, EntityId from) {
+            const Entity* source = drawing.find(from);
+            edit.added.push_back(
+                {.id = drawing.nextId(),
+                 .shape = std::move(shape),
+                 .layer = source != nullptr ? source->layer : drawing.currentLayer(),
+                 .color = source != nullptr ? source->color : std::nullopt});
+            if (std::ranges::find(used, from) == used.end()) {
+                used.push_back(from);
+            }
+        };
         for (const Profile& profile : m_profiles) {
-            const SolidResult<SolidEntity> solid = sweep(profile.region);
+            if (makesSurfaces(profile)) {
+                for (const SurfaceProfile& chain : profile.chains) {
+                    SolidResult<SurfaceEntity> surface = sweepChain(profile, chain);
+                    if (!surface) {
+                        ++m_left[leftIndex(surface.error())];
+                        continue;
+                    }
+                    add(std::move(*surface), profile.source);
+                    ++surfaces;
+                }
+                continue;
+            }
+            if (m_surface) {
+                ++m_left[static_cast<std::size_t>(profile.chainRefusal)];
+                continue;
+            }
+            if (!profile.region) {
+                ++m_left[static_cast<std::size_t>(profile.refusal)];
+                continue;
+            }
+            const SolidResult<SolidEntity> solid = sweep(profile, *profile.region);
             if (!solid) {
                 ++m_left[leftIndex(solid.error())];
                 continue;
             }
-            const Entity* source = drawing.find(profile.source);
-            edit.added.push_back(
-                {.id = drawing.nextId(),
-                 .shape = *solid,
-                 .layer = source != nullptr ? source->layer : drawing.currentLayer(),
-                 .color = source != nullptr ? source->color : std::nullopt});
-            used.push_back(profile.source);
+            add(*solid, profile.source);
+            ++solids;
         }
         // REQ-019b-10: the profiles go, unless the drawing keeps them or the
         // model has an assignment on them.
@@ -783,11 +902,15 @@ protected:
             }
         }
         reportLeft(context);
-        const auto made = static_cast<int>(edit.added.size());
         if (!edit.empty()) {
             context.apply(edit);
         }
-        context.message(MessageId::SolidsCreated, made);
+        if (!m_surface && (solids > 0 || surfaces == 0)) {
+            context.message(MessageId::SolidsCreated, solids);
+        }
+        if (m_surface || surfaces > 0) {
+            context.message(MessageId::SurfacesCreated, surfaces);
+        }
         if (kept > 0) {
             context.message(MessageId::RegionSourcesKept, kept);
         }
@@ -798,7 +921,8 @@ protected:
     // work plane: a point given for a height is measured from there.
     [[nodiscard]] Vec3 firstPoint() const
     {
-        return edgeStart(m_profiles.front().region.loops.front().front());
+        const Profile* first = firstProfile();
+        return first != nullptr ? first->point : Vec3::Zero();
     }
     [[nodiscard]] Vec3 facing(const Vec3& normal) const
     {
@@ -823,6 +947,56 @@ private:
         return 7;
     }
 
+    // The profile of an entity, for a solid and for surfaces.
+    Profile profileOfEntity(const Entity& entity, double tol) const
+    {
+        Profile profile{.source = entity.id};
+        auto region = profileOf(entity.shape, tol);
+        if (region) {
+            profile.region = std::move(*region);
+        } else {
+            profile.refusal = region.error();
+        }
+        if (const auto* shape = std::get_if<RegionEntity>(&entity.shape)) {
+            // One chain per loop.
+            for (const RegionLoop& loop : shape->loops) {
+                SurfaceProfile chain{.pieces = {}, .closed = true};
+                for (const RegionEdge& edge : loop) {
+                    chain.pieces.push_back(edge.shape);
+                }
+                if (!chain.pieces.empty()) {
+                    profile.chains.push_back(std::move(chain));
+                }
+            }
+        } else if (auto chain = surfaceProfileOf(entity.shape, tol)) {
+            profile.chains.push_back(std::move(*chain));
+        } else {
+            profile.chainRefusal = chain.error();
+        }
+        // The normal: of the region, or of a planar curve; else the z of
+        // the work plane.
+        profile.normal = std::visit(
+            [this](const auto& s) -> Vec3 {
+                using S = std::decay_t<decltype(s)>;
+                if constexpr (std::is_same_v<S, RegionEntity> || std::is_same_v<S, ArcEntity> ||
+                              std::is_same_v<S, CircleEntity> || std::is_same_v<S, EllipseEntity> ||
+                              std::is_same_v<S, PolylineEntity>) {
+                    return s.normal.normalized();
+                } else {
+                    return m_plane.axes.z;
+                }
+            },
+            entity.shape);
+        if (profile.region && !profile.region->loops.empty() &&
+            !profile.region->loops.front().empty()) {
+            profile.normal = profile.region->normal.normalized();
+            profile.point = edgeStart(profile.region->loops.front().front());
+        } else if (!profile.chains.empty()) {
+            profile.point = edgeStart(RegionEdge{.shape = profile.chains.front().pieces.front()});
+        }
+        return profile;
+    }
+
     Outcome choose(Context& context)
     {
         if (!keepEditable(m_selection, context)) {
@@ -834,11 +1008,11 @@ private:
             if (entity == nullptr) {
                 continue;
             }
-            auto profile = profileOf(entity->shape, drawing.tolerance());
-            if (profile) {
-                m_profiles.push_back({.source = id, .region = std::move(*profile)});
+            Profile profile = profileOfEntity(*entity, drawing.tolerance());
+            if (profile.region || !profile.chains.empty()) {
+                m_profiles.push_back(std::move(profile));
             } else {
-                ++m_left[static_cast<std::size_t>(profile.error())];
+                ++m_left[static_cast<std::size_t>(profile.refusal)];
             }
         }
         if (m_profiles.empty()) {
@@ -864,6 +1038,8 @@ private:
 
     WorkPlane m_plane;
     bool m_selecting = true;
+    bool m_choosingMode = false;
+    bool m_surface = false; // REQ-027-03: Mode Surface
     std::vector<EntityId> m_selection;
     std::vector<Profile> m_profiles;
     std::array<int, kReasons> m_left{}; // ProfileRefusal, then the SolidProblem of the sweep
@@ -875,7 +1051,7 @@ constexpr std::size_t kPreviewProfiles = 8;
 // REQ-019b-07: EXTRUDE. The height along the normal of each profile (turned
 // to the z of the work plane), a number of either sign or a point (its
 // height over the first profile), or Direction: the vector of two points,
-// the same for all.
+// the same for all. REQ-027-03: and Mode.
 class ExtrudeCommand final : public ProfileCommand
 {
 public:
@@ -884,9 +1060,12 @@ public:
         if (selecting()) {
             return {.id = PromptId::SelectObjects, .options = {}};
         }
+        if (choosingMode()) {
+            return modePrompt();
+        }
         switch (m_step) {
         case Step::Height:
-            return {.id = PromptId::SolidHeight, .options = {OptionId::Direction}};
+            return {.id = PromptId::SolidHeight, .options = {OptionId::Direction, OptionId::Mode}};
         case Step::First:
             return {.id = PromptId::FirstPoint, .options = {}};
         case Step::Second:
@@ -897,7 +1076,7 @@ public:
 
     [[nodiscard]] InputKind inputKind() const override
     {
-        if (selecting()) {
+        if (selecting() || choosingMode()) {
             return InputKind::Text;
         }
         switch (m_step) {
@@ -911,11 +1090,11 @@ public:
         return InputKind::PointFromPrevious;
     }
 
-    [[nodiscard]] bool wantsPoint() const override { return !selecting(); }
+    [[nodiscard]] bool wantsPoint() const override { return !selecting() && !choosingMode(); }
 
     [[nodiscard]] std::optional<Vec3> referencePoint() const override
     {
-        if (selecting() || m_step == Step::First) {
+        if (selecting() || choosingMode() || m_step == Step::First) {
             return std::nullopt;
         }
         return m_step == Step::Second ? m_first : firstPoint();
@@ -923,14 +1102,26 @@ public:
 
     [[nodiscard]] std::optional<OptionId> optionFor(std::string_view keyword) const override
     {
-        if (!selecting() && m_step == Step::Height && (keyword == "D" || keyword == "DIRECTION")) {
-            return OptionId::Direction;
+        if (selecting()) {
+            return std::nullopt;
+        }
+        if (choosingMode()) {
+            return modeOption(keyword);
+        }
+        if (m_step == Step::Height) {
+            if (keyword == "D" || keyword == "DIRECTION") {
+                return OptionId::Direction;
+            }
+            return modeOption(keyword);
         }
         return std::nullopt;
     }
 
     Outcome option(OptionId option, Context& /*context*/) override
     {
+        if (takeModeOption(option)) {
+            return Outcome::Continue;
+        }
         if (option == OptionId::Direction) {
             m_step = Step::First;
         }
@@ -939,6 +1130,10 @@ public:
 
     Outcome feedPoint(const Vec3& point, Context& context) override
     {
+        if (choosingMode()) {
+            context.message(MessageId::InvalidInput);
+            return Outcome::Continue;
+        }
         switch (m_step) {
         case Step::Height:
             return byHeight(heightAt(point), context);
@@ -955,13 +1150,19 @@ public:
             return Outcome::Continue;
         }
         const double tol = context.drawing().tolerance();
-        return makeAll(context,
-                       [&](const RegionEntity& profile) { return extrude(profile, vector, tol); });
+        return makeAll(
+            context,
+            [&](const Profile& /*profile*/, const RegionEntity& region) {
+                return extrude(region, vector, tol);
+            },
+            [&](const Profile& /*profile*/, const SurfaceProfile& chain) {
+                return extrudeSurface(chain, vector, tol);
+            });
     }
 
     Outcome feedNumber(double value, Context& context) override
     {
-        if (m_step != Step::Height) {
+        if (choosingMode() || m_step != Step::Height) {
             return DraftCommand::feedNumber(value, context);
         }
         return byHeight(value, context);
@@ -971,17 +1172,29 @@ public:
                                   const Drawing& drawing) const override
     {
         Preview result = DraftCommand::preview(cursor, drawing);
-        if (!cursor || selecting() || m_step == Step::First) {
+        if (!cursor || selecting() || choosingMode() || m_step == Step::First) {
             return result;
         }
         const double tol = drawing.tolerance();
         const double height = heightAt(*cursor);
-        const std::size_t n = std::min(profiles().size(), kPreviewProfiles);
-        for (std::size_t i = 0; i < n; ++i) {
-            const RegionEntity& profile = profiles()[i].region;
+        std::size_t shown = 0;
+        for (const Profile& profile : profiles()) {
+            if (shown == kPreviewProfiles) {
+                break;
+            }
+            if (!makesSomething(profile)) {
+                continue;
+            }
+            ++shown;
             const Vec3 vector =
                 m_step == Step::Height ? Vec3(height * facing(profile.normal)) : *cursor - m_first;
-            if (const auto solid = extrude(profile, vector, tol)) {
+            if (makesSurfaces(profile)) {
+                for (const SurfaceProfile& chain : profile.chains) {
+                    if (const auto surface = extrudeSurface(chain, vector, tol)) {
+                        addEdges(result, *surface);
+                    }
+                }
+            } else if (const auto solid = extrude(*profile.region, vector, tol)) {
                 addEdges(result, *solid);
             }
         }
@@ -996,7 +1209,11 @@ private:
 
     [[nodiscard]] double heightAt(const Vec3& point) const
     {
-        return (point - firstPoint()).dot(facing(profiles().front().region.normal));
+        const Profile* first = firstProfile();
+        if (first == nullptr) {
+            return 0.0;
+        }
+        return (point - firstPoint()).dot(facing(first->normal));
     }
 
     Outcome byHeight(double height, Context& context)
@@ -1006,9 +1223,15 @@ private:
             context.message(MessageId::ZeroLength);
             return Outcome::Continue;
         }
-        return makeAll(context, [&](const RegionEntity& profile) {
-            return extrude(profile, height * facing(profile.normal), tol);
-        });
+        // Each profile along its own normal.
+        return makeAll(
+            context,
+            [&](const Profile& /*profile*/, const RegionEntity& region) {
+                return extrude(region, height * facing(region.normal), tol);
+            },
+            [&](const Profile& profile, const SurfaceProfile& chain) {
+                return extrudeSurface(chain, height * facing(profile.normal), tol);
+            });
     }
 
     Step m_step = Step::Height;
@@ -1018,7 +1241,8 @@ private:
 // REQ-019b-08: REVOLVE. The axis by two points, by a line or a straight
 // piece of a polyline (Object), or by an axis of the current UCS through its
 // origin (X, Y, Z); then the angle in degrees (Enter: 360), turning by the
-// right hand about the axis from its start to its end.
+// right hand about the axis from its start to its end. REQ-027-03: and Mode
+// at the axis start.
 class RevolveCommand final : public ProfileCommand
 {
 public:
@@ -1027,11 +1251,14 @@ public:
         if (selecting()) {
             return {.id = PromptId::SelectObjects, .options = {}};
         }
+        if (choosingMode()) {
+            return modePrompt();
+        }
         switch (m_step) {
         case Step::Start:
-            return {
-                .id = PromptId::AxisStart,
-                .options = {OptionId::Object, OptionId::AxisX, OptionId::AxisY, OptionId::AxisZ}};
+            return {.id = PromptId::AxisStart,
+                    .options = {OptionId::Object, OptionId::AxisX, OptionId::AxisY, OptionId::AxisZ,
+                                OptionId::Mode}};
         case Step::End:
             return {.id = PromptId::AxisEndpoint, .options = {}};
         case Step::Object:
@@ -1044,7 +1271,7 @@ public:
 
     [[nodiscard]] InputKind inputKind() const override
     {
-        if (selecting()) {
+        if (selecting() || choosingMode()) {
             return InputKind::Text;
         }
         switch (m_step) {
@@ -1062,7 +1289,7 @@ public:
 
     [[nodiscard]] bool wantsPoint() const override
     {
-        return !selecting() && (m_step == Step::Start || m_step == Step::End);
+        return !selecting() && !choosingMode() && (m_step == Step::Start || m_step == Step::End);
     }
 
     [[nodiscard]] std::optional<Vec3> referencePoint() const override
@@ -1072,8 +1299,17 @@ public:
 
     [[nodiscard]] std::optional<OptionId> optionFor(std::string_view keyword) const override
     {
-        if (selecting() || m_step != Step::Start) {
+        if (selecting()) {
             return std::nullopt;
+        }
+        if (choosingMode()) {
+            return modeOption(keyword);
+        }
+        if (m_step != Step::Start) {
+            return std::nullopt;
+        }
+        if (const auto mode = modeOption(keyword)) {
+            return mode;
         }
         if (keyword == "O" || keyword == "OBJECT") {
             return OptionId::Object;
@@ -1092,6 +1328,9 @@ public:
 
     Outcome option(OptionId option, Context& context) override
     {
+        if (takeModeOption(option)) {
+            return Outcome::Continue;
+        }
         const Ucs& ucs = context.drawing().currentUcs();
         switch (option) {
         case OptionId::Object:
@@ -1114,6 +1353,10 @@ public:
 
     Outcome feedPoint(const Vec3& point, Context& context) override
     {
+        if (choosingMode()) {
+            context.message(MessageId::InvalidInput);
+            return Outcome::Continue;
+        }
         if (m_step == Step::Start) {
             m_point = point;
             m_step = Step::End;
@@ -1131,7 +1374,7 @@ public:
     {
         const Drawing& drawing = context.drawing();
         const Entity* picked = drawing.find(entity);
-        if (m_step != Step::Object || picked == nullptr) {
+        if (choosingMode() || m_step != Step::Object || picked == nullptr) {
             return DraftCommand::feedPick(entity, ray, context);
         }
         const auto piece = straightPieceAt(*picked, pickedPoint(*picked, ray, drawing.tolerance()));
@@ -1145,7 +1388,7 @@ public:
 
     Outcome feedNumber(double value, Context& context) override
     {
-        if (m_step != Step::Angle) {
+        if (choosingMode() || m_step != Step::Angle) {
             return DraftCommand::feedNumber(value, context);
         }
         if (std::abs(value) <= 1e-9) {
@@ -1175,9 +1418,14 @@ private:
     {
         const double tol = context.drawing().tolerance();
         const double angle = degrees * std::numbers::pi / 180.0;
-        return makeAll(context, [&](const RegionEntity& profile) {
-            return revolve(profile, m_point, m_direction, angle, tol);
-        });
+        return makeAll(
+            context,
+            [&](const Profile& /*profile*/, const RegionEntity& region) {
+                return revolve(region, m_point, m_direction, angle, tol);
+            },
+            [&](const Profile& /*profile*/, const SurfaceProfile& chain) {
+                return revolveSurface(chain, m_point, m_direction, angle, tol);
+            });
     }
 
     Step m_step = Step::Start;

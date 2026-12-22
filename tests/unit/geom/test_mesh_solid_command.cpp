@@ -153,8 +153,8 @@ TEST_CASE("MESHSOLID selects only solids", "[meshsolid]")
         CHECK(run.count(MessageId::NotSolidsSkipped) == 1);
         CHECK(run.prompt() == PromptId::MeshSolidOption);
         CHECK(run.options() == std::vector{OptionId::Size, OptionId::Element, OptionId::Method,
-                                           OptionId::Layers, OptionId::Grading,
-                                           OptionId::SweepMode});
+                                           OptionId::Layers, OptionId::Grading, OptionId::SweepMode,
+                                           OptionId::MeshKind});
         run.enter();
         CHECK_FALSE(run.session.isActive());
         CHECK(run.edits.empty());

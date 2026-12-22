@@ -481,9 +481,10 @@ void addSolid(const TopoDS_Shape& solid, double diagonal, const std::string& nam
 }
 
 // REQ-020-10, 13 (design §5.2 step 5): the faces sewn at `tolerance`; the
-// closed shells made solids into `solids`; the faces left, counted.
+// closed shells made solids into `solids`; REQ-027-07: the open shells and
+// the free faces left into `open`. Returns how many faces are not in a solid.
 std::size_t sewFaces(std::span<const TopoDS_Shape> faces, double tolerance,
-                     std::vector<TopoDS_Shape>& solids)
+                     std::vector<TopoDS_Shape>& solids, std::vector<TopoDS_Shape>& open)
 {
     BRepBuilderAPI_Sewing sewing(tolerance);
     for (const TopoDS_Shape& face : faces) {
@@ -511,10 +512,12 @@ std::size_t sewFaces(std::span<const TopoDS_Shape> faces, double tolerance,
         }
         if (!closed) {
             left += count;
+            open.push_back(shell.Current());
         }
     }
     for (TopExp_Explorer face(sewn, TopAbs_FACE, TopAbs_SHELL); face.More(); face.Next()) {
         ++left;
+        open.push_back(face.Current());
     }
     return left;
 }
@@ -527,14 +530,16 @@ void addSewn(std::span<const TopoDS_Shape> faces, double diagonal, const std::st
     }
     try {
         std::vector<TopoDS_Shape> solids;
+        std::vector<TopoDS_Shape> open;
         std::size_t left =
-            sewFaces(faces, std::max(1e-6 * diagonal, Precision::Confusion()), solids);
+            sewFaces(faces, std::max(1e-6 * diagonal, Precision::Confusion()), solids, open);
         if (left > 0) {
             std::vector<TopoDS_Shape> wider;
-            const std::size_t leftWider = sewFaces(faces, 1e-4 * diagonal, wider);
+            std::vector<TopoDS_Shape> widerOpen;
+            const std::size_t leftWider = sewFaces(faces, 1e-4 * diagonal, wider, widerOpen);
             if (leftWider < left) {
                 solids = std::move(wider);
-                left = leftWider;
+                open = std::move(widerOpen);
             }
         }
         for (TopoDS_Shape& solid : solids) {
@@ -543,8 +548,20 @@ void addSewn(std::span<const TopoDS_Shape> faces, double diagonal, const std::st
                               .shape = std::make_shared<const SolidShape>(TopoDS::Solid(solid))}});
             ++out.report.sewn;
         }
-        if (left > 0) {
-            out.report.skip("face", CadSkip::OpenShell, left, name);
+        // REQ-027-07: each open shell, or free face, a surface; what is not
+        // a valid one stays out.
+        std::size_t failed = 0;
+        for (const TopoDS_Shape& shell : open) {
+            if (auto surface = detail::surfaceOf(shell)) {
+                out.entities.push_back(CadEntity{.shape = *std::move(surface)});
+                continue;
+            }
+            for (TopExp_Explorer face(shell, TopAbs_FACE); face.More(); face.Next()) {
+                ++failed;
+            }
+        }
+        if (failed > 0) {
+            out.report.skip("face", CadSkip::OpenShell, failed, name);
         }
     } catch (const Standard_Failure&) {
         out.report.skip("face", CadSkip::Invalid, faces.size(), name);
@@ -716,7 +733,16 @@ void merge(CadReport& into, const CadReport& from)
                 return s.shape->root();
             } else if constexpr (std::is_same_v<S, RegionEntity>) {
                 const auto face = detail::regionFace(s);
-                return face ? std::optional<TopoDS_Shape>(*face) : std::nullopt;
+                if (!face) {
+                    return std::nullopt;
+                }
+                // In a shell, as the surfaces: a lone face loses its layer
+                // on the way back (REQ-027-07 reads it as a surface).
+                TopoDS_Shell shell;
+                const BRep_Builder builder;
+                builder.MakeShell(shell);
+                builder.Add(shell, *face);
+                return TopoDS_Shape(shell);
             } else if constexpr (std::is_same_v<S, PointEntity>) {
                 return TopoDS_Shape(BRepBuilderAPI_MakeVertex(
                                         gp_Pnt(s.position.x(), s.position.y(), s.position.z()))

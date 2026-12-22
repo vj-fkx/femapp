@@ -3,6 +3,7 @@
 #include <fem/geom/cad_exchange.hpp>
 #include <fem/geom/drawing.hpp>
 #include <fem/geom/solid.hpp>
+#include <fem/geom/surface.hpp>
 #include <fem/geom/ucs.hpp>
 
 #include <BRepBuilderAPI_MakeSolid.hxx>
@@ -373,7 +374,7 @@ TEST_CASE("a compound is opened into its solids", "[cad][step][solids]")
           Approx(1125.0).epsilon(1e-9));
 }
 
-TEST_CASE("a solid that no repair closes is left out with its name", "[cad][step][solids]")
+TEST_CASE("a solid that no repair closes comes in as a surface", "[cad][step][solids]")
 {
     // A MANIFOLD_SOLID_BREP whose CLOSED_SHELL has only five faces of a box.
     const auto imported = readStepIges(fs::path(FEMAPP_TEST_DATA_DIR) / "cad" / "open_solid.step",
@@ -387,8 +388,12 @@ TEST_CASE("a solid that no repair closes is left out with its name", "[cad][step
         CHECK(skipped.names == std::vector<std::string>{"lid-less"});
         left += skipped.count;
     }
-    // The reader of OpenCASCADE already gives the open shell as its faces.
-    CHECK(left == 5);
+    // The reader of OpenCASCADE already gives the open shell as its faces;
+    // REQ-027-07: they come in as one surface, nothing left out.
+    CHECK(left == 0);
+    const auto surfaces = shapesOf<fem::geom::SurfaceEntity>(*imported);
+    REQUIRE(surfaces.size() == 1);
+    CHECK(fem::geom::surfaceSummary(surfaces.front()).faces == 5);
 }
 
 TEST_CASE("loose faces that close a shell are sewn into a solid", "[cad][step][sewing]")
@@ -406,14 +411,17 @@ TEST_CASE("loose faces that close a shell are sewn into a solid", "[cad][step][s
     CHECK(iges.report.sewn == 2);
 }
 
-TEST_CASE("an open surface and loose points stay out, counted", "[cad][step][sewing]")
+TEST_CASE("REQ-027-07: an open surface comes in as a surface, loose points stay out",
+          "[cad][step][sewing]")
 {
+    // Feature 027: no longer left out (REQ-020-13 holds for the points).
     const CadImport open = readFixture("open_surface.step");
-    CHECK(open.entities.empty());
-    const auto* faces = skippedOf(open, "face");
-    REQUIRE(faces != nullptr);
-    CHECK(faces->reason == CadSkip::OpenShell);
-    CHECK(faces->count == 5);
+    const auto surfaces = shapesOf<fem::geom::SurfaceEntity>(open);
+    REQUIRE(surfaces.size() == 1);
+    CHECK(fem::geom::surfaceSummary(surfaces.front()).faces == 5);
+    CHECK(fem::geom::surfaceSummary(surfaces.front()).area == Approx(2000.0).epsilon(1e-6));
+    CHECK(countOf<fem::geom::SurfaceEntity>(open.report) == 1);
+    CHECK(skippedOf(open, "face") == nullptr);
 
     const CadImport wires = readFixture("wires.step");
     const auto* vertices = skippedOf(wires, "vertex");
@@ -739,14 +747,15 @@ TEST_CASE("a drawing written to STEP is read back the same", "[cad][step][write]
     CHECK(countOf<fem::geom::ArcEntity>(back->report) == 2);
     CHECK(countOf<fem::geom::EllipseEntity>(back->report) == 1);
     CHECK(countOf<fem::geom::SplineEntity>(back->report) == 1);
-    // The face of the region comes back as an open face, the point as a vertex.
-    const auto* face = skippedOf(*back, "face");
-    REQUIRE(face != nullptr);
-    CHECK(face->count == 1);
+    // The face of the region comes back as a surface (REQ-027-07), the point
+    // as a vertex, left out.
+    CHECK(skippedOf(*back, "face") == nullptr);
+    CHECK(countOf<fem::geom::SurfaceEntity>(back->report) == 1);
     CHECK(skippedOf(*back, "vertex") != nullptr);
 
     // The colors and the layers.
     for (const auto& entity : back->entities) {
+        INFO(entity.shape.index());
         REQUIRE(entity.layer.has_value());
         const std::string& layer = back->layers[*entity.layer].name;
         if (std::holds_alternative<SolidEntity>(entity.shape)) {
@@ -826,4 +835,43 @@ TEST_CASE("a write that fails or is stopped leaves the file before", "[cad][step
     std::string kept;
     std::getline(in, kept);
     CHECK(kept == "before");
+}
+
+TEST_CASE("REQ-027-07: a surface is written to STEP as an open shell and read back",
+          "[cad][step][write]")
+{
+    using fem::geom::LineEntity;
+    using fem::geom::SurfaceEntity;
+    using fem::geom::SurfaceProfile;
+    // An L of two walls: one surface of two faces.
+    const SurfaceProfile chain{.pieces = {LineEntity{.start = Vec3(0, 0, 0), .end = Vec3(4, 0, 0)},
+                                          LineEntity{.start = Vec3(4, 0, 0), .end = Vec3(4, 3, 0)}},
+                               .closed = false};
+    const auto made = fem::geom::extrudeSurface(chain, Vec3(0, 0, 2), 1e-9);
+    REQUIRE(made.has_value());
+    fem::geom::Drawing drawing;
+    const fem::geom::Entity entity{.id = drawing.nextId(),
+                                   .shape = *made,
+                                   .layer = drawing.currentLayer(),
+                                   .color = Color{.r = 0, .g = 0, .b = 255}};
+    drawing.apply({.removed = {}, .added = {entity}});
+
+    const TempFolder folder;
+    const fs::path file = folder / "surface.step";
+    const auto all = fem::geom::exportedEntities(drawing, {});
+    const auto written = fem::geom::writeStep(drawing, all, file, kMillimetre, CadProgress{});
+    REQUIRE(written.has_value());
+    CHECK(countOf<SurfaceEntity>(*written) == 1);
+
+    const auto back = readStepIges(file, kMillimetre, CadProgress{});
+    REQUIRE(back.has_value());
+    const auto surfaces = shapesOf<SurfaceEntity>(*back);
+    REQUIRE(surfaces.size() == 1);
+    CHECK(shapesOf<SolidEntity>(*back).empty());
+    CHECK(fem::geom::surfaceSummary(surfaces.front()).faces == 2);
+    CHECK(fem::geom::surfaceSummary(surfaces.front()).area == Approx(14.0).epsilon(1e-9));
+    REQUIRE(back->entities.size() == 1);
+    CHECK(back->entities.front().color == Color{.r = 0, .g = 0, .b = 255});
+    REQUIRE(back->entities.front().layer.has_value());
+    CHECK(back->layers[*back->entities.front().layer].name == "0");
 }
