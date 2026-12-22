@@ -64,7 +64,7 @@ cargas, resolver e ver diagramas de esforços.
 |----|---------|---------|------------|--------|
 | 025 | elasticity-3d | Tet4, Hex8, Wedge6; solver iterativo (CG); solução de problemas 3D grandes (o solver direto da 006 atende até ~25 mil GDL) | 024 | implementando |
 | 026 | mesh-sweep-3d | Malha por varredura (Hex8/Wedge6) de sólidos e regiões, conforme entre sólidos que se tocam; atribuições às faces dos sólidos | 019b, 022, 025 | implementando |
-| 027 | mesh-surface | Malha em superfícies curvas (espaço paramétrico) | 022 | planejada |
+| 027 | mesh-surface | Entidade superfície (importada, EXTRUDE/REVOLVE de curvas abertas, EDGESURF, PLANESURF, EXTRACTFACES) e malha `Tri3`/`Quad4` de superfícies e da pele dos sólidos, no espaço paramétrico, ligada às barras e aos sólidos varridos | 022, 026 | requisitos |
 
 ## v0.6 — Elementos quadráticos
 
