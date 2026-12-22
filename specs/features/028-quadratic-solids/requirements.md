@@ -1,6 +1,6 @@
 # Requisitos — 028 quadratic-solids
 
-Status: rascunho · Data: 2026-12-22
+Status: aprovado · Data: 2026-12-22
 
 ## 1. Contexto e objetivo
 
@@ -139,7 +139,7 @@ REQ-G-20, REQ-G-22, REQ-G-23, REQ-G-24.
 Decididas com o mantenedor em 2026-12-22:
 
 - [x] Tipos: o conjunto completo (`Tri6`, `Quad8`, `Quad9`, `Tet10`, `Hex20`,
-  `Hex27`, `Wedge15`, `Pyramid13`). Proposta: incluir também o `Wedge18`, que
+  `Hex27`, `Wedge15`, `Pyramid13`) e também o `Wedge18` (aprovado), que
   já tem funções de forma, para que as malhas importadas de Lagrange com
   prismas abram.
 - [x] Origem das malhas: importadas e a elevação com nós retos no `MESH`.
