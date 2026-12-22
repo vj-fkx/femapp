@@ -1,3 +1,5 @@
+#include "detail/quadratic_continuum.hpp"
+
 #include <fem/core/plane_element.hpp>
 
 #include <Eigen/Cholesky>
@@ -115,7 +117,7 @@ Expected<Points> evaluatePoints(const ElementNodes& nodes, const PlaneData& data
     const int corners = nodes.count;
     if ((nodes.type != ElementType::Tri3 || corners != 3) &&
         (nodes.type != ElementType::Quad4 || corners != 4)) {
-        return makeError("A 2D elasticity element must be a Tri3 or a Quad4.");
+        return makeError("A 2D elasticity element must be a Tri3, Quad4, Tri6, Quad8 or Quad9.");
     }
     const bool axisymmetric = isAxisymmetric(data);
     pts.incompatible = corners == 4 && data.quad == QuadFormulation::IncompatibleModes;
@@ -413,6 +415,10 @@ Expected<void> PlaneElement::compute(const ElementNodes& nodes, ElementIndex ele
                                      Eigen::Ref<Eigen::VectorXd> vector) const
 {
     const PlaneData& data = m_data[static_cast<std::size_t>(element)];
+    if (detail::isQuadraticPlane(nodes.type)) {
+        // REQ-028-01, 03 to 06 (the assembler names the element on failure).
+        return detail::quadraticPlaneStiffness(nodes, data, data.integration, matrix, vector);
+    }
     const auto pts = evaluatePoints(nodes, data);
     if (!pts) {
         return tl::unexpected(pts.error());
@@ -435,6 +441,21 @@ Expected<void> PlaneElement::compute(const ElementNodes& nodes, ElementIndex ele
 Expected<void> appendPlaneResult(const ElementNodes& nodes, const PlaneData& data,
                                  std::span<const Eigen::Vector2d> displacements, PlaneTensors& out)
 {
+    if (detail::isQuadraticPlane(nodes.type)) {
+        // REQ-028-18: every node (corners and mid nodes) and the centroid.
+        const auto tensors = detail::quadraticPlaneStresses(nodes, data, displacements);
+        if (!tensors) {
+            return tl::unexpected(tensors.error());
+        }
+        const std::uint32_t first = out.appendElement(static_cast<std::uint32_t>(tensors->count));
+        for (int k = 0; k < tensors->count; ++k) {
+            const auto i = static_cast<std::size_t>(k);
+            out.stress[first + i] = tensors->stress[i];
+            out.strain[first + i] = tensors->strain[i];
+        }
+        out.centroidStress.back() = tensors->centroidStress;
+        return {};
+    }
     const auto pts = evaluatePoints(nodes, data);
     if (!pts) {
         return tl::unexpected(pts.error());
@@ -523,6 +544,9 @@ Expected<void> appendPlaneResult(const ElementNodes& nodes, const PlaneData& dat
 std::vector<Eigen::Vector2d> sideSpringForces(const ElementNodes& nodes, const PlaneData& data,
                                               std::span<const Eigen::Vector2d> displacements)
 {
+    if (detail::isQuadraticPlane(nodes.type)) {
+        return detail::quadraticSideSpringForces(nodes, data, displacements);
+    }
     std::vector<Eigen::Vector2d> forces(static_cast<std::size_t>(std::max(nodes.count, 0)),
                                         Eigen::Vector2d::Zero());
     if (!data.hasSides || nodes.count < 3 || nodes.count > 4) {

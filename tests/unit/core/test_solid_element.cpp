@@ -17,6 +17,7 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <string>
 #include <vector>
 
 using Catch::Matchers::WithinAbs;
@@ -176,12 +177,16 @@ TEST_CASE("solid element dofs, unsupported types and the Jacobian", "[solid][ele
         element.dofsAt(ElementType::Hex8, 5) ==
         (fem::core::mask(DofType::U) | fem::core::mask(DofType::V) | fem::core::mask(DofType::W)));
 
-    ElementNodes tet10;
-    tet10.type = ElementType::Tet10;
-    tet10.count = 10;
-    Eigen::MatrixXd k30 = Eigen::MatrixXd::Zero(30, 30);
-    Eigen::VectorXd f30 = Eigen::VectorXd::Zero(30);
-    CHECK_FALSE(element.compute(tet10, 0, k30, f30).has_value());
+    // A cubic tetrahedron has no 3D elasticity element (REQ-028-09: the
+    // quadratic ones do).
+    ElementNodes tet20;
+    tet20.type = ElementType::Tet20;
+    tet20.count = 20;
+    Eigen::MatrixXd k60 = Eigen::MatrixXd::Zero(60, 60);
+    Eigen::VectorXd f60 = Eigen::VectorXd::Zero(60);
+    const auto refused = element.compute(tet20, 0, k60, f60);
+    REQUIRE_FALSE(refused.has_value());
+    CHECK(refused.error().message.find("Wedge18 or Pyramid13") != std::string::npos);
 
     // REQ-025-05: inverted (two nodes swapped) and flat elements.
     const Kind kind = GENERATE(Kind::Tet4, Kind::Wedge6, Kind::Pyramid5, Kind::Hex8Standard,

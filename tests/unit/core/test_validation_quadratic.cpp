@@ -291,10 +291,9 @@ TEST_CASE("REQ-028-11: a linear element on an edge of a quadratic one is a warni
 TEST_CASE("REQ-028-08: a singular stiffness with the reduced rule gets the hint",
           "[core][validation_quadratic]")
 {
-    // The quadratic elements cannot be analysed yet (their formulation comes
-    // with another task of 028), so the hint is tested on its own here, and
-    // the analysis of a singular linear model shows it does not appear
-    // without a reduced rule.
+    // The hint on its own; the analysis of a singular linear model shows it
+    // does not appear without a reduced rule (the end-to-end case, a Hex27
+    // with the reduced rule, is in test_quadratic_analysis.cpp).
     const std::string hint = "Reduced integration can leave spurious modes; try Full integration.";
     const auto quad8 = buildMesh(referenceNodes(ElementType::Quad8),
                                  {{.type = ElementType::Quad8, .nodes = sequence(8)}});

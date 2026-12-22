@@ -1,3 +1,5 @@
+#include "detail/quadratic_continuum.hpp"
+
 #include <fem/core/mesh_surface.hpp>
 #include <fem/core/solid_element.hpp>
 
@@ -239,8 +241,8 @@ Expected<Shape3> kindOf(const ElementNodes& nodes)
     default:
         break;
     }
-    return makeError("A 3D elasticity element must be a Tet4, Wedge6, Pyramid5 or Hex8 "
-                     "(Tet10 and Hex20 come with feature 028).");
+    return makeError("A 3D elasticity element must be a Tet4, Wedge6, Pyramid5, Hex8, Tet10, "
+                     "Hex20, Hex27, Wedge15, Wedge18 or Pyramid13.");
 }
 
 constexpr const char* kDistorted =
@@ -535,6 +537,10 @@ Expected<void> SolidElement::compute(const ElementNodes& nodes, ElementIndex ele
                                      Eigen::Ref<Eigen::VectorXd> vector) const
 {
     const SolidData& data = m_data[static_cast<std::size_t>(element)];
+    if (detail::isQuadraticSolid(nodes.type)) {
+        // REQ-028-02 to 06 (the assembler names the element on failure).
+        return detail::quadraticSolidStiffness(nodes, data, data.integration, matrix, vector);
+    }
     const auto pts = evaluatePoints(nodes, data);
     if (!pts) {
         return tl::unexpected(pts.error());
@@ -557,6 +563,21 @@ Expected<void> SolidElement::compute(const ElementNodes& nodes, ElementIndex ele
 Expected<void> appendSolidResult(const ElementNodes& nodes, const SolidData& data,
                                  std::span<const Eigen::Vector3d> displacements, SolidTensors& out)
 {
+    if (detail::isQuadraticSolid(nodes.type)) {
+        // REQ-028-18: every node (corners and mid nodes) and the centroid.
+        const auto tensors = detail::quadraticSolidStresses(nodes, data, displacements);
+        if (!tensors) {
+            return tl::unexpected(tensors.error());
+        }
+        const std::uint32_t first = out.appendElement(static_cast<std::uint32_t>(tensors->count));
+        for (int k = 0; k < tensors->count; ++k) {
+            const auto i = static_cast<std::size_t>(k);
+            out.stress[first + i] = tensors->stress[i];
+            out.strain[first + i] = tensors->strain[i];
+        }
+        out.centroidStress.back() = tensors->centroidStress;
+        return {};
+    }
     const auto pts = evaluatePoints(nodes, data);
     if (!pts) {
         return tl::unexpected(pts.error());
@@ -612,6 +633,9 @@ Expected<void> appendSolidResult(const ElementNodes& nodes, const SolidData& dat
 std::vector<Eigen::Vector3d> faceSpringForces(const ElementNodes& nodes, const SolidData& data,
                                               std::span<const Eigen::Vector3d> displacements)
 {
+    if (detail::isQuadraticSolid(nodes.type)) {
+        return detail::quadraticFaceSpringForces(nodes, data, displacements);
+    }
     std::vector<Eigen::Vector3d> forces(static_cast<std::size_t>(std::max(nodes.count, 0)),
                                         Eigen::Vector3d::Zero());
     if (!data.hasFaces || !kindOf(nodes)) {

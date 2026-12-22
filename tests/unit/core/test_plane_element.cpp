@@ -16,6 +16,7 @@
 #include <cmath>
 #include <cstdint>
 #include <numbers>
+#include <string>
 #include <vector>
 
 using Catch::Matchers::WithinAbs;
@@ -103,12 +104,16 @@ TEST_CASE("plane element dofs and unsupported types", "[plane][element]")
     CHECK(element.dofsAt(ElementType::Quad4, 2) ==
           (fem::core::mask(DofType::U) | fem::core::mask(DofType::V)));
 
-    ElementNodes tri6;
-    tri6.type = ElementType::Tri6;
-    tri6.count = 6;
-    Eigen::MatrixXd k = Eigen::MatrixXd::Zero(12, 12);
-    Eigen::VectorXd f = Eigen::VectorXd::Zero(12);
-    CHECK_FALSE(element.compute(tri6, 0, k, f).has_value());
+    // A cubic triangle has no 2D elasticity element (REQ-028-09: the
+    // quadratic ones do).
+    ElementNodes tri10;
+    tri10.type = ElementType::Tri10;
+    tri10.count = 10;
+    Eigen::MatrixXd k = Eigen::MatrixXd::Zero(20, 20);
+    Eigen::VectorXd f = Eigen::VectorXd::Zero(20);
+    const auto refused = element.compute(tri10, 0, k, f);
+    REQUIRE_FALSE(refused.has_value());
+    CHECK(refused.error().message.find("Tri6, Quad8 or Quad9") != std::string::npos);
 
     // A bow tie (det J changes sign) and a collapsed triangle.
     const PlaneData data = baseData(PlaneState::PlaneStress, Kind::Quad4Standard);
