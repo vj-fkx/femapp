@@ -18,7 +18,7 @@ onde der.
 
 ## Fase 1 — Fundações (três frentes em paralelo)
 
-- [ ] **T01** ADR 0027: `element_tensors.hpp`; `StaticResult::planes` e
+- [x] **T01** ADR 0027: `element_tensors.hpp`; `StaticResult::planes` e
   `solids` como `PlaneTensors`/`SolidTensors`; `appendPlaneResult` e
   `appendSolidResult` no lugar de `planeResult`/`solidResult`;
   `sideSpringForces`/`faceSpringForces` com `std::vector`; `PlaneCorners`
