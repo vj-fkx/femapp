@@ -26,13 +26,13 @@ com o design e a ADR 0026, em paralelo onde der.
 
 ## Fase 2 — `geom`
 
-- [ ] **T02** A entidade: caixa, resumo, transformação, `translated`, grip,
+- [x] **T02** A entidade: caixa, resumo, transformação, `translated`, grip,
   snaps, entidades ignoradas, `bodyOf`, sobrecargas de `solidMesh` e afins.
   Testes: `test_surface.cpp`. Cobre: 01, 02, 09, 10, 11.
-- [ ] **T03** [P] `shellTopology`, `FaceSurface`, `FaceCurve2d` sobre o
+- [x] **T03** [P] `shellTopology`, `FaceSurface`, `FaceCurve2d` sobre o
   OpenCASCADE, costuras e polos. Testes: `test_face_geometry.cpp`.
   Cobre: 14, 17, 31.
-- [ ] **T04** [P] O registro de casca aberta (`surfaceRecord`,
+- [x] **T04** [P] O registro de casca aberta (`surfaceRecord`,
   `surfaceFromRecord`). Testes: `test_surface.cpp`. Cobre: 29.
 - [ ] **T05** Criação: `surfaceProfileOf`, `extrudeSurface`,
   `revolveSurface`, `edgeSurface`, `planeSurface`, `extractFaces`. Testes:
