@@ -111,7 +111,7 @@ void makePlaneValues(PreparedResult& out, core::ResultQuantity quantity, core::A
         return;
     }
     out.planeField = core::planeField(*solved, out.planeScene->corners(), quantity, averaging);
-    out.planeValues = render::planeValues(out.planeField);
+    out.planeValues = render::planeValues(*out.planeScene, out.planeField);
 }
 
 // REQ-025-21, 22: the field of `quantity` on the 3D elements, if any.

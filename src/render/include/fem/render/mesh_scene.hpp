@@ -52,6 +52,8 @@ public:
 
     // Triangles: 3 vertices each; faces of 2D elements first, then the outer
     // faces of 3D elements. Quadrilaterals are split along their 0-2 diagonal.
+    // Feature 028 (REQ-028-20): a face of a quadratic element is subdivided
+    // (subdivisionLevel()), curved where its middle nodes are off the chords.
     [[nodiscard]] std::span<const Eigen::Vector3f> triangleVertices() const noexcept
     {
         return m_triangleVertices;
@@ -61,8 +63,10 @@ public:
         return m_triangleElements;
     }
     // REQ-004-32: per triangle, the index of its face in surface().faces2d
-    // (triangles(2)) or surface().faces3d (triangles(3)). Likewise, segment s
-    // of lines(Edges3d) is surface().edges3d[s - lines(Edges3d).first].
+    // (triangles(2)) or surface().faces3d (triangles(3)). The segments of
+    // edge i are edgeSegments(i): one per edge without quadratic faces, so
+    // that segment s of lines(Edges3d) is surface().edges3d[s -
+    // lines(Edges3d).first]; 2 or 4 per quadratic edge (feature 028).
     [[nodiscard]] std::span<const std::uint32_t> triangleFaces() const noexcept
     {
         return m_triangleFaces;
@@ -98,8 +102,13 @@ public:
     // REQ-004-32: selectable edges, those of the 2D faces (surface().edges2d)
     // then those of the outer solid faces (surface().edges3d), in the order
     // of the segments of lines(Edges2d) and lines(Edges3d), which follow each
-    // other: edge i is segment lines(Edges2d).first + i.
+    // other: edge i is segment lines(Edges2d).first + i without quadratic
+    // edges, else the segments edgeSegments(i).
     [[nodiscard]] int edgeCount() const noexcept;
+    [[nodiscard]] Range edgeSegments(int index) const noexcept;
+    // Feature 028: the subdivision of the quadratic faces (2 or 4; REQ-028-23)
+    // and the segments of each quadratic edge.
+    [[nodiscard]] int subdivisionLevel() const noexcept { return m_level; }
     [[nodiscard]] const core::SurfaceEdge& edge(int index) const;
     [[nodiscard]] int edgeDimension(int index) const noexcept; // 2 or 3
 
@@ -130,6 +139,8 @@ private:
     std::vector<Eigen::Vector3f> m_lineVertices;
     std::vector<core::ElementIndex> m_lineElements;
     std::array<Range, 3> m_lineRanges{};
+    std::vector<std::uint32_t> m_edgeSegments; // per edge its first segment, one more at the end
+    int m_level = 4;
     std::vector<core::ElementIndex> m_pointElements;
     std::array<std::vector<core::NodeIndex>, 4> m_surfaceNodes;
     std::array<std::vector<core::NodeIndex>, 4> m_allNodes;

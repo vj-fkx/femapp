@@ -4,6 +4,7 @@
 #include <fem/core/mesh.hpp>
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <optional>
@@ -24,23 +25,53 @@ struct LocalFace
 // empty for the others.
 [[nodiscard]] std::span<const LocalFace> elementFaces(ElementFamily family) noexcept;
 
+// Feature 028 (design §5.1): the local nodes of face `face` of a 3D type in
+// the order of the face's own type (Tri6, Quad8 or Quad9 for the quadratic
+// types: the vertices of elementFaces(), the middles of its sides from vertex
+// k to k + 1, then the centre of a Quad9), found in the reference element.
+// The vertices only for the linear and the other types; empty for a face
+// the type does not have.
+[[nodiscard]] std::span<const std::uint8_t> localFaceNodes(ElementType type,
+                                                           std::size_t face) noexcept;
+
+// Whether the faces and edges of `type` carry their middle nodes (the
+// quadratic types with shape functions: Tri6, Quad8, Quad9, Tet10, Hex20,
+// Hex27, Wedge15, Wedge18, Pyramid13).
+[[nodiscard]] bool hasQuadraticFaces(ElementType type) noexcept;
+
 struct SurfaceFace
 {
     ElementIndex element = 0;
     std::array<NodeIndex, 4> nodes{}; // vertices only; nodes[3] unused for triangles
     std::uint8_t nodeCount = 0;       // 3 or 4
     std::uint8_t face = 0;            // faces3d: the local face of the element (025)
+    // Feature 028 (REQ-028-20): the other nodes of a face of a quadratic
+    // element, after the vertices in the local order of its type (Tri6,
+    // Quad8, Quad9): the middles of the sides, then the centre of a Quad9.
+    // midCount is 0 (linear), 3, 4 or 5.
+    std::array<NodeIndex, 5> midNodes{};
+    std::uint8_t midCount = 0;
 };
+
+// Tri3, Quad4, Tri6, Quad8 or Quad9.
+[[nodiscard]] ElementType surfaceFaceType(const SurfaceFace& face) noexcept;
+// Node k of the face in the local order of surfaceFaceType().
+[[nodiscard]] inline NodeIndex surfaceFaceNode(const SurfaceFace& face, std::size_t k) noexcept
+{
+    return k < face.nodeCount ? face.nodes[k] : face.midNodes[k - face.nodeCount];
+}
 
 struct SurfaceEdge
 {
     NodeIndex a = 0;
     NodeIndex b = 0;
     ElementIndex element = 0; // an element that owns the edge
+    NodeIndex mid = -1;       // 028: the middle node of a quadratic edge, else -1
 };
 
-// What can be seen of a mesh, built from the vertices of its elements
-// (higher-order nodes are ignored: straight edges, planar faces).
+// What can be seen of a mesh, built from the vertices of its elements; the
+// faces and edges of quadratic elements also carry their middle nodes
+// (feature 028), the others are straight and planar.
 struct MeshSurface
 {
     std::vector<SurfaceFace> faces2d; // faces of the 2D elements, as given

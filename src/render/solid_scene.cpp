@@ -1,11 +1,18 @@
+#include "detail/quadratic_faces.hpp"
 #include "solid_util.hpp"
 
 #include <fem/core/mesh_surface.hpp>
 #include <fem/render/solid_scene.hpp>
 
+#include <tbb/blocked_range.h>
+#include <tbb/parallel_for.h>
+
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <limits>
+#include <span>
+#include <utility>
 
 namespace fem::render {
 
@@ -13,7 +20,7 @@ using detail::toFloats;
 using detail::toVector;
 
 std::shared_ptr<const SolidScene> buildSolidScene(const core::StaticResult& result,
-                                                  const core::SolidCorners& corners)
+                                                  const core::SolidCorners& corners, int level)
 {
     auto scene = std::make_shared<SolidScene>();
     scene->m_corners = corners;
@@ -34,66 +41,164 @@ std::shared_ptr<const SolidScene> buildSolidScene(const core::StaticResult& resu
         positionOf[e] = static_cast<std::uint32_t>(p);
     }
     const core::MeshSurface surface = core::extractSurface(mesh, &include);
+    const auto& faces = surface.faces3d;
+    const auto displacementOf = [&](core::NodeIndex node) {
+        const auto n = static_cast<std::size_t>(node);
+        return n < result.displacements.size() ? result.displacements[n] : Eigen::Vector3d::Zero();
+    };
 
-    std::vector<PlaneVertex> vertices;
-    std::vector<std::uint32_t> vertexCorners;
-    std::vector<std::uint32_t> triangles;
-    std::vector<std::uint32_t> edges;
-    std::vector<std::uint32_t> triangleElements;
-    vertices.reserve(surface.faces3d.size() * 4);
-    vertexCorners.reserve(surface.faces3d.size() * 4);
-    triangles.reserve(surface.faces3d.size() * 6);
-    edges.reserve(surface.faces3d.size() * 8);
-    triangleElements.reserve(surface.faces3d.size() * 2);
-    for (const core::SurfaceFace& face : surface.faces3d) {
+    // Feature 028: a face is subdivided when its element is quadratic with
+    // values at all its nodes.
+    std::vector<core::ElementType> faceTypes(faces.size(), core::ElementType::Tri3);
+    std::size_t quadratic = 0;
+    for (std::size_t f = 0; f < faces.size(); ++f) {
+        const core::SurfaceFace& face = faces[f];
         const std::uint32_t position = positionOf[static_cast<std::size_t>(face.element)];
-        if (position == std::numeric_limits<std::uint32_t>::max()) {
-            continue;
-        }
-        const std::uint32_t firstCorner = corners.offsets[position];
-        const std::uint32_t cornerCount = corners.offsets[position + 1] - firstCorner;
-        const auto first = static_cast<std::uint32_t>(vertices.size());
-        for (std::size_t k = 0; k < face.nodeCount; ++k) {
-            const core::NodeIndex node = face.nodes.at(k);
-            // The element corner of this face corner, by its node.
-            std::uint32_t local = 0;
-            while (local + 1 < cornerCount && corners.nodes[firstCorner + local] != node) {
-                ++local;
-            }
-            const auto n = static_cast<std::size_t>(node);
-            const Eigen::Vector3d u =
-                n < result.displacements.size() ? result.displacements[n] : Eigen::Vector3d::Zero();
-            vertices.push_back({.position = toFloats(mesh.nodeCoordinates(node) - origin),
-                                .displacement = toFloats(u)});
-            vertexCorners.push_back(firstCorner + local);
-        }
-        const std::uint32_t count = face.nodeCount;
-        for (std::uint32_t k = 1; k + 1 < count; ++k) {
-            triangles.insert(triangles.end(), {first, first + k, first + k + 1});
-            triangleElements.push_back(position);
-        }
-        for (std::uint32_t k = 0; k < count; ++k) {
-            edges.insert(edges.end(), {first + k, first + (k + 1) % count});
+        const core::ElementType type = core::surfaceFaceType(face);
+        if (position != std::numeric_limits<std::uint32_t>::max() &&
+            detail::isQuadraticFace(type) &&
+            std::cmp_equal(corners.offsets[position + 1] - corners.offsets[position],
+                           mesh.elementNodes(face.element).size())) {
+            faceTypes[f] = type;
+            ++quadratic;
         }
     }
+    if (level != 2 && level != 4) {
+        level = detail::subdivisionLevel(quadratic);
+    }
+
+    // The place of every face in the arrays, then the faces in parallel.
+    struct Counts
+    {
+        std::uint32_t vertices = 0;
+        std::uint32_t triangles = 0;
+        std::uint32_t edges = 0;
+        std::uint32_t faces = 0;
+    };
+    std::vector<Counts> first(faces.size() + 1);
+    for (std::size_t f = 0; f < faces.size(); ++f) {
+        Counts c;
+        if (positionOf[static_cast<std::size_t>(faces[f].element)] !=
+            std::numeric_limits<std::uint32_t>::max()) {
+            if (detail::isQuadraticFace(faceTypes[f])) {
+                const detail::FaceSubdivision& sub = detail::faceSubdivision(faceTypes[f], level);
+                c = {.vertices = static_cast<std::uint32_t>(sub.vertexCount()),
+                     .triangles = static_cast<std::uint32_t>(sub.triangles.size()),
+                     .edges = static_cast<std::uint32_t>(sub.outline.size()),
+                     .faces = 1};
+            } else {
+                c = {.vertices = faces[f].nodeCount,
+                     .triangles = static_cast<std::uint32_t>(faces[f].nodeCount - 2),
+                     .edges = faces[f].nodeCount,
+                     .faces = 0};
+            }
+        }
+        first[f + 1] = {.vertices = first[f].vertices + c.vertices,
+                        .triangles = first[f].triangles + c.triangles,
+                        .edges = first[f].edges + c.edges,
+                        .faces = first[f].faces + c.faces};
+    }
+    const Counts& total = first[faces.size()];
+    std::vector<PlaneVertex> vertices(total.vertices);
+    std::vector<std::uint32_t> vertexCorners(total.vertices, kNoCorner);
+    std::vector<std::uint32_t> triangles(std::size_t{3} * total.triangles);
+    std::vector<std::uint32_t> edges(std::size_t{2} * total.edges);
+    std::vector<std::uint32_t> triangleElements(total.triangles);
+    std::vector<QuadraticFace> quadraticFaces(total.faces);
+    tbb::parallel_for(
+        tbb::blocked_range<std::size_t>(0, faces.size(), 512),
+        [&](const tbb::blocked_range<std::size_t>& range) {
+            std::array<Eigen::Vector3d, 9> x{};
+            std::array<Eigen::Vector3d, 9> u{};
+            for (std::size_t f = range.begin(); f != range.end(); ++f) {
+                const core::SurfaceFace& face = faces[f];
+                const std::uint32_t position = positionOf[static_cast<std::size_t>(face.element)];
+                if (position == std::numeric_limits<std::uint32_t>::max()) {
+                    continue;
+                }
+                const Counts& at = first[f];
+                const std::uint32_t firstCorner = corners.offsets[position];
+                const std::uint32_t cornerCount = corners.offsets[position + 1] - firstCorner;
+                PlaneVertex* vertex = vertices.data() + at.vertices;
+                std::uint32_t* corner = vertexCorners.data() + at.vertices;
+                std::uint32_t* triangle = triangles.data() + std::size_t{3} * at.triangles;
+                std::uint32_t* edge = edges.data() + std::size_t{2} * at.edges;
+                if (!detail::isQuadraticFace(faceTypes[f])) {
+                    for (std::size_t k = 0; k < face.nodeCount; ++k) {
+                        const core::NodeIndex node = face.nodes.at(k);
+                        // The element corner of this face corner, by its node.
+                        std::uint32_t local = 0;
+                        while (local + 1 < cornerCount &&
+                               corners.nodes[firstCorner + local] != node) {
+                            ++local;
+                        }
+                        vertex[k] = {.position = toFloats(mesh.nodeCoordinates(node) - origin),
+                                     .displacement = toFloats(displacementOf(node))};
+                        corner[k] = firstCorner + local;
+                    }
+                    const std::uint32_t count = face.nodeCount;
+                    for (std::uint32_t k = 1; k + 1 < count; ++k) {
+                        *triangle++ = at.vertices;
+                        *triangle++ = at.vertices + k;
+                        *triangle++ = at.vertices + k + 1;
+                        triangleElements[at.triangles + k - 1] = position;
+                    }
+                    for (std::uint32_t k = 0; k < count; ++k) {
+                        *edge++ = at.vertices + k;
+                        *edge++ = at.vertices + (k + 1) % count;
+                    }
+                    continue;
+                }
+                // REQ-028-20: the sub-vertices from the face's nodes.
+                const detail::FaceSubdivision& sub = detail::faceSubdivision(faceTypes[f], level);
+                const auto local = core::localFaceNodes(mesh.elementType(face.element), face.face);
+                QuadraticFace& record = quadraticFaces[at.faces];
+                record.firstVertex = at.vertices;
+                record.type = faceTypes[f];
+                record.level = static_cast<std::uint8_t>(level);
+                const auto n = static_cast<std::size_t>(sub.nodeCount);
+                for (std::size_t k = 0; k < n; ++k) {
+                    const core::NodeIndex node = core::surfaceFaceNode(face, k);
+                    x.at(k) = mesh.nodeCoordinates(node) - origin;
+                    u.at(k) = displacementOf(node);
+                    record.corners.at(k) = firstCorner + local[k];
+                }
+                const std::span<const Eigen::Vector3d> xs(x.data(), n);
+                const std::span<const Eigen::Vector3d> us(u.data(), n);
+                for (std::size_t v = 0; v < sub.vertexCount(); ++v) {
+                    vertex[v] = {.position = toFloats(detail::blend(sub, v, xs)),
+                                 .displacement = toFloats(detail::blend(sub, v, us))};
+                    const int node = sub.vertexNodes[v];
+                    corner[v] =
+                        node >= 0 ? record.corners.at(static_cast<std::size_t>(node)) : kNoCorner;
+                }
+                for (std::size_t t = 0; t < sub.triangles.size(); ++t) {
+                    for (const int k : sub.triangles[t]) {
+                        *triangle++ = at.vertices + static_cast<std::uint32_t>(k);
+                    }
+                    triangleElements[at.triangles + t] = position;
+                }
+                const std::size_t sides = sub.outline.size();
+                for (std::size_t k = 0; k < sides; ++k) {
+                    *edge++ = at.vertices + static_cast<std::uint32_t>(sub.outline[k]);
+                    *edge++ =
+                        at.vertices + static_cast<std::uint32_t>(sub.outline[(k + 1) % sides]);
+                }
+            }
+        });
     scene->m_surface = PlaneScene::fromParts(origin, std::move(vertices), std::move(triangles),
-                                             std::move(edges), std::move(triangleElements));
-    scene->m_vertexCorners = std::move(vertexCorners);
+                                             std::move(edges), std::move(triangleElements),
+                                             std::move(vertexCorners), std::move(quadraticFaces));
     return scene;
 }
 
 std::shared_ptr<const std::vector<float>> solidValues(const SolidScene& scene,
                                                       const core::SolidField& field)
 {
-    const auto map = scene.vertexCorners();
-    auto values =
-        std::make_shared<std::vector<float>>(map.size(), std::numeric_limits<float>::quiet_NaN());
-    for (std::size_t v = 0; v < map.size(); ++v) {
-        if (map[v] < field.values.size()) {
-            (*values)[v] = field.values[map[v]];
-        }
+    if (!scene.surfacePtr()) {
+        return std::make_shared<std::vector<float>>();
     }
-    return values;
+    return vertexValues(scene.surface(), field.values);
 }
 
 std::optional<SolidPick> pickSolid(const SolidScene& scene, double scale, const Camera& camera,
@@ -129,7 +234,7 @@ std::optional<SolidPick> pickSolid(const SolidScene& scene, double scale, const 
     pick.element = corners.elements[position];
     pick.point = hit->drawn + surface.origin();
 
-    // The nearest corner among those of the element on the surface.
+    // The nearest node among those of the element on the surface.
     const auto map = scene.vertexCorners();
     const auto elementsOf = surface.triangleElements();
     double nearest = std::numeric_limits<double>::infinity();
@@ -139,6 +244,11 @@ std::optional<SolidPick> pickSolid(const SolidScene& scene, double scale, const 
             continue;
         }
         for (std::size_t k = 0; k < 3; ++k) {
+            // REQ-028-21: the nodes, middle ones included (not the other
+            // sub-vertices of a quadratic face).
+            if (map[triangles[3 * t + k]] == kNoCorner) {
+                continue;
+            }
             const PlaneVertex& v = vertices[triangles[3 * t + k]];
             const double distance =
                 (toVector(v.position) + scale * toVector(v.displacement) - hit->drawn).norm();

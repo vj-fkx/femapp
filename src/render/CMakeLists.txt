@@ -31,6 +31,8 @@ femapp_add_module(render
         region_edge_pick.cpp
         solid_util.hpp
         cut_scene.cpp
+        detail/quadratic_faces.cpp
+        detail/quadratic_faces.hpp
         face_pick.cpp
         solid_face_pick.cpp
         solid_scene.cpp

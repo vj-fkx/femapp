@@ -1,5 +1,6 @@
 #include "mesh_gpu.hpp"
 
+#include "detail/quadratic_faces.hpp"
 #include "rhi_util.hpp"
 
 #include <rhi/qrhi.h>
@@ -354,9 +355,26 @@ bool MeshGpu::prepare(QRhiResourceUpdateBatch* updates, const MeshFrame& frame,
                                 .to = toArray(positions[static_cast<std::size_t>(b)]),
                                 .color = kSelectedFlag});
             };
+            const int level = scene->subdivisionLevel();
+            // Feature 028: a quadratic side along its curve.
+            const auto side = [&](std::vector<SegmentInstance>& into, core::NodeIndex a,
+                                  core::NodeIndex mid, core::NodeIndex b) {
+                if (mid < 0) {
+                    segment(into, a, b);
+                    return;
+                }
+                const Eigen::Vector3f pa = positions[static_cast<std::size_t>(a)];
+                const Eigen::Vector3f pm = positions[static_cast<std::size_t>(mid)];
+                const Eigen::Vector3f pb = positions[static_cast<std::size_t>(b)];
+                for (int k = 0; k < level; ++k) {
+                    into.push_back({.from = toArray(detail::edgePoint(pa, pm, pb, k, level)),
+                                    .to = toArray(detail::edgePoint(pa, pm, pb, k + 1, level)),
+                                    .color = kSelectedFlag});
+                }
+            };
             for (const int e : selection->items(SelectionKind::Edge)) {
                 const core::SurfaceEdge& edge = indexScene->edge(e);
-                segment(selectedEdges, edge.a, edge.b);
+                side(selectedEdges, edge.a, edge.mid, edge.b);
             }
             // REQ-004-26: the edges of the selected elements, also those that
             // the line buffer gives to a neighbour; depth tested when drawn,
@@ -368,8 +386,9 @@ bool MeshGpu::prepare(QRhiResourceUpdateBatch* updates, const MeshFrame& frame,
                             continue;
                         }
                         for (std::size_t v = 0; v < face.nodeCount; ++v) {
-                            segment(outlines, face.nodes.at(v),
-                                    face.nodes.at((v + 1) % face.nodeCount));
+                            side(outlines, face.nodes.at(v),
+                                 face.midCount > 0 ? face.midNodes.at(v) : core::NodeIndex{-1},
+                                 face.nodes.at((v + 1) % face.nodeCount));
                         }
                     }
                 };
