@@ -47,6 +47,7 @@
 #include <NCollection_Array2.hxx>
 #include <Standard_Failure.hxx>
 #include <Standard_Transient.hxx>
+#include <TopAbs.hxx>
 #include <TopAbs_Orientation.hxx>
 #include <TopAbs_ShapeEnum.hxx>
 #include <TopExp.hxx>
@@ -1141,7 +1142,9 @@ namespace {
 // faceTolerances  per face
 // shells          the orientation of the solid, then per shell:
 //                 orientation, closed, the face count, then per face:
-//                 index, orientation
+//                 index, orientation. REQ-027-29: for a surface (an open
+//                 shell as the root), the orientation of the shell, then
+//                 that one shell as above, FORWARD in itself, closed = 0.
 
 constexpr std::int32_t kDegenerated = 1;
 constexpr std::int32_t kSameParameter = 2;
@@ -1179,8 +1182,10 @@ int indexIn(const detail::ShapeMap& map, const TopoDS_Shape& shape)
     return index - 1;
 }
 
-SolidRecord recordOf(const TopoDS_Solid& solid)
+// `root`: a solid, or (027) an open shell.
+SolidRecord recordOf(const TopoDS_Shape& root)
 {
+    const TopoDS_Shape& solid = root;
     SolidRecord out;
     GeometryWriter geometry(out);
     detail::ShapeMap vertices;
@@ -1302,19 +1307,30 @@ SolidRecord recordOf(const TopoDS_Solid& solid)
         out.faces.insert(out.faces.end(), wires.begin(), wires.end());
     }
 
-    out.shells.push_back(orientationOf(solid));
+    out.shells.push_back(orientationOf(root));
+    const auto putShell = [&](const TopoDS_Shape& shell, std::int32_t orientation, bool closed) {
+        std::vector<std::int32_t> members;
+        for (TopoDS_Iterator it = childrenOf(shell); it.More(); it.Next()) {
+            members.insert(members.end(), {indexIn(faces, it.Value()), orientationOf(it.Value())});
+        }
+        out.shells.insert(out.shells.end(), {orientation, closed ? 1 : 0,
+                                             static_cast<std::int32_t>(members.size() / 2)});
+        out.shells.insert(out.shells.end(), members.begin(), members.end());
+    };
+    if (root.ShapeType() == TopAbs_SHELL) {
+        // REQ-027-29: the open shell is the root; its own orientation is
+        // the first number.
+        putShell(root, static_cast<std::int32_t>(TopAbs_FORWARD), false);
+        return out;
+    }
+    if (root.ShapeType() != TopAbs_SOLID) {
+        fail(RecordProblem::Invalid);
+    }
     for (TopoDS_Iterator shell = childrenOf(solid); shell.More(); shell.Next()) {
         if (shell.Value().ShapeType() != TopAbs_SHELL) {
             fail(RecordProblem::Invalid);
         }
-        std::vector<std::int32_t> members;
-        for (TopoDS_Iterator it = childrenOf(shell.Value()); it.More(); it.Next()) {
-            members.insert(members.end(), {indexIn(faces, it.Value()), orientationOf(it.Value())});
-        }
-        out.shells.insert(out.shells.end(),
-                          {orientationOf(shell.Value()), shell.Value().Closed() ? 1 : 0,
-                           static_cast<std::int32_t>(members.size() / 2)});
-        out.shells.insert(out.shells.end(), members.begin(), members.end());
+        putShell(shell.Value(), orientationOf(shell.Value()), shell.Value().Closed());
     }
     return out;
 }
@@ -1378,7 +1394,8 @@ private:
     std::size_t m_at = 0;
 };
 
-TopoDS_Shape shapeFrom(const SolidRecord& record)
+// A solid, or (027, `open`) the one open shell of a surface.
+TopoDS_Shape shapeFrom(const SolidRecord& record, bool open)
 {
     const GeometryReader geometry(record);
     const BRep_Builder builder;
@@ -1480,10 +1497,8 @@ TopoDS_Shape shapeFrom(const SolidRecord& record)
     }
 
     Reader<std::int32_t> shellInts(record.shells);
-    TopoDS_Solid solid;
-    builder.MakeSolid(solid);
-    const TopAbs_Orientation solidOrientation = shellInts.orientation();
-    while (!shellInts.done()) {
+    const TopAbs_Orientation rootOrientation = shellInts.orientation();
+    const auto nextShell = [&]() {
         const TopAbs_Orientation orientation = shellInts.orientation();
         const bool closed = shellInts.next() != 0;
         TopoDS_Shell shell;
@@ -1494,9 +1509,22 @@ TopoDS_Shape shapeFrom(const SolidRecord& record)
             builder.Add(shell, face.Oriented(shellInts.orientation()));
         }
         shell.Closed(closed);
-        builder.Add(solid, shell.Oriented(orientation));
+        shell.Orientation(orientation);
+        return shell;
+    };
+    if (open) {
+        // REQ-027-29: exactly one shell, the root.
+        TopoDS_Shell shell = nextShell();
+        shellInts.end();
+        shell.Orientation(TopAbs::Compose(rootOrientation, shell.Orientation()));
+        return shell;
     }
-    solid.Orientation(solidOrientation);
+    TopoDS_Solid solid;
+    builder.MakeSolid(solid);
+    while (!shellInts.done()) {
+        builder.Add(solid, nextShell());
+    }
+    solid.Orientation(rootOrientation);
     return solid;
 }
 
@@ -1554,7 +1582,7 @@ tl::expected<SolidEntity, RecordProblem> solidFromRecord(const SolidRecord& reco
 {
     TopoDS_Shape shape;
     try {
-        shape = shapeFrom(record);
+        shape = shapeFrom(record, false);
     } catch (const RecordError& error) {
         return tl::unexpected(error.problem);
     } catch (const Standard_Failure&) {
@@ -1581,10 +1609,26 @@ tl::expected<SolidRecord, RecordProblem> surfaceRecord(const SurfaceEntity& surf
     return *described.record;
 }
 
-tl::expected<SurfaceEntity, RecordProblem> surfaceFromRecord(const SolidRecord& /*record*/)
+tl::expected<SurfaceEntity, RecordProblem> surfaceFromRecord(const SolidRecord& record)
 {
-    // REQ-027-29: T04 reads the open shells.
-    return tl::unexpected(RecordProblem::Invalid);
+    TopoDS_Shape shape;
+    try {
+        shape = shapeFrom(record, true);
+    } catch (const RecordError& error) {
+        return tl::unexpected(error.problem);
+    } catch (const Standard_Failure&) {
+        return tl::unexpected(RecordProblem::Invalid);
+    }
+    // REQ-027-02: valid, open and of one piece, as made; a shell keeps its
+    // faces (and their order) through surfaceOf.
+    const auto surface = detail::surfaceOf(shape);
+    if (!surface) {
+        return tl::unexpected(RecordProblem::Invalid);
+    }
+    SolidShape::Described described{.record = record, .hash = hashOf(record)};
+    return SurfaceEntity{.shape = std::make_shared<const SolidShape>(SolidShape::OpenShell{},
+                                                                     surface->shape->root(),
+                                                                     std::move(described))};
 }
 
 const SolidShape::Described& SolidShape::described() const
@@ -1593,11 +1637,8 @@ const SolidShape::Described& SolidShape::described() const
     if (!m_described) {
         Described described{.record = tl::unexpected(RecordProblem::Invalid), .hash = 0};
         try {
-            // REQ-027-29: the record of an open shell comes with T04.
-            if (m_open) {
-                throw RecordError{RecordProblem::Invalid};
-            }
-            described.record = recordOf(solid());
+            // REQ-027-29: the root, a solid or an open shell.
+            described.record = recordOf(m_root);
             described.hash = hashOf(*described.record);
         } catch (const RecordError& error) {
             described.record = tl::unexpected(error.problem);
