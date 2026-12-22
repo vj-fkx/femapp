@@ -1,6 +1,7 @@
 #include "line_mesh_text.hpp"
 
 #include <fem/geom/solid.hpp>
+#include <fem/geom/surface.hpp>
 #include <fem/geom/ucs.hpp>
 #include <fem/mesher/drawing_mesher.hpp>
 
@@ -9,6 +10,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <string>
+#include <vector>
 
 // Feature 009, T12 (REQ-009-11 to 14): the input and the words of the MESH
 // command (source texts, without a translator).
@@ -193,8 +195,10 @@ TEST_CASE("the report of the solids and swept regions", "[app][mesh][sweep]")
     CHECK(text(lines[3]).find("2 Hex8") != std::string::npos);
     CHECK(text(lines[3]).find("6 Wedge6") != std::string::npos);
     CHECK(text(lines[3]).ends_with("worst scaled Jacobian 0.5. Its mesh was set by a neighbour."));
-    CHECK(text(lines[4]) == "  Entity 99 not meshed: it is neither a straight extrusion nor a "
-                            "revolution; cut it with SLICE into parts that are.");
+    CHECK(text(lines[4]) ==
+          "  Entity 99 not meshed: it is neither a straight extrusion nor a "
+          "revolution; cut it with SLICE into parts that are, or set its mesh type "
+          "to Surface.");
     CHECK(text(lines[5]) == "Touching a solid but not tied to it: entities 7, 8.");
 
     // Without the drawing the names are neutral.
@@ -271,4 +275,138 @@ TEST_CASE("nothing to mesh tells why each solid was left out", "[app][mesh][swee
                                 "set them back to Auto, or cut it with SLICE.");
     error.sweepsLeftOut.assign(1000, {d.solid, SweepLeftOut::NotSweepable});
     CHECK(fem::app::meshErrorLines(error, &d.drawing).size() == 1 + 20 + 1);
+}
+
+namespace {
+
+// Feature 027: a plate (EDGESURF of four lines) and a box of kind Surface.
+struct SurfaceAndSolid
+{
+    fem::geom::Drawing drawing;
+    EntityId surface{};
+    EntityId solid{};
+
+    SurfaceAndSolid()
+    {
+        namespace g = fem::geom;
+        const auto line = [](const Vec3& a, const Vec3& b) {
+            return g::EntityShape(g::LineEntity{.start = a, .end = b});
+        };
+        const std::vector<g::EntityShape> sides{
+            line(Vec3(0, 0, 0), Vec3(4, 0, 0)), line(Vec3(4, 0, 0), Vec3(4, 3, 0)),
+            line(Vec3(4, 3, 0), Vec3(0, 3, 0)), line(Vec3(0, 3, 0), Vec3(0, 0, 0))};
+        auto plate = g::edgeSurface(sides, 1e-9);
+        REQUIRE(plate.has_value());
+        surface = add(*plate);
+        auto box = g::makeBox(g::WorkPlane{}, Vec3(0, 0, 5), Vec3(1, 1, 1), 1e-9);
+        REQUIRE(box.has_value());
+        box->mesh.kind = g::SolidMeshKind::Surface;
+        solid = add(*box);
+    }
+
+    [[nodiscard]] std::string surfaceName() const
+    {
+        return "Surface " + std::to_string(static_cast<std::uint64_t>(surface));
+    }
+    [[nodiscard]] std::string solidName() const
+    {
+        return "Solid " + std::to_string(static_cast<std::uint64_t>(solid));
+    }
+
+private:
+    EntityId add(fem::geom::EntityShape shape)
+    {
+        const EntityId id = drawing.nextId();
+        fem::geom::DrawingEdit edit;
+        edit.added.push_back({.id = id, .shape = std::move(shape)});
+        drawing.apply(edit);
+        return id;
+    }
+};
+
+fem::mesher::SurfaceSummary surfaceSummary(EntityId id, int tri, int quad, double angle)
+{
+    fem::mesher::SurfaceSummary s{.id = id, .minAngle = angle};
+    s.elementsByType[static_cast<std::size_t>(fem::core::ElementType::Tri3)] = tri;
+    s.elementsByType[static_cast<std::size_t>(fem::core::ElementType::Quad4)] = quad;
+    return s;
+}
+
+} // namespace
+
+TEST_CASE("REQ-027-26: the report of the surfaces", "[app][mesh][surface]")
+{
+    const SurfaceAndSolid d;
+    namespace m = fem::mesher;
+    m::DrawingMeshReport report;
+    // Without surfaces nothing is added.
+    const auto before = fem::app::meshReportLines(report, 20, &d.drawing).size();
+
+    m::SurfaceSummary structured = surfaceSummary(d.solid, 0, 24, 90.0);
+    structured.method = fem::geom::RegionMethod::Structured;
+    m::SurfaceSummary free = surfaceSummary(d.surface, 40, 0, 31.24);
+    free.sweptFaces = 2;
+    report.surfaces.meshed = {free, structured};
+    report.surfaces.fellBack = {
+        {.id = d.surface, .face = 0, .reason = m::SurfaceFallback::TooManyCorners}};
+    report.surfaces.leftOut = {
+        {.id = EntityId{99}, .face = 3, .reason = m::SurfaceFailure::Degenerate},
+        {.id = EntityId{98}, .face = -1, .reason = m::SurfaceFailure::Empty}};
+    using W = m::SurfaceWarning::Kind;
+    for (const W kind : {W::BarCrossing, W::Crossing, W::Overlap, W::PartialSolid}) {
+        report.surfaces.warnings.push_back(
+            {.kind = kind, .first = d.surface, .second = d.solid, .point = Vec3(1, 0.5, 2)});
+    }
+    const QStringList lines = fem::app::meshReportLines(report, 20, &d.drawing).mid(before);
+    REQUIRE(lines.size() == 12);
+    CHECK(text(lines[0]) == "Surfaces: 2 meshed, 2 not meshed.");
+    CHECK(text(lines[1]) == "Least angle of them: 31.2°, in " + d.surfaceName() + ".");
+    CHECK(text(lines[2]) == "  " + d.surfaceName() +
+                                ": free, 40 Tri3, least angle 31.2°. 2 face(s) on a swept "
+                                "solid, its mesh kept.");
+    CHECK(text(lines[3]) == "  " + d.solidName() + ": structured, 24 Quad4, least angle 90.0°.");
+    CHECK(text(lines[4]) ==
+          "  " + d.surfaceName() + ", face 0, meshed free: it has more than four corners.");
+    CHECK(text(lines[5]) == "  Entity 99 not meshed: its face 3 failed, its edges do not bound "
+                            "an area in its parameters.");
+    CHECK(text(lines[6]) == "  Entity 98 not meshed: it has no faces.");
+    CHECK(text(lines[7]) == "4 place(s) where surfaces are not tied:");
+    CHECK(text(lines[8]) == "  " + d.solidName() + " crosses " + d.surfaceName() +
+                                ", or lies on it only in part, at (1, 0.5, 2): not tied there.");
+    CHECK(text(lines[9]) == "  " + d.surfaceName() + " and " + d.solidName() +
+                                " cross away from their edges at (1, 0.5, 2): not tied there.");
+    CHECK(lines[10].contains(QStringLiteral("share part of a face")));
+    CHECK(text(lines[11]) == "  " + d.surfaceName() + " touches " + d.solidName() +
+                                 " in only part of a face at (1, 0.5, 2): not tied there.");
+}
+
+TEST_CASE("REQ-027-26: many surfaces are summarized", "[app][mesh][surface]")
+{
+    fem::mesher::DrawingMeshReport report;
+    const auto before = fem::app::meshReportLines(report).size();
+    for (std::uint64_t k = 1; k <= 100; ++k) {
+        report.surfaces.meshed.push_back(surfaceSummary(EntityId{k}, 8, 0, k == 70 ? 12.0 : 30.0));
+    }
+    const QStringList lines = fem::app::meshReportLines(report).mid(before);
+    REQUIRE(lines.size() == 2 + 21);
+    CHECK(text(lines[1]) == "Least angle of them: 12.0°, in Entity 70.");
+    CHECK(text(lines[22]) == "  ... and 80 more.");
+}
+
+TEST_CASE("REQ-027-20: nothing to mesh tells why each surface was left out", "[app][mesh][surface]")
+{
+    const SurfaceAndSolid d;
+    fem::mesher::DrawingMeshError error{.kind = fem::mesher::DrawingMeshError::Kind::Nothing};
+    error.surfacesLeftOut = {
+        {.id = d.surface, .face = -1, .reason = fem::mesher::SurfaceFailure::TooManyPoints}};
+    const QStringList lines = fem::app::meshErrorLines(error, &d.drawing);
+    REQUIRE(lines.size() == 2);
+    CHECK(text(lines[1]) ==
+          "  " + d.surfaceName() + " not meshed: too many elements: raise the mesh size.");
+}
+
+TEST_CASE("REQ-027-28: surfaces left out of an assignment", "[app][mesh][surface]")
+{
+    CHECK(text(fem::app::surfacesIgnored(2)) == "2 surface(s) ignored: surfaces take no "
+                                                "assignment until shell elements are available.");
 }

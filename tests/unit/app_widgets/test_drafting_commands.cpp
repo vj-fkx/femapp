@@ -189,7 +189,8 @@ TEST_CASE("the Draw menu has the new commands", "[app][drafting][window]")
                                QStringLiteral("&Arc"), QStringLiteral("&Ellipse"),
                                QStringLiteral("&Rectangle"), QStringLiteral("Pol&ygon"),
                                QStringLiteral("&Spline"), QStringLiteral("Re&gion"),
-                               QStringLiteral("Sol&ids"), QStringLiteral("Layers...")});
+                               QStringLiteral("Sol&ids"), QStringLiteral("Sur&faces"),
+                               QStringLiteral("Layers...")});
 
     // A menu command starts its command.
     const auto* controller = window->findChild<DraftingController*>();

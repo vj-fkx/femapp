@@ -1,6 +1,7 @@
 #include "fields.hpp"
 
 #include <fem/geom/solid.hpp>
+#include <fem/geom/surface.hpp>
 #include <fem/geom/ucs.hpp>
 
 #include <QStringList>
@@ -570,8 +571,9 @@ TEST_CASE("the mesh options of a solid", "[app][fields][sweep]")
     const Panel panel{.drawing = drawing, .ids = {box}};
     // All automatic; the ratio only with a grading.
     CHECK(labelsOf(panel.fields()).mid(7) ==
-          QStringList{"Mesh size", "Mesh element", "Start face mesh", "Layers", "Layer grading",
-                      "Sweep mode", "Sweep direction"});
+          QStringList{"Mesh type", "Mesh size", "Mesh element", "Start face mesh", "Layers",
+                      "Layer grading", "Sweep mode", "Sweep direction"});
+    CHECK(panel.current("Mesh type") == 0); // REQ-027-13: Sweep
     CHECK(panel.text("Mesh size") == "Auto");
     CHECK(entityField(panel.fields(), "Mesh element").choices ==
           QStringList{"Hexahedra", "Prisms"});
@@ -841,4 +843,98 @@ TEST_CASE("the sweeps of several regions", "[app][fields][sweep]")
     CHECK_FALSE(hasField(both.fields(), "Sweep angle"));
     CHECK(both.type("Layers", "3") == 2);
     CHECK(sweepOf(drawing, b).layers.count == 3);
+}
+
+namespace {
+
+// Feature 027: a plate 4 x 3 at z = 0, EDGESURF of four lines.
+g::SurfaceEntity plate4x3()
+{
+    const auto line = [](const g::Vec3& a, const g::Vec3& b) {
+        return g::EntityShape(g::LineEntity{.start = a, .end = b});
+    };
+    const std::vector<g::EntityShape> sides{
+        line(g::Vec3(0, 0, 0), g::Vec3(4, 0, 0)), line(g::Vec3(4, 0, 0), g::Vec3(4, 3, 0)),
+        line(g::Vec3(4, 3, 0), g::Vec3(0, 3, 0)), line(g::Vec3(0, 3, 0), g::Vec3(0, 0, 0))};
+    auto made = g::edgeSurface(sides, 1e-9);
+    REQUIRE(made.has_value());
+    return made.value_or(g::SurfaceEntity{});
+}
+
+const g::SurfaceMeshOptions& surfaceMeshOf(const g::Drawing& drawing, g::EntityId id)
+{
+    return std::get<g::SurfaceEntity>(drawing.find(id)->shape).mesh;
+}
+
+} // namespace
+
+TEST_CASE("REQ-027-11, 12: the fields and the mesh options of a surface", "[app][fields][surface]")
+{
+    g::Drawing drawing;
+    const g::EntityId id = addEntity(drawing, plate4x3());
+    const Panel panel{.drawing = drawing, .ids = {id}};
+    CHECK(labelsOf(panel.fields()) == QStringList{"Type", "Layer", "Color", "Area", "Faces",
+                                                  "Centroid", "Mesh size", "Mesh element",
+                                                  "Mesh method"});
+    CHECK(panel.text("Type") == "Surface");
+    CHECK(panel.text("Area") == "12");
+    CHECK(panel.text("Faces") == "1");
+    CHECK(panel.text("Centroid") == "(2, 1.5, 0)");
+    CHECK(entityField(panel.fields(), "Area").role == EntityFieldRole::Data);
+    CHECK(entityField(panel.fields(), "Color").role == EntityFieldRole::Color);
+
+    // The defaults: Auto, Tri, Free.
+    CHECK(panel.text("Mesh size") == "Auto");
+    CHECK(entityField(panel.fields(), "Mesh element").choices == QStringList{"Quad", "Tri"});
+    CHECK(panel.current("Mesh element") == 1);
+    CHECK(entityField(panel.fields(), "Mesh method").choices == QStringList{"Free", "Structured"});
+    CHECK(panel.current("Mesh method") == 0);
+
+    CHECK(panel.type("Mesh size", "0.5") == 1);
+    CHECK(surfaceMeshOf(drawing, id).size == 0.5);
+    CHECK(panel.type("Mesh size", "-1") == -1);
+    CHECK(panel.choose("Mesh element", 0) == 1);
+    CHECK(surfaceMeshOf(drawing, id).element == g::RegionElement::Quad);
+    CHECK(panel.choose("Mesh method", 1) == 1);
+    CHECK(surfaceMeshOf(drawing, id).method == g::RegionMethod::Structured);
+    CHECK(panel.choose("Mesh method", 1) == 0); // nothing changes
+    CHECK(panel.choose("Mesh method", 2) == -1);
+    CHECK(panel.type("Mesh size", "auto") == 1);
+    CHECK_FALSE(surfaceMeshOf(drawing, id).size.has_value());
+
+    // Two surfaces: varied values empty, one edit for both.
+    const g::EntityId other = addEntity(drawing, plate4x3());
+    const Panel both{.drawing = drawing, .ids = {id, other}};
+    CHECK(both.current("Mesh element") == -1);
+    CHECK(both.choose("Mesh element", 1) == 1);
+    CHECK(both.choose("Mesh method", 0) == 1);
+    CHECK(both.type("Mesh size", "2") == 2);
+    CHECK(both.text("Mesh size") == "2");
+}
+
+TEST_CASE("REQ-027-13: the mesh type of a solid", "[app][fields][surface]")
+{
+    g::Drawing drawing;
+    const g::EntityId box = addBox(drawing, g::Vec3::Zero(), g::Vec3(4.0, 2.0, 3.0));
+    const Panel panel{.drawing = drawing, .ids = {box}};
+    CHECK(entityField(panel.fields(), "Mesh type").choices == QStringList{"Sweep", "Surface"});
+    CHECK(panel.choose("Mesh type", 1) == 1);
+    CHECK(solidMeshOf(drawing, box).kind == g::SolidMeshKind::Surface);
+    // Of type Surface: the options of the mesh of its faces only.
+    CHECK(labelsOf(panel.fields()).mid(7) ==
+          QStringList{"Mesh type", "Mesh size", "Mesh element", "Mesh method"});
+    CHECK(entityField(panel.fields(), "Mesh element").choices == QStringList{"Quad", "Tri"});
+    CHECK(panel.choose("Mesh element", 1) == 1);
+    CHECK(solidMeshOf(drawing, box).element == g::RegionElement::Tri);
+    CHECK(panel.choose("Mesh method", 1) == 1);
+    CHECK(solidMeshOf(drawing, box).method == g::RegionMethod::Structured);
+
+    // With a solid of type Sweep, the sweep options again.
+    const g::EntityId other = addBox(drawing, g::Vec3(6.0, 0.0, 0.0), g::Vec3(1.0, 1.0, 1.0));
+    const Panel both{.drawing = drawing, .ids = {box, other}};
+    CHECK(both.current("Mesh type") == -1);
+    CHECK(hasField(both.fields(), "Sweep mode"));
+    CHECK(both.choose("Mesh type", 0) == 1);
+    CHECK(solidMeshOf(drawing, box).kind == g::SolidMeshKind::Sweep);
+    CHECK(solidMeshOf(drawing, box).element == g::RegionElement::Tri); // kept
 }

@@ -124,7 +124,8 @@ DraftingController::DraftingController(render::Viewport* viewport, CommandLineWi
                 if (m_viewport) {
                     m_viewport->setScene(scene);
                 }
-                for (const QString& line : meshReportLines(report)) {
+                // REQ-026-16, REQ-027-26: the solids and the surfaces by name.
+                for (const QString& line : meshReportLines(report, 20, m_drawing.get())) {
                     m_commandLine->appendHistory(line);
                 }
                 // REQ-023-12, 17: shown, and its report written.
@@ -136,7 +137,7 @@ DraftingController::DraftingController(render::Viewport* viewport, CommandLineWi
             });
     connect(m_meshJob, &MeshRunner::failed, this, [this](const mesher::DrawingMeshError& error) {
         // REQ-G-10: the mesh shown stays as it was.
-        for (const QString& line : meshErrorLines(error)) {
+        for (const QString& line : meshErrorLines(error, m_drawing.get())) {
             m_commandLine->appendHistory(line);
         }
     });
@@ -1776,7 +1777,10 @@ QString DraftingController::messageText(const geom::Message& message, const Meas
     case geom::MessageId::EdgeSurfCount:
         return tr("Requires four curves.");
     case geom::MessageId::EdgeSurfGap:
-        return tr("The curves do not meet end to end.");
+        // The end that meets no other, in the WCS.
+        return tr("The curves do not meet end to end: the end at %1, %2, %3 meets no other.")
+            .arg(fixed(value(0), format.decimals), fixed(value(1), format.decimals),
+                 fixed(value(2), format.decimals));
     case geom::MessageId::EdgeSurfDegenerate:
         return tr("A curve has no length, or two curves are the same.");
     case geom::MessageId::EdgeSurfFailed:

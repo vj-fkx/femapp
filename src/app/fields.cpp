@@ -1399,6 +1399,12 @@ geom::DrawingEdit changeMesh(const geom::Drawing& drawing, std::span<const geom:
     return geom::changeRegionMesh(drawing, ids, change);
 }
 
+geom::DrawingEdit changeMesh(const geom::Drawing& drawing, std::span<const geom::EntityId> ids,
+                             const std::function<void(geom::SurfaceMeshOptions&)>& change)
+{
+    return geom::changeSurfaceMesh(drawing, ids, change);
+}
+
 // Whether what an edit leaves is valid.
 using EditCheck = std::function<bool(const geom::Drawing&, const geom::DrawingEdit&)>;
 
@@ -1547,18 +1553,10 @@ void layerFields(MeshOptionFields<O>& f, const std::function<geom::LayerOptions&
         });
 }
 
-// REQ-026-17: the mesh options of solids. The direction is shown and typed
-// in the axes of `ucs`.
-void solidMeshFields(std::vector<EntityField>& out, const std::vector<const geom::Entity*>& solids,
-                     const geom::Ucs& ucs)
+// REQ-026-17, REQ-027-12: the mesh size, Auto or a length.
+template <typename O>
+void meshSizeField(MeshOptionFields<O>& f)
 {
-    using O = geom::SolidMeshOptions;
-    std::vector<O> options;
-    options.reserve(solids.size());
-    for (const geom::Entity* entity : solids) {
-        options.push_back(std::get<geom::SolidEntity>(entity->shape).mesh);
-    }
-    MeshOptionFields<O> f(std::move(options), out);
     f.text(
         FieldText::tr("Mesh size"), FieldText::tr("Auto or a length"), q::kLength,
         [](const O& o) { return o.size ? formatNumber(*o.size) : FieldText::tr("Auto"); },
@@ -1574,6 +1572,69 @@ void solidMeshFields(std::vector<EntityField>& out, const std::vector<const geom
             o.size = size;
             return true;
         });
+}
+
+// REQ-027-12, 13: the element (Quad4 or Tri3) and the method of a mesh of
+// faces.
+template <typename O>
+void faceMeshFields(MeshOptionFields<O>& f)
+{
+    f.choice(
+        FieldText::tr("Mesh element"), {FieldText::tr("Quad"), FieldText::tr("Tri")},
+        [](const O& o) { return o.element == geom::RegionElement::Quad ? 0 : 1; },
+        [](O& o, int index) {
+            o.element = index == 0 ? geom::RegionElement::Quad : geom::RegionElement::Tri;
+        });
+    f.choice(
+        FieldText::tr("Mesh method"), {FieldText::tr("Free"), FieldText::tr("Structured")},
+        [](const O& o) { return o.method == geom::RegionMethod::Free ? 0 : 1; },
+        [](O& o, int index) {
+            o.method = index == 0 ? geom::RegionMethod::Free : geom::RegionMethod::Structured;
+        });
+}
+
+// REQ-027-11, 12: the mesh options of surfaces.
+void surfaceMeshFields(std::vector<EntityField>& out,
+                       const std::vector<const geom::Entity*>& surfaces)
+{
+    using O = geom::SurfaceMeshOptions;
+    std::vector<O> options;
+    options.reserve(surfaces.size());
+    for (const geom::Entity* entity : surfaces) {
+        options.push_back(std::get<geom::SurfaceEntity>(entity->shape).mesh);
+    }
+    MeshOptionFields<O> f(std::move(options), out);
+    meshSizeField<O>(f);
+    faceMeshFields<O>(f);
+}
+
+// REQ-026-17: the mesh options of solids. The direction is shown and typed
+// in the axes of `ucs`. REQ-027-13: first the mesh type; when all are of
+// type Surface, only the size, the element and the method of the mesh of
+// their faces (the sweep options do not apply).
+void solidMeshFields(std::vector<EntityField>& out, const std::vector<const geom::Entity*>& solids,
+                     const geom::Ucs& ucs)
+{
+    using O = geom::SolidMeshOptions;
+    std::vector<O> options;
+    options.reserve(solids.size());
+    for (const geom::Entity* entity : solids) {
+        options.push_back(std::get<geom::SolidEntity>(entity->shape).mesh);
+    }
+    const bool allSurface = std::ranges::all_of(
+        options, [](const O& o) { return o.kind == geom::SolidMeshKind::Surface; });
+    MeshOptionFields<O> f(std::move(options), out);
+    f.choice(
+        FieldText::tr("Mesh type"), {FieldText::tr("Sweep"), FieldText::tr("Surface")},
+        [](const O& o) { return o.kind == geom::SolidMeshKind::Sweep ? 0 : 1; },
+        [](O& o, int index) {
+            o.kind = index == 0 ? geom::SolidMeshKind::Sweep : geom::SolidMeshKind::Surface;
+        });
+    meshSizeField<O>(f);
+    if (allSurface) {
+        faceMeshFields<O>(f);
+        return;
+    }
     f.choice(
         FieldText::tr("Mesh element"), volumeElementNames(),
         [](const O& o) { return o.element == geom::RegionElement::Quad ? 0 : 1; },
@@ -1961,6 +2022,9 @@ std::vector<EntityField> entityFieldsOf(const geom::Drawing& drawing,
     }
     if (oneKind && geom::isSolid(*entities.front())) {
         solidMeshFields(fields, entities, drawing.currentUcs()); // REQ-026-17
+    }
+    if (oneKind && geom::isSurface(*entities.front())) {
+        surfaceMeshFields(fields, entities); // REQ-027-11, 12
     }
     return fields;
 }

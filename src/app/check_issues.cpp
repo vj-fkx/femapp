@@ -87,8 +87,9 @@ QString sweepLeftOutText(mesher::SweepLeftOut reason)
 {
     switch (reason) {
     case mesher::SweepLeftOut::NotSweepable:
+        // REQ-027-13: or mesh its faces only.
         return CheckText::tr("it is neither a straight extrusion nor a revolution; cut it "
-                             "with SLICE into parts that are");
+                             "with SLICE into parts that are, or set its mesh type to Surface");
     case mesher::SweepLeftOut::ModeNotAvailable:
         return CheckText::tr("it cannot be swept in the mode or direction chosen; set them "
                              "back to Auto, or cut it with SLICE");

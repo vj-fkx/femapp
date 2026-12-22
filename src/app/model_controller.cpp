@@ -139,6 +139,10 @@ setup::Targets ModelController::targetsFrom(std::span<const geom::EntityId> enti
             if (const auto* region = std::get_if<geom::RegionEntity>(&entity.shape)) {
                 return withRegions || (withSolids && region->mesh.sweep.has_value());
             }
+            // REQ-027-28: the surfaces never (their shells come with 035).
+            if (geom::isSurface(entity)) {
+                return false;
+            }
             return geom::isSolid(entity) ? withSolids : !geom::isDimension(entity);
         };
         for (const geom::EntityId id : entities) {

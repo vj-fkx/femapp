@@ -847,6 +847,42 @@
         <source>There are no solids nor 3D elements to pick faces of.</source>
         <translation>Não há sólidos nem elementos 3D para escolher faces.</translation>
     </message>
+    <message>
+        <source>Sur&amp;faces</source>
+        <translation>Super&amp;fícies</translation>
+    </message>
+    <message>
+        <source>&amp;Planar Surface</source>
+        <translation>Superfície &amp;Plana</translation>
+    </message>
+    <message>
+        <source>Make a planar surface from two corners or from regions (PLANESURF)</source>
+        <translation>Cria uma superfície plana por dois cantos ou a partir de regiões (PLANESURF)</translation>
+    </message>
+    <message>
+        <source>&amp;Edge Surface</source>
+        <translation>Superfície por &amp;Arestas</translation>
+    </message>
+    <message>
+        <source>Make a surface between four curves that meet end to end (EDGESURF)</source>
+        <translation>Cria uma superfície entre quatro curvas que se encontram pelas pontas (EDGESURF)</translation>
+    </message>
+    <message>
+        <source>E&amp;xtract Faces</source>
+        <translation>E&amp;xtrair Faces</translation>
+    </message>
+    <message>
+        <source>Copy faces of solids as surfaces (EXTRACTFACES)</source>
+        <translation>Copia faces de sólidos como superfícies (EXTRACTFACES)</translation>
+    </message>
+    <message>
+        <source>Sur&amp;face Mesh Options</source>
+        <translation>Opções de Malha das Super&amp;fícies</translation>
+    </message>
+    <message>
+        <source>Set the size, the element and the method of the mesh of surfaces (MESHSURFACE)</source>
+        <translation>Define o tamanho, o elemento e o método da malha das superfícies (MESHSURFACE)</translation>
+    </message>
 </context>
 <context>
     <name>fem::render::Viewport</name>
@@ -1285,6 +1321,121 @@
         <source>sWeep (W)</source>
         <translation>Varredura (W)</translation>
     </message>
+    <message>
+        <source>Specify the first corner</source>
+        <translation>Especifique o primeiro canto</translation>
+    </message>
+    <message>
+        <source>Specify the other corner</source>
+        <translation>Especifique o outro canto</translation>
+    </message>
+    <message>
+        <source>Choose what to make (Enter keeps it)</source>
+        <translation>Escolha o que criar (Enter mantém)</translation>
+    </message>
+    <message>
+        <source>Select curve 1 of the surface edges</source>
+        <translation>Selecione a curva 1 das arestas da superfície</translation>
+    </message>
+    <message>
+        <source>Select curve 2 of the surface edges</source>
+        <translation>Selecione a curva 2 das arestas da superfície</translation>
+    </message>
+    <message>
+        <source>Select curve 3 of the surface edges</source>
+        <translation>Selecione a curva 3 das arestas da superfície</translation>
+    </message>
+    <message>
+        <source>Select curve 4 of the surface edges</source>
+        <translation>Selecione a curva 4 das arestas da superfície</translation>
+    </message>
+    <message>
+        <source>Select faces of solids</source>
+        <translation>Selecione faces de sólidos</translation>
+    </message>
+    <message>
+        <source>Select surfaces</source>
+        <translation>Selecione superfícies</translation>
+    </message>
+    <message>
+        <source>Choose the mesh type (Enter keeps it)</source>
+        <translation>Escolha o tipo de malha (Enter mantém)</translation>
+    </message>
+    <message numerus="yes">
+        <source>%n surface(s) created.</source>
+        <translation>
+            <numerusform>%n superfície criada.</numerusform>
+            <numerusform>%n superfícies criadas.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%n surface(s) left out.</source>
+        <translation>
+            <numerusform>%n superfície deixada de fora.</numerusform>
+            <numerusform>%n superfícies deixadas de fora.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%n object(s) that are not surfaces left out.</source>
+        <translation>
+            <numerusform>%n objeto que não é superfície deixado de fora.</numerusform>
+            <numerusform>%n objetos que não são superfícies deixados de fora.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>Mesh options of %n surface(s) set.</source>
+        <translation>
+            <numerusform>Opções de malha de %n superfície definidas.</numerusform>
+            <numerusform>Opções de malha de %n superfícies definidas.</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Requires four curves.</source>
+        <translation>Requer quatro curvas.</translation>
+    </message>
+    <message>
+        <source>The curves do not meet end to end: the end at %1, %2, %3 meets no other.</source>
+        <translation>As curvas não se encontram pelas pontas: a ponta em %1, %2, %3 não encontra nenhuma outra.</translation>
+    </message>
+    <message>
+        <source>A curve has no length, or two curves are the same.</source>
+        <translation>Uma curva não tem comprimento, ou duas curvas são a mesma.</translation>
+    </message>
+    <message>
+        <source>The surface could not be made.</source>
+        <translation>Não foi possível criar a superfície.</translation>
+    </message>
+    <message numerus="yes">
+        <source>%n face(s) extracted.</source>
+        <translation>
+            <numerusform>%n face extraída.</numerusform>
+            <numerusform>%n faces extraídas.</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Mode (MO)</source>
+        <translation>Modo (MO)</translation>
+    </message>
+    <message>
+        <source>Solid (SO)</source>
+        <translation>Sólido (SO)</translation>
+    </message>
+    <message>
+        <source>Surface (SU)</source>
+        <translation>Superfície (SU)</translation>
+    </message>
+    <message>
+        <source>mesh Type (T)</source>
+        <translation>Tipo de malha (T)</translation>
+    </message>
+    <message>
+        <source>Sweep (SW)</source>
+        <translation>Varredura (SW)</translation>
+    </message>
+    <message>
+        <source>Surface mesh (SU)</source>
+        <translation>Malha de superfície (SU)</translation>
+    </message>
 </context>
 <context>
     <name>fem::app::LayerModel</name>
@@ -1681,6 +1832,17 @@
         <source>CAD files (*.step *.stp *.iges *.igs *.dxf);;STEP (*.step *.stp);;IGES (*.iges *.igs);;DXF (*.dxf);;All files (*)</source>
         <translation>Arquivos de CAD (*.step *.stp *.iges *.igs *.dxf);;STEP (*.step *.stp);;IGES (*.iges *.igs);;DXF (*.dxf);;Todos os arquivos (*)</translation>
     </message>
+    <message numerus="yes">
+        <source>%n surface(s)</source>
+        <translation>
+            <numerusform>%n superfície</numerusform>
+            <numerusform>%n superfícies</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>surface</source>
+        <translation>superfície</translation>
+    </message>
 </context>
 <context>
     <name>fem::app::CadJob</name>
@@ -1877,6 +2039,111 @@
     <message>
         <source>revolution</source>
         <translation>revolução</translation>
+    </message>
+    <message numerus="yes">
+        <source>%n surface(s) ignored: surfaces take no assignment until shell elements are available.</source>
+        <translation>
+            <numerusform>%n superfície ignorada: as superfícies não recebem atribuições até haver elementos de casca.</numerusform>
+            <numerusform>%n superfícies ignoradas: as superfícies não recebem atribuições até haver elementos de casca.</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Surface %1</source>
+        <translation>Superfície %1</translation>
+    </message>
+    <message>
+        <source>it has holes</source>
+        <translation>tem furos</translation>
+    </message>
+    <message>
+        <source>it has fewer than three corners</source>
+        <translation>tem menos de três cantos</translation>
+    </message>
+    <message>
+        <source>it has more than four corners</source>
+        <translation>tem mais de quatro cantos</translation>
+    </message>
+    <message>
+        <source>its opposite sides cannot have the same divisions</source>
+        <translation>os lados opostos não podem ter as mesmas divisões</translation>
+    </message>
+    <message>
+        <source>it has a pole</source>
+        <translation>tem um polo</translation>
+    </message>
+    <message>
+        <source>elements would be inverted</source>
+        <translation>haveria elementos invertidos</translation>
+    </message>
+    <message>
+        <source>elements would be inverted; change the mesh size</source>
+        <translation>haveria elementos invertidos; mude o tamanho da malha</translation>
+    </message>
+    <message>
+        <source>its edges do not bound an area in its parameters</source>
+        <translation>as arestas não delimitam uma área nos parâmetros dela</translation>
+    </message>
+    <message>
+        <source>it has no faces</source>
+        <translation>não tem faces</translation>
+    </message>
+    <message>
+        <source>  %1 not meshed: its face %2 failed, %3.</source>
+        <translation>  %1 sem malha: a face %2 falhou, %3.</translation>
+    </message>
+    <message>
+        <source>  %2 crosses %1, or lies on it only in part, at %3: not tied there.</source>
+        <translation>  %2 cruza %1, ou fica sobre ela só em parte, em %3: não há ligação ali.</translation>
+    </message>
+    <message>
+        <source>  %1 and %2 cross away from their edges at %3: not tied there.</source>
+        <translation>  %1 e %2 se cruzam fora das arestas em %3: não há ligação ali.</translation>
+    </message>
+    <message>
+        <source>  %1 and %2 share part of a face at %3: not tied there.</source>
+        <translation>  %1 e %2 têm parte de uma face em comum em %3: não há ligação ali.</translation>
+    </message>
+    <message>
+        <source>  %1 touches %2 in only part of a face at %3: not tied there.</source>
+        <translation>  %1 toca %2 em só parte de uma face em %3: não há ligação ali.</translation>
+    </message>
+    <message>
+        <source>Surfaces: %1 meshed, %2 not meshed.</source>
+        <translation>Superfícies: %1 com malha, %2 sem malha.</translation>
+    </message>
+    <message>
+        <source>Least angle of them: %1°, in %2.</source>
+        <translation>Menor ângulo entre elas: %1°, em %2.</translation>
+    </message>
+    <message>
+        <source>  %1: %2, %3, least angle %4°.</source>
+        <translation>  %1: %2, %3, menor ângulo %4°.</translation>
+    </message>
+    <message>
+        <source>free</source>
+        <translation>livre</translation>
+    </message>
+    <message>
+        <source>structured</source>
+        <translation>estruturada</translation>
+    </message>
+    <message numerus="yes">
+        <source>%n face(s) on a swept solid, its mesh kept.</source>
+        <translation>
+            <numerusform>%n face sobre um sólido com varredura, mantida a malha dele.</numerusform>
+            <numerusform>%n faces sobre um sólido com varredura, mantida a malha dele.</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>  %1, face %2, meshed free: %3.</source>
+        <translation>  %1, face %2, com malha livre: %3.</translation>
+    </message>
+    <message numerus="yes">
+        <source>%n place(s) where surfaces are not tied:</source>
+        <translation>
+            <numerusform>%n lugar onde as superfícies não estão ligadas:</numerusform>
+            <numerusform>%n lugares onde as superfícies não estão ligadas:</numerusform>
+        </translation>
     </message>
 </context>
 <context>
@@ -2133,6 +2400,26 @@
         <source>Sweep</source>
         <translation>Varredura</translation>
     </message>
+    <message>
+        <source>Surface</source>
+        <translation>Superfície</translation>
+    </message>
+    <message>
+        <source>Mesh type</source>
+        <translation>Tipo de malha</translation>
+    </message>
+    <message>
+        <source>Area</source>
+        <translation>Área</translation>
+    </message>
+    <message>
+        <source>Faces</source>
+        <translation>Faces</translation>
+    </message>
+    <message>
+        <source>Centroid</source>
+        <translation>Centroide</translation>
+    </message>
 </context>
 <context>
     <name>fem::app::QualityText</name>
@@ -2191,6 +2478,10 @@
     <message>
         <source>Meshing solids %1 of %2…</source>
         <translation>Malhando sólidos %1 de %2…</translation>
+    </message>
+    <message>
+        <source>Meshing surface faces %1 of %2…</source>
+        <translation>Malhando faces de superfícies %1 de %2…</translation>
     </message>
 </context>
 <context>
@@ -3007,8 +3298,8 @@ Ruins: %4, invertidos: %5</translation>
         <translation>não pode ser varrido no modo ou na direção escolhidos; volte-os para Auto ou corte com o SLICE</translation>
     </message>
     <message>
-        <source>it is neither a straight extrusion nor a revolution; cut it with SLICE into parts that are</source>
-        <translation>não é uma extrusão reta nem uma revolução; corte com o SLICE em partes que sejam</translation>
+        <source>it is neither a straight extrusion nor a revolution; cut it with SLICE into parts that are, or set its mesh type to Surface</source>
+        <translation>não é uma extrusão reta nem uma revolução; corte com o SLICE em partes que sejam, ou mude o tipo de malha dele para Superfície</translation>
     </message>
     <message>
         <source>its geometry could not be read; cut it with SLICE into simpler parts</source>
@@ -3033,6 +3324,22 @@ Ruins: %4, invertidos: %5</translation>
     <message>
         <source>the axis of its sweep is not in its plane</source>
         <translation>o eixo da varredura não está no plano dela</translation>
+    </message>
+    <message>
+        <source>The solid %1 has no 3D mesh: its mesh type is Surface, which takes no part in the analysis yet; set it to Sweep.</source>
+        <translation>O sólido %1 não tem malha 3D: o tipo de malha dele é Superfície, que ainda não entra na análise; mude-o para Varredura.</translation>
+    </message>
+    <message>
+        <source>its mesh type is Surface, which gives only the elements of its faces; set it to Sweep for 3D elements</source>
+        <translation>o tipo de malha dele é Superfície, que dá só os elementos das faces; mude-o para Varredura para ter elementos 3D</translation>
+    </message>
+    <message>
+        <source>%1 elements of surfaces take no part in the analysis: shell elements are not available yet.</source>
+        <translation>%1 elementos de superfícies não entram na análise: os elementos de casca ainda não estão disponíveis.</translation>
+    </message>
+    <message>
+        <source>The surface %1 takes no assignment: shell elements are not available yet.</source>
+        <translation>A superfície %1 não recebe atribuições: os elementos de casca ainda não estão disponíveis.</translation>
     </message>
 </context>
 </TS>

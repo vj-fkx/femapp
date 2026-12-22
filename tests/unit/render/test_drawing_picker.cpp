@@ -3,6 +3,7 @@
 #include <fem/geom/drawing.hpp>
 #include <fem/geom/modify.hpp>
 #include <fem/geom/solid.hpp>
+#include <fem/geom/surface.hpp>
 #include <fem/render/camera.hpp>
 #include <fem/render/drawing_picker.hpp>
 
@@ -10,7 +11,9 @@
 
 #include <Eigen/Geometry>
 #include <algorithm>
+#include <array>
 #include <cmath>
+#include <numbers>
 #include <optional>
 #include <vector>
 
@@ -452,5 +455,99 @@ TEST_CASE("the window and the crossing take solids", "[render][picker][solid]")
         s.drawing.setSolidSettings({.style = fem::geom::VisualStyle::Wireframe});
         CHECK(rect(Vec3(6.5, 1.5, 0), Vec3(5.5, 0.5, 0)).empty());
         CHECK(rect(Vec3(6.2, 2.5, 0), Vec3(5.8, 1.5, 0)) == std::vector{s.beside});
+    }
+}
+
+namespace {
+
+// Feature 027 (REQ-027-09): seen from above, a flat plate 4 x 3 at z = 0
+// (EDGESURF of four lines) and a half cylinder about y beside it.
+struct Surfaces
+{
+    Drawing drawing;
+    EntityId plate{};
+    EntityId vault{};
+};
+
+void build(Surfaces& s)
+{
+    Drawing& d = s.drawing;
+    const double tol = d.tolerance();
+    const auto line = [](const Vec3& a, const Vec3& b) {
+        return fem::geom::EntityShape(fem::geom::LineEntity{.start = a, .end = b});
+    };
+    const std::array<fem::geom::EntityShape, 4> sides{
+        line(Vec3(0, 0, 0), Vec3(4, 0, 0)), line(Vec3(4, 0, 0), Vec3(4, 3, 0)),
+        line(Vec3(4, 3, 0), Vec3(0, 3, 0)), line(Vec3(0, 3, 0), Vec3(0, 0, 0))};
+    const auto plate = fem::geom::edgeSurface(sides, tol);
+    REQUIRE(plate.has_value());
+    const auto profile =
+        fem::geom::surfaceProfileOf(fem::geom::ArcEntity{.center = Vec3(8, 0, 0),
+                                                         .radius = 1.0,
+                                                         .normal = Vec3::UnitY(),
+                                                         .startAngle = 0.0,
+                                                         .endAngle = std::numbers::pi},
+                                    tol);
+    REQUIRE(profile.has_value());
+    const auto vault = fem::geom::extrudeSurface(*profile, Vec3(0, 3, 0), tol);
+    REQUIRE(vault.has_value());
+    s.plate = d.nextId();
+    s.vault = d.nextId();
+    d.apply({.removed = {},
+             .added = {{.id = s.plate, .shape = *plate}, {.id = s.vault, .shape = *vault}}});
+}
+
+} // namespace
+
+TEST_CASE("REQ-027-09: a surface is picked by its faces and its edges", "[render][picker][surface]")
+{
+    Surfaces s;
+    build(s);
+    const Camera camera = topCamera(s.drawing);
+    const DrawingPicker picker;
+    const auto at = [&](const Vec3& p) {
+        return picker.pick(s.drawing, camera, toPixel(camera, p), kTolerance);
+    };
+    // The face, inside.
+    CHECK(at(Vec3(2, 1.5, 0)) == s.plate);
+    const fem::geom::Box& box =
+        fem::geom::solidBox(std::get<fem::geom::SurfaceEntity>(s.drawing.find(s.vault)->shape));
+    const Vec3 middle = 0.5 * (box.min + box.max);
+    CHECK(at(Vec3(middle.x(), middle.y(), 0)) == s.vault);
+    // An edge, a pixel or two outside the plate; nothing between them.
+    const Vec2 edge = toPixel(camera, Vec3(2, 3, 0)) + Vec2(0, -2);
+    CHECK(picker.pick(s.drawing, camera, edge, kTolerance) == s.plate);
+    CHECK_FALSE(at(Vec3(5.5, 1.5, 0)).has_value());
+
+    SECTION("in the Wireframe style, only by the edges")
+    {
+        s.drawing.setSolidSettings({.style = fem::geom::VisualStyle::Wireframe, .isolines = 0});
+        CHECK_FALSE(at(Vec3(2, 1.5, 0)).has_value());
+        CHECK(picker.pick(s.drawing, camera, edge, kTolerance) == s.plate);
+    }
+}
+
+TEST_CASE("REQ-027-09: the window and the crossing take surfaces", "[render][picker][surface]")
+{
+    Surfaces s;
+    build(s);
+    const Camera camera = topCamera(s.drawing);
+    const DrawingPicker picker;
+    const auto rect = [&](const Vec3& from, const Vec3& to) {
+        return picker.pickRect(s.drawing, camera,
+                               {.from = toPixel(camera, from), .to = toPixel(camera, to)});
+    };
+    SECTION("the window takes them whole only")
+    {
+        CHECK(rect(Vec3(-0.5, 3.5, 0), Vec3(4.5, -0.5, 0)) == std::vector{s.plate});
+        CHECK(rect(Vec3(-0.5, 3.5, 0), Vec3(2, -0.5, 0)).empty());
+        CHECK(sorted(rect(Vec3(-0.5, 3.5, 0), Vec3(9.5, -0.5, 0))) == sorted({s.plate, s.vault}));
+    }
+    SECTION("the crossing takes them by an edge or the face")
+    {
+        CHECK(rect(Vec3(4.2, 2, 0), Vec3(3.8, 1, 0)) == std::vector{s.plate}); // an edge
+        CHECK(rect(Vec3(2.5, 2, 0), Vec3(1.5, 1, 0)) == std::vector{s.plate}); // the face
+        CHECK(sorted(rect(Vec3(9.5, 2, 0), Vec3(3.8, 1, 0))) == sorted({s.plate, s.vault}));
+        CHECK(rect(Vec3(5.5, 2, 0), Vec3(5, 1, 0)).empty());
     }
 }
