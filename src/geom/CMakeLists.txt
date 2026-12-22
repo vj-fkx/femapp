@@ -72,6 +72,7 @@ femapp_add_module(geom
         mesh_options.cpp
         mesh_region_command.cpp
         mesh_solid_command.cpp
+        mesh_surface_command.cpp
         mesh_sweep_command.cpp
         modify_commands.cpp
         nurbs_curve.cpp
@@ -88,6 +89,7 @@ femapp_add_module(geom
         solid_commands.cpp
         solid_record.cpp
         stroke_font.cpp
+        surface_commands.cpp
         sweep.cpp
         transform.cpp
         trim_commands.cpp

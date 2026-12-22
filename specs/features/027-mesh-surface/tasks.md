@@ -34,13 +34,13 @@ com o design e a ADR 0026, em paralelo onde der.
   Cobre: 14, 17, 31.
 - [x] **T04** [P] O registro de casca aberta (`surfaceRecord`,
   `surfaceFromRecord`). Testes: `test_surface.cpp`. Cobre: 29.
-- [ ] **T05** Criação: `surfaceProfileOf`, `extrudeSurface`,
+- [x] **T05** Criação: `surfaceProfileOf`, `extrudeSurface`,
   `revolveSurface`, `edgeSurface`, `planeSurface`, `extractFaces`. Testes:
   `test_surface.cpp`. Cobre: 03 a 06, N04.
-- [ ] **T06** Os comandos: Mode no EXTRUDE e no REVOLVE, EDGESURF,
+- [x] **T06** Os comandos: Mode no EXTRUDE e no REVOLVE, EDGESURF,
   PLANESURF, EXTRACTFACES, MESHSURFACE e o tipo Surface no MESHSOLID.
   Testes: `test_surface_commands.cpp`. Cobre: 03 a 06, 12, 13.
-- [ ] **T07** [P] Importação de cascas abertas e exportação STEP das
+- [x] **T07** [P] Importação de cascas abertas e exportação STEP das
   superfícies; `surfaceContacts`. Testes: `test_cad_exchange` (casos
   novos), `test_surface.cpp`. Cobre: 07, 24, 25.
 

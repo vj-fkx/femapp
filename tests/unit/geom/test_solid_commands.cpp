@@ -546,25 +546,29 @@ TEST_CASE("EXTRUDE leaves out what is not a profile and counts it", "[solid_comm
         run.start(CommandName::Extrude, ids);
         run.type({"1"});
         CHECK(run.solids().size() == 3);
-        CHECK(leftOut(run) == std::vector<double>{1, 0, 1, 1, 0, 0, 0, 0});
+        // REQ-027-03: the open line makes a surface, and goes as a profile.
+        CHECK(leftOut(run) == std::vector<double>{0, 0, 1, 1, 0, 0, 0, 0});
         CHECK(run.count(MessageId::SolidsCreated) == 3);
-        CHECK(run.drawing.find(ids[2]) != nullptr); // the line stays
+        CHECK(run.count(MessageId::SurfacesCreated) == 1);
+        CHECK(run.drawing.find(ids[2]) == nullptr);
     }
     SECTION("by a direction in the plane of some")
     {
         run.start(CommandName::Extrude, ids);
         run.type({"D", "0,0", "2,0"});
         REQUIRE(run.solids().size() == 1); // the circle across x
-        CHECK(leftOut(run) == std::vector<double>{1, 0, 1, 1, 2, 0, 0, 0});
+        // The line along x too: a direction in its plane.
+        CHECK(leftOut(run) == std::vector<double>{0, 0, 1, 1, 3, 0, 0, 0});
         CHECK(run.drawing.find(ids[0]) != nullptr);
+        CHECK(run.drawing.find(ids[2]) != nullptr);
         CHECK(run.drawing.find(ids[5]) == nullptr);
     }
     SECTION("nothing to extrude")
     {
-        const std::vector<EntityId> line{ids[2]};
-        run.start(CommandName::Extrude, line);
+        const std::vector<EntityId> point{ids[4]};
+        run.start(CommandName::Extrude, point);
         CHECK_FALSE(run.session.isActive());
-        CHECK(leftOut(run) == std::vector<double>{1, 0, 0, 0, 0, 0, 0, 0});
+        CHECK(leftOut(run) == std::vector<double>{0, 0, 0, 1, 0, 0, 0, 0});
         CHECK(run.edits.empty());
     }
 }

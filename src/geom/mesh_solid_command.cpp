@@ -1,4 +1,5 @@
 // Feature 026, T05 (REQ-026-17, 18): MESHSOLID, the mesh options of solids.
+// Feature 027, T06 (REQ-027-13): and the mesh type, Sweep or Surface.
 
 #include "detail/mesh_layer_command.hpp"
 
@@ -19,7 +20,7 @@ namespace fem::geom::detail {
 namespace {
 
 // REQ-026-17, 18: "Select solids", then the options Size, Element, Method,
-// Layers, Grading and Sweep until Enter or Esc.
+// Layers, Grading, Sweep and (REQ-027-13) the mesh Type until Enter or Esc.
 class MeshSolidCommand final : public MeshLayerCommand
 {
 public:
@@ -83,7 +84,7 @@ protected:
     {
         return {.id = PromptId::MeshSolidOption,
                 .options = {OptionId::Size, OptionId::Element, OptionId::Method, OptionId::Layers,
-                            OptionId::Grading, OptionId::SweepMode}};
+                            OptionId::Grading, OptionId::SweepMode, OptionId::MeshKind}};
     }
 
     [[nodiscard]] Prompt ownPrompt() const override
@@ -101,6 +102,9 @@ protected:
                     .options = {OptionId::Auto, OptionId::Extrusion, OptionId::Revolution}};
         case Ask::DirectionStart:
             return {.id = PromptId::SweepDirectionStart, .options = {OptionId::Auto}};
+        case Ask::Kind:
+            return {.id = PromptId::MeshSolidKind,
+                    .options = {OptionId::KindSweep, OptionId::KindSurface}};
         case Ask::DirectionEnd:
             break;
         }
@@ -136,6 +140,9 @@ protected:
             }
             if (keyword == "W" || keyword == "SWEEP") {
                 return OptionId::SweepMode;
+            }
+            if (keyword == "T" || keyword == "TYPE") {
+                return OptionId::MeshKind;
             }
             if (keyword == "X") {
                 return OptionId::Exit;
@@ -177,6 +184,14 @@ protected:
                 return OptionId::Revolution;
             }
             break;
+        case Ask::Kind:
+            if (keyword == "SW" || keyword == "SWEEP") {
+                return OptionId::KindSweep;
+            }
+            if (keyword == "SU" || keyword == "SURFACE") {
+                return OptionId::KindSurface;
+            }
+            break;
         case Ask::DirectionEnd:
             break;
         }
@@ -197,6 +212,15 @@ protected:
             break;
         case OptionId::SweepMode:
             ask(Ask::Mode);
+            break;
+        case OptionId::MeshKind:
+            ask(Ask::Kind);
+            break;
+        case OptionId::KindSweep:
+            change([](SolidMeshOptions& mesh) { mesh.kind = SolidMeshKind::Sweep; }, context);
+            break;
+        case OptionId::KindSurface:
+            change([](SolidMeshOptions& mesh) { mesh.kind = SolidMeshKind::Surface; }, context);
             break;
         case OptionId::Hexahedra:
             change([](SolidMeshOptions& mesh) { mesh.element = RegionElement::Quad; }, context);
@@ -244,7 +268,15 @@ protected:
     }
 
 private:
-    enum class Ask : std::uint8_t { Size, Element, Method, Mode, DirectionStart, DirectionEnd };
+    enum class Ask : std::uint8_t {
+        Size,
+        Element,
+        Method,
+        Mode,
+        DirectionStart,
+        DirectionEnd,
+        Kind
+    };
 
     void ask(Ask what) noexcept
     {
