@@ -1,27 +1,40 @@
-// Measures the 3D elasticity analysis (NFR-025-01). Not part of ctest: run it
-// on a Release build.
+// Measures the 3D elasticity analysis (NFR-025-01, NFR-028-03). Not part of
+// ctest: run it on a Release build.
 //
 // Usage: bench_elasticity_3d [cells per side (default 68: ~1 million dofs)]
 //                            [auto | direct | iterative | both (default auto)]
-//   - a cube of Hex8 (incompatible modes), held on its bottom face and loaded
-//     by a pressure on its top face; runLinearStatic with all threads and the
-//     solver asked for (both: the direct and then the iterative solver, to
-//     find where the iterative one becomes faster, kIterativeThreshold);
-//   - the time of each stage from the solver report, and the peak memory of
-//     the process (Windows).
+//                            [hex8 | hex20 | tet4 | tet10 (default hex8)]
+//                            [threads (default 0: all cores)]
+//   - a unit cube of n^3 cells (Hex8 with incompatible modes, Hex20 with the
+//     full rule, or 6 Tet4 / Tet10 per cell), held on its bottom face and
+//     loaded by a pressure on its top face; runLinearStatic with the threads
+//     and the solver asked for (both: the direct and then the iterative
+//     solver, to find where the iterative one becomes faster,
+//     kIterativeThreshold);
+//   - the time of each stage from the solver report, the assembly time per
+//     dof, and the peak memory of the process (Windows).
+//   Comparable dof counts (~0.5 million): hex8 55, tet4 55, hex20 35, tet10 28.
 
+#include <fem/core/element_type.hpp>
 #include <fem/core/mesh_builder.hpp>
+#include <fem/core/mesh_surface.hpp>
 #include <fem/core/model.hpp>
 #include <fem/core/solid_fields.hpp>
 #include <fem/core/static_analysis.hpp>
 
+#include <algorithm>
+#include <array>
 #include <chrono>
+#include <cmath>
+#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <exception>
 #include <memory>
+#include <span>
 #include <string>
+#include <utility>
 #include <vector>
 
 #ifdef _WIN32
@@ -66,10 +79,138 @@ void printReport(const char* name, const fem::core::StaticResult::SolverReport& 
     std::printf("%s: %s, %lld dofs, %d iterations, residual %.2e\n", name,
                 report.iterative ? "iterative" : "direct", static_cast<long long>(report.dofs),
                 report.iterations, report.residual);
-    std::printf("  assembly %.2f s, factorization %.2f s, solution %.2f s, recovery %.2f s, "
-                "total %.2f s\n",
-                report.assembly, report.factorization, report.solution, report.recovery, total);
+    std::printf("  assembly %.2f s (%.3f us per dof), factorization %.2f s, solution %.2f s, "
+                "recovery %.2f s, total %.2f s\n",
+                report.assembly,
+                report.dofs > 0 ? 1e6 * report.assembly / static_cast<double>(report.dofs) : 0.0,
+                report.factorization, report.solution, report.recovery, total);
 }
+
+using Grid = std::array<int, 3>;
+
+// The cube's elements as grid points (spacing 1 / (s n), s = 2 for the
+// quadratic types): the vertices from the cell, the mid nodes at the middle
+// of the vertex pair that has their reference coordinates as its middle.
+class CubeMesh
+{
+public:
+    CubeMesh(fem::core::ElementType type, int n)
+        : m_type(type)
+        , m_info(fem::core::elementTypeInfo(type))
+        , m_n(n)
+        , m_step(m_info.order == 2 ? 2 : 1)
+        , m_side((m_step * n) + 1)
+    {
+        const auto reference = fem::core::referenceNodeCoordinates(type);
+        for (int k = m_info.vertexCount; k < m_info.nodeCount; ++k) {
+            const auto& r = reference[static_cast<std::size_t>(k)];
+            for (int a = 0; a < m_info.vertexCount; ++a) {
+                for (int b = a + 1; b < m_info.vertexCount; ++b) {
+                    const auto& ra = reference[static_cast<std::size_t>(a)];
+                    const auto& rb = reference[static_cast<std::size_t>(b)];
+                    double gap = 0.0;
+                    for (std::size_t c = 0; c < 3; ++c) {
+                        gap = std::max(gap, std::abs((0.5 * (ra[c] + rb[c])) - r[c]));
+                    }
+                    if (gap < 1e-9) {
+                        m_mids.emplace_back(a, b);
+                    }
+                }
+            }
+        }
+    }
+
+    [[nodiscard]] bool valid() const
+    {
+        return static_cast<int>(m_mids.size()) == m_info.nodeCount - m_info.vertexCount;
+    }
+    [[nodiscard]] int side() const { return m_side; }
+    [[nodiscard]] fem::core::ExternalId id(const Grid& g) const
+    {
+        return fem::core::ExternalId{g[0]} + (fem::core::ExternalId{g[1]} * m_side) +
+               (fem::core::ExternalId{g[2]} * m_side * m_side) + 1;
+    }
+
+    // Calls visit(nodes) for every element, nodes as grid points.
+    template <class Visit>
+    void forEach(Visit&& visit) const
+    {
+        std::vector<Grid> nodes(static_cast<std::size_t>(m_info.nodeCount));
+        const auto reference = fem::core::referenceNodeCoordinates(m_type);
+        const bool tet = m_info.family == fem::core::ElementFamily::Tetrahedron;
+        static constexpr std::array<std::array<int, 3>, 6> kOrders = {
+            {{0, 1, 2}, {0, 2, 1}, {1, 0, 2}, {1, 2, 0}, {2, 0, 1}, {2, 1, 0}}};
+        for (int k = 0; k < m_n; ++k) {
+            for (int j = 0; j < m_n; ++j) {
+                for (int i = 0; i < m_n; ++i) {
+                    const Grid cell = {i, j, k};
+                    if (!tet) {
+                        for (int v = 0; v < m_info.vertexCount; ++v) {
+                            const auto& r = reference[static_cast<std::size_t>(v)];
+                            for (std::size_t c = 0; c < 3; ++c) {
+                                nodes[static_cast<std::size_t>(v)][c] =
+                                    m_step * (cell[c] + (r[c] > 0.0 ? 1 : 0));
+                            }
+                        }
+                        finish(nodes);
+                        visit(std::span<const Grid>(nodes));
+                        continue;
+                    }
+                    // Six tetrahedra around the cell's diagonal (Kuhn).
+                    for (const auto& order : kOrders) {
+                        Grid corner = cell;
+                        nodes[0] = scaled(corner);
+                        for (std::size_t v = 0; v < 3; ++v) {
+                            ++corner[static_cast<std::size_t>(order[v])];
+                            nodes[v + 1] = scaled(corner);
+                        }
+                        if (signedVolume(nodes) < 0) {
+                            std::swap(nodes[1], nodes[2]);
+                        }
+                        finish(nodes);
+                        visit(std::span<const Grid>(nodes));
+                    }
+                }
+            }
+        }
+    }
+
+private:
+    [[nodiscard]] Grid scaled(const Grid& g) const
+    {
+        return {m_step * g[0], m_step * g[1], m_step * g[2]};
+    }
+
+    static long long signedVolume(const std::vector<Grid>& v)
+    {
+        const auto d = [&](std::size_t a, std::size_t c) {
+            return static_cast<long long>(v[a][c] - v[0][c]);
+        };
+        return (d(1, 0) * ((d(2, 1) * d(3, 2)) - (d(2, 2) * d(3, 1)))) -
+               (d(1, 1) * ((d(2, 0) * d(3, 2)) - (d(2, 2) * d(3, 0)))) +
+               (d(1, 2) * ((d(2, 0) * d(3, 1)) - (d(2, 1) * d(3, 0))));
+    }
+
+    void finish(std::vector<Grid>& nodes) const
+    {
+        for (std::size_t m = 0; m < m_mids.size(); ++m) {
+            const auto [a, b] = m_mids[m];
+            Grid& g = nodes[static_cast<std::size_t>(m_info.vertexCount) + m];
+            for (std::size_t c = 0; c < 3; ++c) {
+                g[c] = (nodes[static_cast<std::size_t>(a)][c] +
+                        nodes[static_cast<std::size_t>(b)][c]) /
+                       2;
+            }
+        }
+    }
+
+    fem::core::ElementType m_type;
+    const fem::core::ElementTypeInfo& m_info;
+    int m_n;
+    int m_step;
+    int m_side;
+    std::vector<std::pair<int, int>> m_mids;
+};
 
 int run(int argc, char** argv)
 {
@@ -79,49 +220,87 @@ int run(int argc, char** argv)
         return fail("cells per side must be positive");
     }
     const char* mode = argc > 2 ? argv[2] : "auto";
+    const std::string typeName = argc > 3 ? argv[3] : "hex8";
+    const int threads = argc > 4 ? std::atoi(argv[4]) : 0;
+    ElementType type = ElementType::Hex8;
+    if (typeName == "hex20") {
+        type = ElementType::Hex20;
+    } else if (typeName == "tet4") {
+        type = ElementType::Tet4;
+    } else if (typeName == "tet10") {
+        type = ElementType::Tet10;
+    } else if (typeName != "hex8") {
+        return fail("element type must be hex8, hex20, tet4 or tet10");
+    }
     const auto start = Clock::now();
+    const CubeMesh cube(type, n);
+    if (!cube.valid()) {
+        return fail("mid nodes");
+    }
+    const int side = cube.side();
+    const int top = side - 1;
+    std::vector<std::uint8_t> used(static_cast<std::size_t>(side) * side * side, 0);
+    std::size_t elements = 0;
+    cube.forEach([&](std::span<const Grid> nodes) {
+        for (const Grid& g : nodes) {
+            used[static_cast<std::size_t>(cube.id(g) - 1)] = 1;
+        }
+        ++elements;
+    });
     MeshBuilder builder;
-    const auto nodeId = [n](int i, int j, int k) {
-        return ExternalId{i} + (ExternalId{j} * (n + 1)) + (ExternalId{k} * (n + 1) * (n + 1)) + 1;
-    };
-    for (int k = 0; k <= n; ++k) {
-        for (int j = 0; j <= n; ++j) {
-            for (int i = 0; i <= n; ++i) {
-                if (!builder.addNode(nodeId(i, j, k),
-                                     Eigen::Vector3d(1.0 * i / n, 1.0 * j / n, 1.0 * k / n))) {
+    std::vector<ExternalId> bottom;
+    for (int k = 0; k < side; ++k) {
+        for (int j = 0; j < side; ++j) {
+            for (int i = 0; i < side; ++i) {
+                const Grid g = {i, j, k};
+                if (used[static_cast<std::size_t>(cube.id(g) - 1)] == 0) {
+                    continue;
+                }
+                const double h = 1.0 / (side - 1);
+                if (!builder.addNode(cube.id(g), Eigen::Vector3d(h * i, h * j, h * k))) {
                     return fail("node");
+                }
+                if (k == 0) {
+                    bottom.push_back(cube.id(g));
                 }
             }
         }
     }
-    const auto cells = static_cast<std::size_t>(n) * static_cast<std::size_t>(n);
+    used = {};
+    const ElementTypeInfo& info = elementTypeInfo(type);
+    const std::span<const LocalFace> faces = elementFaces(info.family);
     std::vector<ElementHandle> body;
-    body.reserve(cells * static_cast<std::size_t>(n));
-    std::vector<ElementFace> top;
-    top.reserve(cells);
+    body.reserve(elements);
+    std::vector<ElementFace> loaded;
     ExternalId id = 1;
-    for (int k = 0; k < n; ++k) {
-        for (int j = 0; j < n; ++j) {
-            for (int i = 0; i < n; ++i) {
-                const std::vector<ExternalId> nodes = {nodeId(i, j, k),
-                                                       nodeId(i + 1, j, k),
-                                                       nodeId(i + 1, j + 1, k),
-                                                       nodeId(i, j + 1, k),
-                                                       nodeId(i, j, k + 1),
-                                                       nodeId(i + 1, j, k + 1),
-                                                       nodeId(i + 1, j + 1, k + 1),
-                                                       nodeId(i, j + 1, k + 1)};
-                auto handle = builder.addElement(ElementType::Hex8, id, nodes);
-                if (!handle) {
-                    return fail(handle.error().message);
-                }
-                body.push_back(*handle);
-                if (k == n - 1) {
-                    top.push_back({.element = id, .face = 1});
-                }
-                ++id;
+    std::vector<ExternalId> ids(static_cast<std::size_t>(info.nodeCount));
+    std::string error;
+    cube.forEach([&](std::span<const Grid> nodes) {
+        if (!error.empty()) {
+            return;
+        }
+        for (std::size_t k = 0; k < nodes.size(); ++k) {
+            ids[k] = cube.id(nodes[k]);
+        }
+        auto handle = builder.addElement(type, id, ids);
+        if (!handle) {
+            error = handle.error().message;
+            return;
+        }
+        body.push_back(*handle);
+        for (std::size_t f = 0; f < faces.size(); ++f) {
+            bool onTop = true;
+            for (std::uint8_t v = 0; v < faces[f].vertexCount; ++v) {
+                onTop = onTop && nodes[faces[f].vertices[v]][2] == top;
+            }
+            if (onTop) {
+                loaded.push_back({.element = id, .face = static_cast<int>(f)});
             }
         }
+        ++id;
+    });
+    if (!error.empty()) {
+        return fail(error);
     }
     if (!builder.addGroup("body", 3, body)) {
         return fail("group");
@@ -141,28 +320,26 @@ int run(int argc, char** argv)
                                .specificHeat = {}});
     model.solidAssignments.push_back({.elements = GroupRef{"body"},
                                       .material = "Steel",
-                                      .hex = HexFormulation::IncompatibleModes});
-    std::vector<ExternalId> bottom;
-    bottom.reserve(static_cast<std::size_t>(n + 1) * static_cast<std::size_t>(n + 1));
-    for (int j = 0; j <= n; ++j) {
-        for (int i = 0; i <= n; ++i) {
-            bottom.push_back(nodeId(i, j, 0));
-        }
-    }
+                                      .hex = HexFormulation::IncompatibleModes,
+                                      .integration = Integration::Full});
     for (const DofType dof : {DofType::U, DofType::V, DofType::W}) {
         model.restraints.push_back({.nodes = NodeIds{bottom}, .dof = dof, .value = 0.0});
     }
+    const std::size_t loadedFaces = loaded.size();
     FaceLoad load;
-    load.faces = std::move(top);
+    load.faces = std::move(loaded);
     load.kind = FaceLoad::Kind::Pressure;
     load.value = Eigen::Vector3d(10.0, 0.0, 0.0);
     model.faceLoads.push_back(std::move(load));
-    std::printf("model: %d^3 Hex8 (%zu elements), built in %.2f s\n", n, body.size(),
-                secondsSince(start));
+    std::printf("model: %d^3 cells of %s (%zu elements, %d nodes, %zu loaded faces), built in "
+                "%.2f s, %d threads\n",
+                n, std::string(info.name).c_str(), body.size(), model.mesh->nodeCount(),
+                loadedFaces, secondsSince(start), threads);
 
     const auto analyse = [&](const char* name, SolverKind kind) -> int {
         StaticOptions options;
         options.solver = kind;
+        options.threads = threads;
         const auto analysis = Clock::now();
         auto result = runLinearStatic(model, options);
         const double total = secondsSince(analysis);

@@ -9,6 +9,9 @@
 #include <fem/core/quadrature.hpp>
 #include <fem/core/shape_functions.hpp>
 
+#include <tbb/blocked_range.h>
+#include <tbb/parallel_for.h>
+
 #include <Eigen/Core>
 #include <Eigen/LU>
 #include <algorithm>
@@ -19,6 +22,7 @@
 #include <map>
 #include <optional>
 #include <set>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -39,6 +43,45 @@ std::string itemLabel(std::string_view kind, std::size_t position)
 {
     return std::string(kind) + " " + std::to_string(position + 1);
 }
+
+// REQ-028-07: the shape functions of a quadratic type at the points of its
+// full rule and at its nodes, computed once (they do not depend on the
+// element); empty for the types without quadratic faces.
+struct JacobianShapes
+{
+    std::span<const QuadraturePoint> points;
+    std::vector<ShapeValues> atPoints;
+    std::vector<ShapeValues> atNodes;
+};
+
+const JacobianShapes& jacobianShapes(ElementType type, bool axisymmetric)
+{
+    static const auto tables = [] {
+        std::vector<JacobianShapes> all(static_cast<std::size_t>(kElementTypeCount) * 2);
+        for (const ElementType t : allElementTypes()) {
+            if (!hasQuadraticFaces(t)) {
+                continue;
+            }
+            for (const bool a : {false, true}) {
+                JacobianShapes& shapes = all[(static_cast<std::size_t>(t) * 2) + (a ? 1 : 0)];
+                shapes.points = integrationRule(t, Integration::Full, a);
+                for (const QuadraturePoint& point : shapes.points) {
+                    evaluateShape(t, point.xi, shapes.atPoints.emplace_back());
+                }
+                for (const auto& xi : referenceNodeCoordinates(t)) {
+                    evaluateShape(t, xi, shapes.atNodes.emplace_back());
+                }
+            }
+        }
+        return all;
+    }();
+    return tables[(static_cast<std::size_t>(type) * 2) + (axisymmetric ? 1 : 0)];
+}
+
+// What jacobianFault() finds: no fault, a fault at an integration point, or
+// (>= 0) the local node where det J has the wrong sign.
+constexpr int kJacobianOk = -1;
+constexpr int kJacobianAtPoint = -2;
 
 bool needsShearModulus(const Assignment& assignment)
 {
@@ -1284,34 +1327,45 @@ private:
     {
         const auto& planes = m_model.planeAssignments;
         const auto& solids = m_model.solidAssignments;
+        const auto axisymmetricOf = [&](std::size_t e) {
+            const int plane = m_tables.planeOwner[e];
+            return plane != kNoAssignment &&
+                   planes[static_cast<std::size_t>(plane)].state == PlaneState::Axisymmetric;
+        };
+        // NFR-028-03: the elements in parallel (each one reads only the
+        // mesh), the messages in order afterwards.
+        std::vector<std::int8_t> faults(static_cast<std::size_t>(m_mesh.elementCount()),
+                                        static_cast<std::int8_t>(kJacobianOk));
+        tbb::parallel_for(
+            tbb::blocked_range<ElementIndex>(0, m_mesh.elementCount()),
+            [&](const tbb::blocked_range<ElementIndex>& range) {
+                for (ElementIndex element = range.begin(); element != range.end(); ++element) {
+                    const auto e = static_cast<std::size_t>(element);
+                    if (elementTypeInfo(m_mesh.elementType(element)).order != 2 ||
+                        (m_tables.planeOwner[e] == kNoAssignment &&
+                         m_tables.solidOwner[e] == kNoAssignment)) {
+                        continue;
+                    }
+                    faults[e] = static_cast<std::int8_t>(jacobianFault(element, axisymmetricOf(e)));
+                }
+            });
         std::vector<std::size_t> planeCount(planes.size(), 0);
         std::vector<std::size_t> solidCount(solids.size(), 0);
         std::vector<std::string> planeFirst(planes.size());
         std::vector<std::string> solidFirst(solids.size());
         for (ElementIndex element = 0; element < m_mesh.elementCount(); ++element) {
             const auto e = static_cast<std::size_t>(element);
-            const ElementType type = m_mesh.elementType(element);
-            if (elementTypeInfo(type).order != 2) {
+            if (faults[e] == kJacobianOk) {
                 continue;
             }
             const int plane = m_tables.planeOwner[e];
             const int solid = m_tables.solidOwner[e];
-            if (plane == kNoAssignment && solid == kNoAssignment) {
-                continue;
-            }
-            const bool axisymmetric =
-                plane != kNoAssignment &&
-                planes[static_cast<std::size_t>(plane)].state == PlaneState::Axisymmetric;
-            const std::string problem = jacobianProblem(element, axisymmetric);
-            if (problem.empty()) {
-                continue;
-            }
             auto& count = plane != kNoAssignment ? planeCount[static_cast<std::size_t>(plane)]
                                                  : solidCount[static_cast<std::size_t>(solid)];
             auto& first = plane != kNoAssignment ? planeFirst[static_cast<std::size_t>(plane)]
                                                  : solidFirst[static_cast<std::size_t>(solid)];
             if (count++ == 0) {
-                first = problem;
+                first = jacobianProblem(element, faults[e]);
             }
         }
         const auto report = [this](std::string_view kind, std::size_t i, std::size_t count,
@@ -1335,59 +1389,82 @@ private:
         }
     }
 
-    // The problem of the Jacobian of a quadratic element ("element 5 (a
-    // Tet10) is ..."), or empty.
-    [[nodiscard]] std::string jacobianProblem(ElementIndex element, bool axisymmetric) const
+    // Where det J of a quadratic element has the wrong sign: kJacobianOk,
+    // kJacobianAtPoint or the local node. Thread safe.
+    [[nodiscard]] int jacobianFault(ElementIndex element, bool axisymmetric) const
     {
         const ElementType type = m_mesh.elementType(element);
         const ElementTypeInfo& info = elementTypeInfo(type);
         const auto nodes = m_mesh.elementNodes(element);
         const bool solid = info.dimension == 3;
-        ShapeValues shape;
-        // det J at a reference point: the 3D one, or the 2D one in the XY plane.
-        const auto det = [&](const std::array<double, 3>& xi) {
-            evaluateShape(type, xi, shape);
+        std::array<Eigen::Vector3d, kMaxNodes> x;
+        for (std::size_t i = 0; i < nodes.size() && i < x.size(); ++i) {
+            x[i] = m_mesh.nodeCoordinates(nodes[i]);
+        }
+        // det J from the shape functions at a reference point: the 3D one,
+        // or the 2D one in the XY plane.
+        const auto det = [&](const ShapeValues& shape) {
             Eigen::Matrix3d j = Eigen::Matrix3d::Zero();
             for (int i = 0; i < shape.count; ++i) {
                 const auto ii = static_cast<std::size_t>(i);
-                const Eigen::Vector3d x = m_mesh.nodeCoordinates(nodes[ii]);
                 for (int d = 0; d < info.dimension; ++d) {
-                    j.col(d) += shape.dn.at(ii).at(static_cast<std::size_t>(d)) * x;
+                    j.col(d) += shape.dn.at(ii).at(static_cast<std::size_t>(d)) * x.at(ii);
                 }
             }
             return solid ? j.determinant() : j.topLeftCorner<2, 2>().determinant();
         };
-        const auto reference = referenceNodeCoordinates(type);
         double sign = 1.0;
         if (!solid) {
             // The orientation, from the signed area of the polygon of the
             // corners (det J changes sign inside a badly distorted element).
             double area = 0.0;
             for (int k = 0; k < info.vertexCount; ++k) {
-                const Eigen::Vector3d a =
-                    m_mesh.nodeCoordinates(nodes[static_cast<std::size_t>(k)]);
-                const Eigen::Vector3d b = m_mesh.nodeCoordinates(
-                    nodes[static_cast<std::size_t>((k + 1) % info.vertexCount)]);
+                const Eigen::Vector3d& a = x.at(static_cast<std::size_t>(k));
+                const Eigen::Vector3d& b =
+                    x.at(static_cast<std::size_t>((k + 1) % info.vertexCount));
                 area += a.x() * b.y() - b.x() * a.y();
             }
             sign = area < 0.0 ? -1.0 : 1.0;
         }
-        const std::string name = elementName(element) + " (a " + std::string(info.name) + ")";
-        const std::string distorted =
-            " is distorted or inverted: its Jacobian determinant is zero or negative at ";
-        for (const QuadraturePoint& point :
-             integrationRule(type, Integration::Full, axisymmetric)) {
-            if (!(sign * det(point.xi) > 0.0)) {
-                return name + distorted + "an integration point.";
+        const JacobianShapes& cached = jacobianShapes(type, axisymmetric);
+        ShapeValues shape;
+        const auto reference = referenceNodeCoordinates(type);
+        const std::span<const QuadraturePoint> points =
+            cached.atPoints.empty() ? integrationRule(type, Integration::Full, axisymmetric)
+                                    : cached.points;
+        for (std::size_t q = 0; q < points.size(); ++q) {
+            if (cached.atPoints.empty()) {
+                evaluateShape(type, points[q].xi, shape);
+            }
+            if (!(sign * det(cached.atPoints.empty() ? shape : cached.atPoints[q]) > 0.0)) {
+                return kJacobianAtPoint;
             }
         }
         for (std::size_t k = 0; k < nodes.size() && k < reference.size(); ++k) {
-            if (!(sign * det(reference[k]) > 0.0)) {
-                return name + distorted + "its " + nodeName(nodes[k]) +
-                       " (a mid-edge node may be too far from the middle of its edge).";
+            if (cached.atNodes.empty()) {
+                evaluateShape(type, reference[k], shape);
+            }
+            if (!(sign * det(cached.atNodes.empty() ? shape : cached.atNodes[k]) > 0.0)) {
+                return static_cast<int>(k);
             }
         }
-        return {};
+        return kJacobianOk;
+    }
+
+    // The problem of the Jacobian of a quadratic element ("element 5 (a
+    // Tet10) is ...") from jacobianFault().
+    [[nodiscard]] std::string jacobianProblem(ElementIndex element, int fault) const
+    {
+        const ElementTypeInfo& info = elementTypeInfo(m_mesh.elementType(element));
+        const std::string name = elementName(element) + " (a " + std::string(info.name) + ")";
+        const std::string distorted =
+            " is distorted or inverted: its Jacobian determinant is zero or negative at ";
+        if (fault == kJacobianAtPoint) {
+            return name + distorted + "an integration point.";
+        }
+        const auto nodes = m_mesh.elementNodes(element);
+        return name + distorted + "its " + nodeName(nodes[static_cast<std::size_t>(fault)]) +
+               " (a mid-edge node may be too far from the middle of its edge).";
     }
 
     // REQ-028-11: a linear 2D or 3D element with an edge of a quadratic one
