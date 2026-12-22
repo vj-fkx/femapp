@@ -126,32 +126,32 @@ exportada; ela só entra no cálculo com as cascas (035).
 
 ## 5. Critérios de aceite
 
-- [ ] **AC-1** (REQ-027-01 a 07, NFR-027-04) Testes de `geom`: EXTRUDE e
+- [x] **AC-1** (REQ-027-01 a 07, NFR-027-04) Testes de `geom`: EXTRUDE e
   REVOLVE de uma reta, de um arco, de uma polilinha e de uma spline abertas e
   de um círculo com Mode Surface; EDGESURF de quatro curvas 3D e as recusas;
   PLANESURF por cantos e de uma região com furos; EXTRACTFACES de faces
   ligadas e separadas; um STEP com cascas abertas importado e exportado.
-- [ ] **AC-2** (REQ-027-08 a 11) Testes de `geom`, `render` e `app`: o
+- [x] **AC-2** (REQ-027-08 a 11) Testes de `geom`, `render` e `app`: o
   desenho, a escolha, os snaps, as transformações, as entidades ignoradas e
   o painel.
-- [ ] **AC-3** (REQ-027-12 a 21, NFR-027-02, 03) Testes da malha: plano,
+- [x] **AC-3** (REQ-027-12 a 21, NFR-027-02, 03) Testes da malha: plano,
   cilindro, cone, esfera, toro, revolução e B-spline, com furos, livre e
   estruturada, `Tri3` e `Quad4`; o tamanho pela curvatura; costuras e polos;
   a pele de um sólido; a face que não se malha; cancelamento; 1 e várias
   threads iguais.
-- [ ] **AC-4** (REQ-027-22 a 25) Testes: um tanque de superfícies ligadas
+- [x] **AC-4** (REQ-027-22 a 25) Testes: um tanque de superfícies ligadas
   pelas arestas, com uma aresta que encosta em parte de outra; enrijecedores
   como barras sobre a borda e dentro de uma face; uma superfície sobre a face
   de um bloco varrido e outra encostada numa aresta dele; o cruzamento e o
   contato parcial avisados.
-- [ ] **AC-5** (REQ-027-26 a 28) Testes do `mesher`, do `setup` e do `app`:
+- [x] **AC-5** (REQ-027-26 a 28) Testes do `mesher`, do `setup` e do `app`:
   o relatório, a qualidade em 3D, a análise que ignora as superfícies e a
   atribuição recusada.
-- [ ] **AC-6** (REQ-027-29, 30) Testes de `io`: ida e volta; um projeto da
+- [x] **AC-6** (REQ-027-29, 30) Testes de `io`: ida e volta; um projeto da
   versão 10 abre; os grupos no `.vtu`.
-- [ ] **AC-7** (REQ-027-31, 32) Os módulos sem Qt (`geom`, `mesher`) e o
+- [x] **AC-7** (REQ-027-31, 32) Os módulos sem Qt (`geom`, `mesher`) e o
   `mesher` sem OpenCASCADE; o teste das traduções.
-- [ ] **AC-8** (NFR-027-01) O benchmark com o número em `tasks.md`.
+- [x] **AC-8** (NFR-027-01) O benchmark com o número em `tasks.md`.
 - [ ] **AC-9** (NFR-027-05) Roteiro manual: importar um STEP de chapas,
   desenhar um tanque por REVOLVE de uma polilinha aberta com um bocal por
   EDGESURF, pôr enrijecedores, malhar em `Tri` e em `Quad`, ver a qualidade,

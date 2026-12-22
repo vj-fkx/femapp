@@ -18,7 +18,7 @@ com o design e a ADR 0026, em paralelo onde der.
 
 ## Fase 1 — Interfaces
 
-- [ ] **T01** Os headers do design §4 (`drawing.hpp`, `surface.hpp`,
+- [x] **T01** Os headers do design §4 (`drawing.hpp`, `surface.hpp`,
   `face_geometry.hpp`, `surface_contacts.hpp`, `surface_mesher.hpp`, os
   enums de comandos, opções e mensagens), a `SurfaceEntity` no fim do
   `EntityShape` e todos os `visit`/`if constexpr` compilando, com stubs.
@@ -89,11 +89,11 @@ com o design e a ADR 0026, em paralelo onde der.
   com projeções completas custava 5 a 12 s e foi trocada por passos locais de
   Gauss-Newton, em paralelo por cores de nós (o mesmo resultado com 1 ou
   várias threads).
-- [ ] **T20** `specs/architecture.md`, `README.md`, `specs/roadmap.md`.
+- [x] **T20** `specs/architecture.md`, `README.md`, `specs/roadmap.md`.
 - [ ] **T21** [M] O roteiro do AC-9. Cobre: N05.
 - [ ] **T90** Build e testes verdes nas três plataformas (CI). Cobre: N06.
-- [ ] **T91** `clang-format` e `clang-tidy` sem pendências.
-- [ ] **T92** Conferir os critérios de aceite.
+- [x] **T91** `clang-format` e `clang-tidy` sem pendências.
+- [x] **T92** Conferir os critérios de aceite.
 
 ## Matriz de rastreabilidade
 
