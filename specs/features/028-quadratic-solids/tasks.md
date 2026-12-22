@@ -70,7 +70,7 @@ onde der.
 - [ ] **T11** `io`: versão 12 (`meshSettings`, integração, resultados por
   nó), migração da 11, recusa da 13; `.vtu` com `Wedge18` e `Pyramid13` e
   valores por nó. Cobre: 22, 24.
-- [ ] **T12** [P] `render`: `detail/quadratic_faces`, faces externas com os
+- [x] **T12** [P] `render`: `detail/quadratic_faces`, faces externas com os
   nós de face em `mesh_surface`, subdivisão nas cenas da malha, dos
   resultados e da deformada, bordas, picking e o corte por subelementos.
   Cobre: 20, 23.
