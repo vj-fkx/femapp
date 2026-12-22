@@ -433,12 +433,12 @@ private:
         return addVert(x, node);
     }
 
-    [[nodiscard]] const Vec3& P(std::int32_t vert) const
+    [[nodiscard]] const Vec3& vertPoint(std::int32_t vert) const
     {
         return m_nodes[ix(m_verts[ix(vert)].node)].p;
     }
 
-    [[nodiscard]] const Vec2& X(std::int32_t vert) const { return m_verts[ix(vert)].x; }
+    [[nodiscard]] const Vec2& vertUv(std::int32_t vert) const { return m_verts[ix(vert)].x; }
 
     [[nodiscard]] std::int32_t nodeOf(std::int32_t vert) const { return m_verts[ix(vert)].node; }
 
@@ -589,10 +589,10 @@ private:
                     // On the border: its copy nearest to the chain.
                     double best = std::numeric_limits<double>::infinity();
                     for (const std::int32_t v : m_vertsOfNode[ix(found->second)]) {
-                        const double d = (X(v) - near).norm();
+                        const double d = (vertUv(v) - near).norm();
                         if (k == 0 || d < best) {
                             best = d;
-                            x = X(v);
+                            x = vertUv(v);
                         }
                     }
                 } else {
@@ -673,13 +673,13 @@ private:
     // when the outer loop is counterclockwise).
     [[nodiscard]] double interiorAngle(std::int32_t prev, std::int32_t v, std::int32_t next) const
     {
-        Vec3 n = uvNormal(X(v));
+        Vec3 n = uvNormal(vertUv(v));
         if (!(n.norm() > 0.0)) {
             return kPi;
         }
         n.normalize();
-        Vec3 d1 = P(next) - P(v);
-        Vec3 d2 = P(prev) - P(v);
+        Vec3 d1 = vertPoint(next) - vertPoint(v);
+        Vec3 d2 = vertPoint(prev) - vertPoint(v);
         d1 -= n * d1.dot(n);
         d2 -= n * d2.dot(n);
         double angle = std::atan2(d1.cross(d2).dot(n), d1.dot(d2));
@@ -969,7 +969,7 @@ private:
                 const std::int32_t x = m_tn[ix(r)][k];
                 if (std::ranges::find(removed, x) == removed.end()) {
                     const auto [a, b] = edgeOf(r, k);
-                    outer.push_back({a, b, x});
+                    outer.push_back({.a = a, .b = b, .tri = x});
                 }
             }
         }
@@ -1019,12 +1019,13 @@ private:
     [[nodiscard]] double angle3(std::int32_t t, std::size_t k) const
     {
         const Tri& v = m_tv[ix(t)];
-        return angleBetween(P(v[next3(k)]) - P(v[k]), P(v[prev3(k)]) - P(v[k]));
+        return angleBetween(vertPoint(v[next3(k)]) - vertPoint(v[k]),
+                            vertPoint(v[prev3(k)]) - vertPoint(v[k]));
     }
 
     [[nodiscard]] bool ccw(std::int32_t a, std::int32_t b, std::int32_t c) const
     {
-        return orient2d(X(a), X(b), X(c)) > 0.0;
+        return orient2d(vertUv(a), vertUv(b), vertUv(c)) > 0.0;
     }
 
     // Design §5.5 step 4: the edge opposite corner k of t is flipped when the
@@ -1046,12 +1047,12 @@ private:
         // The angles alpha at a and beta at d sum over pi when
         // sin(alpha + beta) < 0: |e1 x e2| (f1 . f2) + (e1 . e2) |f1 x f2|,
         // over the product of the lengths (both angles in [0, pi]).
-        const Vec3& pb = P(b);
-        const Vec3& pc = P(c);
-        const Vec3 e1 = pb - P(a);
-        const Vec3 e2 = pc - P(a);
-        const Vec3 f1 = pc - P(d);
-        const Vec3 f2 = pb - P(d);
+        const Vec3& pb = vertPoint(b);
+        const Vec3& pc = vertPoint(c);
+        const Vec3 e1 = pb - vertPoint(a);
+        const Vec3 e2 = pc - vertPoint(a);
+        const Vec3 f1 = pc - vertPoint(d);
+        const Vec3 f2 = pb - vertPoint(d);
         const double s1 = e1.cross(e2).norm();
         const double s2 = f1.cross(f2).norm();
         const double sum = (s1 * f1.dot(f2)) + (e1.dot(e2) * s2);
@@ -1197,7 +1198,7 @@ private:
             for (std::size_t s = 0; s < 3; ++s) {
                 const std::size_t k = (s + step) % 3;
                 const auto [a, b] = edgeOf(t, k);
-                if (orient2d(X(a), X(b), x) < 0.0) {
+                if (orient2d(vertUv(a), vertUv(b), x) < 0.0) {
                     const std::int32_t n = m_tn[ix(t)][k];
                     if (segOf(a, b) >= 0 || n < 0) {
                         return {.tri = kNone, .a = a, .b = b};
@@ -1244,7 +1245,7 @@ private:
         }
         const Run& run = m_runs[ix(m_segs[ix(s)].run)];
         if (run.callerFrozen || run.degenerate || run.edge < 0 ||
-            !((P(a) - P(b)).norm() > 100.0 * m_in.tolerance)) {
+            !((vertPoint(a) - vertPoint(b)).norm() > 100.0 * m_in.tolerance)) {
             return false;
         }
         return !run.seam || twinOf(s).has_value();
@@ -1340,9 +1341,9 @@ private:
                 continue;
             }
             const Tri v = m_tv[ix(t)];
-            const Vec3 pa = P(v[0]);
-            const Vec3 ea = P(v[1]) - pa;
-            const Vec3 eb = P(v[2]) - pa;
+            const Vec3 pa = vertPoint(v[0]);
+            const Vec3 ea = vertPoint(v[1]) - pa;
+            const Vec3 eb = vertPoint(v[2]) - pa;
             double least = kPi;
             for (std::size_t k = 0; k < 3; ++k) {
                 least = std::min(least, angle3(t, k));
@@ -1364,7 +1365,7 @@ private:
             if (!(least < kTargetAngle) && !big) {
                 continue;
             }
-            const Vec2 x = ((1.0 - s - r) * X(v[0])) + (s * X(v[1])) + (r * X(v[2]));
+            const Vec2 x = ((1.0 - s - r) * vertUv(v[0])) + (s * vertUv(v[1])) + (r * vertUv(v[2]));
             if (!x.allFinite()) {
                 m_done[ix(t)] = 1;
                 continue;
@@ -1397,7 +1398,7 @@ private:
             for (const std::int32_t n : near) {
                 for (std::size_t k = 0; k < 3 && hit.first < 0; ++k) {
                     const auto [a, b] = edgeOf(n, k);
-                    if (segOf(a, b) < 0 || (P(a) - p).dot(P(b) - p) >= 0.0) {
+                    if (segOf(a, b) < 0 || (vertPoint(a) - p).dot(vertPoint(b) - p) >= 0.0) {
                         continue;
                     }
                     if (splittable(a, b)) {
@@ -1437,10 +1438,10 @@ private:
         const Tri v = m_tv[ix(t)];
         std::array<double, 3> side{};
         for (std::size_t k = 0; k < 3; ++k) {
-            side[k] = orient2d(X(v[next3(k)]), X(v[prev3(k)]), x);
+            side[k] = orient2d(vertUv(v[next3(k)]), vertUv(v[prev3(k)]), x);
         }
         for (const std::int32_t c : v) {
-            if ((X(c) - x).norm() <= m_tolX) {
+            if ((vertUv(c) - x).norm() <= m_tolX) {
                 return kNone;
             }
         }
@@ -1486,7 +1487,7 @@ private:
     {
         Vec2 x = Vec2::Zero();
         for (const std::int32_t v : verts) {
-            x += X(v);
+            x += vertUv(v);
         }
         x /= static_cast<double>(verts.size());
         const Vec3 n = uvNormal(x);
@@ -1508,15 +1509,15 @@ private:
             const std::int32_t prev = e[static_cast<std::size_t>((k + n - 1) % n)];
             const std::int32_t here = e[static_cast<std::size_t>(k)];
             const std::int32_t next = e[static_cast<std::size_t>((k + 1) % n)];
-            if (orient2d(X(prev), X(here), X(next)) <= 0.0) {
+            if (orient2d(vertUv(prev), vertUv(here), vertUv(next)) <= 0.0) {
                 return -1.0;
             }
-            const Vec3 u = P(next) - P(here);
-            const Vec3 w = P(prev) - P(here);
+            const Vec3 u = vertPoint(next) - vertPoint(here);
+            const Vec3 w = vertPoint(prev) - vertPoint(here);
             if (!(w.cross(u).dot(normal) < 0.0) && n == 3) {
                 return -1.0;
             }
-            if (n == 4 && !((P(here) - P(prev)).cross(u).dot(normal) > 0.0)) {
+            if (n == 4 && !((vertPoint(here) - vertPoint(prev)).cross(u).dot(normal) > 0.0)) {
                 return -1.0;
             }
             const double angle = angleBetween(u, w);
@@ -1576,7 +1577,7 @@ private:
     {
         const std::int32_t na = nodeOf(a);
         const std::int32_t nb = nodeOf(b);
-        const Vec2 xm = 0.5 * (X(a) + X(b));
+        const Vec2 xm = 0.5 * (vertUv(a) + vertUv(b));
         bool forward = true;
         const std::int32_t s = segOf(a, b, &forward);
         if (s >= 0) {
@@ -1620,8 +1621,10 @@ private:
         m_middles.emplace(key, node);
         const std::int32_t v = addVert(xm, node);
         m_middleVerts.emplace(vertKey, v);
-        jobs.push_back(
-            {.vert = v, .xm = xm, .target = 0.5 * (P(a) + P(b)), .limit = (P(a) - P(b)).norm()});
+        jobs.push_back({.vert = v,
+                        .xm = xm,
+                        .target = 0.5 * (vertPoint(a) + vertPoint(b)),
+                        .limit = (vertPoint(a) - vertPoint(b)).norm()});
         return v;
     }
 
@@ -1631,16 +1634,17 @@ private:
         Vec2 xm = Vec2::Zero();
         Vec3 target = Vec3::Zero();
         for (int k = 0; k < n; ++k) {
-            xm += X(e[static_cast<std::size_t>(k)]);
-            target += P(e[static_cast<std::size_t>(k)]);
+            xm += vertUv(e[static_cast<std::size_t>(k)]);
+            target += vertPoint(e[static_cast<std::size_t>(k)]);
         }
         xm /= n;
         target /= n;
         const std::int32_t v = addVert(xm, addNode(Node{}));
-        jobs.push_back({.vert = v,
-                        .xm = xm,
-                        .target = target,
-                        .limit = (P(e[0]) - P(e[static_cast<std::size_t>(n / 2)])).norm()});
+        jobs.push_back(
+            {.vert = v,
+             .xm = xm,
+             .target = target,
+             .limit = (vertPoint(e[0]) - vertPoint(e[static_cast<std::size_t>(n / 2)])).norm()});
         return v;
     }
 
@@ -1679,14 +1683,17 @@ private:
                     continue;
                 }
                 const std::int32_t d = m_tv[ix(u)][j];
-                pairs.push_back({0.0, undirectedKey(a, b), static_cast<std::int32_t>(t),
-                                 elemOfTri[ix(u)], Elem{a, d, b, c}});
+                pairs.push_back({.quality = 0.0,
+                                 .key = undirectedKey(a, b),
+                                 .first = static_cast<std::int32_t>(t),
+                                 .second = elemOfTri[ix(u)],
+                                 .quad = Elem{a, d, b, c}});
             }
         }
         forEach(pairs.size(), [&](std::size_t i) { pairs[i].quality = quality(pairs[i].quad); });
         std::vector<Candidate> candidates;
         for (const Candidate& c : pairs) {
-            if (!(c.quality < kQuadMinQuality || c.quality <= 0.0)) {
+            if (c.quality >= kQuadMinQuality && c.quality > 0.0) {
                 candidates.push_back(c);
             }
         }
@@ -1801,8 +1808,8 @@ private:
         std::vector<std::int32_t> nextList(2 * static_cast<std::size_t>(elemStart[n]));
         std::vector<std::uint32_t> nextCount(n, 0);
         const auto nextOf = [&](std::size_t v) {
-            return std::span<const std::int32_t>(nextList.data() + (2 * elemStart[v]),
-                                                 nextCount[v]);
+            return std::span<const std::int32_t>(
+                nextList.data() + (2 * static_cast<std::size_t>(elemStart[v])), nextCount[v]);
         };
         forEach(n, [&](std::size_t v) {
             const auto first = nextList.begin() + (2 * static_cast<std::ptrdiff_t>(elemStart[v]));
@@ -1830,9 +1837,9 @@ private:
         forEach(n, [&](std::size_t v) {
             const Node& node = m_nodes[ix(m_verts[v].node)];
             movable[v] =
-                static_cast<char>(!(node.boundary || node.frozen || node.pole || node.global >= 0 ||
-                                    m_vertsOfNode[ix(m_verts[v].node)].size() != 1 ||
-                                    nextCount[v] == 0 || elemStart[v + 1] == elemStart[v]));
+                static_cast<char>(!node.boundary && !node.frozen && !node.pole && node.global < 0 &&
+                                  m_vertsOfNode[ix(m_verts[v].node)].size() == 1 &&
+                                  nextCount[v] != 0 && elemStart[v + 1] != elemStart[v]);
         });
         std::vector<std::int32_t> colour(n, kNone);
         std::vector<std::size_t> takenBy;
@@ -1882,9 +1889,9 @@ private:
             Vec2 xMean = Vec2::Zero();
             double spread = 0.0;
             for (const std::int32_t w : nextOf(v)) {
-                target += P(w);
-                xMean += X(w);
-                spread += (P(w) - P(static_cast<std::int32_t>(v))).squaredNorm();
+                target += vertPoint(w);
+                xMean += vertUv(w);
+                spread += (vertPoint(w) - vertPoint(static_cast<std::int32_t>(v))).squaredNorm();
             }
             const auto count = static_cast<double>(nextCount[v]);
             target /= count;
@@ -1971,12 +1978,12 @@ private:
             if (run.degenerate) {
                 verts = {run.verts.front(), run.verts.back()};
             }
-            for (std::size_t k = 0; k < verts.size(); ++k) {
-                if (!loop.empty() && loop.back() == verts[k]) {
+            for (const std::int32_t vert : verts) {
+                if (!loop.empty() && loop.back() == vert) {
                     forced.back() = static_cast<char>(forced.back() | (run.degenerate ? 1 : 0));
                     continue;
                 }
-                loop.push_back(verts[k]);
+                loop.push_back(vert);
                 forced.push_back(run.degenerate ? 1 : 0);
             }
         }
@@ -2081,7 +2088,7 @@ private:
         side.fractions.assign(side.verts.size(), 0.0);
         double total = 0.0;
         for (std::size_t k = 1; k < side.verts.size(); ++k) {
-            total += (P(side.verts[k]) - P(side.verts[k - 1])).norm();
+            total += (vertPoint(side.verts[k]) - vertPoint(side.verts[k - 1])).norm();
             side.fractions[k] = total;
         }
         for (std::size_t k = 0; k < side.verts.size(); ++k) {
@@ -2121,7 +2128,7 @@ private:
                 continue;
             }
             const double f = pole.fractions[k];
-            pole.verts[k] = vertFor(nodeOf(a), ((1.0 - f) * X(a)) + (f * X(b)));
+            pole.verts[k] = vertFor(nodeOf(a), ((1.0 - f) * vertUv(a)) + (f * vertUv(b)));
         }
     }
 
@@ -2145,10 +2152,10 @@ private:
             at(0, j) = left.verts[j];
             at(n1, j) = right.verts[j];
         }
-        const Vec2 c00 = X(at(0, 0));
-        const Vec2 c10 = X(at(n1, 0));
-        const Vec2 c01 = X(at(0, n2));
-        const Vec2 c11 = X(at(n1, n2));
+        const Vec2 c00 = vertUv(at(0, 0));
+        const Vec2 c10 = vertUv(at(n1, 0));
+        const Vec2 c01 = vertUv(at(0, n2));
+        const Vec2 c11 = vertUv(at(n1, n2));
         for (std::size_t j = 1; j < n2; ++j) {
             for (std::size_t i = 1; i < n1; ++i) {
                 const double sB = bottom.fractions[i];
@@ -2158,8 +2165,8 @@ private:
                 const double denominator = 1.0 - ((sT - sB) * (sR - sL));
                 const double u = (((1.0 - sL) * sB) + (sL * sT)) / denominator;
                 const double v = (((1.0 - sB) * sL) + (sB * sR)) / denominator;
-                const Vec2 x = ((1.0 - u) * X(left.verts[j])) + (u * X(right.verts[j])) +
-                               ((1.0 - v) * X(bottom.verts[i])) + (v * X(top.verts[i])) -
+                const Vec2 x = ((1.0 - u) * vertUv(left.verts[j])) + (u * vertUv(right.verts[j])) +
+                               ((1.0 - v) * vertUv(bottom.verts[i])) + (v * vertUv(top.verts[i])) -
                                (((1.0 - u) * (1.0 - v) * c00) + (u * (1.0 - v) * c10) +
                                 ((1.0 - u) * v * c01) + (u * v * c11));
                 at(i, j) = addVert(x, addNode(Node{.p = point(x)}));
@@ -2185,7 +2192,8 @@ private:
                     m_elems.push_back({distinct[0], distinct[1], distinct[2], kNone});
                 } else if (m_quad) {
                     m_elems.push_back({c[0], c[1], c[2], c[3]});
-                } else if ((P(c[2]) - P(c[0])).norm() <= (P(c[3]) - P(c[1])).norm() * (1 + 1e-12)) {
+                } else if ((vertPoint(c[2]) - vertPoint(c[0])).norm() <=
+                           (vertPoint(c[3]) - vertPoint(c[1])).norm() * (1 + 1e-12)) {
                     m_elems.push_back({c[0], c[1], c[2], kNone});
                     m_elems.push_back({c[0], c[2], c[3], kNone});
                 } else {
@@ -2224,7 +2232,7 @@ private:
             }
             refOf[n] = newNodeRef(out.nodes.size());
             out.nodes.push_back(SurfaceFaceNode{.point = node.p,
-                                                .uv = toUv(X(m_vertsOfNode[n].front())),
+                                                .uv = toUv(vertUv(m_vertsOfNode[n].front())),
                                                 .edge = node.edge,
                                                 .t = node.t});
         }
@@ -2243,8 +2251,8 @@ private:
                 const std::int32_t prev = e[static_cast<std::size_t>((k + n - 1) % n)];
                 const std::int32_t here = e[static_cast<std::size_t>(k)];
                 const std::int32_t next = e[static_cast<std::size_t>((k + 1) % n)];
-                least =
-                    std::min(least, kDegrees * angleBetween(P(next) - P(here), P(prev) - P(here)));
+                least = std::min(least, kDegrees * angleBetween(vertPoint(next) - vertPoint(here),
+                                                                vertPoint(prev) - vertPoint(here)));
             }
             leastOf[i] = least;
         });

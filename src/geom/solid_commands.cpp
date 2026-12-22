@@ -948,7 +948,7 @@ private:
     }
 
     // The profile of an entity, for a solid and for surfaces.
-    Profile profileOfEntity(const Entity& entity, double tol) const
+    [[nodiscard]] Profile profileOfEntity(const Entity& entity, double tol) const
     {
         Profile profile{.source = entity.id};
         auto region = profileOf(entity.shape, tol);

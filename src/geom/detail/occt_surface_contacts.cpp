@@ -74,7 +74,7 @@ double areaOf(const TopoDS_Shape& shape)
 bool onEdges(const Body& body, const Vec3& p, double tol)
 {
     const TopoDS_Shape vertex = BRepBuilderAPI_MakeVertex(gp_Pnt(p.x(), p.y(), p.z())).Vertex();
-    BRepExtrema_DistShapeShape distance(vertex, body.edges);
+    const BRepExtrema_DistShapeShape distance(vertex, body.edges);
     return distance.IsDone() && distance.Value() <= tol;
 }
 
@@ -217,6 +217,7 @@ std::vector<SurfaceContact> surfaceContacts(const Drawing& drawing,
         }
     } catch (const Standard_Failure&) {
         // What was found so far: a warning less is no wrong mesh.
+        return out;
     }
     return out;
 }

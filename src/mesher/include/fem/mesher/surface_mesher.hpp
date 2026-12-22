@@ -104,7 +104,7 @@ struct SurfaceSummary
     double minAngle = 0.0;   // degrees, in 3D
     double minQuality = 0.0; // REQ-027-26: the least scaled Jacobian (023)
     int sweptFaces = 0;      // faces taken from a swept solid
-    std::vector<std::pair<int, SurfaceFallback>> fellBack = {}; // per face
+    std::vector<std::pair<int, SurfaceFallback>> fellBack; // per face
 };
 
 // REQ-027-23 to 25: what the mesh does not tie.

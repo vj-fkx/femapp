@@ -34,7 +34,7 @@ public:
     Outcome feedNumber(double value, Context& context) override
     {
         if (step() != Step::Own || m_ask != Ask::Size) {
-            return DraftCommand::feedNumber(value, context);
+            return MeshLayerCommand::feedNumber(value, context);
         }
         if (!std::isfinite(value) || value <= 0.0) {
             context.message(MessageId::BadSize);

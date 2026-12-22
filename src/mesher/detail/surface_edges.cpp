@@ -199,7 +199,7 @@ public:
     }
 
 private:
-    bool stopped() const { return m_in.stop.stop_requested(); }
+    [[nodiscard]] bool stopped() const { return m_in.stop.stop_requested(); }
 
     void collectEdges()
     {
@@ -445,7 +445,7 @@ private:
         }
     }
 
-    double sizeAt(const std::vector<std::size_t>& members, const Vec3& x) const
+    [[nodiscard]] double sizeAt(const std::vector<std::size_t>& members, const Vec3& x) const
     {
         double h = kInfinity;
         if (!m_in.size) {
@@ -468,8 +468,8 @@ private:
         [[nodiscard]] double total() const { return cumulative.back(); }
     };
 
-    Integral integrate(const GlobalEdge& g, const std::vector<std::size_t>& members, double ta,
-                       double tb, int count) const
+    [[nodiscard]] Integral integrate(const GlobalEdge& g, const std::vector<std::size_t>& members,
+                                     double ta, double tb, int count) const
     {
         Integral out;
         const auto n = static_cast<std::size_t>(count);
@@ -548,7 +548,7 @@ private:
                 std::int32_t node;
                 Vec3 point;
             };
-            std::vector<Break> breaks{{piece.t0, piece.a, piece.p0}};
+            std::vector<Break> breaks{{.t = piece.t0, .node = piece.a, .point = piece.p0}};
             if (fixedTree) {
                 fixedTree->query(piece.box, found);
                 for (const std::int32_t f : found) {
@@ -562,13 +562,13 @@ private:
                     }
                     const geom::CurveProjection near = nearestOn(g.samples, p, piece.t0, piece.t1);
                     if (near.distance <= m_tol && near.t > piece.t0 && near.t < piece.t1) {
-                        breaks.push_back({near.t, node, p});
+                        breaks.push_back({.t = near.t, .node = node, .point = p});
                     }
                 }
             }
             std::sort(breaks.begin() + 1, breaks.end(),
                       [](const Break& x, const Break& y) { return x.t < y.t; });
-            breaks.push_back({piece.t1, piece.b, piece.p1});
+            breaks.push_back({.t = piece.t1, .node = piece.b, .point = piece.p1});
             Division& d = m_divisions[c];
             d.fixedInside = breaks.size() > 2;
 
@@ -737,7 +737,7 @@ private:
         return out;
     }
 
-    Vec3 nodeAt(std::int32_t node, const Vec3& fallback) const
+    [[nodiscard]] Vec3 nodeAt(std::int32_t node, const Vec3& fallback) const
     {
         const auto k = node - m_fixedCount;
         return k >= 0 && ix(k) < m_newNodes.size() ? m_newNodes[ix(k)] : fallback;

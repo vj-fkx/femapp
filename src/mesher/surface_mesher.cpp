@@ -133,8 +133,9 @@ struct FaceDomain
             if (!p || !(*p > 0.0)) {
                 continue;
             }
-            const double lo = bounds[ix(2 * d)];
-            const double hi = bounds[ix((2 * d) + 1)];
+            const auto at = static_cast<std::int64_t>(d);
+            const double lo = bounds[ix(2 * at)];
+            const double hi = bounds[ix((2 * at) + 1)];
             double x = uv[d];
             // Into [lo, lo + P), unless it is already in [lo, hi].
             if (x < lo - 1e-12 || x > hi + 1e-12) {
@@ -596,7 +597,7 @@ public:
     }
 
 private:
-    bool usable(std::size_t i) const
+    [[nodiscard]] bool usable(std::size_t i) const
     {
         return m_items[i].shell != nullptr && !m_items[i].shell->faces.empty();
     }
@@ -721,7 +722,7 @@ private:
             // A sentinel, so that no node of `fixed` counts (all when empty).
             candidates.push_back(-1);
         }
-        detail::EdgeRegistryInput input{
+        const detail::EdgeRegistryInput input{
             .items = edgeItems,
             .fixedNodes = m_fixed.nodes,
             .fixedCandidates = candidates,
@@ -805,9 +806,8 @@ private:
                     run.push_back({.node = chain[k + 1], .point = m_fixed.nodes[ix(chain[k + 1])]});
                 }
                 flush();
-                if (any || std::ranges::any_of(on, [](bool x) { return x; })) {
-                    touched.push_back(ix(t));
-                } else if (crosses(probe, chain)) {
+                if (any || std::ranges::any_of(on, [](bool x) { return x; }) ||
+                    crosses(probe, chain)) {
                     touched.push_back(ix(t));
                 }
             }
@@ -835,7 +835,7 @@ private:
     }
 
     // Whether a sample of a bar's pieces lies on the face.
-    bool crosses(const FaceProbe& probe, const std::vector<std::int32_t>& chain) const
+    [[nodiscard]] bool crosses(const FaceProbe& probe, const std::vector<std::int32_t>& chain) const
     {
         std::optional<Vec2> hint;
         for (std::size_t k = 0; k + 1 < chain.size(); ++k) {
@@ -861,8 +861,8 @@ private:
         for (std::size_t s = 0; s < swept.size(); ++s) {
             const SweptFace& face = m_fixed.sweptFaces[s];
             if (face.face != nullptr && face.face->surface && !face.elements.empty()) {
-                swept[s] = probeOf(*face.face, face.edges);
-                boxes[s] = geom::grown(swept[s]->box, m_tol);
+                const FaceProbe& probe = swept[s].emplace(probeOf(*face.face, face.edges));
+                boxes[s] = geom::grown(probe.box, m_tol);
             }
         }
         const geom::BoxTree tree(boxes);
@@ -1021,8 +1021,9 @@ private:
                             (corners[1] - corners[0]).cross(corners[count - 1] - corners[0]);
                         const std::optional<Vec3> n = faceNormal(face, centre);
                         if (n && normal.dot(*n) < 0.0) {
-                            std::reverse(refs.begin() + 1, refs.begin() + count);
-                            std::reverse(corners.begin() + 1, corners.begin() + count);
+                            const auto end = static_cast<std::ptrdiff_t>(count);
+                            std::reverse(refs.begin() + 1, refs.begin() + end);
+                            std::reverse(corners.begin() + 1, corners.begin() + end);
                         }
                         summary.minAngle = std::min(summary.minAngle,
                                                     minAngleOf(std::span(corners.data(), count)));

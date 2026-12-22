@@ -77,7 +77,7 @@ std::optional<TopoDS_Shell> wholeShell(const TopoDS_Shape& shape, int faces)
 {
     if (shape.ShapeType() == TopAbs_FACE) {
         TopoDS_Shell shell;
-        BRep_Builder builder;
+        const BRep_Builder builder;
         builder.MakeShell(shell);
         builder.Add(shell, shape);
         return shell;
@@ -373,7 +373,7 @@ std::optional<TopoDS_Wire> wireOf(std::span<const TopoDS_Edge> edges, double tol
     fix.SetPrecision(tol);
     fix.SetMaxTolerance(tol);
     fix.FixConnected(tol);
-    const TopoDS_Wire fixed = fix.WireAPIMake();
+    TopoDS_Wire fixed = fix.WireAPIMake();
     if (fixed.IsNull()) {
         return std::nullopt;
     }
@@ -686,8 +686,8 @@ occ::handle<Geom_BSplineCurve> splineOf(const Side& side, double tol)
         if (curve.IsNull()) {
             return {};
         }
-        occ::handle<Geom_BSplineCurve> piece =
-            GeomConvert::CurveToBSplineCurve(new Geom_TrimmedCurve(curve, first, last));
+        const occ::handle<Geom_TrimmedCurve> trimmed = new Geom_TrimmedCurve(curve, first, last);
+        occ::handle<Geom_BSplineCurve> piece = GeomConvert::CurveToBSplineCurve(trimmed);
         if (piece->IsRational()) {
             const GeomConvert_ApproxCurve approximation(piece, tol / 10.0, GeomAbs_C2, 200, 8);
             if (!approximation.HasResult()) {
@@ -813,9 +813,9 @@ tl::expected<SurfaceEntity, EdgeSurfaceRefusal> edgeSurface(std::span<const Enti
             before->SetPole(before->NbPoles(), corner);
             after->SetPole(1, corner);
         }
-        GeomFill_BSplineCurves fill(splines[0], splines[1], splines[2], splines[3],
-                                    GeomFill_CoonsStyle);
-        const occ::handle<Geom_BSplineSurface> surface = fill.Surface();
+        const GeomFill_BSplineCurves fill(splines[0], splines[1], splines[2], splines[3],
+                                          GeomFill_CoonsStyle);
+        const occ::handle<Geom_BSplineSurface>& surface = fill.Surface();
         if (surface.IsNull()) {
             return refuse(Reason::Failed);
         }
@@ -840,7 +840,7 @@ tl::expected<SurfaceEntity, EdgeSurfaceRefusal> edgeSurface(std::span<const Enti
                 fix.SetPrecision(tol);
                 fix.SetMaxTolerance(tol);
                 fix.Perform();
-                TopoDS_Shape fixedFace = fix.Shape();
+                const TopoDS_Shape fixedFace = fix.Shape();
                 BRepLib::SameParameter(fixedFace, tol, true);
                 if (auto made = detail::surfaceOf(fixedFace)) {
                     return *std::move(made);

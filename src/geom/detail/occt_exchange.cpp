@@ -531,7 +531,7 @@ void addSewn(std::span<const TopoDS_Shape> faces, double diagonal, const std::st
     try {
         std::vector<TopoDS_Shape> solids;
         std::vector<TopoDS_Shape> open;
-        std::size_t left =
+        const std::size_t left =
             sewFaces(faces, std::max(1e-6 * diagonal, Precision::Confusion()), solids, open);
         if (left > 0) {
             std::vector<TopoDS_Shape> wider;

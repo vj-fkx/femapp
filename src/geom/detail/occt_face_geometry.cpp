@@ -110,7 +110,10 @@ public:
     }
 
     [[nodiscard]] CurveKind kind() const noexcept override { return CurveKind::Other; }
-    [[nodiscard]] Interval domain() const noexcept override { return {m_first, m_last}; }
+    [[nodiscard]] Interval domain() const noexcept override
+    {
+        return {.t0 = m_first, .t1 = m_last};
+    }
     [[nodiscard]] bool closed() const noexcept override { return m_closed; }
     [[nodiscard]] Vec3 point(double t) const override
     {
@@ -126,7 +129,7 @@ public:
     [[nodiscard]] std::vector<double> breaks() const override { return m_breaks; }
     [[nodiscard]] std::unique_ptr<Curve> piece(double a, double b) const override
     {
-        if (!(m_first <= a && a < b && b <= m_last)) {
+        if (m_first > a || a >= b || b > m_last) {
             throw std::invalid_argument("OcctCurve::piece: not inside the domain");
         }
         return std::make_unique<OcctCurve>(m_curve, a, b, false);
