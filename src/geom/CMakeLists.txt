@@ -70,6 +70,7 @@ femapp_add_module(geom
         measure.cpp
         measure_commands.cpp
         mesh_options.cpp
+        mesh_order_command.cpp
         mesh_region_command.cpp
         mesh_solid_command.cpp
         mesh_surface_command.cpp

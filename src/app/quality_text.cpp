@@ -114,6 +114,8 @@ QString meshStageText(mesher::MeshStage stage, int done, int total)
         return QualityText::tr("Building the view…");
     case mesher::MeshStage::Surfaces: // REQ-027-26: faces done of the total
         return QualityText::tr("Meshing surface faces %1 of %2…").arg(done).arg(total);
+    case mesher::MeshStage::Elevation: // REQ-028-14
+        return QualityText::tr("Adding mid-edge nodes…");
     }
     return {};
 }

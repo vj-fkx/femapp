@@ -1,5 +1,6 @@
 #include "detail/line_anchors.hpp"
 #include "detail/node_merge.hpp"
+#include "detail/order_elevator.hpp"
 #include "detail/region_border.hpp"
 #include "detail/size_field.hpp"
 #include "detail/sweep_check.hpp"
@@ -1858,11 +1859,11 @@ std::vector<SurfaceWarning> contactWarnings(const geom::Drawing& drawing,
     return out;
 }
 
-} // namespace
-
-tl::expected<DrawingMeshResult, DrawingMeshError> meshDrawing(const geom::Drawing& drawing,
-                                                              const DrawingMeshOptions& options,
-                                                              const MeshProgress& progress)
+// The mesh of linear elements: the bars, the regions, the sweeps and the
+// surfaces, joined.
+tl::expected<DrawingMeshResult, DrawingMeshError> meshLinear(const geom::Drawing& drawing,
+                                                             const DrawingMeshOptions& options,
+                                                             const MeshProgress& progress)
 {
     const double tolerance = drawing.tolerance();
     const std::vector<const geom::Entity*> chosen = chosenEntities(drawing, options);
@@ -2011,6 +2012,42 @@ tl::expected<DrawingMeshResult, DrawingMeshError> meshDrawing(const geom::Drawin
     }
     if (stopped(progress)) {
         return tl::unexpected(errorOf(DrawingMeshError::Kind::Cancelled));
+    }
+    report(progress, 1.0);
+    return result;
+}
+
+} // namespace
+
+tl::expected<DrawingMeshResult, DrawingMeshError> meshDrawing(const geom::Drawing& drawing,
+                                                              const DrawingMeshOptions& options,
+                                                              const MeshProgress& progress)
+{
+    const bool quadratic = options.order == geom::ElementOrder::Quadratic;
+    // NFR-028-04: the elevation costs a fraction of the linear mesh.
+    constexpr double kLinearEnd = 0.9;
+    auto result =
+        meshLinear(drawing, options, quadratic ? partOf(progress, 0.0, kLinearEnd) : progress);
+    if (!result || !quadratic) {
+        return result;
+    }
+
+    // REQ-028-14 to 16: the mid-edge nodes, after the nodes were joined, so
+    // that every item with an edge shares its node.
+    stage(progress, MeshStage::Elevation, 0, 0);
+    const detail::ElevationReport elevation =
+        detail::elevateToQuadratic(result->mesh, result->map, progress.stop, options.threads);
+    if (elevation.cancelled || stopped(progress)) {
+        return tl::unexpected(errorOf(DrawingMeshError::Kind::Cancelled));
+    }
+    DrawingMeshReport& out = result->report;
+    out.order = geom::ElementOrder::Quadratic;
+    out.midNodes = elevation.midNodes;
+    out.nodes = result->mesh.nodeCount();
+    out.elements = result->mesh.elementCount();
+    for (int t = 0; t < core::kElementTypeCount; ++t) {
+        out.elementsByType[static_cast<std::size_t>(t)] =
+            result->mesh.elementCount(static_cast<core::ElementType>(t));
     }
     report(progress, 1.0);
     return result;

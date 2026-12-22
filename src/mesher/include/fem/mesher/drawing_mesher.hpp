@@ -31,6 +31,9 @@ struct DrawingMeshOptions // NOLINT(bugprone-exception-escape)
     std::vector<geom::EntityId> entities{}; // all when empty
     // NOLINTEND(readability-redundant-member-init)
     int threads = 0; // 0: all cores
+    // REQ-028-13, 14: Quadratic makes the 2D and 3D elements Tri6, Quad8,
+    // Tet10, Hex20, Wedge15 and Pyramid13 (the MESH passes the drawing's).
+    geom::ElementOrder order = geom::ElementOrder::Linear;
 };
 
 // The 009 map (elements: a region's are {region, 0}; nodes: the entities
@@ -81,6 +84,8 @@ struct DrawingMeshReport
     std::array<int, core::kElementTypeCount> elementsByType{};
     int nodes = 0;
     int elements = 0;
+    geom::ElementOrder order = geom::ElementOrder::Linear; // REQ-028-17
+    int midNodes = 0; // REQ-028-14: the nodes the elevation added
 };
 
 struct DrawingMeshResult

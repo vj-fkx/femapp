@@ -272,6 +272,9 @@ enum class PromptId : std::uint8_t {
     SelectSurfaces,
     MeshSurfaceOption,
     MeshSolidKind,
+    // MESHORDER (REQ-028-13): "Element order [Linear/Quadratic] (Enter
+    // keeps it)".
+    MeshOrder,
 };
 
 // Options of a prompt, typed by their letter (REQ-005-16, 17).
@@ -398,6 +401,9 @@ enum class OptionId : std::uint8_t {
     MeshKind,
     KindSweep,
     KindSurface,
+    // REQ-028-13: MESHORDER Linear (L) and Quadratic (Q).
+    OrderLinear,
+    OrderQuadratic,
 };
 
 // Messages for the history (REQ-005-08 and the results of the commands).
@@ -605,6 +611,9 @@ enum class MessageId : std::uint8_t {
     EdgeSurfDegenerate,
     EdgeSurfFailed,
     FacesExtracted,
+    // REQ-028-13: MESHORDER made the element order linear, or quadratic.
+    MeshOrderLinear,
+    MeshOrderQuadratic,
 };
 
 struct Prompt

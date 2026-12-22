@@ -84,6 +84,7 @@ enum class CommandName : std::uint8_t {
     PlaneSurf,
     ExtractFaces,
     MeshSurface,
+    MeshOrder, // REQ-028-13
 };
 
 struct AbsolutePoint // [#|*]x,y[,z]

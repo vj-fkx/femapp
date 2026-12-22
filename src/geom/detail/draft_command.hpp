@@ -174,6 +174,8 @@ void keepMeshOptions(SolidEntity& made, const SolidMeshOptions& mesh);
 // to 06); MESHSURFACE (mesh_surface_command.cpp; REQ-027-12).
 [[nodiscard]] std::unique_ptr<DraftCommand> makeSurfaceCommand(CommandName name);
 [[nodiscard]] std::unique_ptr<DraftCommand> makeMeshSurfaceCommand();
+// MESHORDER (mesh_order_command.cpp; REQ-028-13).
+[[nodiscard]] std::unique_ptr<DraftCommand> makeMeshOrderCommand();
 // The point of `entity` under the click `ray` (its own position for a
 // point entity).
 [[nodiscard]] Vec3 pickedPoint(const Entity& entity, const Ray& ray, double tol);
