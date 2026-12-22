@@ -1,6 +1,6 @@
 # ADR 0027 — Resultados por nó do elemento em tabelas planas
 
-Status: proposta · Data: 2026-12-22
+Status: aceita · Data: 2026-12-22
 
 ## Contexto
 

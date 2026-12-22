@@ -1,6 +1,6 @@
 # Design — 028 quadratic-solids
 
-Status: rascunho · Data: 2026-12-22
+Status: aprovado · Data: 2026-12-22
 Requisitos: [requirements.md](requirements.md)
 
 ## 1. Resumo da abordagem
