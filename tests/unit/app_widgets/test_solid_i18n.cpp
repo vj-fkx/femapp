@@ -145,7 +145,7 @@ TEST_CASE("REQ-027-32: the texts of the surfaces are translated", "[surface][i18
           "  %1 touches %2 in only part of a face at %3: not tied there.",
           "Surfaces: %1 meshed, %2 not meshed.",
           "Least angle of them: %1°, in %2.",
-          "  %1: %2, %3, least angle %4°.",
+          "  %1: %2, %3, least angle %4°, worst scaled Jacobian %5.",
           "free",
           "structured",
           "%n face(s) on a swept solid, its mesh kept.",

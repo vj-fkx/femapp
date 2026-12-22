@@ -1,3 +1,4 @@
+#include "detail/quality_kernels.hpp"
 #include "detail/size_field.hpp"
 #include "detail/surface_edges.hpp"
 #include "detail/surface_face.hpp"
@@ -977,6 +978,7 @@ private:
             SurfaceSummary summary;
             summary.id = item.id;
             summary.minAngle = 180.0;
+            summary.minQuality = 1.0;
             bool allStructured = true;
             for (std::size_t t = m_firstTask[i]; t < m_firstTask[i + 1]; ++t) {
                 FaceTask& task = m_tasks[t];
@@ -988,6 +990,19 @@ private:
                     connectivity.insert(connectivity.end(), refs.begin(), refs.end());
                     offsets.push_back(connectivity.size());
                     ++summary.elementsByType[static_cast<std::size_t>(type)];
+                    // REQ-027-26: the least scaled Jacobian (023), about the
+                    // element's own normal.
+                    std::array<detail::QVec3, 4> corners{};
+                    for (std::size_t k = 0; k < refs.size(); ++k) {
+                        const std::int32_t r = refs[k];
+                        corners.at(k) =
+                            r < m_fixedCount ? m_fixed.nodes[ix(r)] : nodes[ix(r - m_fixedCount)];
+                    }
+                    const double q =
+                        detail::cornerQuality(core::elementTypeInfo(type).family,
+                                              std::span(corners).first(refs.size()), nullptr)
+                            .scaledJacobian;
+                    summary.minQuality = q >= summary.minQuality ? summary.minQuality : q;
                 };
                 if (task.swept) {
                     allStructured = false;

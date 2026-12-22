@@ -409,6 +409,7 @@ void appendSurfaces(QStringList& lines, const mesher::SurfaceReport& report, int
                      .arg(report.meshed.size())
                      .arg(report.leftOut.size()));
     const auto angle = [](double degrees) { return QString::number(degrees, 'f', 1); };
+    const auto quality = [](double value) { return QString::number(value, 'g', 3); };
     if (!report.meshed.empty()) {
         const auto worst =
             std::ranges::min_element(report.meshed, {}, &mesher::SurfaceSummary::minAngle);
@@ -417,11 +418,11 @@ void appendSurfaces(QStringList& lines, const mesher::SurfaceReport& report, int
     }
     for (const mesher::SurfaceSummary& s : firstOf(report.meshed, max)) {
         QString line =
-            LineMeshText::tr("  %1: %2, %3, least angle %4°.")
+            LineMeshText::tr("  %1: %2, %3, least angle %4°, worst scaled Jacobian %5.")
                 .arg(named(s.id, drawing),
                      s.method == geom::RegionMethod::Free ? LineMeshText::tr("free")
                                                           : LineMeshText::tr("structured"),
-                     typesText(s.elementsByType), angle(s.minAngle));
+                     typesText(s.elementsByType), angle(s.minAngle), quality(s.minQuality));
         if (s.sweptFaces > 0) {
             line +=
                 QLatin1Char(' ') + LineMeshText::tr("%n face(s) on a swept solid, its mesh kept.",

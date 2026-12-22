@@ -171,6 +171,9 @@ TEST_CASE("REQ-027-14, 22: the skin of a box in one shell", "[mesher][surface]")
             CHECK(minAngle(m) >= 10.0);
         }
         CHECK_THAT(m.summaries[0].minAngle, WithinAbs(minAngle(m), 1e-6));
+        // REQ-027-26: the worst scaled Jacobian, positive (no folded element).
+        CHECK(m.summaries[0].minQuality > 0.0);
+        CHECK(m.summaries[0].minQuality <= 1.0 + 1e-9);
     }
 }
 

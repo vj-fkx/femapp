@@ -2116,8 +2116,8 @@
         <translation>Menor ângulo entre elas: %1°, em %2.</translation>
     </message>
     <message>
-        <source>  %1: %2, %3, least angle %4°.</source>
-        <translation>  %1: %2, %3, menor ângulo %4°.</translation>
+        <source>  %1: %2, %3, least angle %4°, worst scaled Jacobian %5.</source>
+        <translation>  %1: %2, %3, menor ângulo %4°, pior jacobiano escalado %5.</translation>
     </message>
     <message>
         <source>free</source>

@@ -344,8 +344,10 @@ TEST_CASE("REQ-027-26: the report of the surfaces", "[app][mesh][surface]")
 
     m::SurfaceSummary structured = surfaceSummary(d.solid, 0, 24, 90.0);
     structured.method = fem::geom::RegionMethod::Structured;
+    structured.minQuality = 1.0;
     m::SurfaceSummary free = surfaceSummary(d.surface, 40, 0, 31.24);
     free.sweptFaces = 2;
+    free.minQuality = 0.812;
     report.surfaces.meshed = {free, structured};
     report.surfaces.fellBack = {
         {.id = d.surface, .face = 0, .reason = m::SurfaceFallback::TooManyCorners}};
@@ -361,10 +363,14 @@ TEST_CASE("REQ-027-26: the report of the surfaces", "[app][mesh][surface]")
     REQUIRE(lines.size() == 12);
     CHECK(text(lines[0]) == "Surfaces: 2 meshed, 2 not meshed.");
     CHECK(text(lines[1]) == "Least angle of them: 31.2°, in " + d.surfaceName() + ".");
-    CHECK(text(lines[2]) == "  " + d.surfaceName() +
-                                ": free, 40 Tri3, least angle 31.2°. 2 face(s) on a swept "
-                                "solid, its mesh kept.");
-    CHECK(text(lines[3]) == "  " + d.solidName() + ": structured, 24 Quad4, least angle 90.0°.");
+    CHECK(text(lines[2]) ==
+          "  " + d.surfaceName() +
+              ": free, 40 Tri3, least angle 31.2°, worst scaled Jacobian 0.812. 2 "
+              "face(s) on a swept "
+              "solid, its mesh kept.");
+    CHECK(text(lines[3]) == "  " + d.solidName() +
+                                ": structured, 24 Quad4, least angle 90.0°, worst "
+                                "scaled Jacobian 1.");
     CHECK(text(lines[4]) ==
           "  " + d.surfaceName() + ", face 0, meshed free: it has more than four corners.");
     CHECK(text(lines[5]) == "  Entity 99 not meshed: its face 3 failed, its edges do not bound "

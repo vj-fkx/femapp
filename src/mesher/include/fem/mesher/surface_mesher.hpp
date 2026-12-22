@@ -101,8 +101,9 @@ struct SurfaceSummary
     // Structured when every face was; Free otherwise.
     geom::RegionMethod method = geom::RegionMethod::Free;
     std::array<int, core::kElementTypeCount> elementsByType{};
-    double minAngle = 0.0;                                      // degrees, in 3D
-    int sweptFaces = 0;                                         // faces taken from a swept solid
+    double minAngle = 0.0;   // degrees, in 3D
+    double minQuality = 0.0; // REQ-027-26: the least scaled Jacobian (023)
+    int sweptFaces = 0;      // faces taken from a swept solid
     std::vector<std::pair<int, SurfaceFallback>> fellBack = {}; // per face
 };
 
