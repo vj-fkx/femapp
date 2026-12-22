@@ -1,6 +1,7 @@
 #pragma once
 
 #include <fem/core/dof_map.hpp>
+#include <fem/core/element_integration.hpp>
 #include <fem/core/expected.hpp>
 #include <fem/core/material.hpp>
 #include <fem/core/mesh.hpp>
@@ -216,6 +217,8 @@ struct PlaneAssignment
     std::string material;
     double thickness = 1.0; // plane stress only
     QuadFormulation quad = QuadFormulation::IncompatibleModes;
+    // REQ-028-10: for the types that have a reduced rule (else Full).
+    Integration integration = Integration::Full;
 };
 
 // ADR 0023: side `side` of a 2D element, from its vertex `side` to the next.
@@ -272,6 +275,8 @@ struct SolidAssignment
     ElementTarget elements; // groups of dimension 3
     std::string material;
     HexFormulation hex = HexFormulation::IncompatibleModes;
+    // REQ-028-10: for the types that have a reduced rule (else Full).
+    Integration integration = Integration::Full;
 };
 
 // Face `face` of a 3D element, numbered as in elementFaces(family).

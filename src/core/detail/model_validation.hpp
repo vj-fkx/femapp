@@ -71,6 +71,17 @@ struct Validation
 // REQ-025-01: the 3D element types analysed (Tet4, Wedge6, Pyramid5, Hex8).
 [[nodiscard]] bool isLinearSolid(ElementType type);
 
+// REQ-028-09: the types of 2D elasticity (Tri3, Quad4, Tri6, Quad8, Quad9)
+// and of 3D elasticity (Tet4, Wedge6, Pyramid5, Hex8, Tet10, Hex20, Hex27,
+// Wedge15, Wedge18, Pyramid13).
+[[nodiscard]] bool isElasticityPlane(ElementType type);
+[[nodiscard]] bool isElasticitySolid(ElementType type);
+
+// REQ-028-08: the hint added to a singular stiffness failure when a plane
+// or solid assignment asks for the reduced rule and has an element of a
+// type that has one; empty otherwise.
+[[nodiscard]] std::string reducedIntegrationHint(const Model& model);
+
 // The dofs an element kind gives to its nodes.
 [[nodiscard]] DofMask dofsOf(ElementKind kind);
 

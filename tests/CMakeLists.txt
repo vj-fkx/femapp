@@ -76,7 +76,8 @@ femapp_add_test(core SOURCES
     test_shape_functions_pyramid13.cpp
     test_static_validation.cpp
     test_truss_element.cpp
-    test_truss_verification.cpp)
+    test_truss_verification.cpp
+    test_validation_quadratic.cpp)
 # Feature 008d: the stages of the analysis (detail/static_stages.hpp) are tested
 # directly, as test_io and test_render test their sources.
 target_include_directories(test_core PRIVATE "${PROJECT_SOURCE_DIR}/src/core")

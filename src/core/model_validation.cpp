@@ -2,14 +2,20 @@
 
 #include <fem/core/beam_iso.hpp>
 #include <fem/core/beam_state.hpp>
+#include <fem/core/element_integration.hpp>
 #include <fem/core/element_type.hpp>
 #include <fem/core/mesh.hpp>
 #include <fem/core/mesh_surface.hpp>
+#include <fem/core/quadrature.hpp>
+#include <fem/core/shape_functions.hpp>
 
+#include <Eigen/Core>
+#include <Eigen/LU>
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstddef>
+#include <cstdint>
 #include <map>
 #include <optional>
 #include <set>
@@ -90,6 +96,8 @@ public:
         checkBars();
         checkPlanes();
         checkSolids();
+        checkQuadraticJacobians();
+        checkConformity();
         checkArcMiddles();
         checkThermal();
         checkInitialStrains();
@@ -924,14 +932,14 @@ private:
             bool typeSaid = false;
             for (const ElementIndex element : *elements) {
                 const ElementType type = m_mesh.elementType(element);
-                if (type != ElementType::Tri3 && type != ElementType::Quad4) {
+                if (!isElasticityPlane(type)) {
                     if (!typeSaid) {
                         const ElementTypeInfo& info = elementTypeInfo(type);
                         add(label + ": the " + elementName(element) + " is a " +
                             std::string(info.name) +
                             (info.dimension == 2
-                                 ? ": only Tri3 and Quad4 are supported (Tri6, Quad8 and other 2D "
-                                   "elements come with feature 028)."
+                                 ? ": only the linear and quadratic Tri3, Quad4, Tri6, Quad8 and "
+                                   "Quad9 are supported as 2D elements."
                                  : ", not a 2D element."));
                         typeSaid = true;
                     }
@@ -1185,14 +1193,15 @@ private:
             bool typeSaid = false;
             for (const ElementIndex element : *elements) {
                 const ElementType type = m_mesh.elementType(element);
-                if (!isLinearSolid(type)) {
+                if (!isElasticitySolid(type)) {
                     if (!typeSaid) {
                         const ElementTypeInfo& info = elementTypeInfo(type);
                         add(label + ": the " + elementName(element) + " is a " +
                             std::string(info.name) +
                             (info.dimension == 3
-                                 ? ": only Tet4, Wedge6, Pyramid5 and Hex8 are supported (Tet10, "
-                                   "Hex20 and other 3D elements come with feature 028)."
+                                 ? ": only the linear and quadratic Tet4, Wedge6, Pyramid5, Hex8, "
+                                   "Tet10, Hex20, Hex27, Wedge15, Wedge18 and Pyramid13 are "
+                                   "supported as 3D elements."
                                  : ", not a 3D element."));
                         typeSaid = true;
                     }
@@ -1264,6 +1273,199 @@ private:
                 }
             }
         }
+    }
+
+    // REQ-028-07: det J of a quadratic element at the points of its full
+    // rule and at its nodes (where the scaled Jacobian has the sign of det
+    // J); positive for 3D elements, of one sign for 2D elements (either
+    // orientation, as the linear ones). Said once per assignment, with the
+    // first element and the count.
+    void checkQuadraticJacobians()
+    {
+        const auto& planes = m_model.planeAssignments;
+        const auto& solids = m_model.solidAssignments;
+        std::vector<std::size_t> planeCount(planes.size(), 0);
+        std::vector<std::size_t> solidCount(solids.size(), 0);
+        std::vector<std::string> planeFirst(planes.size());
+        std::vector<std::string> solidFirst(solids.size());
+        for (ElementIndex element = 0; element < m_mesh.elementCount(); ++element) {
+            const auto e = static_cast<std::size_t>(element);
+            const ElementType type = m_mesh.elementType(element);
+            if (elementTypeInfo(type).order != 2) {
+                continue;
+            }
+            const int plane = m_tables.planeOwner[e];
+            const int solid = m_tables.solidOwner[e];
+            if (plane == kNoAssignment && solid == kNoAssignment) {
+                continue;
+            }
+            const bool axisymmetric =
+                plane != kNoAssignment &&
+                planes[static_cast<std::size_t>(plane)].state == PlaneState::Axisymmetric;
+            const std::string problem = jacobianProblem(element, axisymmetric);
+            if (problem.empty()) {
+                continue;
+            }
+            auto& count = plane != kNoAssignment ? planeCount[static_cast<std::size_t>(plane)]
+                                                 : solidCount[static_cast<std::size_t>(solid)];
+            auto& first = plane != kNoAssignment ? planeFirst[static_cast<std::size_t>(plane)]
+                                                 : solidFirst[static_cast<std::size_t>(solid)];
+            if (count++ == 0) {
+                first = problem;
+            }
+        }
+        const auto report = [this](std::string_view kind, std::size_t i, std::size_t count,
+                                   const std::string& first) {
+            if (count == 0) {
+                return;
+            }
+            std::string message = itemLabel(kind, i) + ": the " + first;
+            if (count > 1) {
+                message += " " + std::to_string(count - 1) +
+                           (count == 2 ? " other element has" : " other elements have") +
+                           " the same problem.";
+            }
+            add(std::move(message));
+        };
+        for (std::size_t i = 0; i < planes.size(); ++i) {
+            report("Plane assignment", i, planeCount[i], planeFirst[i]);
+        }
+        for (std::size_t i = 0; i < solids.size(); ++i) {
+            report("Solid assignment", i, solidCount[i], solidFirst[i]);
+        }
+    }
+
+    // The problem of the Jacobian of a quadratic element ("element 5 (a
+    // Tet10) is ..."), or empty.
+    [[nodiscard]] std::string jacobianProblem(ElementIndex element, bool axisymmetric) const
+    {
+        const ElementType type = m_mesh.elementType(element);
+        const ElementTypeInfo& info = elementTypeInfo(type);
+        const auto nodes = m_mesh.elementNodes(element);
+        const bool solid = info.dimension == 3;
+        ShapeValues shape;
+        // det J at a reference point: the 3D one, or the 2D one in the XY plane.
+        const auto det = [&](const std::array<double, 3>& xi) {
+            evaluateShape(type, xi, shape);
+            Eigen::Matrix3d j = Eigen::Matrix3d::Zero();
+            for (int i = 0; i < shape.count; ++i) {
+                const auto ii = static_cast<std::size_t>(i);
+                const Eigen::Vector3d x = m_mesh.nodeCoordinates(nodes[ii]);
+                for (int d = 0; d < info.dimension; ++d) {
+                    j.col(d) += shape.dn.at(ii).at(static_cast<std::size_t>(d)) * x;
+                }
+            }
+            return solid ? j.determinant() : j.topLeftCorner<2, 2>().determinant();
+        };
+        const auto reference = referenceNodeCoordinates(type);
+        double sign = 1.0;
+        if (!solid) {
+            // The orientation, from the signed area of the polygon of the
+            // corners (det J changes sign inside a badly distorted element).
+            double area = 0.0;
+            for (int k = 0; k < info.vertexCount; ++k) {
+                const Eigen::Vector3d a =
+                    m_mesh.nodeCoordinates(nodes[static_cast<std::size_t>(k)]);
+                const Eigen::Vector3d b = m_mesh.nodeCoordinates(
+                    nodes[static_cast<std::size_t>((k + 1) % info.vertexCount)]);
+                area += a.x() * b.y() - b.x() * a.y();
+            }
+            sign = area < 0.0 ? -1.0 : 1.0;
+        }
+        const std::string name = elementName(element) + " (a " + std::string(info.name) + ")";
+        const std::string distorted =
+            " is distorted or inverted: its Jacobian determinant is zero or negative at ";
+        for (const QuadraturePoint& point :
+             integrationRule(type, Integration::Full, axisymmetric)) {
+            if (!(sign * det(point.xi) > 0.0)) {
+                return name + distorted + "an integration point.";
+            }
+        }
+        for (std::size_t k = 0; k < nodes.size() && k < reference.size(); ++k) {
+            if (!(sign * det(reference[k]) > 0.0)) {
+                return name + distorted + "its " + nodeName(nodes[k]) +
+                       " (a mid-edge node may be too far from the middle of its edge).";
+            }
+        }
+        return {};
+    }
+
+    // REQ-028-11: a linear 2D or 3D element with an edge of a quadratic one
+    // does not share its mid-edge node: a warning with the count and an
+    // example.
+    void checkConformity()
+    {
+        const auto owned = [this](std::size_t e) {
+            return m_tables.inactive[e] == 0 && (m_tables.planeOwner[e] != kNoAssignment ||
+                                                 m_tables.solidOwner[e] != kNoAssignment);
+        };
+        const auto key = [](NodeIndex a, NodeIndex b) {
+            const auto lo = static_cast<std::uint64_t>(static_cast<std::uint32_t>(std::min(a, b)));
+            const auto hi = static_cast<std::uint64_t>(static_cast<std::uint32_t>(std::max(a, b)));
+            return (lo << 32U) | hi;
+        };
+        // The corner pairs of the edges of an element.
+        const auto edgesOf = [this, &key](ElementIndex element, std::vector<std::uint64_t>& out) {
+            out.clear();
+            const ElementTypeInfo& info = elementTypeInfo(m_mesh.elementType(element));
+            const auto nodes = m_mesh.elementNodes(element);
+            if (info.dimension == 2) {
+                for (int k = 0; k < info.vertexCount; ++k) {
+                    out.push_back(key(nodes[static_cast<std::size_t>(k)],
+                                      nodes[static_cast<std::size_t>((k + 1) % info.vertexCount)]));
+                }
+                return;
+            }
+            for (const LocalFace& face : elementFaces(info.family)) {
+                const int count = face.vertexCount;
+                for (int k = 0; k < count; ++k) {
+                    const auto a = face.vertices.at(static_cast<std::size_t>(k));
+                    const auto b = face.vertices.at(static_cast<std::size_t>((k + 1) % count));
+                    out.push_back(key(nodes[a], nodes[b]));
+                }
+            }
+        };
+        std::vector<std::uint64_t> quadraticEdges;
+        std::vector<std::uint64_t> edges;
+        bool anyLinear = false;
+        for (ElementIndex element = 0; element < m_mesh.elementCount(); ++element) {
+            if (!owned(static_cast<std::size_t>(element))) {
+                continue;
+            }
+            if (elementTypeInfo(m_mesh.elementType(element)).order == 2) {
+                edgesOf(element, edges);
+                quadraticEdges.insert(quadraticEdges.end(), edges.begin(), edges.end());
+            } else {
+                anyLinear = true;
+            }
+        }
+        if (quadraticEdges.empty() || !anyLinear) {
+            return;
+        }
+        std::ranges::sort(quadraticEdges);
+        std::size_t count = 0;
+        ElementIndex example = 0;
+        for (ElementIndex element = 0; element < m_mesh.elementCount(); ++element) {
+            if (!owned(static_cast<std::size_t>(element)) ||
+                elementTypeInfo(m_mesh.elementType(element)).order != 1) {
+                continue;
+            }
+            edgesOf(element, edges);
+            if (std::ranges::any_of(edges, [&quadraticEdges](std::uint64_t edge) {
+                    return std::ranges::binary_search(quadraticEdges, edge);
+                })) {
+                if (count++ == 0) {
+                    example = element;
+                }
+            }
+        }
+        if (count == 0) {
+            return;
+        }
+        warn(std::to_string(count) +
+             (count == 1 ? " linear element shares" : " linear elements share") +
+             " an edge with a quadratic element without its mid-edge node (for example the " +
+             elementName(example) + "): the mesh is not conforming there.");
     }
 
     // REQ-025-04
@@ -1399,6 +1601,65 @@ bool isLinearSolid(ElementType type)
 {
     return type == ElementType::Tet4 || type == ElementType::Wedge6 ||
            type == ElementType::Pyramid5 || type == ElementType::Hex8;
+}
+
+bool isElasticityPlane(ElementType type)
+{
+    switch (type) {
+    case ElementType::Tri3:
+    case ElementType::Quad4:
+    case ElementType::Tri6:
+    case ElementType::Quad8:
+    case ElementType::Quad9:
+        return true;
+    default:
+        return false;
+    }
+}
+
+bool isElasticitySolid(ElementType type)
+{
+    switch (type) {
+    case ElementType::Tet4:
+    case ElementType::Wedge6:
+    case ElementType::Pyramid5:
+    case ElementType::Hex8:
+    case ElementType::Tet10:
+    case ElementType::Hex20:
+    case ElementType::Hex27:
+    case ElementType::Wedge15:
+    case ElementType::Wedge18:
+    case ElementType::Pyramid13:
+        return true;
+    default:
+        return false;
+    }
+}
+
+std::string reducedIntegrationHint(const Model& model)
+{
+    constexpr const char* kHint =
+        "Reduced integration can leave spurious modes; try Full integration.";
+    if (!model.mesh) {
+        return {};
+    }
+    const auto usesReduced = [&model](const ElementTarget& target, int dimension) {
+        const auto elements = resolve(*model.mesh, target, dimension);
+        return elements && std::ranges::any_of(*elements, [&model](ElementIndex element) {
+                   return hasReducedIntegration(model.mesh->elementType(element));
+               });
+    };
+    for (const PlaneAssignment& plane : model.planeAssignments) {
+        if (plane.integration == Integration::Reduced && usesReduced(plane.elements, 2)) {
+            return kHint;
+        }
+    }
+    for (const SolidAssignment& solid : model.solidAssignments) {
+        if (solid.integration == Integration::Reduced && usesReduced(solid.elements, 3)) {
+            return kHint;
+        }
+    }
+    return {};
 }
 
 bool isBeam(ElementKind kind)

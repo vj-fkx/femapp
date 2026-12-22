@@ -1479,6 +1479,19 @@ tl::unexpected<Error> iterativeError(const detail::StaticProblem& problem,
     return tl::unexpected(error);
 }
 
+// REQ-028-08: a singular stiffness with the reduced rule probably comes from
+// its spurious modes.
+tl::unexpected<Error> withReducedHint(const Model& model, tl::unexpected<Error> failure)
+{
+    if (failure.value().cancelled) {
+        return failure;
+    }
+    if (const std::string hint = detail::reducedIntegrationHint(model); !hint.empty()) {
+        failure.value().message += " " + hint;
+    }
+    return failure;
+}
+
 } // namespace
 
 Expected<StaticResult> runLinearStatic(const Model& model, const StaticOptions& options)
@@ -1522,7 +1535,7 @@ Expected<StaticResult> runLinearStatic(const Model& model, const StaticOptions& 
                                 .control = control});
         clock = std::chrono::steady_clock::now();
         if (auto factorized = solver.factorize(system->matrix); !factorized) {
-            return iterativeError(problem, solver, factorized.error());
+            return withReducedHint(model, iterativeError(problem, solver, factorized.error()));
         }
         report.factorization = secondsSince(clock);
         if (control.cancelled()) {
@@ -1532,7 +1545,11 @@ Expected<StaticResult> runLinearStatic(const Model& model, const StaticOptions& 
         free = solver.solve(system->rhs);
         report.solution = secondsSince(clock);
         if (!free) {
-            return iterativeError(problem, solver, free.error());
+            auto failure = iterativeError(problem, solver, free.error());
+            // Not when the solver only did not converge in time.
+            return free.error().message.starts_with("The iterative solver did not converge")
+                       ? failure
+                       : withReducedHint(model, std::move(failure));
         }
         report.iterations = solver.report().iterations;
         report.residual = solver.report().residual;
@@ -1540,7 +1557,8 @@ Expected<StaticResult> runLinearStatic(const Model& model, const StaticOptions& 
         SparseCholesky solver;
         clock = std::chrono::steady_clock::now();
         if (auto factorized = solver.factorize(system->matrix); !factorized) {
-            return mechanismError(problem, system->matrix, solver, factorized.error());
+            return withReducedHint(
+                model, mechanismError(problem, system->matrix, solver, factorized.error()));
         }
         report.factorization = secondsSince(clock);
         control.report({.stage = RunStage::Solution, .fraction = -1.0, .iteration = 0});

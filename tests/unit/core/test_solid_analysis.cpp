@@ -306,7 +306,8 @@ TEST_CASE("the validation of solid models", "[solid][solid_analysis]")
     }
     SECTION("quadratic 3D elements")
     {
-        // REQ-025-01: only the linear shapes, until feature 028.
+        // REQ-028-09: the quadratic shapes pass the type check since feature
+        // 028.
         fem::core::test::SolidMesh spec;
         const std::vector<Eigen::Vector3d> vertices = {{0, 0, 0}, {1, 0, 0}, {0, 1, 0}, {0, 0, 1}};
         spec.nodes = vertices;
@@ -318,8 +319,7 @@ TEST_CASE("the validation of solid models", "[solid][solid_analysis]")
         spec.solids.push_back(
             {.type = ElementType::Tet10, .nodes = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9}, .group = 0});
         const Model model = solidModel(fem::core::test::buildMesh(spec), kE, kNu);
-        CHECK(hasPart(messages(model), "Solid assignment 1: the element 1 is a Tet10: only Tet4, "
-                                       "Wedge6, Pyramid5 and Hex8 are supported"));
+        CHECK_FALSE(hasPart(messages(model), "are supported as 3D elements"));
     }
     SECTION("faces")
     {
