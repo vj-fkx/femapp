@@ -83,3 +83,26 @@ TEST_CASE("id ranges can be concatenated", "[core][ids]")
     CHECK(all.idAt(5) == 40);
     CHECK(all.find(40) == std::optional<std::int32_t>(5));
 }
+
+// NFR-028-04: a run of ids at once is the same as one by one.
+TEST_CASE("NFR-028-04: a run of ids appended at once", "[core][ids]")
+{
+    IdRanges one;
+    IdRanges run;
+    for (const std::int64_t id : {5, 6, 20}) {
+        one.append(id);
+        run.append(id);
+    }
+    for (std::int64_t id = 21; id < 31; ++id) {
+        one.append(id);
+    }
+    run.appendRun(21, 10);
+    run.appendRun(99, 0);
+    one.append(7);
+    run.appendRun(7, 1);
+    CHECK(run == one);
+    REQUIRE(run.size() == one.size());
+    REQUIRE_FALSE(run.seal().has_value());
+    CHECK(run.find(30) == std::optional<std::int32_t>(12));
+    CHECK(run.idAt(13) == 7);
+}

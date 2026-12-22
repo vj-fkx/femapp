@@ -41,7 +41,8 @@ elevationEdges(core::ElementType type) noexcept;
 // BorderOrigin common to both ends whose region has exactly one 2D element
 // with the edge (an edge inside a region never becomes a border). The faces
 // of the solids and of the surfaces point at elements, which keep their
-// indices (also in a mesh with quadratic elements already). `threads` 0 is all cores. When `stop`
+// indices (also in a mesh with quadratic elements already). `threads` 0 is all cores (NFR-028-04:
+// besides them, up to three threads of its own grow the map and copy nodes). When `stop`
 // is requested, nothing changes and the report says it was cancelled.
 [[nodiscard]] ElevationReport elevateToQuadratic(core::Mesh& mesh, LineMeshMap& map,
                                                  const std::stop_token& stop, int threads);

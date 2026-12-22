@@ -23,6 +23,17 @@ void IdRanges::append(std::int64_t id)
     m_sealed = false;
 }
 
+void IdRanges::appendRun(std::int64_t firstId, std::size_t count)
+{
+    if (count == 0) {
+        return;
+    }
+    assert(m_size + count <= static_cast<std::size_t>(INT32_MAX));
+    append(firstId);
+    m_byIndex.back().count += static_cast<std::int32_t>(count - 1);
+    m_size += count - 1;
+}
+
 void IdRanges::appendAll(const IdRanges& other)
 {
     const auto offset = static_cast<std::int32_t>(m_size);

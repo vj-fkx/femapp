@@ -18,6 +18,9 @@ class IdRanges
 public:
     // Assigns the next index (size()) to `id`.
     void append(std::int64_t id);
+    // Appends the ids firstId, firstId + 1, ..., `count` of them: the same as
+    // append() for each.
+    void appendRun(std::int64_t firstId, std::size_t count);
     // Appends every id of `other`, with indices shifted by `indexOffset`.
     // `indexOffset` must equal size().
     void appendAll(const IdRanges& other);

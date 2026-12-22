@@ -6,17 +6,23 @@
 #include <fem/core/mesh_builder.hpp>
 
 #include <tbb/blocked_range.h>
+#include <tbb/enumerable_thread_specific.h>
 #include <tbb/parallel_for.h>
 #include <tbb/task_arena.h>
+#include <tbb/task_group.h>
 
 #include <Eigen/Core>
 #include <algorithm>
 #include <atomic>
 #include <cstddef>
+#include <exception>
 #include <limits>
+#include <memory>
 #include <numeric>
+#include <optional>
 #include <stdexcept>
 #include <string>
+#include <thread>
 #include <type_traits>
 #include <utility>
 #include <vector>
@@ -54,19 +60,29 @@ constexpr std::array<Edge, 8> kPyramidEdges{
 constexpr std::size_t kGrain = 4096;
 
 // One edge of one element, kept under its smaller node: the larger one and
-// the slot (the element's first slot plus the local edge).
+// the place of its mid node in the new connectivity (see BlockPlan).
+// Left uninitialized when allocated (make_unique_for_overwrite), so that the
+// threads that fill it touch its pages first, not one thread zeroing them.
 struct Entry
 {
-    core::NodeIndex hi = 0;
-    std::uint32_t slot = 0;
+    core::NodeIndex hi;  // NOLINT(cppcoreguidelines-pro-type-member-init)
+    std::uint32_t place; // NOLINT(cppcoreguidelines-pro-type-member-init)
 };
 
+// An element block, linear or not, and what it becomes: its elements with
+// the nodes in the new order and their ids, for MeshBuilder::addElements.
 struct BlockPlan
 {
     const core::ElementBlock* block = nullptr;
     ElementType to = ElementType::Point1;
-    std::span<const Edge> edges;
-    std::size_t firstSlot = 0;
+    std::span<const Edge> edges; // empty for a block that is not elevated
+    // The new connectivity of the elevated blocks, one after the other: the
+    // place of `nodes` in it.
+    std::size_t firstPlace = 0;
+    std::size_t vertices = 0; // the node count of the block's type
+    std::size_t width = 0;    // the node count of `to`
+    std::vector<core::NodeIndex> nodes;
+    std::vector<core::ExternalId> ids;
 };
 
 template <typename T>
@@ -81,18 +97,88 @@ T check(core::Expected<T> value)
     }
 }
 
-// The items of `a` that are in `b` too, in the order of `a`.
+// The items of `a` that are in `b` too, in the order of `a`, into the empty
+// `out`, which allocates once (and not at all when there are none).
 template <typename T>
-std::vector<T> common(const std::vector<T>& a, const std::vector<T>& b)
+void common(std::span<const T> a, std::span<const T> b, std::vector<T>& out)
 {
-    std::vector<T> out;
+    const auto inB = [&b](const T& x) { return std::ranges::find(b, x) != b.end(); };
+    const auto count = static_cast<std::size_t>(std::ranges::count_if(a, inB));
+    if (count == 0) {
+        return;
+    }
+    out.reserve(count);
     for (const T& x : a) {
-        if (std::ranges::find(b, x) != b.end()) {
+        if (inB(x)) {
             out.push_back(x);
         }
     }
-    return out;
 }
+
+// The lists of every node (NodeOrigin::entities or the borders) in one
+// array: those of node n are items[offsets[n], offsets[n + 1]).
+template <typename T>
+struct FlatLists
+{
+    std::vector<std::size_t> offsets;
+    std::vector<T> items;
+
+    template <typename Lists>
+    void fill(const std::vector<Lists>& lists, const auto& listOf)
+    {
+        offsets.resize(lists.size() + 1);
+        offsets[0] = 0;
+        for (std::size_t n = 0; n < lists.size(); ++n) {
+            offsets[n + 1] = offsets[n] + listOf(lists[n]).size();
+        }
+        items.reserve(offsets.back());
+        for (const Lists& list : lists) {
+            const auto& from = listOf(list);
+            items.insert(items.end(), from.begin(), from.end());
+        }
+    }
+
+    [[nodiscard]] std::span<const T> operator[](std::size_t n) const
+    {
+        return std::span<const T>(items).subspan(offsets[n], offsets[n + 1] - offsets[n]);
+    }
+};
+
+// A function run on a thread of its own, joined (and its exception thrown)
+// by join(), or joined by the destructor.
+class Helper
+{
+public:
+    template <typename F>
+    explicit Helper(F f)
+        : m_thread([this, f = std::move(f)] {
+            try {
+                f();
+            } catch (...) {
+                m_error = std::current_exception();
+            }
+        })
+    {}
+    Helper(const Helper&) = delete;
+    Helper& operator=(const Helper&) = delete;
+    Helper(Helper&&) = delete;
+    Helper& operator=(Helper&&) = delete;
+    ~Helper() = default;
+
+    void join()
+    {
+        if (m_thread.joinable()) {
+            m_thread.join();
+        }
+        if (m_error) {
+            std::rethrow_exception(std::exchange(m_error, nullptr));
+        }
+    }
+
+private:
+    std::exception_ptr m_error;
+    std::jthread m_thread; // last: joined before m_error goes
+};
 
 } // namespace
 
@@ -143,41 +229,61 @@ ElevationReport elevateToQuadratic(core::Mesh& mesh, LineMeshMap& map, const std
     const auto oldNodes = static_cast<std::size_t>(mesh.nodeCount());
     const auto elementCount = static_cast<std::size_t>(mesh.elementCount());
 
-    // 1. The edges of every element to elevate, one slot each.
+    // 1. Every block, and the edges of every element to elevate.
     std::vector<BlockPlan> plans;
-    std::size_t slots = 0;
+    std::size_t slots = 0; // the edges
+    std::size_t places = 0;
+    bool any = false;
     for (const core::ElementBlock& block : mesh.blocks()) {
         const auto to = elevatedType(block.type);
-        if (!to) {
-            continue;
-        }
         const auto edges = elevationEdges(block.type);
-        plans.push_back({.block = &block, .to = *to, .edges = edges, .firstSlot = slots});
+        plans.push_back(
+            {.block = &block,
+             .to = to.value_or(block.type),
+             .edges = edges,
+             .firstPlace = places,
+             .vertices = static_cast<std::size_t>(core::elementTypeInfo(block.type).nodeCount),
+             .width =
+                 static_cast<std::size_t>(core::elementTypeInfo(to.value_or(block.type)).nodeCount),
+             .nodes = {},
+             .ids = {}});
         slots += static_cast<std::size_t>(block.elementCount()) * edges.size();
+        if (to) {
+            places += static_cast<std::size_t>(block.elementCount()) *
+                      static_cast<std::size_t>(core::elementTypeInfo(*to).nodeCount);
+        }
+        any = any || to.has_value();
     }
-    if (plans.empty()) {
+    if (!any) {
         return {};
     }
-    if (slots > std::numeric_limits<std::uint32_t>::max()) {
+    if (places > std::numeric_limits<std::uint32_t>::max()) {
         throw std::length_error("order elevator: too many element edges");
     }
+    // The elevated plan of a place.
+    const auto planOf = [&plans](std::uint32_t place) -> BlockPlan& {
+        return *(std::ranges::upper_bound(plans, std::size_t{place}, {}, &BlockPlan::firstPlace) -
+                 1);
+    };
 
     tbb::task_arena arena(threads > 0 ? threads : tbb::task_arena::automatic);
-    // Calls f(smaller node, larger node, slot) for every edge of every
+    // Calls f(smaller node, larger node, place) for every edge of every
     // element to elevate, in parallel.
     const auto forEachEdge = [&](const auto& f) {
         for (const BlockPlan& plan : plans) {
             const core::ElementBlock& block = *plan.block;
-            const auto vertices =
-                static_cast<std::size_t>(core::elementTypeInfo(block.type).nodeCount);
             const std::size_t edgeCount = plan.edges.size();
+            if (edgeCount == 0) {
+                continue;
+            }
             tbb::parallel_for(tbb::blocked_range<std::size_t>(
                                   0, static_cast<std::size_t>(block.elementCount()), kGrain),
                               [&](const tbb::blocked_range<std::size_t>& range) {
                                   for (std::size_t e = range.begin(); e != range.end(); ++e) {
                                       const core::NodeIndex* nodes =
-                                          block.connectivity.data() + (e * vertices);
-                                      const std::size_t first = plan.firstSlot + (e * edgeCount);
+                                          block.connectivity.data() + (e * plan.vertices);
+                                      const std::size_t first =
+                                          plan.firstPlace + (e * plan.width) + plan.vertices;
                                       for (std::size_t k = 0; k < edgeCount; ++k) {
                                           const core::NodeIndex a = nodes[plan.edges[k][0]];
                                           const core::NodeIndex b = nodes[plan.edges[k][1]];
@@ -190,32 +296,126 @@ ElevationReport elevateToQuadratic(core::Mesh& mesh, LineMeshMap& map, const std
     };
     const auto relaxed = std::memory_order_relaxed;
 
+    // What the tasks below use: declared before them, so that it outlives
+    // them.
+    core::ExternalId lastId = 0; // the largest node id
+    core::MeshBuilder builder;
+    // The map of the old nodes as it was: the map grows (in place) while
+    // step 3 reads it.
+    const bool mapNodes = map.nodes.size() == oldNodes;
+    const bool mapBorders = map.borders.size() == oldNodes;
+    const bool mapElements = map.elements.size() == elementCount;
+    FlatLists<geom::EntityId> oldEntities;
+    FlatLists<BorderOrigin> oldBorders;
+    // The middle of the unique edge u.
+    std::unique_ptr<double[]> xs;
+    std::unique_ptr<double[]> ys;
+    std::unique_ptr<double[]> zs;
+    std::vector<core::ElementHandle> firsts; // of each block, in the new mesh
+    std::optional<core::Mesh> elevated;
+    // The work that needs one thread (allocations, copies, the builder) runs
+    // in tasks of `building` beside the parallel passes. It is always waited
+    // for, also when an exception leaves.
+    tbb::task_group building;
+    class Waiter
+    {
+    public:
+        Waiter(tbb::task_arena& arena, tbb::task_group& group)
+            : m_arena(&arena)
+            , m_group(&group)
+        {}
+        Waiter(const Waiter&) = delete;
+        Waiter& operator=(const Waiter&) = delete;
+        Waiter(Waiter&&) = delete;
+        Waiter& operator=(Waiter&&) = delete;
+        ~Waiter()
+        {
+            // Only after an exception is there anything left to wait for;
+            // that exception is the one reported.
+            try {
+                m_arena->execute([this] { m_group->wait(); });
+            } catch (...) { // NOLINT(bugprone-empty-catch)
+            }
+        }
+
+    private:
+        tbb::task_arena* m_arena;
+        tbb::task_group* m_group;
+    } const waiter(arena, building);
+    const auto waitAll = [&] { arena.execute([&] { building.wait(); }); };
+
+    // Beside step 2: the connectivity of every block in its new order, the
+    // nodes it had first (the mid nodes are written by step 2), and the ids.
+    // The largest node id, for the ids of the new nodes.
+    arena.execute([&] {
+        for (BlockPlan& plan : plans) {
+            building.run([&mesh, &plan] {
+                const core::ElementBlock& block = *plan.block;
+                const auto count = static_cast<std::size_t>(block.elementCount());
+                plan.ids.resize(count);
+                for (std::size_t e = 0; e < count; ++e) {
+                    plan.ids[e] = mesh.elementId(block.firstElement + static_cast<int>(e));
+                }
+                if (plan.width == plan.vertices) {
+                    plan.nodes = block.connectivity;
+                    return;
+                }
+                plan.nodes.resize(count * plan.width);
+                for (std::size_t e = 0; e < count; ++e) {
+                    std::copy_n(block.connectivity.data() + (e * plan.vertices), plan.vertices,
+                                plan.nodes.data() + (e * plan.width));
+                }
+            });
+        }
+        building.run([&] {
+            for (std::size_t n = 0; n < oldNodes; ++n) {
+                lastId = std::max(lastId, mesh.nodeId(static_cast<core::NodeIndex>(n)));
+            }
+        });
+        if (mapNodes) {
+            building.run([&] {
+                oldEntities.fill(map.nodes,
+                                 [](const NodeOrigin& o) -> const auto& { return o.entities; });
+            });
+        }
+        if (mapBorders) {
+            building.run([&] {
+                oldBorders.fill(map.borders, [](const std::vector<BorderOrigin>& b) -> const auto& {
+                    return b;
+                });
+            });
+        }
+    });
+
     // 2. The unique edges, by their smaller node: a count, a prefix sum and a
     // scatter, O(E), then the few edges of each node sorted. The new nodes
     // are numbered in the order of (smaller, larger) node: the same for any
     // number of threads.
     // The entries of node n: [start[n], start[n + 1]).
     std::vector<std::uint32_t> start(oldNodes + 1, 0);
-    std::vector<Entry> entries(slots);
     arena.execute([&] {
-        forEachEdge([&](core::NodeIndex lo, core::NodeIndex /*hi*/, std::uint32_t /*slot*/) {
+        forEachEdge([&](core::NodeIndex lo, core::NodeIndex /*hi*/, std::uint32_t /*place*/) {
             std::atomic_ref(start[static_cast<std::size_t>(lo) + 1]).fetch_add(1, relaxed);
         });
     });
     if (stop.stop_requested()) {
+        waitAll();
         return {.midNodes = 0, .cancelled = true};
     }
     std::partial_sum(start.begin(), start.end(), start.begin());
-    std::vector<std::uint32_t> cursor(start.begin(), start.end() - 1);
-    arena.execute([&] {
-        forEachEdge([&](core::NodeIndex lo, core::NodeIndex hi, std::uint32_t slot) {
-            const std::uint32_t at =
-                std::atomic_ref(cursor[static_cast<std::size_t>(lo)]).fetch_add(1, relaxed);
-            entries[at] = {.hi = hi, .slot = slot};
+    const auto entries = std::make_unique_for_overwrite<Entry[]>(slots);
+    {
+        std::vector<std::uint32_t> cursor(start.begin(), start.end() - 1);
+        arena.execute([&] {
+            forEachEdge([&](core::NodeIndex lo, core::NodeIndex hi, std::uint32_t place) {
+                const std::uint32_t at =
+                    std::atomic_ref(cursor[static_cast<std::size_t>(lo)]).fetch_add(1, relaxed);
+                entries[at] = {.hi = hi, .place = place};
+            });
         });
-    });
-    cursor = {};
+    }
     if (stop.stop_requested()) {
+        waitAll();
         return {.midNodes = 0, .cancelled = true};
     }
     // The count, then the first, of the unique edges of node n.
@@ -224,13 +424,13 @@ ElevationReport elevateToQuadratic(core::Mesh& mesh, LineMeshMap& map, const std
         tbb::parallel_for(tbb::blocked_range<std::size_t>(0, oldNodes, kGrain),
                           [&](const tbb::blocked_range<std::size_t>& range) {
                               for (std::size_t n = range.begin(); n != range.end(); ++n) {
-                                  const auto from = entries.begin() + start[n];
-                                  const auto to = entries.begin() + start[n + 1];
+                                  Entry* const from = entries.get() + start[n];
+                                  Entry* const to = entries.get() + start[n + 1];
                                   std::sort(from, to, [](const Entry& x, const Entry& y) {
-                                      return x.hi < y.hi || (x.hi == y.hi && x.slot < y.slot);
+                                      return x.hi < y.hi || (x.hi == y.hi && x.place < y.place);
                                   });
                                   std::uint32_t unique = 0;
-                                  for (auto it = from; it != to; ++it) {
+                                  for (const Entry* it = from; it != to; ++it) {
                                       unique += (it == from || it->hi != (it - 1)->hi) ? 1U : 0U;
                                   }
                                   firstEdge[n + 1] = unique;
@@ -240,41 +440,33 @@ ElevationReport elevateToQuadratic(core::Mesh& mesh, LineMeshMap& map, const std
     std::partial_sum(firstEdge.begin(), firstEdge.end(), firstEdge.begin());
     const std::size_t added = firstEdge[oldNodes];
     if (oldNodes + added > core::MeshBuilder::kMaxCount) {
+        waitAll();
         throw std::length_error("order elevator: too many nodes");
     }
-    std::vector<core::NodeIndex> lows(added); // the ends of the unique edge u
-    std::vector<core::NodeIndex> highs(added);
-    std::vector<std::uint32_t> runs(added + 1); // its entries: [runs[u], runs[u + 1])
-    std::vector<core::NodeIndex> slotNode(slots);
-    runs[added] = static_cast<std::uint32_t>(slots);
-    arena.execute([&] {
-        tbb::parallel_for(tbb::blocked_range<std::size_t>(0, oldNodes, kGrain),
-                          [&](const tbb::blocked_range<std::size_t>& range) {
-                              for (std::size_t n = range.begin(); n != range.end(); ++n) {
-                                  std::size_t u = firstEdge[n];
-                                  for (std::uint32_t i = start[n]; i < start[n + 1]; ++i) {
-                                      if (i == start[n] || entries[i].hi != entries[i - 1].hi) {
-                                          lows[u] = static_cast<core::NodeIndex>(n);
-                                          highs[u] = entries[i].hi;
-                                          runs[u] = i;
-                                          ++u;
-                                      }
-                                      slotNode[entries[i].slot] =
-                                          static_cast<core::NodeIndex>(oldNodes + u - 1);
-                                  }
-                              }
-                          });
-    });
-    if (stop.stop_requested()) {
-        return {.midNodes = 0, .cancelled = true};
-    }
 
-    // 3. The new nodes, and their map in place (taken back if cancelled).
-    std::vector<Eigen::Vector3d> positions(added);
-    const bool mapNodes = map.nodes.size() == oldNodes;
-    const bool mapBorders = map.borders.size() == oldNodes;
-    const bool mapElements = map.elements.size() == elementCount;
+    // Beside the rest of step 2, on threads of their own (a TBB wait would
+    // run any task of the arena): the map grows (taken back if cancelled),
+    // once its old lists were copied; the old nodes into the builder.
+    arena.execute([&] { building.wait(); });
+    Helper growNodes([&] {
+        if (mapNodes) {
+            map.nodes.resize(oldNodes + added);
+        }
+    });
+    Helper growBorders([&] {
+        if (mapBorders) {
+            map.borders.resize(oldNodes + added);
+        }
+    });
+    Helper oldNodesIn([&] {
+        builder.reserveNodes(oldNodes + added);
+        check(builder.addNodesOf(mesh));
+    });
     const auto cancel = [&]() -> ElevationReport {
+        waitAll();
+        growNodes.join();
+        growBorders.join();
+        oldNodesIn.join();
         if (mapNodes) {
             map.nodes.resize(oldNodes);
         }
@@ -283,53 +475,74 @@ ElevationReport elevateToQuadratic(core::Mesh& mesh, LineMeshMap& map, const std
         }
         return {.midNodes = 0, .cancelled = true};
     };
-    if (mapNodes) {
-        map.nodes.resize(oldNodes + added);
-    }
-    if (mapBorders) {
-        map.borders.resize(oldNodes + added);
-    }
-    // The element of an entry's slot.
-    const auto elementOf = [&](std::uint32_t slot) {
-        const auto plan = std::ranges::find_if(plans, [slot](const BlockPlan& p) {
-            return slot >= p.firstSlot &&
-                   slot < p.firstSlot +
-                              (static_cast<std::size_t>(p.block->elementCount()) * p.edges.size());
-        });
-        return plan->block->firstElement +
-               static_cast<core::ElementIndex>((slot - plan->firstSlot) / plan->edges.size());
+
+    // 3. Each unique edge, from its entries: its mid node into the
+    // connectivity, its middle, and its map (aside, until the map has grown):
+    // the NodeOrigin entities common to both ends; the BorderOrigin common to
+    // both ends whose region has exactly one 2D element with the edge (an
+    // edge inside a region never becomes a border).
+    // The ends of the unique edge u, for its NodeOrigin once the map has grown.
+    const auto lows = std::make_unique_for_overwrite<core::NodeIndex[]>(added);
+    const auto highs = std::make_unique_for_overwrite<core::NodeIndex[]>(added);
+    // (new node, border) by thread, each new node on one thread, in order.
+    tbb::enumerable_thread_specific<std::vector<std::pair<std::size_t, BorderOrigin>>> borders;
+    xs = std::make_unique_for_overwrite<double[]>(added);
+    ys = std::make_unique_for_overwrite<double[]>(added);
+    zs = std::make_unique_for_overwrite<double[]>(added);
+    // The element of a place.
+    const auto elementOf = [&](std::uint32_t place) {
+        const BlockPlan& plan = planOf(place);
+        return plan.block->firstElement +
+               static_cast<core::ElementIndex>((place - plan.firstPlace) / plan.width);
     };
     arena.execute([&] {
         tbb::parallel_for(
-            tbb::blocked_range<std::size_t>(0, added, kGrain),
+            tbb::blocked_range<std::size_t>(0, oldNodes, kGrain),
             [&](const tbb::blocked_range<std::size_t>& range) {
-                for (std::size_t u = range.begin(); u != range.end(); ++u) {
-                    const auto ia = static_cast<std::size_t>(lows[u]);
-                    const auto ib = static_cast<std::size_t>(highs[u]);
-                    positions[u] =
-                        0.5 * (mesh.nodeCoordinates(lows[u]) + mesh.nodeCoordinates(highs[u]));
-                    if (mapNodes) {
-                        map.nodes[oldNodes + u].entities =
-                            common(map.nodes[ia].entities, map.nodes[ib].entities);
-                    }
-                    if (!mapBorders || map.borders[ia].empty() || map.borders[ib].empty()) {
-                        continue;
-                    }
-                    for (const BorderOrigin& border : common(map.borders[ia], map.borders[ib])) {
-                        // The border of a region: the edge is a side of one
-                        // of its 2D elements only (inside it, of two).
-                        int sides = 0;
-                        for (std::uint32_t i = runs[u]; i < runs[u + 1]; ++i) {
-                            const core::ElementIndex e = elementOf(entries[i].slot);
-                            if (core::elementTypeInfo(mesh.elementType(e)).dimension == 2 &&
-                                mapElements &&
-                                map.elements[static_cast<std::size_t>(e)].entity == border.region) {
-                                ++sides;
+                std::vector<BorderOrigin> both;
+                for (std::size_t n = range.begin(); n != range.end(); ++n) {
+                    std::size_t u = firstEdge[n];
+                    for (std::uint32_t i = start[n]; i < start[n + 1]; ++u) {
+                        const core::NodeIndex hi = entries[i].hi;
+                        std::uint32_t end = i + 1;
+                        while (end < start[n + 1] && entries[end].hi == hi) {
+                            ++end;
+                        }
+                        const auto mid = static_cast<core::NodeIndex>(oldNodes + u);
+                        for (std::uint32_t j = i; j < end; ++j) {
+                            const std::uint32_t place = entries[j].place;
+                            BlockPlan& plan = planOf(place);
+                            plan.nodes[place - plan.firstPlace] = mid;
+                        }
+                        const Eigen::Vector3d middle =
+                            0.5 * (mesh.nodeCoordinates(static_cast<core::NodeIndex>(n)) +
+                                   mesh.nodeCoordinates(hi));
+                        xs[u] = middle.x();
+                        ys[u] = middle.y();
+                        zs[u] = middle.z();
+                        const auto ib = static_cast<std::size_t>(hi);
+                        lows[u] = static_cast<core::NodeIndex>(n);
+                        highs[u] = hi;
+                        if (mapBorders && !oldBorders[n].empty() && !oldBorders[ib].empty()) {
+                            both.clear();
+                            common(oldBorders[n], oldBorders[ib], both);
+                            for (const BorderOrigin& border : both) {
+                                int sides = 0;
+                                for (std::uint32_t j = i; j < end; ++j) {
+                                    const core::ElementIndex e = elementOf(entries[j].place);
+                                    if (core::elementTypeInfo(mesh.elementType(e)).dimension == 2 &&
+                                        mapElements &&
+                                        map.elements[static_cast<std::size_t>(e)].entity ==
+                                            border.region) {
+                                        ++sides;
+                                    }
+                                }
+                                if (sides == 1) {
+                                    borders.local().emplace_back(u, border);
+                                }
                             }
                         }
-                        if (sides == 1) {
-                            map.borders[oldNodes + u].push_back(border);
-                        }
+                        i = end;
                     }
                 }
             });
@@ -338,73 +551,78 @@ ElevationReport elevateToQuadratic(core::Mesh& mesh, LineMeshMap& map, const std
         return cancel();
     }
 
-    // 4. The mesh again: the old nodes, then the new ones; the elements of
-    // each block in order, so that they keep their indices.
-    core::MeshBuilder builder;
-    builder.reserveNodes(oldNodes + added);
-    std::vector<core::ExternalId> nodeIds(oldNodes + added);
-    core::ExternalId lastId = 0;
-    for (std::size_t n = 0; n < oldNodes; ++n) {
-        const auto node = static_cast<core::NodeIndex>(n);
-        nodeIds[n] = mesh.nodeId(node);
-        lastId = std::max(lastId, nodeIds[n]);
-        check(builder.addNode(nodeIds[n], mesh.nodeCoordinates(node)));
-    }
-    for (std::size_t u = 0; u < added; ++u) {
-        nodeIds[oldNodes + u] = lastId + 1 + static_cast<core::ExternalId>(u);
-        check(builder.addNode(nodeIds[oldNodes + u], positions[u]));
-    }
-    for (const core::ElementBlock& block : mesh.blocks()) {
-        builder.reserveElements(elevatedType(block.type).value_or(block.type),
-                                static_cast<std::size_t>(block.elementCount()));
-    }
-    std::vector<core::ElementHandle> handles(elementCount);
-    std::vector<core::ExternalId> ids;
-    for (const core::ElementBlock& block : mesh.blocks()) {
-        const auto plan = std::ranges::find(plans, &block, &BlockPlan::block);
-        const ElementType to = plan == plans.end() ? block.type : plan->to;
-        for (int e = 0; e < block.elementCount(); ++e) {
-            const core::ElementIndex index = block.firstElement + e;
-            ids.clear();
-            for (const core::NodeIndex n : mesh.elementNodes(index)) {
-                ids.push_back(nodeIds[static_cast<std::size_t>(n)]);
+    // 4. The mesh again, in bulk, beside the map: the old nodes, then the new
+    // ones (ids after the largest one); the elements of each block in order,
+    // so that they keep their indices; the groups.
+    oldNodesIn.join();
+    arena.execute([&] {
+        building.run([&] {
+            check(builder.addNodes(lastId + 1, std::span<const double>(xs.get(), added),
+                                   std::span<const double>(ys.get(), added),
+                                   std::span<const double>(zs.get(), added)));
+            xs.reset();
+            ys.reset();
+            zs.reset();
+            for (BlockPlan& plan : plans) {
+                firsts.push_back(
+                    check(builder.addElements(plan.to, plan.ids, std::move(plan.nodes))));
+                plan.ids = {};
             }
-            if (plan != plans.end()) {
-                const std::size_t first =
-                    plan->firstSlot + (static_cast<std::size_t>(e) * plan->edges.size());
-                for (std::size_t k = 0; k < plan->edges.size(); ++k) {
-                    ids.push_back(nodeIds[static_cast<std::size_t>(slotNode[first + k])]);
+            for (const core::Group& g : mesh.groups()) {
+                std::vector<core::ElementHandle> members(g.elements.size());
+                std::size_t b = 0;
+                for (std::size_t i = 0; i < members.size(); ++i) {
+                    const core::ElementIndex e = g.elements[i];
+                    while (b + 1 < plans.size() && plans[b + 1].block->firstElement <= e) {
+                        ++b;
+                    }
+                    members[i] = {.type = firsts[b].type,
+                                  .local = firsts[b].local + (e - plans[b].block->firstElement)};
                 }
+                check(builder.addGroup(g.name, g.dimension, std::move(members)));
             }
-            handles[static_cast<std::size_t>(index)] =
-                check(builder.addElement(to, mesh.elementId(index), ids));
+            elevated = check(builder.build());
+        });
+    });
+    growNodes.join();
+    growBorders.join();
+
+    // The map: the new items in (their entities allocated here, after the
+    // growth, so that the two do not compete).
+    if (mapNodes) {
+        arena.execute([&] {
+            tbb::parallel_for(tbb::blocked_range<std::size_t>(0, added, kGrain),
+                              [&](const tbb::blocked_range<std::size_t>& range) {
+                                  for (std::size_t u = range.begin(); u != range.end(); ++u) {
+                                      common(oldEntities[static_cast<std::size_t>(lows[u])],
+                                             oldEntities[static_cast<std::size_t>(highs[u])],
+                                             map.nodes[oldNodes + u].entities);
+                                  }
+                              });
+        });
+    }
+    for (const auto& local : borders) {
+        for (const auto& [u, border] : local) {
+            map.borders[oldNodes + u].push_back(border);
         }
     }
-    for (const core::Group& g : mesh.groups()) {
-        std::vector<core::ElementHandle> members;
-        members.reserve(g.elements.size());
-        for (const core::ElementIndex e : g.elements) {
-            members.push_back(handles[static_cast<std::size_t>(e)]);
-        }
-        check(builder.addGroup(g.name, g.dimension, std::move(members)));
-    }
+    waitAll();
     if (stop.stop_requested()) {
         return cancel();
     }
-    core::Mesh elevated = check(builder.build());
 
     // 5. A linear type comes right before its quadratic one in ElementType,
     // and its elements are added first to the quadratic block: every element
     // keeps its index, and so do the faces of the map.
-    for (const core::ElementBlock& block : elevated.blocks()) {
-        for (int e = 0; e < block.elementCount(); ++e) {
-            const auto index = static_cast<std::size_t>(block.firstElement + e);
-            if (handles[index].type != block.type || handles[index].local != e) {
-                throw std::logic_error("order elevator: an element changed its index");
-            }
+    for (std::size_t b = 0; b < firsts.size(); ++b) {
+        const auto block =
+            std::ranges::find(elevated->blocks(), firsts[b].type, &core::ElementBlock::type);
+        if (block == elevated->blocks().end() ||
+            block->firstElement + firsts[b].local != plans[b].block->firstElement) {
+            throw std::logic_error("order elevator: an element changed its index");
         }
     }
-    mesh = std::move(elevated);
+    mesh = std::move(*elevated);
     return {.midNodes = static_cast<std::int32_t>(added), .cancelled = false};
 }
 

@@ -463,6 +463,7 @@ femapp_set_warnings(bench_elasticity_3d)
 # NFR-026-01: the swept meshes, run by hand on a Release build.
 add_executable(bench_sweep perf/bench_sweep.cpp)
 target_link_libraries(bench_sweep PRIVATE fem::mesher)
+target_include_directories(bench_sweep PRIVATE "${PROJECT_SOURCE_DIR}/src/mesher")
 femapp_set_warnings(bench_sweep)
 
 # NFR-027-01: the surface meshes, run by hand on a Release build.
