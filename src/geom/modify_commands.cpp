@@ -907,12 +907,13 @@ private:
     {
         // REQ-018-16: the dimensions are not exploded nor joined;
         // REQ-019-25, 26: the regions are exploded, not joined;
-        // REQ-019b-22: the solids are neither.
+        // REQ-019b-22: the solids are neither; REQ-027-10: nor the surfaces.
         if (m_name == CommandName::Join) {
             skipAnnotationsAndRegions(m_selection, context);
         } else {
             skipDimensions(m_selection, context);
             skipSolids(m_selection, context);
+            skipSurfaces(m_selection, context);
         }
         if (!keepEditable(m_selection, context)) {
             return Outcome::Finished;

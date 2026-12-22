@@ -39,6 +39,9 @@ femapp_add_module(geom
         detail/occt_isolines.cpp
         detail/occt_exchange.cpp
         detail/occt_sweep.cpp
+        detail/occt_face_geometry.cpp
+        detail/occt_surface.cpp
+        detail/occt_surface_contacts.cpp
         associate.cpp
         box_tree.cpp
         cad_exchange.cpp

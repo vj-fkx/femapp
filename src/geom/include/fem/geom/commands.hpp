@@ -251,6 +251,27 @@ enum class PromptId : std::uint8_t {
     // Layers/Grading/Remove] <exit>"; SolidHeight (option Direction, by
     // FirstPoint and SecondPoint); AxisStart, AxisEndpoint, RevolveAngle.
     MeshSweepOption,
+    // EXTRUDE and REVOLVE (REQ-027-03): what to make, "[Solid/Surface]"
+    // (option Mode).
+    CreationMode,
+    // EDGESURF (REQ-027-04): the four curves, one at a time.
+    EdgeSurfCurve1,
+    EdgeSurfCurve2,
+    EdgeSurfCurve3,
+    EdgeSurfCurve4,
+    // PLANESURF (REQ-027-05): the first corner (option Object, which asks
+    // SelectObjects) and the other corner.
+    PlaneSurfFirstCorner,
+    PlaneSurfOtherCorner,
+    // EXTRACTFACES (REQ-027-06): the faces of solids, Enter ends.
+    SelectFaces,
+    // MESHSURFACE (REQ-027-12): "Select surfaces"; "[Size/Element/Method]
+    // <exit>"; the element "[Quad/Tri]" (MeshElementType), the method and
+    // the size as MESHREGION. MESHSOLID (REQ-027-13): the mesh type
+    // "[Sweep/Surface]".
+    SelectSurfaces,
+    MeshSurfaceOption,
+    MeshSolidKind,
 };
 
 // Options of a prompt, typed by their letter (REQ-005-16, 17).
@@ -368,6 +389,15 @@ enum class OptionId : std::uint8_t {
     Extrusion,
     Revolution,
     RemoveSweep,
+    // REQ-027-03: EXTRUDE and REVOLVE Mode (MO), Solid (SO) and Surface
+    // (SU); REQ-027-13: MESHSOLID Type (T) of the mesh, Sweep (SW) and
+    // Surface (SU).
+    Mode,
+    ModeSolid,
+    ModeSurface,
+    MeshKind,
+    KindSweep,
+    KindSurface,
 };
 
 // Messages for the history (REQ-005-08 and the results of the commands).
@@ -561,6 +591,20 @@ enum class MessageId : std::uint8_t {
     SweepAxisOutOfPlane,
     SweepAxisCrosses,
     BadGradingRatio,
+    // REQ-027-03 to 06, 10, 12: `count` surfaces made; `count` surfaces
+    // left out of an edit (as SolidsSkipped); `count` entities that are not
+    // surfaces left out; the options of `count` surfaces set; EDGESURF
+    // refused: not four curves, a gap between them, a degenerate curve, the
+    // kernel failed; `count` faces extracted.
+    SurfacesCreated,
+    SurfacesSkipped,
+    NotSurfacesSkipped,
+    SurfaceMeshOptionsSet,
+    EdgeSurfCount,
+    EdgeSurfGap,
+    EdgeSurfDegenerate,
+    EdgeSurfFailed,
+    FacesExtracted,
 };
 
 struct Prompt

@@ -40,8 +40,10 @@ public:
             return tr("%n dimension(s)", nullptr, n);
         case 8:
             return tr("%n region(s)", nullptr, n);
-        default:
+        case 9:
             return tr("%n solid(s)", nullptr, n);
+        default:
+            return tr("%n surface(s)", nullptr, n);
         }
     }
 
@@ -61,6 +63,9 @@ public:
         }
         if (name == "region") {
             return tr("region");
+        }
+        if (name == "surface") {
+            return tr("surface");
         }
         return QString::fromUtf8(name.data(), static_cast<qsizetype>(name.size()));
     }

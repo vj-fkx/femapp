@@ -144,7 +144,7 @@ std::span<const EdgeShape> SolidShape::isolines(int count) const
     const std::scoped_lock lock(m_mutex);
     if (count != m_isolineCount) {
         m_isolines.clear();
-        for (TopExp_Explorer it(m_solid, TopAbs_FACE); it.More(); it.Next()) {
+        for (TopExp_Explorer it(m_root, TopAbs_FACE); it.More(); it.Next()) {
             const std::size_t before = m_isolines.size();
             try {
                 addFaceIsolines(TopoDS::Face(it.Current()), count, m_isolines);
@@ -161,11 +161,16 @@ std::span<const EdgeShape> SolidShape::isolines(int count) const
 
 std::span<const EdgeShape> solidIsolines(const SolidEntity& solid, int count)
 {
+    return solidIsolines(*solid.shape, count);
+}
+
+std::span<const EdgeShape> solidIsolines(const SolidShape& shape, int count)
+{
     const int clamped = std::clamp(count, 0, kMaxIsolines);
     if (clamped == 0) {
         return {};
     }
-    return solid.shape->isolines(clamped);
+    return shape.isolines(clamped);
 }
 
 } // namespace fem::geom

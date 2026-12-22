@@ -4,6 +4,7 @@
 #include <fem/geom/drawing.hpp>
 #include <fem/geom/region.hpp>
 #include <fem/geom/solid.hpp>
+#include <fem/geom/surface.hpp>
 
 #include <algorithm>
 #include <cassert>
@@ -192,6 +193,10 @@ std::optional<Box> boxOfEntity(const Entity& entity)
     // REQ-019b-01: a solid by its own box.
     if (const auto* solid = std::get_if<SolidEntity>(&entity.shape)) {
         return solidBox(*solid);
+    }
+    // REQ-027-01: a surface likewise.
+    if (const auto* surface = std::get_if<SurfaceEntity>(&entity.shape)) {
+        return solidBox(*surface);
     }
     // REQ-019-12: a region by its edges.
     if (const auto* region = std::get_if<RegionEntity>(&entity.shape)) {
@@ -802,6 +807,9 @@ Entity translated(const Entity& entity, const Vec3& by, EntityId id)
                 const SolidMeshOptions mesh = shape.mesh; // REQ-026-17
                 shape = transformed(shape, Eigen::Affine3d(Eigen::Translation3d(by)));
                 shape.mesh = mesh;
+            } else if constexpr (std::is_same_v<Shape, SurfaceEntity>) {
+                // REQ-027-10: transformed keeps the mesh options.
+                shape = transformed(shape, Eigen::Affine3d(Eigen::Translation3d(by)));
             } else {
                 // Circle, arc and ellipse.
                 shape.center += by;

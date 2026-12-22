@@ -5,6 +5,7 @@
 #include "detail/solid_shape.hpp"
 
 #include <fem/geom/solid_record.hpp>
+#include <fem/geom/surface.hpp>
 
 #include <BRep_Builder.hxx>
 #include <BRep_Tool.hxx>
@@ -1568,13 +1569,35 @@ tl::expected<SolidEntity, RecordProblem> solidFromRecord(const SolidRecord& reco
         .shape = std::make_shared<const SolidShape>(solid->shape->solid(), std::move(described))};
 }
 
+tl::expected<SolidRecord, RecordProblem> surfaceRecord(const SurfaceEntity& surface)
+{
+    if (!surface.shape) {
+        return tl::unexpected(RecordProblem::Invalid);
+    }
+    const SolidShape::Described& described = surface.shape->described();
+    if (!described.record) {
+        return tl::unexpected(described.record.error());
+    }
+    return *described.record;
+}
+
+tl::expected<SurfaceEntity, RecordProblem> surfaceFromRecord(const SolidRecord& /*record*/)
+{
+    // REQ-027-29: T04 reads the open shells.
+    return tl::unexpected(RecordProblem::Invalid);
+}
+
 const SolidShape::Described& SolidShape::described() const
 {
     const std::scoped_lock lock(m_mutex);
     if (!m_described) {
         Described described{.record = tl::unexpected(RecordProblem::Invalid), .hash = 0};
         try {
-            described.record = recordOf(m_solid);
+            // REQ-027-29: the record of an open shell comes with T04.
+            if (m_open) {
+                throw RecordError{RecordProblem::Invalid};
+            }
+            described.record = recordOf(solid());
             described.hash = hashOf(*described.record);
         } catch (const RecordError& error) {
             described.record = tl::unexpected(error.problem);

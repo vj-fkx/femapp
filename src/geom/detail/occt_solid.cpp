@@ -136,14 +136,16 @@ bool elementary(const TopoDS_Shape& shape)
     return true;
 }
 
-Integrals integralsOf(const TopoDS_Shape& shape, const Vec3& about)
+Integrals integralsOf(const TopoDS_Shape& shape, const Vec3& about, bool volume = true)
 {
     gp_Trsf toward;
     toward.SetTranslation(gp_Vec(-about.x(), -about.y(), -about.z()));
     // A copy of the geometry (a location alone leaves it far).
     const TopoDS_Shape moved = BRepBuilderAPI_Transform(shape, toward, true).Shape();
     Integrals out;
-    if (elementary(moved)) {
+    if (!volume) {
+        // REQ-027-01: an open shell has an area only.
+    } else if (elementary(moved)) {
         BRepGProp::VolumeProperties(moved, out.volume, kIntegration, true);
     } else {
         BRepGProp::VolumePropertiesGK(moved, out.volume, kIntegration, true, true, true, true);
@@ -303,21 +305,49 @@ Vec3 centerOf(const Box& box)
 
 } // namespace
 
+const TopoDS_Solid& SolidShape::solid() const
+{
+    if (m_open) {
+        throw std::logic_error("SolidShape::solid: the shape is an open shell");
+    }
+    return TopoDS::Solid(m_root);
+}
+
 const SolidSummary& SolidShape::summary() const
 {
     const Box around = box();
     const std::scoped_lock lock(m_mutex);
     if (!m_summary) {
-        const Integrals integrals = integralsOf(m_solid, centerOf(around));
+        const Integrals integrals = integralsOf(m_root, centerOf(around), !m_open);
         detail::ShapeMap faces;
-        TopExp::MapShapes(m_solid, TopAbs_FACE, faces);
-        m_summary =
-            SolidSummary{.volume = integrals.volume.Mass(),
-                         .area = integrals.surface.Mass(),
-                         .faces = faces.Extent(),
-                         .centroid = centerOf(around) + vecOf(integrals.volume.CentreOfMass())};
+        TopExp::MapShapes(m_root, TopAbs_FACE, faces);
+        // REQ-027-02: a surface has no volume; its centroid is the one of
+        // its area.
+        const GProp_GProps& mass = m_open ? integrals.surface : integrals.volume;
+        m_summary = SolidSummary{.volume = m_open ? 0.0 : integrals.volume.Mass(),
+                                 .area = integrals.surface.Mass(),
+                                 .faces = faces.Extent(),
+                                 .centroid = centerOf(around) + vecOf(mass.CentreOfMass())};
     }
     return *m_summary;
+}
+
+const ShellTopology& SolidShape::topology() const
+{
+    {
+        const std::scoped_lock lock(m_mutex);
+        if (m_topology) {
+            return *m_topology;
+        }
+    }
+    // Outside the mutex, as sweeps(): the making may use the other caches;
+    // two threads may both make it, and the first kept wins.
+    auto made = std::make_shared<const ShellTopology>(detail::makeShellTopology(*this));
+    const std::scoped_lock lock(m_mutex);
+    if (!m_topology) {
+        m_topology = std::move(made);
+    }
+    return *m_topology;
 }
 
 void SolidShape::makeEdges() const
@@ -325,9 +355,9 @@ void SolidShape::makeEdges() const
     // Design §5.1: in the order of the indexed map; no degenerate edge (a
     // pole) and no seam (an edge closing a face on itself).
     detail::ShapeMap edges;
-    TopExp::MapShapes(m_solid, TopAbs_EDGE, edges);
+    TopExp::MapShapes(m_root, TopAbs_EDGE, edges);
     detail::ShapeAncestors faces;
-    TopExp::MapShapesAndAncestors(m_solid, TopAbs_EDGE, TopAbs_FACE, faces);
+    TopExp::MapShapesAndAncestors(m_root, TopAbs_EDGE, TopAbs_FACE, faces);
     for (int i = 1; i <= edges.Extent(); ++i) {
         const TopoDS_Edge& edge = TopoDS::Edge(edges(i));
         if (BRep_Tool::Degenerated(edge)) {
@@ -378,14 +408,14 @@ const SolidMesh& SolidShape::mesh() const
     }
     // Design §5.1: on a copy, so that the shape others share gets no
     // triangulation.
-    const TopoDS_Shape copy = BRepBuilderAPI_Copy(m_solid, true, false).Shape();
+    const TopoDS_Shape copy = BRepBuilderAPI_Copy(m_root, true, false).Shape();
     // T38 (design §5.1): the deflection is 1e-3 of the diagonal of the
     // solid's box, as the sag of the curves on the screen; relative to each
     // face it made many more triangles on the small ones.
     constexpr double kRelativeDeflection = 1e-3;
     constexpr double kAngle = 0.2; // radians
     Bnd_Box bounds;
-    BRepBndLib::Add(m_solid, bounds, false);
+    BRepBndLib::Add(m_root, bounds, false);
     const double diagonal = bounds.IsVoid() ? 0.0 : std::sqrt(bounds.SquareExtent());
     if (!(diagonal > 0.0) || !std::isfinite(diagonal)) {
         m_mesh = SolidMesh{};
@@ -434,7 +464,7 @@ const Box& SolidShape::box() const
     const std::scoped_lock lock(m_mutex);
     if (!m_box) {
         Bnd_Box bounds;
-        BRepBndLib::AddOptimal(m_solid, bounds, false, false);
+        BRepBndLib::AddOptimal(m_root, bounds, false, false);
         double x0 = 0.0, y0 = 0.0, z0 = 0.0, x1 = 0.0, y1 = 0.0, z1 = 0.0;
         bounds.Get(x0, y0, z0, x1, y1, z1);
         // AddOptimal widens by the tolerances of the shape; take them back.
@@ -474,7 +504,7 @@ bool hasTriangulation(const SolidEntity& solid)
     if (!solid.shape) {
         return false;
     }
-    for (TopExp_Explorer it(solid.shape->solid(), TopAbs_FACE); it.More(); it.Next()) {
+    for (TopExp_Explorer it(solid.shape->root(), TopAbs_FACE); it.More(); it.Next()) {
         TopLoc_Location at;
         if (!BRep_Tool::Triangulation(TopoDS::Face(it.Current()), at).IsNull()) {
             return true;
@@ -1067,22 +1097,37 @@ const Box& solidBox(const SolidEntity& solid)
     return solid.shape->box();
 }
 
+const Box& solidBox(const SolidShape& shape)
+{
+    return shape.box();
+}
+
 std::span<const EdgeShape> solidEdges(const SolidEntity& solid)
 {
     return solid.shape->edges();
 }
 
+std::span<const EdgeShape> solidEdges(const SolidShape& shape)
+{
+    return shape.edges();
+}
+
 std::optional<int> nearestEdge(const SolidEntity& solid, const Ray& ray, double radius)
+{
+    return nearestEdge(*solid.shape, ray, radius);
+}
+
+std::optional<int> nearestEdge(const SolidShape& shape, const Ray& ray, double radius)
 {
     const Vec3 direction = ray.direction.normalized();
     // Edges as near the line as the best (one behind the other, seen along
     // the ray) go to the one nearer the eye.
-    const Box& box = solidBox(solid);
+    const Box& box = shape.box();
     const double slack = 1e-9 * std::max(1.0, (box.max - box.min).norm());
     std::optional<int> best;
     double bestDistance = radius;
     double bestDepth = 0.0;
-    const std::span<const EdgeShape> edges = solidEdges(solid);
+    const std::span<const EdgeShape> edges = shape.edges();
     for (std::size_t i = 0; i < edges.size(); ++i) {
         const std::unique_ptr<Curve> curve = curveOf(
             Entity{.id = {},
@@ -1110,6 +1155,30 @@ std::optional<int> nearestEdge(const SolidEntity& solid, const Ray& ray, double 
 const SolidMesh& solidMesh(const SolidEntity& solid)
 {
     return solid.shape->mesh();
+}
+
+const SolidMesh& solidMesh(const SolidShape& shape)
+{
+    return shape.mesh();
+}
+
+void prepareSolids(std::span<const SolidShape* const> shapes, int isolines)
+{
+    // As below, one shape per task.
+    tbb::parallel_for(tbb::blocked_range<std::size_t>(0, shapes.size(), 1),
+                      [&](const tbb::blocked_range<std::size_t>& range) {
+                          for (std::size_t i = range.begin(); i != range.end(); ++i) {
+                              const SolidShape* shape = shapes[i];
+                              if (shape == nullptr) {
+                                  continue;
+                              }
+                              static_cast<void>(shape->mesh());
+                              static_cast<void>(shape->edges());
+                              if (isolines > 0) {
+                                  static_cast<void>(solidIsolines(*shape, isolines));
+                              }
+                          }
+                      });
 }
 
 void prepareSolids(std::span<const SolidEntity* const> solids, int isolines)

@@ -2,6 +2,7 @@
 #include <fem/geom/plane_frame.hpp>
 #include <fem/geom/region.hpp>
 #include <fem/geom/solid.hpp>
+#include <fem/geom/surface.hpp>
 
 #include <Eigen/Geometry>
 #include <cmath>
@@ -195,6 +196,17 @@ Entity transformed(const Entity& entity, const Similarity& s, EntityId id)
                 }
                 if (mesh.direction) {
                     mesh.direction = (s.q * *mesh.direction).normalized();
+                }
+                shape = geom::transformed(shape, affine);
+                shape.mesh = mesh;
+            } else if constexpr (std::is_same_v<Shape, SurfaceEntity>) {
+                // REQ-027-10: as a solid; the size scales.
+                Eigen::Affine3d affine = Eigen::Affine3d::Identity();
+                affine.linear() = s.scale * s.q;
+                affine.translation() = s.apply(Vec3::Zero());
+                SurfaceMeshOptions mesh = shape.mesh;
+                if (mesh.size) {
+                    *mesh.size *= s.scale;
                 }
                 shape = geom::transformed(shape, affine);
                 shape.mesh = mesh;

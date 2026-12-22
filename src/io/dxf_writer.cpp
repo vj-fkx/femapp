@@ -674,6 +674,8 @@ void Writer::write(const geom::EntityShape& shape, const Entity& entity, const s
                 for (const geom::EdgeShape& edge : geom::solidEdges(s)) {
                     writeEdge(edge, entity, owner);
                 }
+            } else if constexpr (std::is_same_v<S, geom::SurfaceEntity>) {
+                // REQ-027-07 (design §5.2): left out, counted by dxfText.
             } else {
                 static_assert(std::is_same_v<S, DimensionEntity>);
             }
@@ -887,7 +889,13 @@ std::string dxfText(const Drawing& drawing, std::span<const Entity* const> entit
                     geom::CadReport& report)
 {
     for (const Entity* entity : entities) {
-        if (entity != nullptr) {
+        if (entity == nullptr) {
+            continue;
+        }
+        // REQ-027-07: the surfaces stay out of the DXF.
+        if (geom::isSurface(*entity)) {
+            report.skip("surface", geom::CadSkip::Unsupported);
+        } else {
             ++report.entities[entity->shape.index()];
         }
     }

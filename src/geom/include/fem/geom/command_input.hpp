@@ -79,6 +79,11 @@ enum class CommandName : std::uint8_t {
     MeshRegion,  // REQ-021-20
     MeshSolid,   // REQ-026-18
     MeshSweep,   // REQ-026-18
+    // REQ-027-04 to 06, 12: the surfaces
+    EdgeSurf,
+    PlaneSurf,
+    ExtractFaces,
+    MeshSurface,
 };
 
 struct AbsolutePoint // [#|*]x,y[,z]

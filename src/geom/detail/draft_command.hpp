@@ -182,8 +182,11 @@ void keepMeshOptions(SolidEntity& made, const SolidMeshOptions& mesh);
 bool skipDimensions(std::vector<EntityId>& selection, Context& context);
 // REQ-019b-22: takes the solids out of `selection`, with SolidsSkipped.
 bool skipSolids(std::vector<EntityId>& selection, Context& context);
+// REQ-027-10: takes the surfaces out of `selection`, with SurfacesSkipped.
+bool skipSurfaces(std::vector<EntityId>& selection, Context& context);
 // REQ-019-26: the same as skipDimensions, and the regions too
-// (RegionsSkipped); REQ-019b-22: and the solids (skipSolids).
+// (RegionsSkipped); REQ-019b-22: and the solids (skipSolids); REQ-027-10:
+// and the surfaces (skipSurfaces).
 bool skipAnnotationsAndRegions(std::vector<EntityId>& selection, Context& context);
 // The message for leaving out an entity that isLeftOutByCuts.
 [[nodiscard]] MessageId skippedMessage(const Entity& entity) noexcept;

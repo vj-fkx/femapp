@@ -1441,6 +1441,40 @@ QString DraftingController::promptIdText(geom::PromptId id)
     case geom::PromptId::MeshSweepOption:
         text = tr("Choose the sweep <exit>");
         break;
+    // REQ-027-03 to 06, 12, 13: the surfaces.
+    case geom::PromptId::CreationMode:
+        text = tr("Choose what to make (Enter keeps it)");
+        break;
+    case geom::PromptId::EdgeSurfCurve1:
+        text = tr("Select curve 1 of the surface edges");
+        break;
+    case geom::PromptId::EdgeSurfCurve2:
+        text = tr("Select curve 2 of the surface edges");
+        break;
+    case geom::PromptId::EdgeSurfCurve3:
+        text = tr("Select curve 3 of the surface edges");
+        break;
+    case geom::PromptId::EdgeSurfCurve4:
+        text = tr("Select curve 4 of the surface edges");
+        break;
+    case geom::PromptId::PlaneSurfFirstCorner:
+        text = tr("Specify the first corner");
+        break;
+    case geom::PromptId::PlaneSurfOtherCorner:
+        text = tr("Specify the other corner");
+        break;
+    case geom::PromptId::SelectFaces:
+        text = tr("Select faces of solids");
+        break;
+    case geom::PromptId::SelectSurfaces:
+        text = tr("Select surfaces");
+        break;
+    case geom::PromptId::MeshSurfaceOption:
+        text = tr("Choose an option <exit>");
+        break;
+    case geom::PromptId::MeshSolidKind:
+        text = tr("Choose the mesh type (Enter keeps it)");
+        break;
     }
     return text;
 }
@@ -1731,6 +1765,24 @@ QString DraftingController::messageText(const geom::Message& message, const Meas
         return tr("%n region(s) left out: the axis crosses them.", nullptr, message.count);
     case geom::MessageId::BadGradingRatio:
         return tr("Requires a number of 1 or more.");
+    case geom::MessageId::SurfacesCreated:
+        return tr("%n surface(s) created.", nullptr, message.count);
+    case geom::MessageId::SurfacesSkipped:
+        return tr("%n surface(s) left out.", nullptr, message.count);
+    case geom::MessageId::NotSurfacesSkipped:
+        return tr("%n object(s) that are not surfaces left out.", nullptr, message.count);
+    case geom::MessageId::SurfaceMeshOptionsSet:
+        return tr("Mesh options of %n surface(s) set.", nullptr, message.count);
+    case geom::MessageId::EdgeSurfCount:
+        return tr("Requires four curves.");
+    case geom::MessageId::EdgeSurfGap:
+        return tr("The curves do not meet end to end.");
+    case geom::MessageId::EdgeSurfDegenerate:
+        return tr("A curve has no length, or two curves are the same.");
+    case geom::MessageId::EdgeSurfFailed:
+        return tr("The surface could not be made.");
+    case geom::MessageId::FacesExtracted:
+        return tr("%n face(s) extracted.", nullptr, message.count);
     case geom::MessageId::MeshOptionsSet:
         return tr("Mesh options of %n region(s) set.", nullptr, message.count);
     case geom::MessageId::MeshRegionHoles:
@@ -1947,6 +1999,18 @@ QString DraftingController::optionText(geom::OptionId option)
         return tr("Revolution (R)");
     case geom::OptionId::RemoveSweep:
         return tr("remove the sweep (X)");
+    case geom::OptionId::Mode:
+        return tr("Mode (MO)");
+    case geom::OptionId::ModeSolid:
+        return tr("Solid (SO)");
+    case geom::OptionId::ModeSurface:
+        return tr("Surface (SU)");
+    case geom::OptionId::MeshKind:
+        return tr("mesh Type (T)");
+    case geom::OptionId::KindSweep:
+        return tr("Sweep (SW)");
+    case geom::OptionId::KindSurface:
+        return tr("Surface mesh (SU)");
     }
     return {};
 }

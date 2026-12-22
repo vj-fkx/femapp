@@ -465,9 +465,10 @@ bool DrawingGpu::prepare(QRhiResourceUpdateBatch* updates, const DrawingFrame& f
             const auto entities = drawing->entities();
             // NFR-019b-04 (T38): the meshes, edges and isolines of the solids
             // shown, made in parallel before the loop uses them.
-            std::vector<const geom::SolidEntity*> solids;
+            // REQ-027-08: and of the surfaces.
+            std::vector<const geom::SolidShape*> solids;
             for (const geom::Entity& entity : entities) {
-                if (const auto* solid = std::get_if<geom::SolidEntity>(&entity.shape);
+                if (const geom::SolidShape* solid = geom::bodyOf(entity.shape);
                     solid != nullptr && drawing->visible(entity)) {
                     solids.push_back(solid);
                 }

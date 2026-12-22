@@ -11,6 +11,7 @@
 #include <fem/geom/region.hpp>
 #include <fem/geom/solid.hpp>
 #include <fem/geom/solid_record.hpp>
+#include <fem/geom/surface.hpp>
 #include <fem/io/project.hpp>
 #include <fem/setup/analysis_settings.hpp>
 #include <fem/setup/document.hpp>
@@ -371,6 +372,21 @@ Json writeSolidMesh(const geom::SolidMeshOptions& mesh)
     return object;
 }
 
+// REQ-027-29: the mesh options of a surface; each key only when it is not
+// the default (Tri, Free, no size).
+Json writeSurfaceMesh(const geom::SurfaceMeshOptions& mesh)
+{
+    Json object = Json::object();
+    putOptional(object, "size", mesh.size);
+    if (mesh.element == geom::RegionElement::Quad) {
+        object["element"] = "quad";
+    }
+    if (mesh.method == geom::RegionMethod::Structured) {
+        object["method"] = "structured";
+    }
+    return object;
+}
+
 // REQ-021-25 (design 021 §5.12), REQ-022-21 (design 022 §5.10), REQ-026-26:
 // the mesh options of a region; each key only when it is not the default.
 Json writeRegionMesh(const geom::RegionMeshOptions& mesh)
@@ -515,6 +531,20 @@ Json writeShape(const geom::EntityShape& shape)
                     body["mesh"] = writeSolidMesh(solid.mesh);
                 }
                 return writeVariant("solid", std::move(body));
+            },
+            [](const geom::SurfaceEntity& surface) -> Json {
+                // REQ-027-29 (design §5.11): the record of the open shell,
+                // as a solid's.
+                const auto record = geom::surfaceRecord(surface);
+                if (!record) {
+                    throw UnsavableSolid(
+                        "a surface holds a geometry the project format cannot keep");
+                }
+                Json body = writeSolidRecord(*record);
+                if (surface.mesh != geom::SurfaceMeshOptions{}) {
+                    body["mesh"] = writeSurfaceMesh(surface.mesh);
+                }
+                return writeVariant("surface", std::move(body));
             }},
         shape);
 }
@@ -711,6 +741,7 @@ Decoded<geom::EntityShape> readSpline(const JsonReader& body)
 
 Decoded<geom::EntityShape> readRegion(const JsonReader& body);
 Decoded<geom::EntityShape> readSolid(const JsonReader& body);
+Decoded<geom::EntityShape> readSurface(const JsonReader& body);
 
 Decoded<geom::EntityShape> readShape(const std::string& kind, const JsonReader& body,
                                      const JsonReader& entity)
@@ -779,6 +810,9 @@ Decoded<geom::EntityShape> readShape(const std::string& kind, const JsonReader& 
     }
     if (kind == "solid") {
         return readSolid(body);
+    }
+    if (kind == "surface") {
+        return readSurface(body);
     }
     return tl::unexpected(unknownKind(entity, kind));
 }
@@ -1060,9 +1094,8 @@ Decoded<std::vector<geom::GeometryRecord>> readGeometries(const JsonReader& body
     return table;
 }
 
-// Design §5.8 (REQ-019b-25): the record, then the solid it describes; a
-// record that does not make a valid solid is refused at its node.
-Decoded<geom::EntityShape> readSolid(const JsonReader& body)
+// Design 019b §5.8: the tables of the record of a solid or of a surface.
+Decoded<geom::SolidRecord> readRecord(const JsonReader& body)
 {
     geom::SolidRecord record;
     FEM_IO_ASSIGN(curves, readGeometries(body, "curves"));
@@ -1083,6 +1116,18 @@ Decoded<geom::EntityShape> readSolid(const JsonReader& body)
     record.faceTolerances = std::move(faceTolerances);
     record.faces = std::move(faces);
     record.shells = std::move(shells);
+    return record;
+}
+
+// The reasons of RecordProblem, at the node of the entity.
+constexpr std::array kRecordWhy{"a kind of geometry not known",
+                                "an index or a count out of its table", "not a valid solid"};
+
+// Design §5.8 (REQ-019b-25): the record, then the solid it describes; a
+// record that does not make a valid solid is refused at its node.
+Decoded<geom::EntityShape> readSolid(const JsonReader& body)
+{
+    FEM_IO_ASSIGN(record, readRecord(body));
     geom::SolidMeshOptions mesh; // version 10 (REQ-026-26)
     if (body.has("mesh")) {
         FEM_IO_ASSIGN(meshValue, body.at("mesh"));
@@ -1091,14 +1136,32 @@ Decoded<geom::EntityShape> readSolid(const JsonReader& body)
     }
     auto solid = geom::solidFromRecord(record);
     if (!solid) {
-        static constexpr std::array kWhy{"a kind of geometry not known",
-                                         "an index or a count out of its table",
-                                         "not a valid solid"};
         return tl::unexpected(
-            body.error(Kind::Inconsistent, kWhy.at(static_cast<std::size_t>(solid.error()))));
+            body.error(Kind::Inconsistent, kRecordWhy.at(static_cast<std::size_t>(solid.error()))));
     }
     solid->mesh = mesh;
     return geom::EntityShape(std::move(*solid));
+}
+
+// REQ-027-29 (design §5.11): the record of an open shell, then the surface
+// it describes, and the mesh options.
+Decoded<geom::EntityShape> readSurface(const JsonReader& body)
+{
+    FEM_IO_ASSIGN(record, readRecord(body));
+    geom::SurfaceMeshOptions mesh;
+    if (body.has("mesh")) {
+        FEM_IO_ASSIGN(meshValue, body.at("mesh"));
+        FEM_IO_TRY(readMeshSize(meshValue, mesh.size));
+        FEM_IO_TRY(readMeshElement(meshValue, mesh.element));
+        FEM_IO_TRY(readMeshMethod(meshValue, mesh.method));
+    }
+    auto surface = geom::surfaceFromRecord(record);
+    if (!surface) {
+        return tl::unexpected(body.error(Kind::Inconsistent,
+                                         kRecordWhy.at(static_cast<std::size_t>(surface.error()))));
+    }
+    surface->mesh = mesh;
+    return geom::EntityShape(std::move(*surface));
 }
 
 // --- Core types of the document ------------------------------------------------------

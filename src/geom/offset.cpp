@@ -1148,7 +1148,8 @@ tl::expected<std::vector<EntityShape>, OffsetError> offsetThrough(const Entity& 
             } else if constexpr (std::is_same_v<Shape, PointEntity> ||
                                  std::is_same_v<Shape, DimensionEntity> ||
                                  std::is_same_v<Shape, RegionEntity> ||
-                                 std::is_same_v<Shape, SolidEntity>) {
+                                 std::is_same_v<Shape, SolidEntity> ||
+                                 std::is_same_v<Shape, SurfaceEntity>) {
                 return tl::unexpected(OffsetError::Vanishes);
             } else {
                 const std::unique_ptr<Curve> curve = curveOf(entity);

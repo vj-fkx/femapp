@@ -101,6 +101,8 @@ struct SolidFaceHit
     Vec3 point = Vec3::Zero();
 };
 [[nodiscard]] std::optional<SolidFaceHit> nearestFace(const SolidEntity& solid, const Ray& ray);
+// REQ-027-09: of the shape of a solid or of a surface (bodyOf).
+[[nodiscard]] std::optional<SolidFaceHit> nearestFace(const SolidShape& shape, const Ray& ray);
 
 [[nodiscard]] int solidFaceCount(const SolidEntity& solid);
 

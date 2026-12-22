@@ -708,6 +708,12 @@ void merge(CadReport& into, const CadReport& from)
                     return std::nullopt;
                 }
                 return TopoDS_Shape(s.shape->solid());
+            } else if constexpr (std::is_same_v<S, SurfaceEntity>) {
+                // REQ-027-07: the open shell as it is.
+                if (!s.shape) {
+                    return std::nullopt;
+                }
+                return s.shape->root();
             } else if constexpr (std::is_same_v<S, RegionEntity>) {
                 const auto face = detail::regionFace(s);
                 return face ? std::optional<TopoDS_Shape>(*face) : std::nullopt;
@@ -730,8 +736,8 @@ void merge(CadReport& into, const CadReport& from)
 [[nodiscard]] std::string_view kindName(const EntityShape& shape)
 {
     static constexpr std::array<std::string_view, kEntityKinds> kNames{
-        "point",   "line",   "polyline",  "circle", "arc",
-        "ellipse", "spline", "dimension", "region", "solid"};
+        "point",  "line",      "polyline", "circle", "arc",    "ellipse",
+        "spline", "dimension", "region",   "solid",  "surface"};
     return kNames[shape.index()];
 }
 
@@ -819,8 +825,8 @@ tl::expected<CadImport, CadReadError> readStepIges(const std::filesystem::path& 
             }
             for (CadEntity& entity : results[i].entities) {
                 entity.layer = layer;
-                entity.color = std::holds_alternative<SolidEntity>(entity.shape) ? style.solidColor
-                                                                                 : style.curveColor;
+                entity.color =
+                    bodyOf(entity.shape) != nullptr ? style.solidColor : style.curveColor;
                 ++imported.report.entities[entity.shape.index()];
                 imported.entities.push_back(std::move(entity));
             }
@@ -866,7 +872,7 @@ tl::expected<CadReport, CadWriteError> writeStep(const Drawing& drawing,
                 continue;
             }
             const TDF_Label label = shapes->AddShape(*shape, false);
-            const bool surface = isSolid(entity) || isRegion(entity);
+            const bool surface = isSolid(entity) || isSurface(entity) || isRegion(entity);
             colors->SetColor(label, occtColorOf(drawing.colorOf(entity)),
                              surface ? XCAFDoc_ColorSurf : XCAFDoc_ColorCurv);
             if (const Layer* layer = drawing.findLayer(entity.layer)) {

@@ -8,7 +8,6 @@
 #include <fem/geom/drawing.hpp>
 
 #include <Eigen/Core>
-
 #include <array>
 #include <memory>
 #include <optional>
@@ -114,5 +113,6 @@ struct ShellTopology
 
 // Cached in the shape; empty when the entity has no shape.
 [[nodiscard]] const ShellTopology& shellTopology(const SolidEntity& solid);
+[[nodiscard]] const ShellTopology& shellTopology(const SurfaceEntity& surface);
 
 } // namespace fem::geom

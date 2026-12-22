@@ -383,6 +383,11 @@ std::unique_ptr<DraftCommand> makeCommand(CommandName name)
     case CommandName::Redo:
     case CommandName::Layer:
     case CommandName::DimStyle:
+    // REQ-027-04 to 06, 12: the commands of the surfaces come with T06.
+    case CommandName::EdgeSurf:
+    case CommandName::PlaneSurf:
+    case CommandName::ExtractFaces:
+    case CommandName::MeshSurface:
         break;
     }
     return nullptr;

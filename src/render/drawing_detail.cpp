@@ -63,8 +63,9 @@ std::vector<std::array<geom::Vec3, 3>> fillOf(const geom::Entity& entity)
 
 std::optional<geom::Box> edgesBox(const geom::Entity& entity)
 {
-    if (const auto* solid = std::get_if<geom::SolidEntity>(&entity.shape)) {
-        return geom::solidBox(*solid);
+    // REQ-027-08: a solid or a surface by its own box.
+    if (const geom::SolidShape* body = geom::bodyOf(entity.shape)) {
+        return geom::solidBox(*body);
     }
     return regionBox(entity);
 }
@@ -72,7 +73,7 @@ std::optional<geom::Box> edgesBox(const geom::Entity& entity)
 std::vector<geom::Segment> drawnSegments(const geom::Entity& entity, std::optional<double> sag,
                                          int isolines)
 {
-    const auto* solid = std::get_if<geom::SolidEntity>(&entity.shape);
+    const geom::SolidShape* solid = geom::bodyOf(entity.shape);
     if (solid == nullptr) {
         return sag ? geom::segmentsOf(entity, *sag) : geom::segmentsOf(entity);
     }
@@ -96,7 +97,8 @@ std::vector<geom::Segment> drawnSegments(const geom::Entity& entity, std::option
 void FaceBatch::add(const geom::Entity& entity, const geom::Vec3& origin, std::uint32_t color,
                     geom::VisualStyle style)
 {
-    const auto* solid = std::get_if<geom::SolidEntity>(&entity.shape);
+    // REQ-027-08: the faces of a solid or of a surface (two-sided).
+    const geom::SolidShape* solid = geom::bodyOf(entity.shape);
     if (solid == nullptr || style == geom::VisualStyle::Wireframe) {
         return;
     }

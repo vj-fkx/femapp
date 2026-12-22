@@ -1543,6 +1543,10 @@ const tl::expected<std::vector<SweepShape>, SweepRefusal>& SolidShape::sweeps() 
         if (m_sweeps) {
             return *m_sweeps;
         }
+        if (m_open) { // REQ-027-01: a surface has no volume to sweep
+            m_sweeps = tl::unexpected(SweepRefusal::NotSweepable);
+            return *m_sweeps;
+        }
     }
     // Outside the mutex, which the box and the volume take; two threads may
     // both do it, and find the same.
@@ -1568,8 +1572,13 @@ std::optional<SolidFaceHit> nearestFace(const SolidEntity& solid, const Ray& ray
     if (!solid.shape) {
         return std::nullopt;
     }
+    return nearestFace(*solid.shape, ray);
+}
+
+std::optional<SolidFaceHit> nearestFace(const SolidShape& shape, const Ray& ray)
+{
     // The box first.
-    const Box& box = solidBox(solid);
+    const Box& box = shape.box();
     const double margin = 1e-6 * (box.max - box.min).norm();
     double enter = 0.0;
     double leave = kInfinity;
@@ -1589,7 +1598,7 @@ std::optional<SolidFaceHit> nearestFace(const SolidEntity& solid, const Ray& ray
     if (enter > leave) {
         return std::nullopt;
     }
-    const SolidMesh& mesh = solidMesh(solid);
+    const SolidMesh& mesh = shape.mesh();
     SolidFaceHit best;
     best.t = kInfinity;
     for (std::size_t f = 0; f < mesh.faceStart.size(); ++f) {
@@ -1628,7 +1637,7 @@ int solidFaceCount(const SolidEntity& solid)
 {
     int count = 0;
     if (solid.shape) {
-        for (TopExp_Explorer it(solid.shape->solid(), TopAbs_FACE); it.More(); it.Next()) {
+        for (TopExp_Explorer it(solid.shape->root(), TopAbs_FACE); it.More(); it.Next()) {
             ++count;
         }
     }
@@ -1761,7 +1770,7 @@ std::vector<std::unique_ptr<MatchFace>> facesToMatch(const SolidEntity& solid, d
 {
     std::vector<std::unique_ptr<MatchFace>> out;
     if (solid.shape) {
-        for (TopExp_Explorer it(solid.shape->solid(), TopAbs_FACE); it.More(); it.Next()) {
+        for (TopExp_Explorer it(solid.shape->root(), TopAbs_FACE); it.More(); it.Next()) {
             out.push_back(std::make_unique<MatchFace>(TopoDS::Face(it.Current()), tolerance));
         }
     }

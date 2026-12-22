@@ -94,12 +94,13 @@ std::vector<geom::Segment> piecesOf(const geom::Entity& entity, const Camera& ca
 
 // REQ-019b-19 (design §5.7): the solid of an entity whose faces are picked,
 // none for the other entities and in the Wireframe style (only the edges).
-const geom::SolidEntity* shadedSolid(const geom::Entity& entity, const geom::Drawing& drawing)
+// REQ-027-09: and of a surface.
+const geom::SolidShape* shadedSolid(const geom::Entity& entity, const geom::Drawing& drawing)
 {
     if (drawing.solidSettings().style == geom::VisualStyle::Wireframe) {
         return nullptr;
     }
-    return std::get_if<geom::SolidEntity>(&entity.shape);
+    return geom::bodyOf(entity.shape);
 }
 
 // Whether the line of `ray` crosses `box` ahead of its origin.
@@ -130,7 +131,7 @@ bool rayCrossesBox(const Ray& ray, const geom::Box& box)
 std::optional<geom::Vec3> facePoint(const geom::Entity& entity, const geom::Drawing& drawing,
                                     const Camera& camera, const Vec2& pixel)
 {
-    const geom::SolidEntity* solid = shadedSolid(entity, drawing);
+    const geom::SolidShape* solid = shadedSolid(entity, drawing);
     if (solid == nullptr) {
         return std::nullopt;
     }
@@ -365,7 +366,7 @@ std::vector<geom::EntityId> DrawingPicker::pickRect(const geom::Drawing& drawing
                       : std::vector<geom::Segment>{};
         // REQ-019b-19: a shaded solid is its edges and the vertices of its
         // faces (a sphere has no edges), when its box meets the rectangle.
-        const geom::SolidEntity* solid = shadedSolid(entity, drawing);
+        const geom::SolidShape* solid = shadedSolid(entity, drawing);
         if (solid != nullptr) {
             const auto screen = screenBoxOf(projector, geom::solidBox(*solid), origin);
             if (screen && (screen->max.x() < box.min.x() || screen->min.x() > box.max.x() ||

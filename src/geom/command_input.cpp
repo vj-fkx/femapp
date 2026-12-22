@@ -22,9 +22,9 @@ struct CommandEntry
 
 // REQ-005-05, REQ-016-07 to 12, 24, REQ-017-06 to 08, 10, 14, 15, 19, 20, 24 to 27 and
 // REQ-018-01 to 03, 07 to 10, 24, 26 and REQ-019-02, 10, 13, 16, 20 and REQ-019b-03 to 08, 13 to
-// 15 and REQ-021-20, in completion order: those of 005 first, so that Tab still completes "RE" to
-// REDO and "E" to ERASE.
-constexpr std::array<CommandEntry, 60> kCommands = {{
+// 15 and REQ-021-20 and REQ-027-04 to 06, 12, in completion order: those of 005 first, so that Tab
+// still completes "RE" to REDO and "E" to ERASE.
+constexpr std::array<CommandEntry, 64> kCommands = {{
     {.name = CommandName::Point, .text = "POINT", .aliases = {"PO", ""}},
     {.name = CommandName::Line, .text = "LINE", .aliases = {"L", ""}},
     {.name = CommandName::Pline, .text = "PLINE", .aliases = {"PL", ""}},
@@ -85,6 +85,10 @@ constexpr std::array<CommandEntry, 60> kCommands = {{
     {.name = CommandName::MeshRegion, .text = "MESHREGION", .aliases = {"MR", ""}},
     {.name = CommandName::MeshSolid, .text = "MESHSOLID", .aliases = {"MSO", ""}},
     {.name = CommandName::MeshSweep, .text = "MESHSWEEP", .aliases = {"MSW", ""}},
+    {.name = CommandName::EdgeSurf, .text = "EDGESURF", .aliases = {"", ""}},
+    {.name = CommandName::PlaneSurf, .text = "PLANESURF", .aliases = {"", ""}},
+    {.name = CommandName::ExtractFaces, .text = "EXTRACTFACES", .aliases = {"", ""}},
+    {.name = CommandName::MeshSurface, .text = "MESHSURFACE", .aliases = {"MSU", ""}},
 }};
 
 std::string_view trim(std::string_view text)

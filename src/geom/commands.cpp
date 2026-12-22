@@ -63,6 +63,19 @@ bool skipSolids(std::vector<EntityId>& selection, Context& context)
     return solids > 0;
 }
 
+bool skipSurfaces(std::vector<EntityId>& selection, Context& context)
+{
+    const Drawing& drawing = context.drawing();
+    const auto surfaces = std::erase_if(selection, [&](EntityId id) {
+        const Entity* entity = drawing.find(id);
+        return entity != nullptr && isSurface(*entity);
+    });
+    if (surfaces > 0) {
+        context.message(MessageId::SurfacesSkipped, static_cast<int>(surfaces));
+    }
+    return surfaces > 0;
+}
+
 bool skipAnnotationsAndRegions(std::vector<EntityId>& selection, Context& context)
 {
     const Drawing& drawing = context.drawing();
@@ -75,13 +88,17 @@ bool skipAnnotationsAndRegions(std::vector<EntityId>& selection, Context& contex
         context.message(MessageId::RegionsSkipped, static_cast<int>(regions));
     }
     const bool solids = skipSolids(selection, context);
-    return dimensions || regions > 0 || solids;
+    const bool surfaces = skipSurfaces(selection, context);
+    return dimensions || regions > 0 || solids || surfaces;
 }
 
 MessageId skippedMessage(const Entity& entity) noexcept
 {
     if (isSolid(entity)) {
         return MessageId::SolidsSkipped;
+    }
+    if (isSurface(entity)) {
+        return MessageId::SurfacesSkipped;
     }
     return isRegion(entity) ? MessageId::RegionsSkipped : MessageId::DimensionsSkipped;
 }

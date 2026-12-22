@@ -125,15 +125,21 @@ chamferEdges(const SolidEntity& solid, std::span<const int> edges, double first,
 // degenerate ones) as curves of the drawing, cached; an edge is known by
 // its index here.
 [[nodiscard]] std::span<const EdgeShape> solidEdges(const SolidEntity& solid);
+// REQ-027-08, 09 (ADR 0026): these, solidMesh, solidBox and prepareSolids
+// also for the shape of bodyOf, a solid's or a surface's.
+[[nodiscard]] std::span<const EdgeShape> solidEdges(const SolidShape& shape);
 // REQ-019b-30 (design §5.7): the isolines of the curved faces, `count` per
 // direction of each face (clamped to 0 to kMaxIsolines), clipped by the
 // boundary of the face, as curves of the drawing; cached for the last count.
 // Empty for a count of 0 or a solid with flat faces only.
 inline constexpr int kMaxIsolines = 2047;
 [[nodiscard]] std::span<const EdgeShape> solidIsolines(const SolidEntity& solid, int count);
+[[nodiscard]] std::span<const EdgeShape> solidIsolines(const SolidShape& shape, int count);
 // REQ-019b-14, 15: the edge nearest the line of `ray`, if within `radius`
 // of it (the pick aperture, in drawing units).
 [[nodiscard]] std::optional<int> nearestEdge(const SolidEntity& solid, const Ray& ray,
+                                             double radius);
+[[nodiscard]] std::optional<int> nearestEdge(const SolidShape& shape, const Ray& ray,
                                              double radius);
 
 // REQ-019b-18, 19 (design §5.1): the triangles of the faces, made once
@@ -151,15 +157,18 @@ struct SolidMesh
     // NOLINTEND(readability-redundant-member-init)
 };
 [[nodiscard]] const SolidMesh& solidMesh(const SolidEntity& solid);
+[[nodiscard]] const SolidMesh& solidMesh(const SolidShape& shape);
 
 // NFR-019b-04 (design §5.7, T38): fills the caches the screen needs, the
 // mesh, the edges and the isolines of `isolines` per direction (none for
 // 0), of all the solids in parallel; null entries are skipped. The caches
 // are the ones the calls one by one would make.
 void prepareSolids(std::span<const SolidEntity* const> solids, int isolines);
+void prepareSolids(std::span<const SolidShape* const> shapes, int isolines);
 
 // The box (WCS) that holds the solid, cached.
 [[nodiscard]] const Box& solidBox(const SolidEntity& solid);
+[[nodiscard]] const Box& solidBox(const SolidShape& shape);
 
 // REQ-019b-17 (design §5.6): the mass properties of solids, as MASSPROP
 // gives them, in the axes of `frame` (the current UCS), with the density 1.

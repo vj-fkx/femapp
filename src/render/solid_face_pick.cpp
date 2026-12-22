@@ -34,7 +34,9 @@ std::optional<SolidFacePick> pickSolidFace(const geom::Drawing& drawing, const C
     std::optional<SolidFacePick> best;
     double nearest = 0.0;
     for (const geom::Entity& entity : drawing.entities()) {
-        const auto* solid = std::get_if<geom::SolidEntity>(&entity.shape);
+        // REQ-027-09 (design §5.10): the faces of a surface too; the
+        // callers that want solids only check the entity.
+        const geom::SolidShape* solid = geom::bodyOf(entity.shape);
         if (solid == nullptr || !drawing.visible(entity)) {
             continue;
         }

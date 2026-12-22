@@ -289,6 +289,10 @@ struct RegionEntity
     friend bool operator==(const RegionEntity&, const RegionEntity&) = default;
 };
 
+// REQ-027-13: a solid is meshed by sweep (026, the default) or by the
+// Tri3/Quad4 mesh of its faces (Surface, 027).
+enum class SolidMeshKind : std::uint8_t { Sweep, Surface };
+
 // REQ-026-17 (ADR 0025): how a solid is meshed. Data of the solid, followed by
 // its copies and transformations.
 struct SolidMeshOptions
@@ -301,8 +305,20 @@ struct SolidMeshOptions
     // the axis, either way round, a unit vector (WCS).
     std::optional<SweepKind> mode = std::nullopt;
     std::optional<Vec3> direction = std::nullopt;
+    SolidMeshKind kind = SolidMeshKind::Sweep; // REQ-027-13
 
     friend bool operator==(const SolidMeshOptions&, const SolidMeshOptions&) = default;
+};
+
+// REQ-027-12 (ADR 0026): how a surface (or a solid of kind Surface) is
+// meshed. Data of the surface, followed by its copies and transformations.
+struct SurfaceMeshOptions
+{
+    std::optional<double> size = std::nullopt; // > 0; empty: the MESH size, else 1/20 of the box
+    RegionElement element = RegionElement::Tri;
+    RegionMethod method = RegionMethod::Free;
+
+    friend bool operator==(const SurfaceMeshOptions&, const SurfaceMeshOptions&) = default;
 };
 
 class SolidShape; // detail/solid_shape.hpp (OpenCASCADE inside, ADR 0018)
@@ -319,9 +335,21 @@ struct SolidEntity
     friend bool operator==(const SolidEntity&, const SolidEntity&) noexcept;
 };
 
+// REQ-027-01 (ADR 0026): an open shell of faces of any shape, one connected
+// piece, valid. Immutable, as a solid: copies share the shape.
+struct SurfaceEntity
+{
+    std::shared_ptr<const SolidShape> shape;
+    SurfaceMeshOptions mesh{}; // NOLINT(readability-redundant-member-init)
+
+    // The same description (surfaceRecord), or the same shape; and the same
+    // mesh options.
+    friend bool operator==(const SurfaceEntity&, const SurfaceEntity&) noexcept;
+};
+
 using EntityShape =
     std::variant<PointEntity, LineEntity, PolylineEntity, CircleEntity, ArcEntity, EllipseEntity,
-                 SplineEntity, DimensionEntity, RegionEntity, SolidEntity>;
+                 SplineEntity, DimensionEntity, RegionEntity, SolidEntity, SurfaceEntity>;
 
 // Every point of a dimension (origins, line, text, graphics) through `map`;
 // the plane is left to the caller.
@@ -468,11 +496,31 @@ struct Entity
     return std::holds_alternative<SolidEntity>(entity.shape);
 }
 
-// REQ-019-26, REQ-019b-22: what OFFSET, TRIM, EXTEND, FILLET, CHAMFER, JOIN
-// and BREAK leave out.
+// REQ-027-01: a surface, which the cuts and the model leave out.
+[[nodiscard]] inline bool isSurface(const Entity& entity) noexcept
+{
+    return std::holds_alternative<SurfaceEntity>(entity.shape);
+}
+
+// REQ-019-26, REQ-019b-22, REQ-027-10: what OFFSET, TRIM, EXTEND, FILLET,
+// CHAMFER, JOIN and BREAK leave out.
 [[nodiscard]] inline bool isLeftOutByCuts(const Entity& entity) noexcept
 {
-    return isDimension(entity) || isRegion(entity) || isSolid(entity);
+    return isDimension(entity) || isRegion(entity) || isSolid(entity) || isSurface(entity);
+}
+
+// REQ-027-08, 09 (ADR 0026): the shape of a solid or of a surface (what is
+// drawn, picked and snapped to as faces and edges); null for the others or
+// without a shape.
+[[nodiscard]] inline const SolidShape* bodyOf(const EntityShape& shape) noexcept
+{
+    if (const auto* solid = std::get_if<SolidEntity>(&shape)) {
+        return solid->shape.get();
+    }
+    if (const auto* surface = std::get_if<SurfaceEntity>(&shape)) {
+        return surface->shape.get();
+    }
+    return nullptr;
 }
 
 // A straight piece of an entity.

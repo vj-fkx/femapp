@@ -12,6 +12,7 @@
 #include <fem/geom/region.hpp>
 #include <fem/geom/region_corners.hpp>
 #include <fem/geom/solid.hpp>
+#include <fem/geom/surface.hpp>
 #include <fem/geom/sweep.hpp>
 #include <fem/geom/ucs.hpp>
 #include <fem/setup/actions.hpp>
@@ -1118,6 +1119,8 @@ QString typeText(const geom::EntityShape& shape)
                 return FieldText::tr("Region");
             } else if constexpr (std::is_same_v<S, geom::SolidEntity>) {
                 return FieldText::tr("Solid");
+            } else if constexpr (std::is_same_v<S, geom::SurfaceEntity>) {
+                return FieldText::tr("Surface");
             } else {
                 return FieldText::tr("Spline");
             }
@@ -1215,6 +1218,14 @@ std::vector<EntityDatum> dataOf(const geom::Drawing& drawing, const geom::Entity
                 add(FieldText::tr("Volume"), formatNumber(summary.volume),
                     setup::Quantity{.length = 3});
                 add(FieldText::tr("Surface area"), formatNumber(summary.area), q::kArea);
+                add(FieldText::tr("Faces"), QString::number(summary.faces));
+                add(FieldText::tr("Centroid"),
+                    pointText(drawing.currentUcs().toLocal(summary.centroid)), q::kLength);
+            } else if constexpr (std::is_same_v<S, geom::SurfaceEntity>) {
+                // REQ-027-11: the area, the faces and the centroid of the
+                // area in the current UCS, read only.
+                const geom::SurfaceSummary summary = geom::surfaceSummary(s);
+                add(FieldText::tr("Area"), formatNumber(summary.area), q::kArea);
                 add(FieldText::tr("Faces"), QString::number(summary.faces));
                 add(FieldText::tr("Centroid"),
                     pointText(drawing.currentUcs().toLocal(summary.centroid)), q::kLength);

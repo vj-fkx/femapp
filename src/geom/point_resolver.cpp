@@ -224,8 +224,9 @@ void PointResolver::refresh(const Drawing& drawing) const
             }
             continue;
         }
-        if (const auto* solid = std::get_if<SolidEntity>(&entity.shape)) {
-            for (const EdgeShape& edge : solidEdges(*solid)) {
+        // REQ-027-09: and those of a surface.
+        if (const SolidShape* body = bodyOf(entity.shape)) {
+            for (const EdgeShape& edge : solidEdges(*body)) {
                 addPiece(std::visit([](const auto& curve) { return EntityShape(curve); }, edge));
             }
             continue;
