@@ -209,7 +209,8 @@ femapp_add_test(mesher SOURCES
     test_sweep_check.cpp
     test_drawing_mesher_sweep.cpp
     test_transfinite.cpp
-    test_order_elevator.cpp)
+    test_order_elevator.cpp
+    test_curving_fix.cpp)
 # 021: the anchors of the bars (src/mesher/detail/line_anchors.hpp).
 target_include_directories(test_mesher PRIVATE "${PROJECT_SOURCE_DIR}/src/mesher")
 # Feature 010: the model document.

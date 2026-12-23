@@ -4,6 +4,7 @@ find_package(TBB CONFIG REQUIRED)
 femapp_add_module(mesher
     SOURCES
         detail/cdt.cpp
+        detail/curving_fix.cpp
         detail/order_elevator.cpp
         detail/predicates.cpp
         detail/quality_kernels.cpp
