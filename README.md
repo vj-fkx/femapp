@@ -168,7 +168,7 @@ AutoCAD:
 | `MESH` | `ME` | Gera a malha de barras, regiões, sólidos e superfícies do desenho (features 009, 021, 026 e 027) |
 | `MESHREGION` | `MR` | Opções de malha das regiões: método (`M`: `F`ree ou `S`tructured), tamanho (`S`, ou `A`uto), cantos (`C`, ou `A` para os automáticos), divisões (`D`) e elemento (`T`: `Q`uad ou `T`ri) |
 | `MESHSOLID` | `MSO` | Opções de malha dos sólidos: tamanho (`S`), elemento (`E`: `H`exahedra ou `P`risms), método da face de partida (`M`), camadas (`L`), graduação (`G`), modo de varredura (`W`) e tipo (`T`: varredura ou só a pele, `Surface`) |
-| `MESHORDER` | — | Ordem dos elementos do `MESH`: `L`inear ou `Q`uadrática (feature 028) |
+| `MESHORDER` | — | Ordem dos elementos do `MESH`: `L`inear ou `Q`uadrática (028); `F`amily: `S`erendipity ou `L`agrange (029) |
 | `MESHSURFACE` | `MSU` | Opções de malha das superfícies: tamanho (`S`, ou `A`uto), elemento (`E`: `T`ri ou `Q`uad) e método (`M`: `F`ree ou `S`tructured) |
 | `MESHSWEEP` | `MSW` | Varredura das regiões: extrusão (`E`), revolução (`R`), camadas (`L`), graduação (`G`) ou nenhuma (`X`) |
 
@@ -461,8 +461,17 @@ Desde a feature 028, a análise aceita os elementos quadráticos: `Tri6`,
 `Wedge15`, `Wedge18` e `Pyramid13` em 3D, importados de um `.msh` ou criados
 pelo `MESH` com a ordem **Quadrática** (`MESHORDER`, ou Tools ▸ Mesh Order):
 cada aresta da malha ganha um nó no meio, partilhado pelos itens vizinhos.
-Por enquanto esse nó fica no meio do segmento reto; sobre os arcos e as faces
-curvas, só com a feature 029.
+Desde a feature 029, esse nó fica sobre a geometria: no meio do arco das
+bordas curvas das regiões (arcos, círculos, elipses, splines), sobre as
+superfícies e peles e sobre as faces curvas e os arcos de revolução dos
+sólidos varridos, com os nós internos acompanhando a curvatura. Um elemento
+que a curvatura inverteria é corrigido ou volta à corda, e o relatório do
+`MESH` diz quantos nós ficaram sobre a geometria e quais itens tiveram
+arestas mantidas retas. A família **Lagrange** (`MESHORDER` ▸ `F`amily, ou
+Tools ▸ Mesh Order) dá `Quad9`, `Hex27`, `Wedge18` e `Pyramid14`, com nós no
+centro das faces e dos elementos; a **Serendipity** é o padrão. O viewport
+subdivide cada face conforme a curvatura, dentro de um orçamento de
+triângulos.
 
 A integração é completa por padrão; a reduzida (painel de propriedades das
 atribuições) vale para os quadriláteros, hexaedros e prismas quadráticos e
@@ -472,7 +481,7 @@ nós do elemento, a média nos nós inclui os de meio de aresta, e o viewport
 desenha as faces subdivididas, de modo que as cores, a deformada e o corte
 seguem o campo quadrático. Os testes conferem as taxas de convergência e os
 benchmarks de Cook, NAFEMS LE1 e LE10, Lamé e da viga em balanço. Os
-projetos passam à versão 12 do formato.
+projetos passam à versão 12 do formato (13 com a família, na 029).
 
 ### A análise (menu Analysis)
 

@@ -739,6 +739,25 @@ faces e bordas quadráticas (`detail/quadratic_faces`, nível 4 até 250 mil
 faces, 2 acima) e corta os elementos em subelementos lineares no plano de
 corte. Projeto versão 12.
 
+**Malha quadrática sobre a geometria (feature 029, ADR 0028):** depois da
+elevação, a etapa `MeshStage::Curving` (`detail/curving_fix::curveToGeometry`)
+move os nós de ordem alta para a geometria do desenho: `detail/geometry_lookup`
+reúne as curvas das bordas das regiões, as faces e arestas das cascas
+(`shellTopology`) e as cartas das varreduras (`sweepChart`, a inversa de
+`sweepPoint`; `ElementOrigin::segment` diz a varredura de cada elemento);
+`detail/curved_placement` dá o alvo de cada nó (meio por comprimento de arco
+nas curvas, (u, v) médio nas faces, `sweepPoint` ao longo da varredura).
+Depois, suavização de Jacobi dos nós internos numa faixa de duas camadas,
+verificação do jacobiano escalado (≥ 0,2), busca local nos nós sem alvo e,
+por fim, volta à corda, com o relatório dos itens. A família Lagrange
+(`MeshSettings::family`) dá `Quad9`, `Hex27`, `Wedge18` e a `Pyramid14`
+(`Pyramid13` menos uma bolha racional da base), com nós de face partilhados.
+O `render` escolhe o nível de cada face (1 a 8) pela flecha dos nós de meio
+(`detail/adaptive_levels`), com orçamento de 3 milhões de triângulos que
+rebaixa primeiro as faces menos curvas; cada aresta fica no menor nível das
+suas faces, e a face mais fina encaixa o contorno na poligonal dela, sem
+frestas. Projeto versão 13.
+
 Erros: `std::expected`-like (`tl::expected` enquanto C++23 não for o piso) para
 falhas esperadas (arquivo inválido, modelo singular); exceções apenas para bugs.
 
@@ -850,7 +869,7 @@ entidade dividida vão para `endDetails`, para o aviso.
 - **Barras e cascas**: linhas com opção de seção extrudada; cascas com espessura
   opcional; diagramas de esforços como geometria gerada sobre os elementos.
 - **Elementos quadráticos**: faces subdivididas na geração dos buffers para
-  mostrar a curvatura.
+  mostrar a curvatura, num nível por face conforme a flecha (029).
 - **Animação**: modos e passos de tempo interpolados no vertex shader. Na
   012, a escala de cada quadro é `animatedScale` (de 0 a f num caso
   estático, de −f a +f num modo), e o viewport pede um quadro novo a cada

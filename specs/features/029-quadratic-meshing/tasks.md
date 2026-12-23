@@ -119,7 +119,7 @@ Regras:
 | REQ-029-16 | T11 | `test_adaptive_levels.cpp` |
 | REQ-029-17 | T10 | `tests/unit/io/test_project_v13.cpp` |
 | REQ-029-18 | T12 | `test_quadratic_ui.cpp` (traduções) |
-| NFR-029-01 | T09 | `tests/verification/test_curved_convergence.cpp` |
+| NFR-029-01 | T09 | `tests/unit/mesher/test_curved_convergence.cpp` |
 | NFR-029-02 | T13 | `tests/verification/test_curved_benchmarks.cpp` |
 | NFR-029-03 | T14 | `tests/perf/bench_sweep.cpp`, `bench_surface.cpp` |
 | NFR-029-04 | T14 | `tests/perf/bench_quadratic_scene.cpp` |
