@@ -1,3 +1,4 @@
+#include "detail/adaptive_levels.hpp"
 #include "detail/quadratic_faces.hpp"
 #include "solid_util.hpp"
 
@@ -14,9 +15,12 @@ namespace fem::render {
 namespace {
 
 // Calls `triangle(a, b, c)` for the triangles drawn of a face: its fan, or
-// the subdivision of a quadratic face at `level` (REQ-028-20).
+// the subdivision of a quadratic face (REQ-028-20) at the level of its
+// curvature (REQ-029-14; the budget and the snapping of the sides to coarser
+// neighbours are left out: they move the triangles by a fraction of the
+// face's sag at most).
 template <typename Triangle>
-void forEachTriangle(const core::Mesh& mesh, const core::SurfaceFace& face, int level,
+void forEachTriangle(const core::Mesh& mesh, const core::SurfaceFace& face,
                      const Triangle& triangle)
 {
     const core::ElementType type = core::surfaceFaceType(face);
@@ -28,14 +32,15 @@ void forEachTriangle(const core::Mesh& mesh, const core::SurfaceFace& face, int 
         }
         return;
     }
-    const detail::FaceSubdivision& sub = detail::faceSubdivision(type, level);
     std::array<Eigen::Vector3d, 9> nodes{};
-    const auto n = static_cast<std::size_t>(sub.nodeCount);
+    const auto n = static_cast<std::size_t>(core::elementTypeInfo(type).nodeCount);
     for (std::size_t k = 0; k < n; ++k) {
         nodes.at(k) = mesh.nodeCoordinates(core::surfaceFaceNode(face, k));
     }
     const std::span<const Eigen::Vector3d> points(nodes.data(), n);
-    std::array<Eigen::Vector3d, 25> at{};
+    const detail::FaceSubdivision& sub =
+        detail::faceSubdivision(type, detail::sagLevel(detail::relativeSag(type, points)));
+    std::array<Eigen::Vector3d, detail::kMaxSubVertices> at{};
     for (std::size_t v = 0; v < sub.vertexCount(); ++v) {
         at.at(v) = detail::blend(sub, v, points);
     }
@@ -51,16 +56,11 @@ std::optional<core::FaceRef> pickFace(const core::Mesh& mesh, const core::MeshSu
                                       const Camera& camera, const Vec2& pixel)
 {
     const Ray ray = camera.rayThrough(pixel);
-    std::size_t quadratic = 0;
-    for (const core::SurfaceFace& face : surface.faces3d) {
-        quadratic += face.midCount > 0 ? 1 : 0;
-    }
-    const int level = detail::subdivisionLevel(quadratic);
     std::optional<core::FaceRef> best;
     double nearest = 0.0;
     for (const core::SurfaceFace& face : surface.faces3d) {
         forEachTriangle(
-            mesh, face, level,
+            mesh, face,
             [&](const Eigen::Vector3d& a, const Eigen::Vector3d& b, const Eigen::Vector3d& c) {
                 const auto hit = detail::rayTriangle(ray.origin, ray.direction, a, b, c);
                 if (hit && detail::inView(camera, hit->s) && (!best || hit->s < nearest)) {
@@ -77,7 +77,6 @@ std::vector<Eigen::Vector3d> faceTriangles(const core::Mesh& mesh,
 {
     std::vector<Eigen::Vector3d> points;
     points.reserve(faces.size() * 6);
-    const int level = detail::subdivisionLevel(faces.size());
     for (const core::FaceRef& ref : faces) {
         if (ref.element < 0 || ref.element >= mesh.elementCount()) {
             continue;
@@ -106,7 +105,7 @@ std::vector<Eigen::Vector3d> faceTriangles(const core::Mesh& mesh,
             face.midCount = 0;
         }
         forEachTriangle(
-            mesh, face, level,
+            mesh, face,
             [&](const Eigen::Vector3d& a, const Eigen::Vector3d& b, const Eigen::Vector3d& c) {
                 points.push_back(a);
                 points.push_back(b);

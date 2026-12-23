@@ -6,8 +6,10 @@
 // any field follow by interpolation, without cutting again.
 // Feature 028 (design §5.6; REQ-028-20): a quadratic element is first split
 // into linear sub-elements (Tet10: 8 Tet4; Hex20, Hex27: 8 Hex8; Wedge15,
-// Wedge18: 8 Wedge6; Pyramid13: 6 Pyramid5 and 4 Tet4) over its nodes and a
-// few points evaluated by its shape functions, each cut as above.
+// Wedge18: 8 Wedge6; Pyramid13, Pyramid14: 6 Pyramid5 and 4 Tet4) over its
+// nodes and a few points evaluated by its shape functions, each cut as above.
+// Feature 029 (design §5.6; REQ-029-13): the Pyramid14 uses its base centre
+// node where the Pyramid13 evaluates that point.
 
 #include <fem/core/solid_fields.hpp>
 #include <fem/core/static_analysis.hpp>

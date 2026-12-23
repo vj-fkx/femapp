@@ -53,7 +53,7 @@ public:
     // Triangles: 3 vertices each; faces of 2D elements first, then the outer
     // faces of 3D elements. Quadrilaterals are split along their 0-2 diagonal.
     // Feature 028 (REQ-028-20): a face of a quadratic element is subdivided
-    // (subdivisionLevel()), curved where its middle nodes are off the chords.
+    // (faceLevels()), curved where its middle nodes are off the chords.
     [[nodiscard]] std::span<const Eigen::Vector3f> triangleVertices() const noexcept
     {
         return m_triangleVertices;
@@ -66,7 +66,7 @@ public:
     // (triangles(2)) or surface().faces3d (triangles(3)). The segments of
     // edge i are edgeSegments(i): one per edge without quadratic faces, so
     // that segment s of lines(Edges3d) is surface().edges3d[s -
-    // lines(Edges3d).first]; 2 or 4 per quadratic edge (feature 028).
+    // lines(Edges3d).first]; edgeLevel(mid) per quadratic edge (029).
     [[nodiscard]] std::span<const std::uint32_t> triangleFaces() const noexcept
     {
         return m_triangleFaces;
@@ -106,9 +106,18 @@ public:
     // edges, else the segments edgeSegments(i).
     [[nodiscard]] int edgeCount() const noexcept;
     [[nodiscard]] Range edgeSegments(int index) const noexcept;
-    // Feature 028: the subdivision of the quadratic faces (2 or 4; REQ-028-23)
-    // and the segments of each quadratic edge.
+    // Feature 029 (REQ-029-14, 16): the subdivision of the quadratic faces,
+    // per face by its curvature (1 to 8): the greatest level of a face, the
+    // level of each face (surface().faces2d then faces3d; 0 for a linear
+    // face) and that of each quadratic edge by its middle node (the edge is
+    // drawn as that many segments along its curve; 1 for an unknown node).
     [[nodiscard]] int subdivisionLevel() const noexcept { return m_level; }
+    [[nodiscard]] std::span<const std::uint8_t> faceLevels() const noexcept { return m_faceLevels; }
+    [[nodiscard]] int edgeLevel(core::NodeIndex mid) const noexcept
+    {
+        const auto i = static_cast<std::size_t>(mid);
+        return mid >= 0 && i < m_edgeLevels.size() && m_edgeLevels[i] != 0 ? m_edgeLevels[i] : 1;
+    }
     [[nodiscard]] const core::SurfaceEdge& edge(int index) const;
     [[nodiscard]] int edgeDimension(int index) const noexcept; // 2 or 3
 
@@ -124,7 +133,7 @@ public:
 private:
     friend std::shared_ptr<const MeshScene> buildMeshScene(std::shared_ptr<const core::Mesh> mesh,
                                                            const std::vector<bool>* include,
-                                                           const std::stop_token& stop);
+                                                           const std::stop_token& stop, int level);
 
     std::shared_ptr<const core::Mesh> m_mesh;
     core::MeshSurface m_surface;
@@ -140,7 +149,9 @@ private:
     std::vector<core::ElementIndex> m_lineElements;
     std::array<Range, 3> m_lineRanges{};
     std::vector<std::uint32_t> m_edgeSegments; // per edge its first segment, one more at the end
-    int m_level = 4;
+    int m_level = 1;
+    std::vector<std::uint8_t> m_faceLevels;
+    std::vector<std::uint8_t> m_edgeLevels;
     std::vector<core::ElementIndex> m_pointElements;
     std::array<std::vector<core::NodeIndex>, 4> m_surfaceNodes;
     std::array<std::vector<core::NodeIndex>, 4> m_allNodes;
@@ -150,9 +161,11 @@ private:
 // With `include` (one flag per element), only the included elements are
 // drawn, as a part of their own (REQ-004-37); indices stay those of the mesh.
 // REQ-023-20: nullptr when `stop` is requested (checked between the steps).
+// `level`: 0 subdivides each quadratic face by its curvature (REQ-029-14,
+// 15); 1 to 8 subdivides them all at that level.
 [[nodiscard]] std::shared_ptr<const MeshScene>
 buildMeshScene(std::shared_ptr<const core::Mesh> mesh, const std::vector<bool>* include = nullptr,
-               const std::stop_token& stop = {});
+               const std::stop_token& stop = {}, int level = 0);
 
 // REQ-004-36: the standard view looking straight at a mesh without solids
 // that lies in a coordinate plane (Top for XY, Front for XZ, Right for YZ);

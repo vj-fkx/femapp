@@ -355,17 +355,18 @@ bool MeshGpu::prepare(QRhiResourceUpdateBatch* updates, const MeshFrame& frame,
                                 .to = toArray(positions[static_cast<std::size_t>(b)]),
                                 .color = kSelectedFlag});
             };
-            const int level = scene->subdivisionLevel();
-            // Feature 028: a quadratic side along its curve.
+            // Feature 028: a quadratic side along its curve; 029: as the
+            // edge is drawn (its level, from its end of lower index).
             const auto side = [&](std::vector<SegmentInstance>& into, core::NodeIndex a,
-                                  core::NodeIndex mid, core::NodeIndex b) {
+                                  core::NodeIndex mid, core::NodeIndex b, const MeshScene& of) {
                 if (mid < 0) {
                     segment(into, a, b);
                     return;
                 }
-                const Eigen::Vector3f pa = positions[static_cast<std::size_t>(a)];
+                const int level = of.edgeLevel(mid);
+                const Eigen::Vector3f pa = positions[static_cast<std::size_t>(std::min(a, b))];
                 const Eigen::Vector3f pm = positions[static_cast<std::size_t>(mid)];
-                const Eigen::Vector3f pb = positions[static_cast<std::size_t>(b)];
+                const Eigen::Vector3f pb = positions[static_cast<std::size_t>(std::max(a, b))];
                 for (int k = 0; k < level; ++k) {
                     into.push_back({.from = toArray(detail::edgePoint(pa, pm, pb, k, level)),
                                     .to = toArray(detail::edgePoint(pa, pm, pb, k + 1, level)),
@@ -374,7 +375,7 @@ bool MeshGpu::prepare(QRhiResourceUpdateBatch* updates, const MeshFrame& frame,
             };
             for (const int e : selection->items(SelectionKind::Edge)) {
                 const core::SurfaceEdge& edge = indexScene->edge(e);
-                side(selectedEdges, edge.a, edge.mid, edge.b);
+                side(selectedEdges, edge.a, edge.mid, edge.b, *indexScene);
             }
             // REQ-004-26: the edges of the selected elements, also those that
             // the line buffer gives to a neighbour; depth tested when drawn,
@@ -388,7 +389,7 @@ bool MeshGpu::prepare(QRhiResourceUpdateBatch* updates, const MeshFrame& frame,
                         for (std::size_t v = 0; v < face.nodeCount; ++v) {
                             side(outlines, face.nodes.at(v),
                                  face.midCount > 0 ? face.midNodes.at(v) : core::NodeIndex{-1},
-                                 face.nodes.at((v + 1) % face.nodeCount));
+                                 face.nodes.at((v + 1) % face.nodeCount), *scene);
                         }
                     }
                 };

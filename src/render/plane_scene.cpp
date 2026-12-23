@@ -1,3 +1,4 @@
+#include "detail/adaptive_levels.hpp"
 #include "detail/quadratic_faces.hpp"
 #include "pick_util.hpp"
 
@@ -153,10 +154,25 @@ std::shared_ptr<const PlaneScene> buildPlaneScene(const core::StaticResult& resu
         return scene;
     }
 
-    // REQ-028-20, 23: counts per element, then every element in parallel.
-    if (level != 2 && level != 4) {
-        level = detail::subdivisionLevel(quadratic);
+    // REQ-029-14, 15: the level of every quadratic element; then the counts
+    // per element, and every element in parallel.
+    std::vector<detail::FaceNodes> faceNodes;
+    std::vector<std::uint32_t> faceOf(elementCount, 0);
+    faceNodes.reserve(quadratic);
+    for (std::size_t e = 0; e < elementCount; ++e) {
+        if (!detail::isQuadraticFace(faceTypes[e])) {
+            continue;
+        }
+        detail::FaceNodes nodes{.type = faceTypes[e]};
+        const std::uint32_t corner = corners.offsets[e];
+        for (std::uint32_t k = 0; k < corners.offsets[e + 1] - corner; ++k) {
+            nodes.nodes.at(k) = corners.nodes[corner + k];
+        }
+        faceOf[e] = static_cast<std::uint32_t>(faceNodes.size());
+        faceNodes.push_back(nodes);
     }
+    const detail::FaceLevels levels =
+        detail::resultLevels(faceNodes, mesh, result.displacements, scene->m_origin, level);
     struct Counts
     {
         std::uint32_t vertices = 0;
@@ -168,7 +184,8 @@ std::shared_ptr<const PlaneScene> buildPlaneScene(const core::StaticResult& resu
     for (std::size_t e = 0; e < elementCount; ++e) {
         Counts c;
         if (detail::isQuadraticFace(faceTypes[e])) {
-            const detail::FaceSubdivision& sub = detail::faceSubdivision(faceTypes[e], level);
+            const detail::FaceSubdivision& sub =
+                detail::faceSubdivision(faceTypes[e], levels.face[faceOf[e]]);
             c = {.vertices = static_cast<std::uint32_t>(sub.vertexCount()),
                  .triangles = static_cast<std::uint32_t>(sub.triangles.size()),
                  .edges = static_cast<std::uint32_t>(sub.outline.size()),
@@ -233,22 +250,47 @@ std::shared_ptr<const PlaneScene> buildPlaneScene(const core::StaticResult& resu
                     }
                     continue;
                 }
-                const detail::FaceSubdivision& sub = detail::faceSubdivision(faceTypes[e], level);
+                const detail::FaceNodes& nodes = faceNodes[faceOf[e]];
+                const int faceLevel = levels.face[faceOf[e]];
+                const detail::FaceSubdivision& sub =
+                    detail::faceSubdivision(faceTypes[e], faceLevel);
                 QuadraticFace& face = scene->m_quadraticFaces[at.faces];
                 face.firstVertex = at.vertices;
                 face.type = faceTypes[e];
-                face.level = static_cast<std::uint8_t>(level);
+                face.level = static_cast<std::uint8_t>(faceLevel);
                 for (std::uint32_t k = 0; k < count; ++k) {
                     const core::NodeIndex node = corners.nodes[corner + k];
                     x.at(k) = mesh.nodeCoordinates(node) - scene->m_origin;
                     u.at(k) = displacementOf(node);
                     face.corners.at(k) = corner + k;
                 }
+                const int sides = detail::faceSides(faceTypes[e]);
+                std::array<int, 4> sideLevels{};
+                for (int s = 0; s < sides; ++s) {
+                    sideLevels.at(static_cast<std::size_t>(s)) = std::min(
+                        faceLevel,
+                        levels.edgeLevel(nodes.nodes.at(static_cast<std::size_t>(sides + s))));
+                    face.sideLevels.at(static_cast<std::size_t>(s)) =
+                        static_cast<std::uint8_t>(sideLevels.at(static_cast<std::size_t>(s)));
+                }
+                const unsigned reversed = detail::reversedSides(std::span<const core::NodeIndex>(
+                    nodes.nodes.data(), static_cast<std::size_t>(sides)));
+                face.reversedSides = static_cast<std::uint8_t>(reversed);
                 const std::span<const Eigen::Vector3d> xs(x.data(), count);
                 const std::span<const Eigen::Vector3d> us(u.data(), count);
                 for (std::size_t v = 0; v < sub.vertexCount(); ++v) {
                     vertices[v] = {.position = toFloats(detail::blend(sub, v, xs)),
                                    .displacement = toFloats(detail::blend(sub, v, us))};
+                }
+                // REQ-029-16: the sides on the polylines of their edges.
+                detail::placeSides(
+                    sub, xs, reversed, sideLevels,
+                    [&](int v, const Eigen::Vector3d& p) { vertices[v].position = toFloats(p); });
+                detail::placeSides(sub, us, reversed, sideLevels,
+                                   [&](int v, const Eigen::Vector3d& p) {
+                                       vertices[v].displacement = toFloats(p);
+                                   });
+                for (std::size_t v = 0; v < sub.vertexCount(); ++v) {
                     const int node = sub.vertexNodes[v];
                     if (node >= 0) {
                         const auto c = corner + static_cast<std::uint32_t>(node);
@@ -292,29 +334,52 @@ std::shared_ptr<const std::vector<float>> vertexValues(const PlaneScene& scene,
                       });
     // REQ-028-20: the sub-vertices of the quadratic faces from their nodes.
     const auto faces = scene.quadraticFaces();
-    tbb::parallel_for(tbb::blocked_range<std::size_t>(0, faces.size(), 256),
-                      [&](const tbb::blocked_range<std::size_t>& range) {
-                          std::array<double, 9> nodal{};
-                          for (std::size_t f = range.begin(); f != range.end(); ++f) {
-                              const QuadraticFace& face = faces[f];
-                              const detail::FaceSubdivision& sub =
-                                  detail::faceSubdivision(face.type, face.level);
-                              const auto n = static_cast<std::size_t>(sub.nodeCount);
-                              for (std::size_t i = 0; i < n; ++i) {
-                                  nodal.at(i) = valueAt(face.corners.at(i));
-                              }
-                              for (std::size_t v = 0; v < sub.vertexCount(); ++v) {
-                                  const auto w = sub.weightsOf(v);
-                                  double sum = 0.0;
-                                  for (std::size_t i = 0; i < n; ++i) {
-                                      if (w[i] != 0.0) {
-                                          sum += w[i] * nodal.at(i);
-                                      }
-                                  }
-                                  out[face.firstVertex + v] = static_cast<float>(sum);
-                              }
-                          }
-                      });
+    tbb::parallel_for(
+        tbb::blocked_range<std::size_t>(0, faces.size(), 256),
+        [&](const tbb::blocked_range<std::size_t>& range) {
+            std::array<double, 9> nodal{};
+            for (std::size_t f = range.begin(); f != range.end(); ++f) {
+                const QuadraticFace& face = faces[f];
+                const detail::FaceSubdivision& sub = detail::faceSubdivision(face.type, face.level);
+                const auto n = static_cast<std::size_t>(sub.nodeCount);
+                for (std::size_t i = 0; i < n; ++i) {
+                    nodal.at(i) = valueAt(face.corners.at(i));
+                }
+                for (std::size_t v = 0; v < sub.vertexCount(); ++v) {
+                    const auto w = sub.weightsOf(v);
+                    double sum = 0.0;
+                    for (std::size_t i = 0; i < n; ++i) {
+                        if (w[i] != 0.0) {
+                            sum += w[i] * nodal.at(i);
+                        }
+                    }
+                    out[face.firstVertex + v] = static_cast<float>(sum);
+                }
+                // REQ-029-16: the sides on the polylines of
+                // their edges, as the positions.
+                const int sides = detail::faceSides(face.type);
+                std::array<int, 4> sideLevels{};
+                bool coarser = false;
+                for (std::size_t s = 0; s < static_cast<std::size_t>(sides); ++s) {
+                    sideLevels.at(s) =
+                        face.sideLevels.at(s) == 0 ? sub.level : face.sideLevels.at(s);
+                    coarser = coarser || sideLevels.at(s) < sub.level;
+                }
+                if (coarser) {
+                    using Value = Eigen::Matrix<double, 1, 1>;
+                    std::array<Value, 9> values{};
+                    for (std::size_t i = 0; i < n; ++i) {
+                        values.at(i)(0) = nodal.at(i);
+                    }
+                    detail::placeSides(sub, std::span<const Value>(values.data(), n),
+                                       face.reversedSides, sideLevels,
+                                       [&](int v, const Value& value) {
+                                           out[face.firstVertex + static_cast<std::uint32_t>(v)] =
+                                               static_cast<float>(value(0));
+                                       });
+                }
+            }
+        });
     return values;
 }
 

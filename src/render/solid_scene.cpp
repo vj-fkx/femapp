@@ -1,3 +1,4 @@
+#include "detail/adaptive_levels.hpp"
 #include "detail/quadratic_faces.hpp"
 #include "solid_util.hpp"
 
@@ -63,9 +64,24 @@ std::shared_ptr<const SolidScene> buildSolidScene(const core::StaticResult& resu
             ++quadratic;
         }
     }
-    if (level != 2 && level != 4) {
-        level = detail::subdivisionLevel(quadratic);
+    // REQ-029-14, 15: the level of every quadratic face.
+    std::vector<detail::FaceNodes> faceNodes;
+    std::vector<std::uint32_t> faceOf(faces.size(), 0);
+    faceNodes.reserve(quadratic);
+    for (std::size_t f = 0; f < faces.size(); ++f) {
+        if (!detail::isQuadraticFace(faceTypes[f])) {
+            continue;
+        }
+        detail::FaceNodes nodes{.type = faceTypes[f]};
+        const auto count = static_cast<std::size_t>(faces[f].nodeCount + faces[f].midCount);
+        for (std::size_t k = 0; k < count; ++k) {
+            nodes.nodes.at(k) = core::surfaceFaceNode(faces[f], k);
+        }
+        faceOf[f] = static_cast<std::uint32_t>(faceNodes.size());
+        faceNodes.push_back(nodes);
     }
+    const detail::FaceLevels levels =
+        detail::resultLevels(faceNodes, mesh, result.displacements, origin, level);
 
     // The place of every face in the arrays, then the faces in parallel.
     struct Counts
@@ -81,7 +97,8 @@ std::shared_ptr<const SolidScene> buildSolidScene(const core::StaticResult& resu
         if (positionOf[static_cast<std::size_t>(faces[f].element)] !=
             std::numeric_limits<std::uint32_t>::max()) {
             if (detail::isQuadraticFace(faceTypes[f])) {
-                const detail::FaceSubdivision& sub = detail::faceSubdivision(faceTypes[f], level);
+                const detail::FaceSubdivision& sub =
+                    detail::faceSubdivision(faceTypes[f], levels.face[faceOf[f]]);
                 c = {.vertices = static_cast<std::uint32_t>(sub.vertexCount()),
                      .triangles = static_cast<std::uint32_t>(sub.triangles.size()),
                      .edges = static_cast<std::uint32_t>(sub.outline.size()),
@@ -150,12 +167,22 @@ std::shared_ptr<const SolidScene> buildSolidScene(const core::StaticResult& resu
                     continue;
                 }
                 // REQ-028-20: the sub-vertices from the face's nodes.
-                const detail::FaceSubdivision& sub = detail::faceSubdivision(faceTypes[f], level);
+                const int faceLevel = levels.face[faceOf[f]];
+                const detail::FaceSubdivision& sub =
+                    detail::faceSubdivision(faceTypes[f], faceLevel);
                 const auto local = core::localFaceNodes(mesh.elementType(face.element), face.face);
                 QuadraticFace& record = quadraticFaces[at.faces];
                 record.firstVertex = at.vertices;
                 record.type = faceTypes[f];
-                record.level = static_cast<std::uint8_t>(level);
+                record.level = static_cast<std::uint8_t>(faceLevel);
+                std::array<int, 4> sideLevels{};
+                for (std::size_t s = 0; s < face.nodeCount; ++s) {
+                    sideLevels.at(s) = std::min(faceLevel, levels.edgeLevel(face.midNodes.at(s)));
+                    record.sideLevels.at(s) = static_cast<std::uint8_t>(sideLevels.at(s));
+                }
+                const unsigned reversed = detail::reversedSides(
+                    std::span<const core::NodeIndex>(face.nodes.data(), face.nodeCount));
+                record.reversedSides = static_cast<std::uint8_t>(reversed);
                 const auto n = static_cast<std::size_t>(sub.nodeCount);
                 for (std::size_t k = 0; k < n; ++k) {
                     const core::NodeIndex node = core::surfaceFaceNode(face, k);
@@ -168,6 +195,15 @@ std::shared_ptr<const SolidScene> buildSolidScene(const core::StaticResult& resu
                 for (std::size_t v = 0; v < sub.vertexCount(); ++v) {
                     vertex[v] = {.position = toFloats(detail::blend(sub, v, xs)),
                                  .displacement = toFloats(detail::blend(sub, v, us))};
+                }
+                // REQ-029-16: the sides on the polylines of their edges.
+                detail::placeSides(
+                    sub, xs, reversed, sideLevels,
+                    [&](int v, const Eigen::Vector3d& p) { vertex[v].position = toFloats(p); });
+                detail::placeSides(
+                    sub, us, reversed, sideLevels,
+                    [&](int v, const Eigen::Vector3d& p) { vertex[v].displacement = toFloats(p); });
+                for (std::size_t v = 0; v < sub.vertexCount(); ++v) {
                     const int node = sub.vertexNodes[v];
                     corner[v] =
                         node >= 0 ? record.corners.at(static_cast<std::size_t>(node)) : kNoCorner;
