@@ -2499,9 +2499,11 @@ Json writeDrawing(const geom::Drawing& drawing)
                 {"keepRegionSources", drawing.keepRegionSources()},
                 {"solids", writeSolidSettings(drawing.solidSettings())}};
     // REQ-028-24 (version 12): the order of the elements, only when not the
-    // default (Linear, what version 11 had).
+    // default (Linear, what version 11 had). REQ-029-17 (version 13): and
+    // the family of the quadratic elements.
     if (drawing.meshSettings() != geom::MeshSettings{}) {
-        object["meshSettings"] = {{"order", writeEnum(drawing.meshSettings().order)}};
+        object["meshSettings"] = {{"order", writeEnum(drawing.meshSettings().order)},
+                                  {"family", writeEnum(drawing.meshSettings().family)}};
     }
     return object;
 }
@@ -2612,7 +2614,13 @@ Decoded<geom::Drawing> readDrawing(const JsonReader& value)
     if (value.has("meshSettings")) {
         FEM_IO_ASSIGN(settingsValue, value.at("meshSettings"));
         FEM_IO_ASSIGN(order, enumAt<geom::ElementOrder>(settingsValue, "order"));
-        drawing.setMeshSettings({.order = order});
+        // REQ-029-17: version 12 has no family, which is Serendipity.
+        geom::ElementFamily family = geom::ElementFamily::Serendipity;
+        if (settingsValue.has("family")) {
+            FEM_IO_ASSIGN(read, enumAt<geom::ElementFamily>(settingsValue, "family"));
+            family = read;
+        }
+        drawing.setMeshSettings({.order = order, .family = family});
     }
     return drawing;
 }

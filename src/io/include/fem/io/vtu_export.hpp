@@ -54,8 +54,8 @@ namespace detail {
 
 // A Gmsh type as a VTK cell (design §5.6): the VTK type and, for each VTK
 // node, the index of the Gmsh node in the element. Orders above 2 are the
-// linear cell of the vertices (`reduced`); the 14-node pyramid is the
-// 13-node one without its base centre (`reduced` too).
+// linear cell of the vertices (`reduced`); the 14-node pyramid is VTK's
+// Lagrange pyramid of order 2 (REQ-029-13).
 struct VtkCell
 {
     std::uint8_t type = 0;
