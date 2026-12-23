@@ -90,6 +90,11 @@ struct DrawingMeshReport
     geom::ElementOrder order = geom::ElementOrder::Linear; // REQ-028-17
     int midNodes = 0;    // REQ-028-14: the nodes the elevation added
     int centreNodes = 0; // REQ-029-11: the face and element centres (Lagrange)
+    // REQ-029-07: the higher-order nodes moved onto the geometry, the curved
+    // edges sent back to the chord and the drawing items they lie on.
+    int onGeometry = 0;
+    int straightened = 0;
+    std::vector<geom::EntityId> straightItems{}; // NOLINT(readability-redundant-member-init)
 };
 
 struct DrawingMeshResult

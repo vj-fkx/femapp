@@ -10,8 +10,18 @@
 namespace fem::mesher {
 
 // Surfaces (027) and Elevation (028, the mid-edge nodes of the quadratic
-// elements) last, so that the values before keep their numbers.
-enum class MeshStage : std::uint8_t { Bars, Regions, Solids, Quality, Scene, Surfaces, Elevation };
+// elements) and Curving (029, the nodes moved onto the geometry) last, so
+// that the values before keep their numbers.
+enum class MeshStage : std::uint8_t {
+    Bars,
+    Regions,
+    Solids,
+    Quality,
+    Scene,
+    Surfaces,
+    Elevation,
+    Curving
+};
 
 struct MeshProgress
 {

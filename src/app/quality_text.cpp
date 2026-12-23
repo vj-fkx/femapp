@@ -116,6 +116,8 @@ QString meshStageText(mesher::MeshStage stage, int done, int total)
         return QualityText::tr("Meshing surface faces %1 of %2…").arg(done).arg(total);
     case mesher::MeshStage::Elevation: // REQ-028-14
         return QualityText::tr("Adding mid-edge nodes…");
+    case mesher::MeshStage::Curving: // REQ-029-01 to 07
+        return QualityText::tr("Placing nodes on the geometry…");
     }
     return {};
 }

@@ -31,7 +31,7 @@ Requisitos: [requirements.md](requirements.md)
    triangulares; segue o caminho quadrático genérico da 028.
 6. **render:** o nível de subdivisão passa a ser por face, pelo afastamento
    dos nós de meio em relação à face dos cantos; o nível de cada aresta é o
-   maior das faces que a usam, e as faces encaixam os vértices do contorno
+   menor das faces que a usam, e as faces encaixam os vértices do contorno
    nas arestas de nível menor, sem frestas; um orçamento de triângulos
    rebaixa primeiro as faces menos curvas.
 
@@ -147,7 +147,7 @@ inline constexpr std::size_t kTriangleBudget = 3'000'000;  // REQ-029-15
 struct FaceLevels
 {
     std::vector<std::uint8_t> face; // per face, 1..kMaxFaceLevel
-    std::vector<std::uint8_t> edge; // per unique edge: the greatest of its faces
+    std::vector<std::uint8_t> edge; // per unique edge: the least of its faces
 };
 [[nodiscard]] FaceLevels adaptiveLevels(std::span<const FaceNodes> faces,
                                         std::span<const Eigen::Vector3f> positions,
@@ -288,7 +288,11 @@ da face à interpolação linear (bilinear no quadrilátero) dos cantos; h = a
 maior corda da face. A flecha de um trecho quadrático dividido em n é
 ≈ d/n², logo `n = clamp(ceil(sqrt(d / (kSagTolerance·h))), 1, 8)`. Na
 deformada, as mesmas contas com as posições deformadas. Face plana com os
-nós no meio: nível 1 (os triângulos dos cantos).
+nós no meio: nível 1 (os triângulos dos cantos) na vista da malha; nas
+cenas de resultados (cores e deformada) o mínimo é 2, para que as cores
+mostrem os valores nos nós de meio (REQ-028-20). A deformada é animada no
+shader: as cenas de resultados usam o maior entre o nível da forma não
+deformada e o da deformada pelo fator automático.
 
 **Orçamento (REQ-029-15):** triângulos = Σ n² (×2 nos quadriláteros). Acima
 de `kTriangleBudget` (3 milhões; a 025 desenha 1,6 milhão a 30 FPS com
@@ -297,16 +301,21 @@ relativa d/h (ordenação paralela) e as menos curvas vão ao nível 1, em
 ordem, até caber; se ainda não couber, as restantes têm o nível limitado
 igualmente.
 
-**Sem frestas (REQ-029-16):** o nível de cada aresta é o maior das faces
-que a usam; uma face é subdividida no seu nível, e os sub-vértices de um
+**Sem frestas (REQ-029-16):** o nível de cada aresta é o **menor** das
+faces que a usam (com o maior, a face mais grossa desenharia cordas retas
+onde a vizinha segue a curva, e haveria fresta; decidido pelo mantenedor
+em 2026-12-23); uma face é subdividida no seu nível, e os sub-vértices de um
 lado cuja aresta tem nível menor são postos sobre a poligonal da aresta
 (interpolação linear entre os pontos dela). Os pontos das arestas são
 sempre calculados por `edgePoint` na direção canônica (do nó de menor
 índice ao de maior), logo as duas faces dão os mesmos números. As bordas
 desenhadas usam a poligonal da aresta; o picking usa os mesmos triângulos
-(o mapa triângulo → elemento existe).
+(o mapa triângulo → elemento existe). O picking de faces da 025
+(`pickFace`) usa o nível próprio de cada face, sem o orçamento e sem o
+encaixe nas arestas: refazer os níveis da superfície a cada clique seria
+caro, e a diferença é uma fração da flecha.
 
-Custo: uma passada pelas faces (flecha), uma pelas arestas (máximo) e, só
+Custo: uma passada pelas faces (flecha), uma pelas arestas (mínimo) e, só
 acima do orçamento, uma ordenação: dentro de 1,5 vez a subdivisão fixa
 (NFR-029-04), medido no `bench_quadratic_scene`.
 
