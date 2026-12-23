@@ -227,6 +227,7 @@ femapp_add_test(setup SOURCES
     test_analysis.cpp
     test_build.cpp
     test_convert.cpp
+    test_curved_benchmarks.cpp
     test_curved_frame.cpp
     test_document.cpp
     test_editing.cpp
@@ -238,6 +239,8 @@ femapp_add_test(setup SOURCES
 # 016: the curved frame against the arc reference of 008b (tests/unit/core).
 target_include_directories(test_setup PRIVATE "${PROJECT_SOURCE_DIR}/src/setup"
                                               "${PROJECT_SOURCE_DIR}/tests/unit/core")
+# 029: the chord meshes of test_curved_benchmarks (src/mesher/detail/order_elevator.hpp).
+target_include_directories(test_setup PRIVATE "${PROJECT_SOURCE_DIR}/src/mesher")
 # 028: the quadratic meshes of .msh files read by io (test_build_quadratic).
 target_link_libraries(test_setup PRIVATE fem::io)
 femapp_add_test(io SOURCES

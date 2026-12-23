@@ -484,12 +484,15 @@ public:
                 }
             }
         }
-        // REQ-025-12 (design §5.3): the vertex nodes of picked faces (the
-        // nodes of surface groups are those of their 2D elements, above), and
-        // of the faces of solids (REQ-026-22).
+        // REQ-025-12 (design §5.3): the nodes of picked faces (the nodes of
+        // surface groups are those of their 2D elements, above), and of the
+        // faces of solids (REQ-026-22); REQ-028-06: with the middle nodes of
+        // the quadratic faces.
         for (const core::FaceRef& face : chosenFaces(targets, item)) {
-            for (const core::NodeIndex n : core::faceNodes(mesh, face)) {
-                out.insert(mesh.nodeId(n));
+            const auto nodes = mesh.elementNodes(face.element);
+            for (const std::uint8_t k :
+                 core::localFaceNodes(mesh.elementType(face.element), face.face)) {
+                out.insert(mesh.nodeId(nodes[k]));
             }
         }
         return {out.begin(), out.end()};
