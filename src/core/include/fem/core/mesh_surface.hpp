@@ -36,7 +36,7 @@ struct LocalFace
 
 // Whether the faces and edges of `type` carry their middle nodes (the
 // quadratic types with shape functions: Tri6, Quad8, Quad9, Tet10, Hex20,
-// Hex27, Wedge15, Wedge18, Pyramid13).
+// Hex27, Wedge15, Wedge18, Pyramid13, Pyramid14).
 [[nodiscard]] bool hasQuadraticFaces(ElementType type) noexcept;
 
 struct SurfaceFace

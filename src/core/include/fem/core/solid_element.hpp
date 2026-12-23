@@ -49,10 +49,10 @@ struct SolidData
 
 // REQ-025-01 to 05, 11, 13: the 3D elasticity element on Tet4, Wedge6,
 // Pyramid5 and Hex8, and (REQ-028-02 to 06) on Tet10, Hex20, Hex27,
-// Wedge15, Wedge18 and Pyramid13, with u, v, w per node. The matrix
-// includes the springs of its faces; the vector, the equivalent loads of the
-// temperature, the initial strain, the body force and the loads of its
-// faces. A Jacobian determinant <= 0 at an integration point is an error
+// Wedge15, Wedge18 and Pyramid13 (REQ-029-12: and Pyramid14), with u, v, w
+// per node. The matrix includes the springs of its faces; the vector, the
+// equivalent loads of the temperature, the initial strain, the body force
+// and the loads of its faces. A Jacobian determinant <= 0 at an integration point is an error
 // naming the element.
 class SolidElement final : public ElementFormulation
 {

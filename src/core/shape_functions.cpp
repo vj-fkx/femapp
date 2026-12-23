@@ -168,7 +168,8 @@ const Basis& basisOf(ElementType type)
     static const auto tables = [] {
         std::array<Basis, kElementTypeCount> all{};
         for (const ElementType t : allElementTypes()) {
-            if (hasShapeFunctions(t) && t != ElementType::Pyramid5 && t != ElementType::Pyramid13) {
+            if (hasShapeFunctions(t) && t != ElementType::Pyramid5 && t != ElementType::Pyramid13 &&
+                t != ElementType::Pyramid14) {
                 all.at(static_cast<std::size_t>(t)) = makeBasis(t);
             }
         }
@@ -272,6 +273,37 @@ void evaluatePyramid13(const std::array<double, 3>& xi, ShapeValues& out)
     }
 }
 
+// Pyramid14 (REQ-029-12, design 029 §5.6): Pyramid13 plus the base centre
+// node 13 (Gmsh type 14). With the base bubble
+//   b = (r - x)(r + x)(r - y)(r + y) / r^2 = r^2 (1 - u^2)(1 - v^2),
+// N_13 = b and N_i = N_i^Pyramid13 - c_i b, c_i = N_i^Pyramid13(0, 0, 0):
+// -1/4 at the base corners, 1/2 at the base mid-edges, 0 elsewhere. b is
+// the Quad9 centre function on the base and vanishes on the triangular
+// faces, so the base restricts to Quad9 and the triangles stay Tri6. b and
+// its gradient tend to 0 at the apex (u and v bounded, r -> 0).
+void evaluatePyramid14(const std::array<double, 3>& xi, ShapeValues& out)
+{
+    evaluatePyramid13(xi, out);
+    const double r = 1.0 - xi[2];
+    const auto [u, v] = pyramidRatios(xi[0], xi[1], r);
+    const double au = 1.0 - u * u;
+    const double av = 1.0 - v * v;
+    const double b = r * r * au * av;
+    const std::array<double, 3> db = {-2.0 * r * u * av, -2.0 * r * v * au,
+                                      -2.0 * r * (au * av + u * u * av + v * v * au)};
+    constexpr std::array<std::pair<std::size_t, double>, 8> kCoefficients = {
+        {{0, -0.25}, {1, -0.25}, {2, -0.25}, {3, -0.25}, {5, 0.5}, {6, 0.5}, {8, 0.5}, {10, 0.5}}};
+    for (const auto& [node, c] : kCoefficients) {
+        out.n.at(node) -= c * b;
+        for (std::size_t k = 0; k < 3; ++k) {
+            out.dn.at(node).at(k) -= c * db.at(k);
+        }
+    }
+    out.count = 14;
+    out.n.at(13) = b;
+    out.dn.at(13) = db;
+}
+
 } // namespace
 
 bool hasShapeFunctions(ElementType type) noexcept
@@ -294,6 +326,7 @@ bool hasShapeFunctions(ElementType type) noexcept
     case ElementType::Wedge18:
     case ElementType::Pyramid5:
     case ElementType::Pyramid13:
+    case ElementType::Pyramid14:
         return true;
     default:
         return false;
@@ -309,6 +342,10 @@ void evaluateShape(ElementType type, const std::array<double, 3>& xi, ShapeValue
     }
     if (type == ElementType::Pyramid13) {
         evaluatePyramid13(xi, out);
+        return;
+    }
+    if (type == ElementType::Pyramid14) {
+        evaluatePyramid14(xi, out);
         return;
     }
     const Basis& basis = basisOf(type);

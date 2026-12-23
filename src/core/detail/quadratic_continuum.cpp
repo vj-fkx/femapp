@@ -38,7 +38,7 @@ constexpr const char* kPlaneType =
     "A quadratic 2D elasticity element must be a Tri6, Quad8 or Quad9.";
 constexpr const char* kSolidType =
     "A quadratic 3D elasticity element must be a Tet10, Hex20, Hex27, "
-    "Wedge15, Wedge18 or Pyramid13.";
+    "Wedge15, Wedge18, Pyramid13 or Pyramid14.";
 constexpr const char* kPlaneDistorted =
     "The element is distorted: its Jacobian is zero or changes sign inside it.";
 constexpr const char* kSolidDistorted =
@@ -672,6 +672,7 @@ bool isQuadraticSolid(ElementType type) noexcept
     case ElementType::Wedge15:
     case ElementType::Wedge18:
     case ElementType::Pyramid13:
+    case ElementType::Pyramid14:
         return true;
     default:
         return false;

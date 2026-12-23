@@ -20,7 +20,8 @@ struct ShapeValues
 
 // REQ-006-01: Line2, Line3, Tri3, Tri6, Quad4, Quad8, Quad9, Tet4, Tet10,
 // Hex8, Hex20, Hex27, Wedge6, Wedge15, Wedge18, Pyramid5; Pyramid13 (REQ-028-02,
-// rational, finite at the apex).
+// rational, finite at the apex); Pyramid14 (REQ-029-12, Pyramid13 with the
+// base centre node).
 [[nodiscard]] bool hasShapeFunctions(ElementType type) noexcept;
 
 // Lagrange shape functions in Gmsh's local node order, at `xi` in Gmsh's

@@ -512,7 +512,9 @@ enum class Cell3 : std::uint8_t {
     Wedge18,
     Tet10,
     Pyramid13,
-    PyramidTet // Pyramid13 with the one on the bottom split into two Tet10
+    PyramidTet,  // Pyramid13 with the one on the bottom split into two Tet10
+    Pyramid14,   // REQ-029-12
+    PyramidTet14 // Pyramid14 with the one on the bottom split into two Tet10
 };
 
 struct Mesh3
@@ -576,7 +578,14 @@ Mesh3 cubeMesh(const std::function<Cell3(int, int, int)>& cell)
                     break;
                 }
                 case Cell3::Pyramid13:
-                case Cell3::PyramidTet: {
+                case Cell3::PyramidTet:
+                case Cell3::Pyramid14:
+                case Cell3::PyramidTet14: {
+                    const bool split = kind == Cell3::PyramidTet || kind == Cell3::PyramidTet14;
+                    const ElementType pyramid =
+                        kind == Cell3::Pyramid14 || kind == Cell3::PyramidTet14
+                            ? ElementType::Pyramid14
+                            : ElementType::Pyramid13;
                     Eigen::Vector3d centre = Eigen::Vector3d::Zero();
                     for (const int v : c) {
                         centre += m.mesh.x[static_cast<std::size_t>(v)] / 8.0;
@@ -596,13 +605,13 @@ Mesh3 cubeMesh(const std::function<Cell3(int, int, int)>& cell)
                                 m.mesh.x[static_cast<std::size_t>(v[static_cast<std::size_t>(q)])]
                                         .z() < k + 1e-9;
                         }
-                        if (kind == Cell3::PyramidTet && bottom) {
+                        if (split && bottom) {
                             m.mesh.add(ElementType::Tet10, oriented(m.mesh, ElementType::Tet4,
                                                                     {v[0], v[1], v[2], apex}));
                             m.mesh.add(ElementType::Tet10, oriented(m.mesh, ElementType::Tet4,
                                                                     {v[0], v[2], v[3], apex}));
                         } else {
-                            m.mesh.add(ElementType::Pyramid13, v);
+                            m.mesh.add(pyramid, v);
                         }
                     }
                     break;
@@ -845,6 +854,42 @@ TEST_CASE("REQ-028-02: a mixed Hex20, Wedge15, Pyramid13 and Tet10 patch", "[cor
     for (const Integration integration : kIntegrations) {
         CAPTURE(static_cast<int>(integration));
         requireExact(solidPatch(m, integration, true));
+    }
+}
+
+TEST_CASE("REQ-029-12: Pyramid14 patch tests, alone and with Hex27 and Tet10", "[core][quadratic]")
+{
+    // Alone: vertices and every inner mid and face-centre node moved; the
+    // collapsed 27-point rule is exact on the rational functions.
+    {
+        Mesh3 m = cubeMesh([](int, int, int) { return Cell3::Pyramid14; });
+        m.mesh.distort(m.inner, 0.2, 0.1, false, 11);
+        requireExact(solidPatch(m, Integration::Full, true));
+        // The 27-point rule is the only one: Reduced gives the same.
+        requireExact(solidPatch(m, Integration::Reduced, true));
+    }
+    // Mixed: column (1, 1) pyramids (the bottom one of the lower cube split
+    // into two Tet10), the others Hex27. The Quad9 faces between a Hex27 and
+    // a pyramid base share the centre node; the triangles meet Tet10 faces.
+    // Straight edges with the vertices moved, then curved (the Hex27 full
+    // rule is exact on curved elements too).
+    for (const double midMove : {0.0, 0.1}) {
+        CAPTURE(midMove);
+        Mesh3 m = cubeMesh([](int i, int j, int k) {
+            if (i == 1 && j == 1) {
+                return k == 0 ? Cell3::PyramidTet14 : Cell3::Pyramid14;
+            }
+            return Cell3::Hex27;
+        });
+        std::map<ElementType, int> counts;
+        for (const Element& e : m.mesh.elements) {
+            ++counts[e.type];
+        }
+        CHECK(counts[ElementType::Hex27] == 6);
+        CHECK(counts[ElementType::Pyramid14] == 11);
+        CHECK(counts[ElementType::Tet10] == 2);
+        m.mesh.distort(m.inner, 0.2, midMove, false, 5);
+        requireExact(solidPatch(m, Integration::Full, true));
     }
 }
 

@@ -157,15 +157,16 @@ TEST_CASE("REQ-028-09: the other higher-order types are refused with the accepte
     CHECK(hasPart(issues, "Plane assignment 1: the element 1 is a Tri10: only the linear and "
                           "quadratic Tri3, Quad4, Tri6, Quad8 and Quad9 are supported as 2D "
                           "elements."));
-    for (const ElementType type : {ElementType::Hex64, ElementType::Pyramid14}) {
+    for (const ElementType type : {ElementType::Hex64, ElementType::Pyramid30}) {
         const std::string name(fem::core::elementTypeInfo(type).name);
         INFO(name);
         CHECK_FALSE(fem::core::detail::isElasticitySolid(type));
         const auto solid = issuesOf(singleElement(type, referenceNodes(type)));
-        CHECK(hasPart(solid, "Solid assignment 1: the element 1 is a " + name +
-                                 ": only the linear and quadratic Tet4, Wedge6, Pyramid5, Hex8, "
-                                 "Tet10, Hex20, Hex27, Wedge15, Wedge18 and Pyramid13 are "
-                                 "supported as 3D elements."));
+        CHECK(
+            hasPart(solid, "Solid assignment 1: the element 1 is a " + name +
+                               ": only the linear and quadratic Tet4, Wedge6, Pyramid5, Hex8, "
+                               "Tet10, Hex20, Hex27, Wedge15, Wedge18, Pyramid13 and Pyramid14 are "
+                               "supported as 3D elements."));
         CHECK_FALSE(hasPart(solid, "feature 028"));
     }
 }

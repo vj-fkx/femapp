@@ -186,7 +186,7 @@ TEST_CASE("solid element dofs, unsupported types and the Jacobian", "[solid][ele
     Eigen::VectorXd f60 = Eigen::VectorXd::Zero(60);
     const auto refused = element.compute(tet20, 0, k60, f60);
     REQUIRE_FALSE(refused.has_value());
-    CHECK(refused.error().message.find("Wedge18 or Pyramid13") != std::string::npos);
+    CHECK(refused.error().message.find("Wedge18, Pyramid13 or Pyramid14") != std::string::npos);
 
     // REQ-025-05: inverted (two nodes swapped) and flat elements.
     const Kind kind = GENERATE(Kind::Tet4, Kind::Wedge6, Kind::Pyramid5, Kind::Hex8Standard,
