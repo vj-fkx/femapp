@@ -73,7 +73,7 @@ struct Validation
 
 // REQ-028-09: the types of 2D elasticity (Tri3, Quad4, Tri6, Quad8, Quad9)
 // and of 3D elasticity (Tet4, Wedge6, Pyramid5, Hex8, Tet10, Hex20, Hex27,
-// Wedge15, Wedge18, Pyramid13).
+// Wedge15, Wedge18, Pyramid13, Pyramid14).
 [[nodiscard]] bool isElasticityPlane(ElementType type);
 [[nodiscard]] bool isElasticitySolid(ElementType type);
 

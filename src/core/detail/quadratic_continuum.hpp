@@ -25,7 +25,7 @@ namespace fem::core::detail {
 
 // Tri6, Quad8 and Quad9.
 [[nodiscard]] bool isQuadraticPlane(ElementType type) noexcept;
-// Tet10, Hex20, Hex27, Wedge15, Wedge18 and Pyramid13.
+// Tet10, Hex20, Hex27, Wedge15, Wedge18, Pyramid13 and Pyramid14.
 [[nodiscard]] bool isQuadraticSolid(ElementType type) noexcept;
 
 // REQ-028-01, 03 to 06: adds the stiffness of a quadratic 2D element (u, v

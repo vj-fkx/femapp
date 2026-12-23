@@ -14,9 +14,9 @@ using Rule = std::vector<QuadraturePoint>;
 
 // Collapsed n x n x n Gauss on Gmsh's pyramid (Duffy): x = a (1 - w),
 // y = b (1 - w), z = w, with the Jacobian (1 - w)^2 in the weights; exact
-// for polynomials of degree 2 n - 3. The rational Pyramid13 functions are
-// polynomials in (a, b, w), so its stiffness is integrated without the
-// singularity at the apex.
+// for polynomials of degree 2 n - 3. The rational Pyramid13 and Pyramid14
+// functions are polynomials in (a, b, w), so their stiffness is integrated
+// without the singularity at the apex.
 Rule collapsedPyramidRule(int n)
 {
     const std::span<const QuadraturePoint> g = quadrature(ElementFamily::Line, 2 * n - 1);
@@ -114,6 +114,7 @@ bool isQuadraticSolidOrPlane(ElementType type) noexcept
     case ElementType::Wedge15:
     case ElementType::Wedge18:
     case ElementType::Pyramid13:
+    case ElementType::Pyramid14:
         return true;
     default:
         return false;
@@ -219,6 +220,7 @@ std::span<const QuadraturePoint> integrationRule(ElementType type, Integration i
     case ElementType::Pyramid5:
         return localRules().pyramid8;
     case ElementType::Pyramid13:
+    case ElementType::Pyramid14:
         return localRules().pyramid27;
     default:
         return {};

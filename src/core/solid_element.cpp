@@ -242,7 +242,7 @@ Expected<Shape3> kindOf(const ElementNodes& nodes)
         break;
     }
     return makeError("A 3D elasticity element must be a Tet4, Wedge6, Pyramid5, Hex8, Tet10, "
-                     "Hex20, Hex27, Wedge15, Wedge18 or Pyramid13.");
+                     "Hex20, Hex27, Wedge15, Wedge18, Pyramid13 or Pyramid14.");
 }
 
 constexpr const char* kDistorted =

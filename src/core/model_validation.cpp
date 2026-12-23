@@ -1243,7 +1243,8 @@ private:
                             std::string(info.name) +
                             (info.dimension == 3
                                  ? ": only the linear and quadratic Tet4, Wedge6, Pyramid5, Hex8, "
-                                   "Tet10, Hex20, Hex27, Wedge15, Wedge18 and Pyramid13 are "
+                                   "Tet10, Hex20, Hex27, Wedge15, Wedge18, Pyramid13 and Pyramid14 "
+                                   "are "
                                    "supported as 3D elements."
                                  : ", not a 3D element."));
                         typeSaid = true;
@@ -1707,6 +1708,7 @@ bool isElasticitySolid(ElementType type)
     case ElementType::Wedge15:
     case ElementType::Wedge18:
     case ElementType::Pyramid13:
+    case ElementType::Pyramid14:
         return true;
     default:
         return false;
