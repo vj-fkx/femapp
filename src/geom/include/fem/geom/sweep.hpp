@@ -64,6 +64,21 @@ struct SweepShape
 // point of the plane of the section. fraction 0 gives `start` exactly.
 [[nodiscard]] Vec3 sweepPoint(const SweepShape& sweep, const Vec3& start, double fraction);
 
+// REQ-029-03: where a point of the swept solid comes from: the point of the
+// section plane and the fraction of the motion (sweepPoint inverted).
+// Revolution: the angle about the axis over sweep.angle, in [0, 1] (the
+// full turn's seam taken as 0 or 1 by `nearFraction`; a point on the axis
+// takes `nearFraction`); Extrusion: along the vector. Nothing when the point
+// is off the swept range by more than `tolerance` (a length, against
+// height()); within it, the fraction is clamped to [0, 1].
+struct SweepCoordinates
+{
+    Vec3 section = Vec3::Zero();
+    double fraction = 0.0;
+};
+[[nodiscard]] std::optional<SweepCoordinates> sweepChart(const SweepShape& sweep, const Vec3& point,
+                                                         double nearFraction, double tolerance);
+
 enum class SweepRefusal : std::uint8_t {
     NotSweepable,     // neither an extrusion nor a revolution (REQ-026-04)
     ModeNotAvailable, // not in the mode or the direction the user fixed

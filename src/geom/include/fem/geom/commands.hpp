@@ -272,9 +272,11 @@ enum class PromptId : std::uint8_t {
     SelectSurfaces,
     MeshSurfaceOption,
     MeshSolidKind,
-    // MESHORDER (REQ-028-13): "Element order [Linear/Quadratic] (Enter
-    // keeps it)".
+    // MESHORDER (REQ-028-13, REQ-029-10): "Element order
+    // [Linear/Quadratic/Family] (Enter keeps it)"; Family asks "Quadratic
+    // family [Serendipity/Lagrange] (Enter keeps it)" (MeshFamily).
     MeshOrder,
+    MeshFamily,
 };
 
 // Options of a prompt, typed by their letter (REQ-005-16, 17).
@@ -404,6 +406,10 @@ enum class OptionId : std::uint8_t {
     // REQ-028-13: MESHORDER Linear (L) and Quadratic (Q).
     OrderLinear,
     OrderQuadratic,
+    // REQ-029-10: MESHORDER Family (F), then Serendipity (S) and Lagrange (L).
+    OrderFamily,
+    FamilySerendipity,
+    FamilyLagrange,
 };
 
 // Messages for the history (REQ-005-08 and the results of the commands).
@@ -614,6 +620,9 @@ enum class MessageId : std::uint8_t {
     // REQ-028-13: MESHORDER made the element order linear, or quadratic.
     MeshOrderLinear,
     MeshOrderQuadratic,
+    // REQ-029-10: MESHORDER made the quadratic family Serendipity, or Lagrange.
+    MeshFamilySerendipity,
+    MeshFamilyLagrange,
 };
 
 struct Prompt
