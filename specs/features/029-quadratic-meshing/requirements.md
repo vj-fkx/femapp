@@ -1,6 +1,6 @@
 # Requisitos — 029 quadratic-meshing
 
-Status: rascunho · Data: 2026-12-22
+Status: aprovado · Data: 2026-12-22
 
 ## 1. Contexto e objetivo
 
