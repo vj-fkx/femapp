@@ -5,6 +5,7 @@ femapp_add_module(mesher
     SOURCES
         detail/cdt.cpp
         detail/curved_placement.cpp
+        detail/curving_fix.cpp
         detail/geometry_lookup.cpp
         detail/order_elevator.cpp
         detail/predicates.cpp
