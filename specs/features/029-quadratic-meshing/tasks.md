@@ -17,42 +17,42 @@ Regras:
 
 ## Fase 1 — Fundações (quatro frentes em paralelo)
 
-- [ ] **T01** `core`: `Pyramid14` em `shape_functions.cpp` (design §5.6:
+- [x] **T01** `core`: `Pyramid14` em `shape_functions.cpp` (design §5.6:
   `Pyramid13` menos cᵢ·b, limite no ápice); aceita em
   `element_integration` (regra e recuperação da `Pyramid13`),
   `quadratic_continuum`, `solid_element` (faces: base `Quad9`, laterais
   `Tri6`) e `model_validation`. Testes: partição, Kronecker, derivadas por
   diferenças, faces iguais às do `Quad9`/`Tri6`, patch test, pressão na
   base. Cobre: 12.
-- [ ] **T02** [P] `geom`: `ElementFamily` em `MeshSettings` (desfazer);
+- [x] **T02** [P] `geom`: `ElementFamily` em `MeshSettings` (desfazer);
   opção Family do `MESHORDER` (§5.9) com textos; `sweepChart` em
   `sweep.hpp` (extrusão, revolução parcial e volta completa com
   `nearFraction`, fora do alcance). Testes de `geom`. Cobre: 03, 10.
-- [ ] **T03** [P] `mesher`: a família na elevação (`elevatedType(type,
+- [x] **T03** [P] `mesher`: a família na elevação (`elevatedType(type,
   family)`, faces quadrilaterais únicas, nós de face partilhados e de
   centro do `Quad9`/`Hex27` no ponto da Serendipity, `NodeOrigin` dos nós
   novos, `ElevationReport::centreNodes`); `DrawingMeshOptions::family`.
   Testes: contagem de nós (V + A + F + C), partilha entre elementos e
   itens, malha mista `Hex27`/`Wedge18`/`Pyramid14` conforme, cancelamento,
   1 e várias threads. Cobre: 10, 11.
-- [ ] **T04** [P] `mesher`: `ElementOrigin::segment` = índice da
+- [x] **T04** [P] `mesher`: `ElementOrigin::segment` = índice da
   `SweepShape` nos elementos varridos (ADR 0028); teste com um sólido de
   várias varreduras. Cobre: 03 (preparação).
 
 ## Fase 2 — Colocação sobre a geometria (mesher)
 
-- [ ] **T05** `detail/geometry_lookup`: as três fontes (curvas das regiões
+- [x] **T05** `detail/geometry_lookup`: as três fontes (curvas das regiões
   por (loop, edge); `ShellTopology` por face de casca com a aresta de
   borda; carta da varredura por elemento), com o cache por nó de canto
   (parâmetro na curva, (u, v) na face, coordenadas da carta). Testes
   unitários de cada fonte em malhas pequenas. Cobre: 01, 02, 03.
-- [ ] **T06** `detail/curved_placement`, os alvos (§5.1, prioridade fixa):
+- [x] **T06** `detail/curved_placement`, os alvos (§5.1, prioridade fixa):
   meio por comprimento de arco (curva fechada, costura), (u, v) médio com
   período, os três casos da varredura, os nós de centro; bordas retas,
   faces planas e importados iguais à 028. Testes por tipo de curva e de
   face, nós partilhados no mesmo ponto, 1 e várias threads. Cobre: 01–04,
   08, 09, 11.
-- [ ] **T07** Suavização (§5.2), verificação e correção (§5.3), volta à
+- [x] **T07** Suavização (§5.2), verificação e correção (§5.3), volta à
   corda e `CurvingReport`; a escrita só no fim e a parada (§5.4). Testes:
   furo pequeno em malha grossa sem invertidos, caso que só passa com a
   correção, caso com volta à corda e os itens no relatório, parada sem
@@ -67,10 +67,10 @@ Regras:
 
 ## Fase 3 — Projeto, io, render e app
 
-- [ ] **T10** [P] `io`: `Pyramid14` no `.msh` (tipo 14) e no `.vtu`
+- [x] **T10** [P] `io`: `Pyramid14` no `.msh` (tipo 14) e no `.vtu`
   (`VTK_LAGRANGE_PYRAMID` com a ordem do VTK); projeto versão 13 com a
   família, migração da 12 (Serendipity), recusa da 14. Cobre: 13, 17.
-- [ ] **T11** [P] `render`: `detail/adaptive_levels` (flecha por face,
+- [x] **T11** [P] `render`: `detail/adaptive_levels` (flecha por face,
   níveis 1–8, níveis das arestas, orçamento pelas menos curvas);
   `faceSubdivision` em qualquer nível e o encaixe nas arestas mais
   grossas; uso nas cenas da malha, dos resultados, da deformada (com as
