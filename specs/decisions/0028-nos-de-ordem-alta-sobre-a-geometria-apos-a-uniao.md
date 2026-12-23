@@ -1,6 +1,6 @@
 # ADR 0028 — Nós de ordem alta sobre a geometria depois da união
 
-Status: proposta · Data: 2026-12-22
+Status: aceita · Data: 2026-12-22
 
 ## Contexto
 

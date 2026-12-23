@@ -1,0 +1,123 @@
+# Tarefas — 029 quadratic-meshing
+
+Status: rascunho
+Design: [design.md](design.md) · Requisitos: [requirements.md](requirements.md) · ADR: [0028](../../decisions/0028-nos-de-ordem-alta-sobre-a-geometria-apos-a-uniao.md)
+
+Regras:
+- Uma tarefa = uma mudança pequena, compilável e testável.
+- Testes vêm antes ou junto da implementação que verificam.
+- `[P]` marca tarefas que podem ser feitas em paralelo com a anterior.
+- `[M]` marca roteiros manuais na interface.
+- Marque `[x]` somente com build e testes passando.
+- Os IDs abaixo omitem o prefixo: `01` significa `REQ-029-01`; `N01`
+  significa `NFR-029-01`.
+
+## Fase 1 — Fundações (quatro frentes em paralelo)
+
+- [ ] **T01** `core`: `Pyramid14` em `shape_functions.cpp` (design §5.6:
+  `Pyramid13` menos cᵢ·b, limite no ápice); aceita em
+  `element_integration` (regra e recuperação da `Pyramid13`),
+  `quadratic_continuum`, `solid_element` (faces: base `Quad9`, laterais
+  `Tri6`) e `model_validation`. Testes: partição, Kronecker, derivadas por
+  diferenças, faces iguais às do `Quad9`/`Tri6`, patch test, pressão na
+  base. Cobre: 12.
+- [ ] **T02** [P] `geom`: `ElementFamily` em `MeshSettings` (desfazer);
+  opção Family do `MESHORDER` (§5.9) com textos; `sweepChart` em
+  `sweep.hpp` (extrusão, revolução parcial e volta completa com
+  `nearFraction`, fora do alcance). Testes de `geom`. Cobre: 03, 10.
+- [ ] **T03** [P] `mesher`: a família na elevação (`elevatedType(type,
+  family)`, faces quadrilaterais únicas, nós de face partilhados e de
+  centro do `Quad9`/`Hex27` no ponto da Serendipity, `NodeOrigin` dos nós
+  novos, `ElevationReport::centreNodes`); `DrawingMeshOptions::family`.
+  Testes: contagem de nós (V + A + F + C), partilha entre elementos e
+  itens, malha mista `Hex27`/`Wedge18`/`Pyramid14` conforme, cancelamento,
+  1 e várias threads. Cobre: 10, 11.
+- [ ] **T04** [P] `mesher`: `ElementOrigin::segment` = índice da
+  `SweepShape` nos elementos varridos (ADR 0028); teste com um sólido de
+  várias varreduras. Cobre: 03 (preparação).
+
+## Fase 2 — Colocação sobre a geometria (mesher)
+
+- [ ] **T05** `detail/geometry_lookup`: as três fontes (curvas das regiões
+  por (loop, edge); `ShellTopology` por face de casca com a aresta de
+  borda; carta da varredura por elemento), com o cache por nó de canto
+  (parâmetro na curva, (u, v) na face, coordenadas da carta). Testes
+  unitários de cada fonte em malhas pequenas. Cobre: 01, 02, 03.
+- [ ] **T06** `detail/curved_placement`, os alvos (§5.1, prioridade fixa):
+  meio por comprimento de arco (curva fechada, costura), (u, v) médio com
+  período, os três casos da varredura, os nós de centro; bordas retas,
+  faces planas e importados iguais à 028. Testes por tipo de curva e de
+  face, nós partilhados no mesmo ponto, 1 e várias threads. Cobre: 01–04,
+  08, 09, 11.
+- [ ] **T07** Suavização (§5.2), verificação e correção (§5.3), volta à
+  corda e `CurvingReport`; a escrita só no fim e a parada (§5.4). Testes:
+  furo pequeno em malha grossa sem invertidos, caso que só passa com a
+  correção, caso com volta à corda e os itens no relatório, parada sem
+  mudança, determinismo. Cobre: 05, 06, 07, 09.
+- [ ] **T08** O passo no `meshDrawing` (`MeshStage::Curving`, os campos do
+  `DrawingMeshReport`) e a família do desenho no `setup`. Teste de ponta a
+  ponta com região, superfície e varredura no mesmo desenho. Cobre: 04, 07,
+  10.
+- [ ] **T09** Testes de convergência geométrica: disco (`Tri6`, `Quad8`),
+  cilindro e esfera (`Tet10`, `Hex20`, varridos e de pele), 4
+  refinamentos, taxa ≥ 3,5, com a taxa da corda registrada. Cobre: N01.
+
+## Fase 3 — Projeto, io, render e app
+
+- [ ] **T10** [P] `io`: `Pyramid14` no `.msh` (tipo 14) e no `.vtu`
+  (`VTK_LAGRANGE_PYRAMID` com a ordem do VTK); projeto versão 13 com a
+  família, migração da 12 (Serendipity), recusa da 14. Cobre: 13, 17.
+- [ ] **T11** [P] `render`: `detail/adaptive_levels` (flecha por face,
+  níveis 1–8, níveis das arestas, orçamento pelas menos curvas);
+  `faceSubdivision` em qualquer nível e o encaixe nas arestas mais
+  grossas; uso nas cenas da malha, dos resultados, da deformada (com as
+  posições deformadas), nas bordas e no picking; a `Pyramid14` no corte e
+  nas faces. Testes: níveis, orçamento, vértices comuns iguais bit a bit,
+  picking. Cobre: 13, 14, 15, 16.
+- [ ] **T12** `app`: Tools ▸ Mesh Order com Serendipity/Lagrange (com
+  desfazer), o relatório do `MESH` (nós sobre a geometria, arestas
+  retas e itens), textos e pt_BR com o teste. Cobre: 07, 10, 18.
+
+## Fase 4 — Medidas e fechamento
+
+- [ ] **T13** Benchmarks de verificação: Kirsch (`Quad8`, 8 elementos no
+  quarto do furo, ≤ 2%, com o erro da corda) e Lamé 3D (`Hex20`, 4 no
+  quarto de volta, ≤ 1%). Cobre: N02.
+- [ ] **T14** `bench_sweep` e `bench_surface` com bordas curvas (limite:
+  40% ou 0,6 s por milhão de elementos) e `bench_quadratic_scene`
+  adaptativo × fixo (≤ 1,5×), com os números aqui. Cobre: N03, N04.
+- [ ] **T15** `specs/architecture.md`, `README.md`, `specs/roadmap.md`.
+- [ ] **T16** [M] O roteiro do AC-9 (peça de revolução com furos e
+  filetes, Serendipity e Lagrange, curva no viewport, análise, deformada,
+  corte, 30 FPS). Cobre: 14, 15.
+- [ ] **T90** Build e testes verdes nas três plataformas (CI). Cobre: N05.
+- [ ] **T91** `clang-format` e `clang-tidy` sem pendências.
+- [ ] **T92** Conferir os critérios de aceite.
+
+## Matriz de rastreabilidade
+
+| Requisito | Tarefas | Testes |
+|-----------|---------|--------|
+| REQ-029-01 | T05, T06 | `tests/unit/mesher/test_curved_placement.cpp` |
+| REQ-029-02 | T05, T06 | `tests/unit/mesher/test_curved_placement.cpp` |
+| REQ-029-03 | T02, T04, T05, T06 | `tests/unit/geom/test_sweep_chart.cpp`, `test_curved_placement.cpp` |
+| REQ-029-04 | T06, T08 | `test_curved_placement.cpp`, `tests/unit/mesher/test_drawing_curving.cpp` |
+| REQ-029-05 | T07 | `tests/unit/mesher/test_curving_fix.cpp` |
+| REQ-029-06 | T07 | `test_curving_fix.cpp` |
+| REQ-029-07 | T07, T08, T12 | `test_curving_fix.cpp`, `tests/unit/app_widgets/test_quadratic_ui.cpp` |
+| REQ-029-08 | T06 | `test_curved_placement.cpp` |
+| REQ-029-09 | T06, T07 | `test_curved_placement.cpp`, `test_curving_fix.cpp` |
+| REQ-029-10 | T02, T03, T08, T12 | `tests/unit/geom/test_mesh_order.cpp`, `tests/unit/mesher/test_order_elevator.cpp`, `test_quadratic_ui.cpp` |
+| REQ-029-11 | T03, T06 | `test_order_elevator.cpp`, `test_curved_placement.cpp` |
+| REQ-029-12 | T01 | `tests/unit/core/test_pyramid14.cpp` |
+| REQ-029-13 | T10, T11 | `tests/unit/io/test_vtu_export.cpp`, `tests/unit/io/test_gmsh_*.cpp`, `tests/unit/render/test_quadratic_faces.cpp` |
+| REQ-029-14 | T11, T16 | `tests/unit/render/test_adaptive_levels.cpp` |
+| REQ-029-15 | T11, T16 | `test_adaptive_levels.cpp` |
+| REQ-029-16 | T11 | `test_adaptive_levels.cpp` |
+| REQ-029-17 | T10 | `tests/unit/io/test_project_v13.cpp` |
+| REQ-029-18 | T12 | `test_quadratic_ui.cpp` (traduções) |
+| NFR-029-01 | T09 | `tests/verification/test_curved_convergence.cpp` |
+| NFR-029-02 | T13 | `tests/verification/test_curved_benchmarks.cpp` |
+| NFR-029-03 | T14 | `tests/perf/bench_sweep.cpp`, `bench_surface.cpp` |
+| NFR-029-04 | T14 | `tests/perf/bench_quadratic_scene.cpp` |
+| NFR-029-05 | T90 | CI |
