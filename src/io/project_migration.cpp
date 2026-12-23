@@ -223,6 +223,11 @@ void fromVersion11(Json& tree)
     }
 }
 
+// REQ-029-17: the family of the quadratic elements is absent, which the
+// reading takes as Serendipity (what version 12 made).
+void fromVersion12(Json& /*tree*/)
+{}
+
 } // namespace
 
 void migrate(Json& tree, int from)
@@ -231,7 +236,7 @@ void migrate(Json& tree, int from)
     // One step per version, in order, each changing the tree in place. A
     // new version must add its step here, and the frame_v1 to frame_v4
     // files of the tests must keep opening.
-    static_assert(kProjectFormatVersion == 12, "add the step to the new version below");
+    static_assert(kProjectFormatVersion == 13, "add the step to the new version below");
     if (from < 2) {
         fromVersion1(tree);
     }
@@ -264,6 +269,9 @@ void migrate(Json& tree, int from)
     }
     if (from < 12) {
         fromVersion11(tree);
+    }
+    if (from < 13) {
+        fromVersion12(tree);
     }
 }
 

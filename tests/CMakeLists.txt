@@ -256,6 +256,7 @@ femapp_add_test(io SOURCES
     test_project_v10.cpp
     test_project_v11.cpp
     test_project_v12.cpp
+    test_project_v13.cpp
     test_surface_of_samples.cpp
     test_text_format.cpp
     test_vtu_export.cpp)

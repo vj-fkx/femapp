@@ -362,6 +362,10 @@ VtkLayout vtkLayout(std::uint8_t type)
     case 27:
         return {.linear = 14,
                 .derived = {{0, 1}, {1, 2}, {2, 3}, {3, 0}, {0, 4}, {1, 4}, {2, 4}, {3, 4}}};
+    case 74: // the Lagrange pyramid of order 2: then the centre of the base
+        return {.linear = 14,
+                .derived = {
+                    {0, 1}, {1, 2}, {2, 3}, {3, 0}, {0, 4}, {1, 4}, {2, 4}, {3, 4}, {0, 1, 2, 3}}};
     default:
         throw std::logic_error("unexpected VTK cell " + std::to_string(int{type}));
     }
@@ -492,9 +496,9 @@ TEST_CASE("each Gmsh type becomes the VTK cell of the same nodes", "[io][vtu]")
         const VtkLayout layout = vtkLayout(cell.type);
         const auto vertices = vtkVertices(layout.linear);
         REQUIRE(cell.nodes.size() == vertices.size() + layout.derived.size());
-        // Orders above 2 and the 14-node pyramid are written reduced.
-        CHECK(cell.reduced == (info.order > 2 || type == core::ElementType::Pyramid14));
-        if (info.order <= 2 && type != core::ElementType::Pyramid14) {
+        // Orders above 2 are written reduced.
+        CHECK(cell.reduced == (info.order > 2));
+        if (info.order <= 2) {
             CHECK(static_cast<int>(cell.nodes.size()) == info.nodeCount);
         }
 
@@ -539,7 +543,7 @@ TEST_CASE("the types the design names map to its VTK cells", "[io][vtu]")
         {T::Tri6, 22},     {T::Quad4, 9},      {T::Quad8, 23},    {T::Quad9, 28},
         {T::Tet4, 10},     {T::Tet10, 24},     {T::Hex8, 12},     {T::Hex20, 25},
         {T::Hex27, 29},    {T::Wedge6, 13},    {T::Wedge15, 26},  {T::Wedge18, 32},
-        {T::Pyramid5, 14}, {T::Pyramid13, 27}, {T::Pyramid14, 27}};
+        {T::Pyramid5, 14}, {T::Pyramid13, 27}, {T::Pyramid14, 74}};
     for (const auto& [type, vtk] : table) {
         INFO(core::elementTypeInfo(type).name);
         CHECK(int{detail::vtkCellOf(type).type} == vtk);
@@ -1003,4 +1007,48 @@ TEST_CASE("REQ-027-30: the group of a surface goes to the .vtu", "[io][vtu][surf
     CHECK(valuesOf<std::int32_t>(
               named.child("UnstructuredGrid").child("Piece").child("CellData").array("group")) ==
           groups);
+}
+
+// REQ-029-13 (design 029 §5.6): a Pyramid14 is VTK's Lagrange pyramid (74) of
+// order 2, with its 14 points: the 5 vertices, the edges (0,1) (1,2) (2,3)
+// (3,0) (0,4) (1,4) (2,4) (3,4), then the centre of the base; no warning.
+TEST_CASE("REQ-029-13: a Pyramid14 is written as a Lagrange pyramid of 14 points", "[io][vtu]")
+{
+    const ScratchFolder folder;
+    core::MeshBuilder builder;
+    const auto reference = core::referenceNodeCoordinates(core::ElementType::Pyramid14);
+    REQUIRE(reference.size() == 14);
+    for (std::size_t i = 0; i < reference.size(); ++i) {
+        const Eigen::Vector3d p(reference[i][0], reference[i][1], reference[i][2]);
+        REQUIRE(builder.addNode(static_cast<core::ExternalId>(100 + i), p).has_value());
+    }
+    std::array<core::ExternalId, 14> nodes{};
+    for (std::size_t i = 0; i < nodes.size(); ++i) {
+        nodes.at(i) = static_cast<core::ExternalId>(100 + i);
+    }
+    REQUIRE(builder.addElement(core::ElementType::Pyramid14, 1, nodes).has_value());
+    auto built = builder.build();
+    REQUIRE(built.has_value());
+    const core::Mesh mesh = std::move(*built);
+    VtuExport what;
+    what.mesh = &mesh;
+    const auto written = exportVtu(what, folder.path() / "pyramid.vtu");
+    REQUIRE(written.has_value());
+    CHECK(written->empty());
+
+    const XmlNode root = readXml(folder.path() / "pyramid.vtu");
+    const XmlNode& piece = root.child("UnstructuredGrid").child("Piece");
+    CHECK(piece.attributes.at("NumberOfPoints") == "14");
+    const XmlNode& cells = piece.child("Cells");
+    CHECK(valuesOf<std::uint8_t>(cells.array("types")) == std::vector<std::uint8_t>{74});
+    CHECK(valuesOf<std::int64_t>(cells.array("offsets")) == std::vector<std::int64_t>{14});
+    // Gmsh's edges are (0,1) (0,3) (0,4) (1,2) (1,4) (2,3) (2,4) (3,4).
+    CHECK(valuesOf<std::int64_t>(cells.array("connectivity")) ==
+          std::vector<std::int64_t>{0, 1, 2, 3, 4, 5, 8, 10, 6, 7, 9, 11, 12, 13});
+    // The last point is the centre of the base.
+    const auto xyz = valuesOf<double>(piece.child("Points").array("Points"));
+    REQUIRE(xyz.size() == 42);
+    CHECK(std::abs(xyz[39]) < 1e-12);
+    CHECK(std::abs(xyz[40]) < 1e-12);
+    CHECK(std::abs(xyz[41]) < 1e-12);
 }

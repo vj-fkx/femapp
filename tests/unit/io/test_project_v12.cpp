@@ -384,8 +384,8 @@ TEST_CASE("REQ-028-24: the order, the integration and the quadratic results go t
           "[io][quadratic]")
 {
     const ProjectFormat format = GENERATE(ProjectFormat::Binary, ProjectFormat::Text);
-    CHECK(fem::io::kProjectFormatVersion == 12);
-    CHECK(detail::kBinaryFormatVersion == 12U);
+    CHECK(fem::io::kProjectFormatVersion >= 12);
+    CHECK(detail::kBinaryFormatVersion >= 12U);
     const Project project = quadraticProject();
     const std::string file = fem::io::writeProject(project, "test", format);
     const auto opened = fem::io::readProject(file);
@@ -416,8 +416,8 @@ TEST_CASE("REQ-028-24: version 12 writes the keys of the design", "[io][quadrati
 {
     const Json tree =
         treeOf(fem::io::writeProject(quadraticProject(), "test", ProjectFormat::Text));
-    CHECK(tree.at("formatVersion") == 12);
-    CHECK(tree.at("drawing").at("meshSettings") == Json::parse(R"({"order": "Quadratic"})"));
+    CHECK(tree.at("formatVersion") == fem::io::kProjectFormatVersion);
+    CHECK(tree.at("drawing").at("meshSettings").at("order") == "Quadratic");
     const Json& items = tree.at("document").at("items");
     CHECK(items.at(0).at("planeAssignment").at("data").at("integration") == "Reduced");
     CHECK(items.at(1).at("solidAssignment").at("data").at("integration") == "Reduced");
@@ -483,7 +483,7 @@ TEST_CASE("REQ-028-24: a version 11 file opens with Linear, Full and its corner 
     CHECK(result.solids.count(indexOf(mesh, 2)) == 8);
     CHECK(result.solids.count(indexOf(mesh, 3)) == 4);
 
-    // Written again, it is the file of version 12 of the same project.
+    // Written again, it is the file of the current version of the same project.
     CHECK(fem::io::writeProject(read, "test", format) ==
           fem::io::writeProject(project, "test", format));
 }
@@ -507,21 +507,22 @@ TEST_CASE("REQ-028-24: a version 11 table of another layout is refused", "[io][q
     CHECK(read.error().where == "/results/0/static/planes/offsets");
 }
 
-TEST_CASE("REQ-028-24: version 13 is refused as too new", "[io][quadratic]")
+TEST_CASE("REQ-028-24: a newer version is refused as too new", "[io][quadratic]")
 {
+    constexpr int kNewer = fem::io::kProjectFormatVersion + 1;
     Json tree = treeOf(fem::io::writeProject(quadraticProject(), "test", ProjectFormat::Text));
-    tree["formatVersion"] = 13;
+    tree["formatVersion"] = kNewer;
     const auto text = fem::io::readProject(detail::writeText(tree));
     REQUIRE_FALSE(text.has_value());
     CHECK(text.error().kind == ProjectError::Kind::NewerFormat);
-    CHECK(text.error().version == 13);
+    CHECK(text.error().version == kNewer);
 
     const Json binaryTree =
         treeOf(fem::io::writeProject(quadraticProject(), "test", ProjectFormat::Binary));
-    const auto binary = fem::io::readProject(binaryOf(binaryTree, 13));
+    const auto binary = fem::io::readProject(binaryOf(binaryTree, kNewer));
     REQUIRE_FALSE(binary.has_value());
     CHECK(binary.error().kind == ProjectError::Kind::NewerFormat);
-    CHECK(binary.error().version == 13);
+    CHECK(binary.error().version == kNewer);
 }
 
 TEST_CASE("REQ-028-24: bad orders, integrations and tables are refused where they are",

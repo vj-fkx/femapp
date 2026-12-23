@@ -373,3 +373,48 @@ TEST_CASE("files in paths with accents are read", "[io][gmsh]")
     REQUIRE(result.has_value());
     CHECK(result->mesh.elementCount() == 5);
 }
+
+// REQ-029-13 (design 029 §5.6): Gmsh's type 14 is the Pyramid14, read with
+// Gmsh's node order (the vertices, the edges, then the centre of the base).
+TEST_CASE("REQ-029-13: a Gmsh type 14 element is read as a Pyramid14", "[io][gmsh]")
+{
+    const auto reference = fem::core::referenceNodeCoordinates(ElementType::Pyramid14);
+    REQUIRE(reference.size() == 14);
+    // The nodes listed backwards, with ids 201 to 214, so that the element
+    // takes them by id and not by position.
+    std::string text = "$MeshFormat\n4.1 0 8\n$EndMeshFormat\n$Nodes\n1 14 201 214\n3 1 0 14\n";
+    for (int i = 13; i >= 0; --i) {
+        text += std::to_string(201 + i) + "\n";
+    }
+    for (int i = 13; i >= 0; --i) {
+        const auto& p = reference[static_cast<std::size_t>(i)];
+        text += std::to_string(2.0 * p[0]) + " " + std::to_string(2.0 * p[1]) + " " +
+                std::to_string(2.0 * p[2]) + "\n";
+    }
+    text += "$EndNodes\n$Elements\n1 1 7 7\n3 1 14 1\n7";
+    for (int i = 0; i < 14; ++i) {
+        text += " " + std::to_string(201 + i);
+    }
+    text += "\n$EndElements\n";
+
+    const auto result = fem::io::readGmsh(text, "pyramid14.msh");
+    if (!result) {
+        FAIL(result.error().message);
+    }
+    const Mesh& mesh = result->mesh;
+    CHECK(result->warnings.empty());
+    REQUIRE(mesh.elementCount() == 1);
+    CHECK(mesh.elementType(0) == ElementType::Pyramid14);
+    CHECK(mesh.elementId(0) == 7);
+    const auto nodes = mesh.elementNodes(0);
+    REQUIRE(nodes.size() == 14);
+    for (std::size_t i = 0; i < nodes.size(); ++i) {
+        INFO("node " << i);
+        CHECK(mesh.nodeId(nodes[i]) == static_cast<fem::core::ExternalId>(201 + i));
+        const Eigen::Vector3d expected(2.0 * reference[i][0], 2.0 * reference[i][1],
+                                       2.0 * reference[i][2]);
+        CHECK((mesh.nodeCoordinates(nodes[i]) - expected).norm() < 1e-9);
+    }
+    // The pyramid of base 4 x 4 and height 2.
+    CHECK_THAT(fem::core::elementMeasure(mesh, 0), WithinRel(8.0 * 4.0 / 3.0, 1e-9));
+}

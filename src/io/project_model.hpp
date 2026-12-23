@@ -152,6 +152,13 @@ struct EnumNames<geom::ElementOrder>
 };
 
 template <>
+struct EnumNames<geom::ElementFamily>
+{
+    static constexpr std::array kNames{std::pair{geom::ElementFamily::Serendipity, "Serendipity"},
+                                       std::pair{geom::ElementFamily::Lagrange, "Lagrange"}};
+};
+
+template <>
 struct EnumNames<core::FaceLoad::Kind>
 {
     static constexpr std::array kNames{std::pair{core::FaceLoad::Kind::Pressure, "Pressure"},

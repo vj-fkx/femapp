@@ -65,6 +65,7 @@ constexpr std::uint8_t kVtkQuadraticPyramid = 27;
 constexpr std::uint8_t kVtkBiquadraticQuad = 28;
 constexpr std::uint8_t kVtkTriquadraticHexahedron = 29;
 constexpr std::uint8_t kVtkBiquadraticQuadraticWedge = 32;
+constexpr std::uint8_t kVtkLagrangePyramid = 74;
 
 // For each VTK node, the Gmsh node. The vertices are the same in both; the
 // nodes on the edges and faces follow each one's list of edges and faces.
@@ -86,6 +87,10 @@ constexpr std::array<int, 18> kWedge18{0,  1,  2,  3, 4,  5,  6,  9,  7,
 // VTK edges (0,1) (1,2) (2,3) (3,0) (0,4) (1,4) (2,4) (3,4); Gmsh's (0,1)
 // (0,3) (0,4) (1,2) (1,4) (2,3) (2,4) (3,4).
 constexpr std::array<int, 13> kPyramid13{0, 1, 2, 3, 4, 5, 8, 10, 6, 7, 9, 11, 12};
+// REQ-029-13 (design 029 §5.6): VTK has no 14-node quadratic pyramid; the
+// Lagrange pyramid of order 2 has the vertices, the edges in the order above,
+// then the centre of the base (Gmsh's node 13).
+constexpr std::array<int, 14> kPyramid14{0, 1, 2, 3, 4, 5, 8, 10, 6, 7, 9, 11, 12, 13};
 
 template <std::size_t N>
 std::vector<int> nodesOf(const std::array<int, N>& table)
@@ -147,7 +152,7 @@ VtkCell vtkCellOf(core::ElementType type)
     case T::Pyramid13:
         return {.type = kVtkQuadraticPyramid, .nodes = nodesOf(kPyramid13), .reduced = false};
     case T::Pyramid14:
-        return {.type = kVtkQuadraticPyramid, .nodes = nodesOf(kPyramid13), .reduced = true};
+        return {.type = kVtkLagrangePyramid, .nodes = nodesOf(kPyramid14), .reduced = false};
     default:
         break;
     }
@@ -704,10 +709,7 @@ void warnAbout(const core::Mesh& mesh, std::vector<bool>& warned, std::vector<Vt
         }
         warned[index] = true;
         const std::string name(core::elementTypeInfo(block.type).name);
-        warnings.push_back({.detail = block.type == core::ElementType::Pyramid14
-                                          ? name + ": written as Pyramid13, without the centre "
-                                                   "of the base"
-                                          : name + ": written as the linear cell of its vertices"});
+        warnings.push_back({.detail = name + ": written as the linear cell of its vertices"});
     }
 }
 
