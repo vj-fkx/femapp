@@ -58,8 +58,10 @@ private:
 };
 
 // The outer faces of the elements with values in result.solids; an empty scene
-// without any. `level`: the subdivision of the faces of quadratic elements
-// (2 or 4; 0 chooses it by their number, REQ-028-23). In parallel.
+// without any. `level`: the subdivision of the faces of quadratic elements,
+// 1 to 8 for all; 0 chooses it per face by its curvature, undeformed and
+// deformed (REQ-029-14, 15; at least 2, so that every node shows its value).
+// In parallel.
 [[nodiscard]] std::shared_ptr<const SolidScene>
 buildSolidScene(const core::StaticResult& result, const core::SolidCorners& corners, int level = 0);
 

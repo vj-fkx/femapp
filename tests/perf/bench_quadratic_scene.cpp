@@ -2,6 +2,10 @@
 // result (the outer faces subdivided at levels 2 and 4, their values, the cut
 // and the mesh view) for a block of Tet10. Not part of ctest: run it on a
 // Release build. No GPU needed.
+// NFR-029-04 (design §5.7): the mesh view and the solid scene with the
+// subdivision by curvature against 028's fixed one (level 4 up to 250k
+// quadratic faces, else 2), on the block and on the block bent into a ring
+// (its middle nodes on the curves), with the ratio (at most 1.5).
 //
 // Usage: bench_quadratic_scene [nx ny nz]   (default 24 24 72: ~250k Tet10)
 
@@ -17,6 +21,7 @@
 #include <algorithm>
 #include <array>
 #include <chrono>
+#include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -39,9 +44,20 @@ double secondsSince(Clock::time_point start)
 }
 
 // nx x ny x nz unit cubes, each split into six Tet10 around its diagonal
-// (Kuhn), the middle nodes shared.
-std::shared_ptr<const fem::core::Mesh> tet10Block(int nx, int ny, int nz)
+// (Kuhn), the middle nodes shared. With `ring`, every node (middle ones
+// included, so that they lie on the curves) is moved by (x, y, z) -> radius
+// nx + x, angle 300° z / nz about the y axis.
+std::shared_ptr<const fem::core::Mesh> tet10Block(int nx, int ny, int nz, bool ring = false)
 {
+    const auto place = [&](const Eigen::Vector3d& p) -> Eigen::Vector3d {
+        if (!ring) {
+            return p;
+        }
+        constexpr double kSweep = 300.0 * 3.14159265358979323846 / 180.0;
+        const double radius = nx + p.x();
+        const double angle = kSweep * p.z() / nz;
+        return {radius * std::cos(angle), p.y(), radius * std::sin(angle)};
+    };
     fem::core::MeshBuilder builder;
     const auto vertex = [&](int i, int j, int k) -> ExternalId {
         return i + (nx + 1) * (j + (ny + 1) * k);
@@ -50,7 +66,7 @@ std::shared_ptr<const fem::core::Mesh> tet10Block(int nx, int ny, int nz)
     for (int k = 0; k <= nz; ++k) {
         for (int j = 0; j <= ny; ++j) {
             for (int i = 0; i <= nx; ++i) {
-                static_cast<void>(builder.addNode(next++, Eigen::Vector3d(i, j, k)));
+                static_cast<void>(builder.addNode(next++, place(Eigen::Vector3d(i, j, k))));
             }
         }
     }
@@ -70,8 +86,8 @@ std::shared_ptr<const fem::core::Mesh> tet10Block(int nx, int ny, int nz)
             return found->second;
         }
         const ExternalId id = next++;
-        static_cast<void>(builder.addNode(
-            id, 0.5 * (points[static_cast<std::size_t>(a)] + points[static_cast<std::size_t>(b)])));
+        static_cast<void>(builder.addNode(id, place(0.5 * (points[static_cast<std::size_t>(a)] +
+                                                           points[static_cast<std::size_t>(b)]))));
         middles.emplace(key, id);
         return id;
     };
@@ -196,7 +212,58 @@ int run(int argc, char** argv)
     std::printf("mesh view       buildMeshScene %.3f s (level %d): %u triangles, %zu segments\n",
                 secondsSince(start), meshScene->subdivisionLevel(), meshScene->triangles(3).count,
                 meshScene->lineElements().size());
-    return cutValues->empty() ? EXIT_FAILURE : EXIT_SUCCESS;
+    if (cutValues->empty()) {
+        return EXIT_FAILURE;
+    }
+
+    // NFR-029-04: adaptive against fixed, best of three runs each.
+    for (const bool ring : {false, true}) {
+        fem::core::StaticResult bent;
+        bent.mesh = ring ? tet10Block(nx, ny, nz, true) : result.mesh;
+        bent.displacements = result.displacements;
+        const std::size_t faces = fem::core::extractSurface(*bent.mesh).faces3d.size();
+        const int fixed = faces <= 250'000 ? 4 : 2;
+        const auto best = [](const auto& build) {
+            double time = 1e300;
+            for (int run = 0; run < 3; ++run) {
+                const auto start = Clock::now();
+                build();
+                time = std::min(time, secondsSince(start));
+            }
+            return time;
+        };
+        std::shared_ptr<const fem::render::MeshScene> fixedScene;
+        std::shared_ptr<const fem::render::MeshScene> adaptiveScene;
+        const double meshFixed =
+            best([&] { fixedScene = fem::render::buildMeshScene(bent.mesh, nullptr, {}, fixed); });
+        const double meshAdaptive =
+            best([&] { adaptiveScene = fem::render::buildMeshScene(bent.mesh); });
+        std::array<std::size_t, 9> histogram{};
+        for (const std::uint8_t level : adaptiveScene->faceLevels()) {
+            ++histogram.at(level);
+        }
+        std::printf("%s %zu outer faces, adaptive levels 1-8:", ring ? "ring " : "block", faces);
+        for (std::size_t level = 1; level < histogram.size(); ++level) {
+            std::printf(" %zu", histogram.at(level));
+        }
+        std::printf("\n");
+        std::printf("  buildMeshScene  fixed (level %d) %.3f s, %u triangles; adaptive %.3f s, "
+                    "%u triangles; ratio %.2f\n",
+                    fixed, meshFixed, fixedScene->triangles(3).count, meshAdaptive,
+                    adaptiveScene->triangles(3).count, meshAdaptive / meshFixed);
+        std::shared_ptr<const fem::render::SolidScene> fixedSolid;
+        std::shared_ptr<const fem::render::SolidScene> adaptiveSolid;
+        const double solidFixed =
+            best([&] { fixedSolid = fem::render::buildSolidScene(bent, corners, fixed); });
+        const double solidAdaptive =
+            best([&] { adaptiveSolid = fem::render::buildSolidScene(bent, corners); });
+        std::printf("  buildSolidScene fixed (level %d) %.3f s, %zu triangles; adaptive %.3f s, "
+                    "%zu triangles; ratio %.2f\n",
+                    fixed, solidFixed, fixedSolid->surface().triangleElements().size(),
+                    solidAdaptive, adaptiveSolid->surface().triangleElements().size(),
+                    solidAdaptive / solidFixed);
+    }
+    return EXIT_SUCCESS;
 }
 
 } // namespace

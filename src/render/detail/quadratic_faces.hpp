@@ -4,11 +4,15 @@
 // drawn subdivided, so that the colours follow the quadratic field, the
 // deformed shape follows the middle nodes and the faces and edges of an
 // imported mesh with middle nodes off the chords show curved. Private to the
-// render module.
+// render module. Feature 029 (design §5.7; REQ-029-14, 16): any level from 1
+// to kMaxFaceLevel, and the sides of a face put on the polyline of their
+// edge, so that neighbouring faces of different levels leave no gaps.
 
 #include <fem/core/element_type.hpp>
+#include <fem/core/mesh.hpp>
 
 #include <Eigen/Core>
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <span>
@@ -20,8 +24,13 @@ namespace fem::render::detail {
 // it at level 2 (REQ-028-23: ~1.6 million triangles at most at level 4).
 inline constexpr std::size_t kMaxFineQuadraticFaces = 250'000;
 
+// The most sub-vertices of a face: (kMaxFaceLevel + 1)^2 (a Quad8 or Quad9 at
+// level 8).
+inline constexpr std::size_t kMaxSubVertices = 81;
+
 // A face of a quadratic element (Tri6, Quad8, Quad9) as level x level small
-// triangles (two per small quadrilateral of a Quad8 or Quad9).
+// triangles (two per small quadrilateral of a Quad8 or Quad9). Level 1: the
+// triangles of the vertices only (one, or two split along 0-2).
 struct FaceSubdivision
 {
     core::ElementType type = core::ElementType::Tri6;
@@ -53,11 +62,12 @@ struct FaceSubdivision
 // Whether `type` is a face that is subdivided (Tri6, Quad8, Quad9).
 [[nodiscard]] bool isQuadraticFace(core::ElementType type) noexcept;
 
-// The subdivision of a face type at level 2 or 4 (any other level is taken
-// as 2). The tables are built once; the reference stays valid.
+// The subdivision of a face type at `level`, 1 to 8 (clamped). The tables are
+// built once; the reference stays valid.
 [[nodiscard]] const FaceSubdivision& faceSubdivision(core::ElementType faceType, int level);
 
-// REQ-028-23: 4 up to kMaxFineQuadraticFaces quadratic faces, else 2.
+// REQ-028-23: 4 up to kMaxFineQuadraticFaces quadratic faces, else 2 (028's
+// fixed subdivision, kept for comparison in the benchmark).
 [[nodiscard]] int subdivisionLevel(std::size_t quadraticFaces) noexcept;
 
 // Sub-vertex `vertex` of `sub` from per-node points (or vectors) of the face,
@@ -88,6 +98,84 @@ template <typename Point>
     const auto nb = static_cast<Scalar>(0.5 * t * (t + 1.0));
     const auto nm = static_cast<Scalar>(1.0 - t * t);
     return Point(na * a + nb * b + nm * mid);
+}
+
+// REQ-029-16: point `k` (0 to faceLevel) of a face side of `faceLevel`
+// segments lying on the polyline of its edge, drawn at `edgeLevel` <=
+// faceLevel. `lo` is the end of lower node index and k counts from it, so
+// that every face using the edge computes the same numbers. Polyline point j
+// is edgePoint(lo, mid, hi, j, edgeLevel) and is side point
+// round(j faceLevel / edgeLevel); the side points between two of them are on
+// the segment that joins them (linear interpolation).
+template <typename Point>
+[[nodiscard]] Point sidePoint(const Point& lo, const Point& mid, const Point& hi, int k,
+                              int faceLevel, int edgeLevel)
+{
+    using Scalar = typename Point::Scalar;
+    if (edgeLevel >= faceLevel) {
+        return edgePoint(lo, mid, hi, k, faceLevel);
+    }
+    const auto sideIndex = [&](int j) {
+        return ((2 * j * faceLevel) + edgeLevel) / (2 * edgeLevel);
+    };
+    int j = 0;
+    while (j < edgeLevel && sideIndex(j + 1) <= k) {
+        ++j;
+    }
+    const int at = sideIndex(j);
+    if (at == k || j == edgeLevel) {
+        return edgePoint(lo, mid, hi, j, edgeLevel);
+    }
+    const auto s = static_cast<Scalar>(static_cast<double>(k - at) /
+                                       static_cast<double>(sideIndex(j + 1) - at));
+    return Point((Scalar(1) - s) * edgePoint(lo, mid, hi, j, edgeLevel) +
+                 s * edgePoint(lo, mid, hi, j + 1, edgeLevel));
+}
+
+// The vertices and sides of a face type: side s runs from vertex s to vertex
+// s + 1 and its middle node is node sides + s.
+[[nodiscard]] inline int faceSides(core::ElementType faceType) noexcept
+{
+    return faceType == core::ElementType::Tri6 ? 3 : 4;
+}
+
+// REQ-029-16: puts the sub-vertices inside the sides of a face (`sub`) on the
+// polylines of their edges: `store(vertex, point)` for each, from the face's
+// node values `nodes` (local order), whether side s runs from its higher
+// node to its lower one (`reversed` bit s) and the level of each side's edge.
+template <typename Point, typename Store>
+void placeSides(const FaceSubdivision& sub, std::span<const Point> nodes, unsigned reversed,
+                const std::array<int, 4>& edgeLevels, const Store& store)
+{
+    const int sides = faceSides(sub.type);
+    const int n = sub.level;
+    for (int s = 0; s < sides; ++s) {
+        const bool back = ((reversed >> static_cast<unsigned>(s)) & 1U) != 0U;
+        const auto a = static_cast<std::size_t>(s);
+        const auto b = static_cast<std::size_t>((s + 1) % sides);
+        const Point& lo = nodes[back ? b : a];
+        const Point& hi = nodes[back ? a : b];
+        const Point& mid = nodes[static_cast<std::size_t>(sides + s)];
+        const int edgeLevel = std::min(edgeLevels.at(a), n);
+        for (int k = 1; k < n; ++k) {
+            store(sub.outline[static_cast<std::size_t>((s * n) + k)],
+                  sidePoint(lo, mid, hi, back ? n - k : k, n, edgeLevel));
+        }
+    }
+}
+
+// Bit s set when side s of a face with vertex nodes `vertices` (global
+// indices, local order) runs from its higher node to its lower one.
+[[nodiscard]] inline unsigned reversedSides(std::span<const core::NodeIndex> vertices) noexcept
+{
+    unsigned bits = 0;
+    const std::size_t sides = vertices.size();
+    for (std::size_t s = 0; s < sides; ++s) {
+        if (vertices[s] > vertices[(s + 1) % sides]) {
+            bits |= 1U << s;
+        }
+    }
+    return bits;
 }
 
 } // namespace fem::render::detail

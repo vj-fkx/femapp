@@ -37,13 +37,19 @@ inline constexpr std::uint32_t kNoCorner = 0xFFFFFFFFU;
 // Feature 028: a face of a quadratic element drawn subdivided: its
 // sub-vertices (detail::faceSubdivision(type, level) order) are the vertices
 // from firstVertex on, and their values interpolate those of the corners of
-// the face's nodes (local order of `type`).
+// the face's nodes (local order of `type`). Feature 029 (REQ-029-14, 16):
+// the level follows the face's curvature, and the sub-vertices inside side s
+// lie on the polyline of its edge, of sideLevels[s] segments, counted from
+// the side's end of lower node index (bit s of reversedSides set when that
+// is vertex s + 1).
 struct QuadraticFace
 {
     std::uint32_t firstVertex = 0;
     core::ElementType type = core::ElementType::Tri6; // Tri6, Quad8 or Quad9
-    std::uint8_t level = 2;                           // 2 or 4
+    std::uint8_t level = 2;                           // 1 to 8
     std::array<std::uint32_t, 9> corners{};
+    std::array<std::uint8_t, 4> sideLevels{}; // <= level
+    std::uint8_t reversedSides = 0;
 };
 
 class PlaneScene
@@ -112,8 +118,9 @@ private:
 };
 
 // The 2D elements of `result` (those with values in result.planes); an empty scene
-// without any. `level`: the subdivision of the quadratic elements (2 or 4;
-// 0 chooses it by their number, REQ-028-23).
+// without any. `level`: the subdivision of the quadratic elements, 1 to 8 for
+// all; 0 chooses it per element by its curvature, undeformed and deformed
+// (REQ-029-14, 15; at least 2, so that every node shows its value).
 [[nodiscard]] std::shared_ptr<const PlaneScene> buildPlaneScene(const core::StaticResult& result,
                                                                 int level = 0);
 

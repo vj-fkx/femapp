@@ -201,8 +201,10 @@ SubElements buildSubElements(core::ElementType type)
         break;
     }
     case core::ElementFamily::Pyramid: {
-        // Pyramid13: 6 Pyramid5 (four on the base, one at the apex, one
-        // upside down on the centre of the base) and 4 Tet4.
+        // Pyramid13, Pyramid14: 6 Pyramid5 (four on the base, one at the
+        // apex, one upside down on the centre of the base) and 4 Tet4. The
+        // centre of the base is node 13 of a Pyramid14 (found by `at`),
+        // an evaluated point of a Pyramid13.
         const std::array<Point, 4> v = {nodePoint(0), nodePoint(1), nodePoint(2), nodePoint(3)};
         const Point apex = nodePoint(4);
         const Point centre = 0.25 * (v[0] + v[1] + v[2] + v[3]);

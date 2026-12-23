@@ -254,6 +254,45 @@ TEST_CASE("REQ-028-20: the subdivision tables of the quadratic faces", "[render]
     CHECK(quad8.xi[static_cast<std::size_t>(centre)].norm() == Approx(0.0).margin(1e-15));
 }
 
+TEST_CASE("REQ-029-14: the subdivision tables at every level from 1 to 8", "[render][quadratic]")
+{
+    for (const ElementType type : {ElementType::Tri6, ElementType::Quad8, ElementType::Quad9}) {
+        const bool triangle = type == ElementType::Tri6;
+        const std::size_t sides = triangle ? 3 : 4;
+        for (int level = 1; level <= 8; ++level) {
+            CAPTURE(fem::core::elementTypeInfo(type).name, level);
+            const FaceSubdivision& sub = faceSubdivision(type, level);
+            const auto n = static_cast<std::size_t>(level);
+            CHECK(sub.level == level);
+            CHECK(sub.vertexCount() == (triangle ? (n + 1) * (n + 2) / 2 : (n + 1) * (n + 1)));
+            CHECK(sub.vertexCount() <= fem::render::detail::kMaxSubVertices);
+            CHECK(sub.triangles.size() == (triangle ? n * n : 2 * n * n));
+            CHECK(sub.outline.size() == sides * n);
+            double area = 0.0;
+            for (const auto& t : sub.triangles) {
+                CHECK(signedArea(sub, t) > 0.0);
+                area += signedArea(sub, t);
+            }
+            CHECK(area == Approx(triangle ? 0.5 : 4.0));
+            // The vertices of the face are sub-vertices with N_i = delta.
+            for (std::size_t k = 0; k < sides; ++k) {
+                CHECK(sub.outline.at(k * n) == sub.nodeVertices.at(k));
+                const auto w = sub.weightsOf(static_cast<std::size_t>(sub.nodeVertices.at(k)));
+                for (std::size_t i = 0; i < w.size(); ++i) {
+                    CHECK(w[i] == (i == k ? 1.0 : 0.0));
+                }
+            }
+            // Level 1: only the vertices (a Quad8 split along 0-2).
+            if (level == 1) {
+                CHECK(sub.nodeVertices.at(sides) == -1);
+            }
+        }
+    }
+    // Out of range: clamped.
+    CHECK(faceSubdivision(ElementType::Quad8, 0).level == 1);
+    CHECK(faceSubdivision(ElementType::Quad8, 12).level == 8);
+}
+
 TEST_CASE("REQ-028-23: the level of the subdivision follows the number of quadratic faces",
           "[render][quadratic]")
 {
@@ -295,7 +334,7 @@ TEST_CASE("REQ-028-20: the outer faces of quadratic elements carry their middle 
     // Every quadratic 3D type: the faces in the order of their face type.
     for (const ElementType type :
          {ElementType::Tet10, ElementType::Hex20, ElementType::Hex27, ElementType::Wedge15,
-          ElementType::Wedge18, ElementType::Pyramid13}) {
+          ElementType::Wedge18, ElementType::Pyramid13, ElementType::Pyramid14}) {
         const auto one = referenceElement(type);
         const fem::core::MeshSurface s = fem::core::extractSurface(*one);
         const auto family = fem::core::elementTypeInfo(type).family;
@@ -328,7 +367,8 @@ TEST_CASE("REQ-028-20: a quadratic mesh is drawn subdivided, its edges curved",
             fem::render::test::buildMesh({Vec(0, 0, 0), Vec(2, 0, 0), Vec(2, 2, 0), Vec(0, 2, 0),
                                           Vec(1, 0.4, 0), Vec(2, 1, 0), Vec(1, 2, 0), Vec(0, 1, 0)},
                                          {{ElementType::Quad8, {0, 1, 2, 3, 4, 5, 6, 7}}});
-        const auto scene = fem::render::buildMeshScene(mesh);
+        // 029: the fixed level 4 of 028 on request.
+        const auto scene = fem::render::buildMeshScene(mesh, nullptr, {}, 4);
         REQUIRE(scene != nullptr);
         CHECK(scene->subdivisionLevel() == 4);
         CHECK(scene->triangles(2).count == 32);
@@ -359,15 +399,21 @@ TEST_CASE("REQ-028-20: a quadratic mesh is drawn subdivided, its edges curved",
             CHECK(quarter.y() == Approx(0.3F));
         }
         CHECK(found);
+        // REQ-029-14: by its curvature (sag 0.4 of a size 2 sqrt(2)), level 8.
+        const auto adaptive = fem::render::buildMeshScene(mesh);
+        CHECK(adaptive->subdivisionLevel() == 8);
+        CHECK(adaptive->triangles(2).count == 128);
+        CHECK(adaptive->lines(fem::render::LineSet::Edges2d).count == 4 * 8);
     }
 
-    SECTION("a Tet10: four Tri6 faces, six curved edges, all mapped back")
+    SECTION("a Tet10: four Tri6 faces, six edges, all mapped back")
     {
+        // 029: flat faces with the middle nodes on the chords, level 1.
         const auto mesh = referenceElement(ElementType::Tet10, 2.0);
         const auto scene = fem::render::buildMeshScene(mesh);
         REQUIRE(scene != nullptr);
-        CHECK(scene->triangles(3).count == 4 * 16);
-        CHECK(scene->lines(fem::render::LineSet::Edges3d).count == 6 * 4);
+        CHECK(scene->triangles(3).count == 4);
+        CHECK(scene->lines(fem::render::LineSet::Edges3d).count == 6);
         for (const std::uint32_t face : scene->triangleFaces()) {
             CHECK(face < 4);
         }
@@ -414,7 +460,7 @@ TEST_CASE("REQ-028-20: a quadratic mesh is drawn subdivided, its edges curved",
         REQUIRE(ref.has_value());
         CHECK(checked(ref).face == 0);
         const std::array<fem::core::FaceRef, 1> one = {checked(ref)};
-        CHECK(fem::render::faceTriangles(*mesh, one).size() == std::size_t{3} * 16);
+        CHECK(fem::render::faceTriangles(*mesh, one).size() == std::size_t{3});
     }
 }
 
@@ -436,7 +482,7 @@ TEST_CASE("REQ-028-20: a quadratic 2D element shows its nodes' values and deform
     CHECK(scene->vertices().size() == 9 + 6);
     CHECK(scene->edges().size() == std::size_t{2} * (8 + 6));
     REQUIRE(scene->quadraticFaces().size() == 2);
-    const auto fine = fem::render::buildPlaneScene(result);
+    const auto fine = fem::render::buildPlaneScene(result, 4);
     CHECK(fine->triangles().size() == std::size_t{3} * (32 + 16));
 
     // The values at the nodes are the corners' values.
@@ -517,7 +563,7 @@ TEST_CASE("REQ-028-20: the outer faces of quadratic solids subdivided, values fr
         CHECK(corner < 10);
     }
 
-    const auto scene = fem::render::buildSolidScene(result, corners);
+    const auto scene = fem::render::buildSolidScene(result, corners, 4);
     const auto& surface = scene->surface();
     CHECK(surface.triangles().size() == std::size_t{3} * 4 * 16);
     CHECK(surface.vertices().size() == std::size_t{4} * 15);
@@ -608,6 +654,10 @@ TEST_CASE("REQ-028-20: the cut splits quadratic elements into linear ones",
              .area = 0.5},
         // The reference pyramid at z = 0.3: a square of side 1.4.
         Case{.type = ElementType::Pyramid13,
+             .plane = {.point = Vec(0, 0, 0.3), .normal = Vec(0, 0, 1)},
+             .area = 1.96},
+        // REQ-029-13: the Pyramid14 with its base centre node.
+        Case{.type = ElementType::Pyramid14,
              .plane = {.point = Vec(0, 0, 0.3), .normal = Vec(0, 0, 1)},
              .area = 1.96},
     };

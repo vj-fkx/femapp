@@ -1,3 +1,4 @@
+#include "detail/adaptive_levels.hpp"
 #include "detail/quadratic_faces.hpp"
 
 #include <fem/render/mesh_scene.hpp>
@@ -7,6 +8,7 @@
 #include <array>
 #include <cmath>
 #include <cstddef>
+#include <limits>
 #include <map>
 #include <span>
 #include <utility>
@@ -246,7 +248,7 @@ StandardView initialView(const MeshScene& scene)
 
 std::shared_ptr<const MeshScene> buildMeshScene(std::shared_ptr<const core::Mesh> mesh,
                                                 const std::vector<bool>* include,
-                                                const std::stop_token& stop)
+                                                const std::stop_token& stop, int level)
 {
     // REQ-023-20: checked between the steps; nothing when stopped.
     const auto stopped = [&stop] { return stop.stop_requested(); };
@@ -275,34 +277,75 @@ std::shared_ptr<const MeshScene> buildMeshScene(std::shared_ptr<const core::Mesh
         return nullptr;
     }
 
-    // Feature 028 (REQ-028-20, 23): the subdivision of the quadratic faces.
-    std::size_t quadraticFaces = 0;
-    for (const auto* faces : {&scene->m_surface.faces2d, &scene->m_surface.faces3d}) {
-        for (const core::SurfaceFace& face : *faces) {
-            quadraticFaces += detail::isQuadraticFace(core::surfaceFaceType(face)) ? 1 : 0;
+    // Feature 029 (REQ-029-14, 15): the level of every quadratic face by its
+    // curvature, and that of every quadratic edge.
+    const std::size_t flatCount = scene->m_surface.faces2d.size();
+    std::vector<detail::FaceNodes> quadratic;
+    std::vector<std::uint32_t> quadraticOf(flatCount + scene->m_surface.faces3d.size(),
+                                           std::numeric_limits<std::uint32_t>::max());
+    {
+        std::size_t index = 0;
+        for (const auto* faces : {&scene->m_surface.faces2d, &scene->m_surface.faces3d}) {
+            for (const core::SurfaceFace& face : *faces) {
+                const core::ElementType type = core::surfaceFaceType(face);
+                if (detail::isQuadraticFace(type)) {
+                    detail::FaceNodes nodes{.type = type};
+                    const auto count = static_cast<std::size_t>(face.nodeCount + face.midCount);
+                    for (std::size_t k = 0; k < count; ++k) {
+                        nodes.nodes.at(k) = core::surfaceFaceNode(face, k);
+                    }
+                    quadraticOf[index] = static_cast<std::uint32_t>(quadratic.size());
+                    quadratic.push_back(nodes);
+                }
+                ++index;
+            }
         }
     }
-    scene->m_level = detail::subdivisionLevel(quadraticFaces);
-    const int level = scene->m_level;
+    detail::FaceLevels levels = level > 0 ? detail::fixedLevels(quadratic, positions.size(), level)
+                                          : detail::adaptiveLevels(quadratic, positions);
+    scene->m_faceLevels.assign(quadraticOf.size(), 0);
+    scene->m_level = 1;
+    for (std::size_t f = 0; f < quadraticOf.size(); ++f) {
+        if (quadraticOf[f] != std::numeric_limits<std::uint32_t>::max()) {
+            scene->m_faceLevels[f] = levels.face[quadraticOf[f]];
+            scene->m_level = std::max<int>(scene->m_level, scene->m_faceLevels[f]);
+        }
+    }
+    scene->m_edgeLevels = std::move(levels.edge);
+    if (stopped()) {
+        return nullptr;
+    }
 
     // Triangles: 2D faces, then 3D outer faces.
-    const auto addFaces = [&](const std::vector<core::SurfaceFace>& faces) {
+    const auto addFaces = [&](const std::vector<core::SurfaceFace>& faces, std::size_t offset) {
         const auto first = static_cast<std::uint32_t>(scene->m_triangleElements.size());
         for (std::size_t f = 0; f < faces.size(); ++f) {
             const core::SurfaceFace& face = faces[f];
             const core::ElementType type = core::surfaceFaceType(face);
             if (detail::isQuadraticFace(type)) {
-                const detail::FaceSubdivision& sub = detail::faceSubdivision(type, level);
+                const detail::FaceSubdivision& sub =
+                    detail::faceSubdivision(type, scene->m_faceLevels[offset + f]);
                 std::array<Eigen::Vector3f, 9> nodes{};
                 const auto n = static_cast<std::size_t>(sub.nodeCount);
                 for (std::size_t k = 0; k < n; ++k) {
                     nodes.at(k) = at(core::surfaceFaceNode(face, k));
                 }
                 const std::span<const Eigen::Vector3f> points(nodes.data(), n);
-                std::array<Eigen::Vector3f, 25> subVertices{};
+                std::array<Eigen::Vector3f, detail::kMaxSubVertices> subVertices{};
                 for (std::size_t v = 0; v < sub.vertexCount(); ++v) {
                     subVertices.at(v) = detail::blend(sub, v, points);
                 }
+                // REQ-029-16: the sides on the polylines of their edges.
+                std::array<int, 4> sideLevels{};
+                for (std::size_t s = 0; s < face.nodeCount; ++s) {
+                    sideLevels.at(s) = scene->edgeLevel(face.midNodes.at(s));
+                }
+                detail::placeSides(sub, points,
+                                   detail::reversedSides(std::span<const core::NodeIndex>(
+                                       face.nodes.data(), face.nodeCount)),
+                                   sideLevels, [&](int vertex, const Eigen::Vector3f& p) {
+                                       subVertices.at(static_cast<std::size_t>(vertex)) = p;
+                                   });
                 for (const auto& t : sub.triangles) {
                     for (const int k : t) {
                         scene->m_triangleVertices.push_back(
@@ -358,8 +401,8 @@ std::shared_ptr<const MeshScene> buildMeshScene(std::shared_ptr<const core::Mesh
     if (stopped()) {
         return nullptr;
     }
-    scene->m_triangleRanges[0] = addFaces(scene->m_surface.faces2d);
-    scene->m_triangleRanges[1] = addFaces(scene->m_surface.faces3d);
+    scene->m_triangleRanges[0] = addFaces(scene->m_surface.faces2d, 0);
+    scene->m_triangleRanges[1] = addFaces(scene->m_surface.faces3d, flatCount);
     if (stopped()) {
         return nullptr;
     }
@@ -394,7 +437,9 @@ std::shared_ptr<const MeshScene> buildMeshScene(std::shared_ptr<const core::Mesh
     }
     scene->m_lineRanges[0] = {.first = first, .count = segmentCount() - first};
 
-    // Feature 028: a quadratic edge as `level` segments along its curve.
+    // Feature 028: a quadratic edge as segments along its curve; 029: as
+    // many as its level, from its end of lower index (the points of the
+    // faces' sides, REQ-029-16).
     const bool curved =
         std::ranges::any_of(scene->m_surface.edges2d, [](const auto& e) { return e.mid >= 0; }) ||
         std::ranges::any_of(scene->m_surface.edges3d, [](const auto& e) { return e.mid >= 0; });
@@ -406,12 +451,13 @@ std::shared_ptr<const MeshScene> buildMeshScene(std::shared_ptr<const core::Mesh
             addSegment(edge.a, edge.b, edge.element);
             return;
         }
-        const Eigen::Vector3f a = at(edge.a);
-        const Eigen::Vector3f b = at(edge.b);
+        const Eigen::Vector3f a = at(std::min(edge.a, edge.b));
+        const Eigen::Vector3f b = at(std::max(edge.a, edge.b));
         const Eigen::Vector3f mid = at(edge.mid);
-        for (int k = 0; k < level; ++k) {
-            scene->m_lineVertices.push_back(detail::edgePoint(a, mid, b, k, level));
-            scene->m_lineVertices.push_back(detail::edgePoint(a, mid, b, k + 1, level));
+        const int segments = scene->edgeLevel(edge.mid);
+        for (int k = 0; k < segments; ++k) {
+            scene->m_lineVertices.push_back(detail::edgePoint(a, mid, b, k, segments));
+            scene->m_lineVertices.push_back(detail::edgePoint(a, mid, b, k + 1, segments));
             scene->m_lineElements.push_back(edge.element);
         }
     };
@@ -463,6 +509,7 @@ std::shared_ptr<const MeshScene> buildMeshScene(std::shared_ptr<const core::Mesh
     scene->m_triangleElements.shrink_to_fit();
     scene->m_triangleFaces.shrink_to_fit();
     scene->m_lineVertices.shrink_to_fit();
+    scene->m_faceLevels.shrink_to_fit();
     scene->m_lineElements.shrink_to_fit();
     scene->m_pointElements.shrink_to_fit();
     return scene;

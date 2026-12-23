@@ -2,6 +2,7 @@
 
 #include <fem/core/shape_functions.hpp>
 
+#include <algorithm>
 #include <cmath>
 #include <cstddef>
 
@@ -107,14 +108,21 @@ FaceSubdivision build(ElementType type, int level)
 
 struct Tables
 {
-    // Tri6, Quad8, Quad9 at levels 2 and 4.
-    std::array<FaceSubdivision, 6> subdivisions;
+    // Tri6, Quad8, Quad9 at levels 1 to kMaxLevel.
+    static constexpr int kMaxLevel = 8;
+    std::array<std::array<FaceSubdivision, kMaxLevel>, 3> subdivisions;
 
     Tables()
-        : subdivisions{build(ElementType::Tri6, 2),  build(ElementType::Tri6, 4),
-                       build(ElementType::Quad8, 2), build(ElementType::Quad8, 4),
-                       build(ElementType::Quad9, 2), build(ElementType::Quad9, 4)}
-    {}
+    {
+        const std::array<ElementType, 3> types = {ElementType::Tri6, ElementType::Quad8,
+                                                  ElementType::Quad9};
+        for (std::size_t t = 0; t < types.size(); ++t) {
+            for (int level = 1; level <= kMaxLevel; ++level) {
+                subdivisions.at(t).at(static_cast<std::size_t>(level - 1)) =
+                    build(types.at(t), level);
+            }
+        }
+    }
 };
 
 } // namespace
@@ -127,14 +135,14 @@ bool isQuadraticFace(core::ElementType type) noexcept
 const FaceSubdivision& faceSubdivision(core::ElementType faceType, int level)
 {
     static const Tables tables;
-    const std::size_t fine = level == 4 ? 1 : 0;
+    const auto at = static_cast<std::size_t>(std::clamp(level, 1, Tables::kMaxLevel) - 1);
     switch (faceType) {
     case ElementType::Quad8:
-        return tables.subdivisions[2 + fine];
+        return tables.subdivisions[1][at];
     case ElementType::Quad9:
-        return tables.subdivisions[4 + fine];
+        return tables.subdivisions[2][at];
     default:
-        return tables.subdivisions[fine];
+        return tables.subdivisions[0][at];
     }
 }
 
