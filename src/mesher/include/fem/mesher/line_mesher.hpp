@@ -53,7 +53,9 @@ struct ElementOrigin
 {
     geom::EntityId entity{};
     // The piece of the entity (016 §5.8): of a polyline, its piece (as
-    // geom::segmentsOf when straight); 0 for the other entities.
+    // geom::segmentsOf when straight); of a swept solid or region (ADR 0028),
+    // the index of the sweep it was meshed by in geom::allowedSweeps of the
+    // solid (SweepItem::modes; 0 for a region); 0 for the other entities.
     int segment = 0;
 };
 

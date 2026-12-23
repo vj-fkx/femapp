@@ -1,5 +1,6 @@
 // Feature 028, T05 (design §5.5; REQ-028-14 to 16): the elevation of a
-// linear mesh to quadratic elements.
+// linear mesh to quadratic elements. Feature 029, T03 (design §5.5;
+// REQ-029-10, 11): the Lagrange family, with face and centre nodes.
 
 #include "detail/order_elevator.hpp"
 
@@ -8,6 +9,7 @@
 #include <tbb/blocked_range.h>
 #include <tbb/enumerable_thread_specific.h>
 #include <tbb/parallel_for.h>
+#include <tbb/parallel_sort.h>
 #include <tbb/task_arena.h>
 #include <tbb/task_group.h>
 
@@ -56,6 +58,15 @@ constexpr std::array<Edge, 9> kWedgeEdges{
     {{0, 1}, {0, 2}, {0, 3}, {1, 2}, {1, 4}, {2, 5}, {3, 4}, {3, 5}, {4, 5}}};
 constexpr std::array<Edge, 8> kPyramidEdges{
     {{0, 1}, {0, 3}, {0, 4}, {1, 2}, {1, 4}, {2, 3}, {2, 4}, {3, 4}}};
+
+// REQ-029-11: Gmsh's order of the face-centre nodes of Hex27, Wedge18 and
+// Pyramid14, each face a cycle of its corners; test_order_elevator checks
+// them against core::referenceNodeCoordinates.
+using Face = std::array<std::uint8_t, 4>;
+constexpr std::array<Face, 6> kHexFaces{
+    {{0, 3, 2, 1}, {0, 1, 5, 4}, {0, 4, 7, 3}, {1, 2, 6, 5}, {2, 3, 7, 6}, {4, 5, 6, 7}}};
+constexpr std::array<Face, 3> kWedgeFaces{{{0, 1, 4, 3}, {0, 2, 5, 3}, {1, 2, 5, 4}}};
+constexpr std::array<Face, 1> kPyramidFaces{{{0, 3, 2, 1}}};
 
 constexpr std::size_t kGrain = 4096;
 
@@ -117,6 +128,19 @@ struct Entry
     std::uint32_t place; // NOLINT(cppcoreguidelines-pro-type-member-init)
 };
 
+// REQ-029-11: one quadrilateral face of one element, by its corners in
+// increasing order, and the place of its centre node in the new connectivity.
+struct FaceEntry
+{
+    std::array<core::NodeIndex, 4> key{};
+    std::uint32_t place = 0;
+
+    friend bool operator<(const FaceEntry& x, const FaceEntry& y) noexcept
+    {
+        return x.key < y.key || (x.key == y.key && x.place < y.place);
+    }
+};
+
 // An element block, linear or not, and what it becomes: its elements with
 // the nodes in the new order and their ids, for MeshBuilder::addElements.
 struct BlockPlan
@@ -124,6 +148,10 @@ struct BlockPlan
     const core::ElementBlock* block = nullptr;
     ElementType to = ElementType::Point1;
     std::span<const Edge> edges; // empty for a block that is not elevated
+    std::span<const Face> faces; // REQ-029-11: Lagrange only
+    bool centre = false;         // REQ-029-11: a Quad9 or Hex27, its last node
+    std::size_t firstFace = 0;   // the first of its FaceEntry
+    std::size_t firstCentre = 0; // the first of its centre nodes
     // The new connectivity of the elevated blocks, one after the other: the
     // place of `nodes` in it.
     std::size_t firstPlace = 0;
@@ -230,21 +258,23 @@ private:
 
 } // namespace
 
-std::optional<core::ElementType> elevatedType(core::ElementType type) noexcept
+std::optional<core::ElementType> elevatedType(core::ElementType type,
+                                              geom::ElementFamily family) noexcept
 {
+    const bool lagrange = family == geom::ElementFamily::Lagrange;
     switch (type) {
     case ElementType::Tri3:
         return ElementType::Tri6;
     case ElementType::Quad4:
-        return ElementType::Quad8;
+        return lagrange ? ElementType::Quad9 : ElementType::Quad8;
     case ElementType::Tet4:
         return ElementType::Tet10;
     case ElementType::Hex8:
-        return ElementType::Hex20;
+        return lagrange ? ElementType::Hex27 : ElementType::Hex20;
     case ElementType::Wedge6:
-        return ElementType::Wedge15;
+        return lagrange ? ElementType::Wedge18 : ElementType::Wedge15;
     case ElementType::Pyramid5:
-        return ElementType::Pyramid13;
+        return lagrange ? ElementType::Pyramid14 : ElementType::Pyramid13;
     default:
         return std::nullopt;
     }
@@ -270,9 +300,54 @@ std::span<const std::array<std::uint8_t, 2>> elevationEdges(core::ElementType ty
     }
 }
 
+std::span<const std::array<std::uint8_t, 4>> elevationFaces(core::ElementType type) noexcept
+{
+    switch (type) {
+    case ElementType::Hex8:
+        return kHexFaces;
+    case ElementType::Wedge6:
+        return kWedgeFaces;
+    case ElementType::Pyramid5:
+        return kPyramidFaces;
+    default:
+        return {};
+    }
+}
+
+namespace {
+
+// REQ-029-11: the centre of the Quad8 with corners `c` (a cycle) and mid
+// nodes at the middles of its sides: -1/4 of the corners plus 1/2 of the mid
+// nodes, its interpolation at (0, 0).
+Eigen::Vector3d quadCentre(const std::array<Eigen::Vector3d, 4>& c)
+{
+    Eigen::Vector3d sum = Eigen::Vector3d::Zero();
+    for (std::size_t k = 0; k < 4; ++k) {
+        sum += (-0.25 * c.at(k)) + (0.5 * 0.5 * (c.at(k) + c.at((k + 1) % 4)));
+    }
+    return sum;
+}
+
+// REQ-029-11: the centre of the Hex20 with corners `c` and mid nodes at the
+// middles of its edges: -1/4 of the corners plus 1/4 of the mid nodes, its
+// interpolation at (0, 0, 0).
+Eigen::Vector3d hexCentre(const std::array<Eigen::Vector3d, 8>& c)
+{
+    Eigen::Vector3d sum = Eigen::Vector3d::Zero();
+    for (const Eigen::Vector3d& corner : c) {
+        sum -= 0.25 * corner;
+    }
+    for (const Edge& edge : kHexEdges) {
+        sum += 0.25 * 0.5 * (c.at(edge[0]) + c.at(edge[1]));
+    }
+    return sum;
+}
+
+} // namespace
+
 // NOLINTNEXTLINE(readability-function-cognitive-complexity): one pass per step of §5.5.
-ElevationReport elevateToQuadratic(core::Mesh& mesh, LineMeshMap& map, const std::stop_token& stop,
-                                   int threads)
+ElevationReport elevateToQuadratic(core::Mesh& mesh, LineMeshMap& map, geom::ElementFamily family,
+                                   const std::stop_token& stop, int threads)
 {
     const auto oldNodes = static_cast<std::size_t>(mesh.nodeCount());
     const auto elementCount = static_cast<std::size_t>(mesh.elementCount());
@@ -282,13 +357,22 @@ ElevationReport elevateToQuadratic(core::Mesh& mesh, LineMeshMap& map, const std
     std::size_t slots = 0; // the edges
     std::size_t places = 0;
     bool any = false;
+    const bool lagrange = family == geom::ElementFamily::Lagrange;
+    std::size_t faceSlots = 0; // REQ-029-11: the FaceEntry
+    std::size_t centres = 0;   // REQ-029-11: the Quad9 and Hex27
     for (const core::ElementBlock& block : mesh.blocks()) {
-        const auto to = elevatedType(block.type);
+        const auto to = elevatedType(block.type, family);
         const auto edges = elevationEdges(block.type);
+        const auto faces = lagrange ? elevationFaces(block.type) : std::span<const Face>{};
+        const bool centre = to == ElementType::Quad9 || to == ElementType::Hex27;
         plans.push_back(
             {.block = &block,
              .to = to.value_or(block.type),
              .edges = edges,
+             .faces = faces,
+             .centre = centre,
+             .firstFace = faceSlots,
+             .firstCentre = centres,
              .firstPlace = places,
              .vertices = static_cast<std::size_t>(core::elementTypeInfo(block.type).nodeCount),
              .width =
@@ -296,6 +380,8 @@ ElevationReport elevateToQuadratic(core::Mesh& mesh, LineMeshMap& map, const std
              .nodes = {},
              .ids = {}});
         slots += static_cast<std::size_t>(block.elementCount()) * edges.size();
+        faceSlots += static_cast<std::size_t>(block.elementCount()) * faces.size();
+        centres += centre ? static_cast<std::size_t>(block.elementCount()) : 0;
         if (to) {
             places += static_cast<std::size_t>(block.elementCount()) *
                       static_cast<std::size_t>(core::elementTypeInfo(*to).nodeCount);
@@ -304,6 +390,19 @@ ElevationReport elevateToQuadratic(core::Mesh& mesh, LineMeshMap& map, const std
     }
     if (!any) {
         return {};
+    }
+    // A linear type is elevated into the first elements of its quadratic
+    // block, which keeps every index only when no block comes in between.
+    for (const BlockPlan& plan : plans) {
+        if (plan.to != plan.block->type &&
+            std::ranges::any_of(mesh.blocks(), [&plan](const core::ElementBlock& b) {
+                return b.type > plan.block->type && b.type < plan.to;
+            })) {
+            throw std::invalid_argument("order elevator: the mesh has " +
+                                        std::string(core::elementTypeInfo(plan.block->type).name) +
+                                        " elements beside elements of a type between it and " +
+                                        std::string(core::elementTypeInfo(plan.to).name));
+        }
     }
     if (places > std::numeric_limits<std::uint32_t>::max()) {
         throw std::length_error("order elevator: too many element edges");
@@ -448,7 +547,7 @@ ElevationReport elevateToQuadratic(core::Mesh& mesh, LineMeshMap& map, const std
     });
     if (stop.stop_requested()) {
         waitAll();
-        return {.midNodes = 0, .cancelled = true};
+        return {.midNodes = 0, .centreNodes = 0, .cancelled = true};
     }
     std::partial_sum(start.begin(), start.end(), start.begin());
     const UninitBuffer<Entry> entries(slots);
@@ -464,7 +563,7 @@ ElevationReport elevateToQuadratic(core::Mesh& mesh, LineMeshMap& map, const std
     }
     if (stop.stop_requested()) {
         waitAll();
-        return {.midNodes = 0, .cancelled = true};
+        return {.midNodes = 0, .centreNodes = 0, .cancelled = true};
     }
     // The count, then the first, of the unique edges of node n.
     std::vector<std::uint32_t> firstEdge(oldNodes + 1, 0);
@@ -487,9 +586,60 @@ ElevationReport elevateToQuadratic(core::Mesh& mesh, LineMeshMap& map, const std
     });
     std::partial_sum(firstEdge.begin(), firstEdge.end(), firstEdge.begin());
     const std::size_t added = firstEdge[oldNodes];
-    if (oldNodes + added > core::MeshBuilder::kMaxCount) {
+
+    // 2b. REQ-029-11 (Lagrange): the unique quadrilateral faces, by their
+    // sorted corners, in a parallel sort of (corners, place): numbered in the
+    // order of their corners, the same for any number of threads.
+    std::vector<FaceEntry> faceEntries(faceSlots);
+    std::vector<std::uint32_t> firstOfFace; // into faceEntries, one more than the faces
+    if (faceSlots > 0) {
+        arena.execute([&] {
+            for (const BlockPlan& plan : plans) {
+                const std::size_t faceCount = plan.faces.size();
+                if (faceCount == 0) {
+                    continue;
+                }
+                tbb::parallel_for(
+                    tbb::blocked_range<std::size_t>(
+                        0, static_cast<std::size_t>(plan.block->elementCount()), kGrain),
+                    [&](const tbb::blocked_range<std::size_t>& range) {
+                        for (std::size_t e = range.begin(); e != range.end(); ++e) {
+                            const core::NodeIndex* nodes =
+                                plan.block->connectivity.data() + (e * plan.vertices);
+                            const std::size_t first = plan.firstPlace + (e * plan.width) +
+                                                      plan.vertices + plan.edges.size();
+                            for (std::size_t k = 0; k < faceCount; ++k) {
+                                FaceEntry& entry =
+                                    faceEntries[plan.firstFace + (e * faceCount) + k];
+                                for (std::size_t c = 0; c < 4; ++c) {
+                                    entry.key.at(c) = nodes[plan.faces[k].at(c)];
+                                }
+                                std::ranges::sort(entry.key);
+                                entry.place = static_cast<std::uint32_t>(first + k);
+                            }
+                        }
+                    });
+            }
+            tbb::parallel_sort(faceEntries.begin(), faceEntries.end());
+        });
+        firstOfFace.reserve(faceSlots + 1);
+        for (std::size_t i = 0; i < faceSlots; ++i) {
+            if (i == 0 || faceEntries[i].key != faceEntries[i - 1].key) {
+                firstOfFace.push_back(static_cast<std::uint32_t>(i));
+            }
+        }
+        firstOfFace.push_back(static_cast<std::uint32_t>(faceSlots));
+    }
+    const std::size_t faceNodes = firstOfFace.empty() ? 0 : firstOfFace.size() - 1;
+    const std::size_t centreNodes = faceNodes + centres;
+    const std::size_t total = added + centreNodes; // the new nodes
+    if (oldNodes + total > core::MeshBuilder::kMaxCount) {
         waitAll();
         throw std::length_error("order elevator: too many nodes");
+    }
+    if (stop.stop_requested()) {
+        waitAll();
+        return {.midNodes = 0, .centreNodes = 0, .cancelled = true};
     }
 
     // Beside the rest of step 2, on threads of their own (a TBB wait would
@@ -498,16 +648,16 @@ ElevationReport elevateToQuadratic(core::Mesh& mesh, LineMeshMap& map, const std
     arena.execute([&] { building.wait(); });
     Helper growNodes([&] {
         if (mapNodes) {
-            map.nodes.resize(oldNodes + added);
+            map.nodes.resize(oldNodes + total);
         }
     });
     Helper growBorders([&] {
         if (mapBorders) {
-            map.borders.resize(oldNodes + added);
+            map.borders.resize(oldNodes + total);
         }
     });
     Helper oldNodesIn([&] {
-        builder.reserveNodes(oldNodes + added);
+        builder.reserveNodes(oldNodes + total);
         check(builder.addNodesOf(mesh));
     });
     const auto cancel = [&]() -> ElevationReport {
@@ -521,7 +671,7 @@ ElevationReport elevateToQuadratic(core::Mesh& mesh, LineMeshMap& map, const std
         if (mapBorders) {
             map.borders.resize(oldNodes);
         }
-        return {.midNodes = 0, .cancelled = true};
+        return {.midNodes = 0, .centreNodes = 0, .cancelled = true};
     };
 
     // 3. Each unique edge, from its entries: its mid node into the
@@ -534,9 +684,9 @@ ElevationReport elevateToQuadratic(core::Mesh& mesh, LineMeshMap& map, const std
     const UninitBuffer<core::NodeIndex> highs(added);
     // (new node, border) by thread, each new node on one thread, in order.
     tbb::enumerable_thread_specific<std::vector<std::pair<std::size_t, BorderOrigin>>> borders;
-    xs = UninitBuffer<double>(added);
-    ys = UninitBuffer<double>(added);
-    zs = UninitBuffer<double>(added);
+    xs = UninitBuffer<double>(total);
+    ys = UninitBuffer<double>(total);
+    zs = UninitBuffer<double>(total);
     // The element of a place.
     const auto elementOf = [&](std::uint32_t place) {
         const BlockPlan& plan = planOf(place);
@@ -599,15 +749,91 @@ ElevationReport elevateToQuadratic(core::Mesh& mesh, LineMeshMap& map, const std
         return cancel();
     }
 
+    // 3b. REQ-029-11 (Lagrange): the node of each unique face into the
+    // connectivity of the elements that have it, at the Serendipity centre of
+    // the face; then the centre node of each Quad9 and Hex27.
+    const auto setPoint = [&](std::size_t u, const Eigen::Vector3d& p) {
+        xs[u] = p.x();
+        ys[u] = p.y();
+        zs[u] = p.z();
+    };
+    if (faceNodes > 0) {
+        arena.execute([&] {
+            tbb::parallel_for(
+                tbb::blocked_range<std::size_t>(0, faceNodes, kGrain),
+                [&](const tbb::blocked_range<std::size_t>& range) {
+                    for (std::size_t f = range.begin(); f != range.end(); ++f) {
+                        const auto node = static_cast<core::NodeIndex>(oldNodes + added + f);
+                        for (std::uint32_t i = firstOfFace[f]; i < firstOfFace[f + 1]; ++i) {
+                            const std::uint32_t place = faceEntries[i].place;
+                            BlockPlan& plan = planOf(place);
+                            plan.nodes[place - plan.firstPlace] = node;
+                        }
+                        // The corners in their cycle, from the first element.
+                        const std::uint32_t place = faceEntries[firstOfFace[f]].place;
+                        const BlockPlan& plan = planOf(place);
+                        const std::size_t local = place - plan.firstPlace;
+                        const std::size_t e = local / plan.width;
+                        const std::size_t k =
+                            (local % plan.width) - plan.vertices - plan.edges.size();
+                        const core::NodeIndex* nodes =
+                            plan.block->connectivity.data() + (e * plan.vertices);
+                        std::array<Eigen::Vector3d, 4> corners;
+                        for (std::size_t c = 0; c < 4; ++c) {
+                            corners.at(c) = mesh.nodeCoordinates(nodes[plan.faces[k].at(c)]);
+                        }
+                        setPoint(added + f, quadCentre(corners));
+                    }
+                });
+        });
+    }
+    if (centres > 0) {
+        arena.execute([&] {
+            for (BlockPlan& plan : plans) {
+                if (!plan.centre) {
+                    continue;
+                }
+                tbb::parallel_for(
+                    tbb::blocked_range<std::size_t>(
+                        0, static_cast<std::size_t>(plan.block->elementCount()), kGrain),
+                    [&](const tbb::blocked_range<std::size_t>& range) {
+                        for (std::size_t e = range.begin(); e != range.end(); ++e) {
+                            const std::size_t u = added + faceNodes + plan.firstCentre + e;
+                            plan.nodes[(e * plan.width) + plan.width - 1] =
+                                static_cast<core::NodeIndex>(oldNodes + u);
+                            const core::NodeIndex* nodes =
+                                plan.block->connectivity.data() + (e * plan.vertices);
+                            if (plan.vertices == 4) {
+                                std::array<Eigen::Vector3d, 4> corners;
+                                for (std::size_t c = 0; c < 4; ++c) {
+                                    corners.at(c) = mesh.nodeCoordinates(nodes[c]);
+                                }
+                                setPoint(u, quadCentre(corners));
+                            } else {
+                                std::array<Eigen::Vector3d, 8> corners;
+                                for (std::size_t c = 0; c < 8; ++c) {
+                                    corners.at(c) = mesh.nodeCoordinates(nodes[c]);
+                                }
+                                setPoint(u, hexCentre(corners));
+                            }
+                        }
+                    });
+            }
+        });
+    }
+    if (stop.stop_requested()) {
+        return cancel();
+    }
+
     // 4. The mesh again, in bulk, beside the map: the old nodes, then the new
     // ones (ids after the largest one); the elements of each block in order,
     // so that they keep their indices; the groups.
     oldNodesIn.join();
     arena.execute([&] {
         building.run([&] {
-            check(builder.addNodes(lastId + 1, std::span<const double>(xs.get(), added),
-                                   std::span<const double>(ys.get(), added),
-                                   std::span<const double>(zs.get(), added)));
+            check(builder.addNodes(lastId + 1, std::span<const double>(xs.get(), total),
+                                   std::span<const double>(ys.get(), total),
+                                   std::span<const double>(zs.get(), total)));
             xs.reset();
             ys.reset();
             zs.reset();
@@ -647,6 +873,43 @@ ElevationReport elevateToQuadratic(core::Mesh& mesh, LineMeshMap& map, const std
                                              map.nodes[oldNodes + u].entities);
                                   }
                               });
+            // REQ-029-11: a face node, the entities common to its corners; a
+            // centre node, its element's entity.
+            tbb::parallel_for(tbb::blocked_range<std::size_t>(0, faceNodes, kGrain),
+                              [&](const tbb::blocked_range<std::size_t>& range) {
+                                  std::vector<geom::EntityId> two;
+                                  std::vector<geom::EntityId> three;
+                                  for (std::size_t f = range.begin(); f != range.end(); ++f) {
+                                      const auto& key = faceEntries[firstOfFace[f]].key;
+                                      two.clear();
+                                      three.clear();
+                                      common(oldEntities[static_cast<std::size_t>(key[0])],
+                                             oldEntities[static_cast<std::size_t>(key[1])], two);
+                                      common(std::span<const geom::EntityId>(two),
+                                             oldEntities[static_cast<std::size_t>(key[2])], three);
+                                      common(std::span<const geom::EntityId>(three),
+                                             oldEntities[static_cast<std::size_t>(key[3])],
+                                             map.nodes[oldNodes + added + f].entities);
+                                  }
+                              });
+            if (mapElements) {
+                for (const BlockPlan& plan : plans) {
+                    if (!plan.centre) {
+                        continue;
+                    }
+                    tbb::parallel_for(
+                        tbb::blocked_range<std::size_t>(
+                            0, static_cast<std::size_t>(plan.block->elementCount()), kGrain),
+                        [&](const tbb::blocked_range<std::size_t>& range) {
+                            for (std::size_t e = range.begin(); e != range.end(); ++e) {
+                                const auto element = static_cast<std::size_t>(
+                                    plan.block->firstElement + static_cast<core::ElementIndex>(e));
+                                map.nodes[oldNodes + added + faceNodes + plan.firstCentre + e]
+                                    .entities.push_back(map.elements[element].entity);
+                            }
+                        });
+                }
+            }
         });
     }
     for (const auto& local : borders) {
@@ -676,7 +939,9 @@ ElevationReport elevateToQuadratic(core::Mesh& mesh, LineMeshMap& map, const std
         }
     }
     mesh = std::move(built);
-    return {.midNodes = static_cast<std::int32_t>(added), .cancelled = false};
+    return {.midNodes = static_cast<std::int32_t>(added),
+            .centreNodes = static_cast<std::int32_t>(centreNodes),
+            .cancelled = false};
 }
 
 } // namespace fem::mesher::detail

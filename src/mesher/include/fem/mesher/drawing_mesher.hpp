@@ -34,6 +34,9 @@ struct DrawingMeshOptions // NOLINT(bugprone-exception-escape)
     // REQ-028-13, 14: Quadratic makes the 2D and 3D elements Tri6, Quad8,
     // Tet10, Hex20, Wedge15 and Pyramid13 (the MESH passes the drawing's).
     geom::ElementOrder order = geom::ElementOrder::Linear;
+    // REQ-029-10: with Quadratic, Lagrange makes them Tri6, Quad9, Tet10,
+    // Hex27, Wedge18 and Pyramid14 (the MESH passes the drawing's).
+    geom::ElementFamily family = geom::ElementFamily::Serendipity;
 };
 
 // The 009 map (elements: a region's are {region, 0}; nodes: the entities
@@ -85,7 +88,8 @@ struct DrawingMeshReport
     int nodes = 0;
     int elements = 0;
     geom::ElementOrder order = geom::ElementOrder::Linear; // REQ-028-17
-    int midNodes = 0; // REQ-028-14: the nodes the elevation added
+    int midNodes = 0;    // REQ-028-14: the nodes the elevation added
+    int centreNodes = 0; // REQ-029-11: the face and element centres (Lagrange)
 };
 
 struct DrawingMeshResult

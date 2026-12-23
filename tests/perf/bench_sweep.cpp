@@ -96,7 +96,8 @@ bool runQuadratic(const char* name, const Drawing& drawing, double size, int exp
             fem::core::Mesh copy = mesh->mesh;
             fem::mesher::LineMeshMap map = mesh->map;
             const auto start = std::chrono::steady_clock::now();
-            (void)fem::mesher::detail::elevateToQuadratic(copy, map, {}, 0);
+            (void)fem::mesher::detail::elevateToQuadratic(
+                copy, map, fem::geom::ElementFamily::Serendipity, {}, 0);
             const std::chrono::duration<double> seconds = std::chrono::steady_clock::now() - start;
             alone = std::min(alone, seconds.count());
         }

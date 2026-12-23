@@ -596,7 +596,8 @@ void DraftingController::enterMeshSize(const QString& text)
     m_meshPrompt = false;
     // REQ-021-06, 19: the size is also that of the regions, meshed with the bars.
     mesher::DrawingMeshOptions options;
-    options.order = m_drawing->meshSettings().order; // REQ-028-13, 14
+    options.order = m_drawing->meshSettings().order;   // REQ-028-13, 14
+    options.family = m_drawing->meshSettings().family; // REQ-029-10
     if (size.kind == MeshSize::Kind::Length) {
         options.lines.defaults.length = size.length;
     }
