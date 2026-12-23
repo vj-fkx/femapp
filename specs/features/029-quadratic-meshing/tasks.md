@@ -110,7 +110,7 @@ Regras:
 | REQ-029-07 | T07, T08, T12 | `test_curving_fix.cpp`, `tests/unit/app_widgets/test_quadratic_ui.cpp` |
 | REQ-029-08 | T06 | `test_curved_placement.cpp` |
 | REQ-029-09 | T06, T07 | `test_curved_placement.cpp`, `test_curving_fix.cpp` |
-| REQ-029-10 | T02, T03, T08, T12 | `tests/unit/geom/test_mesh_order.cpp`, `tests/unit/mesher/test_order_elevator.cpp`, `test_quadratic_ui.cpp` |
+| REQ-029-10 | T02, T03, T08, T12 | `tests/unit/geom/test_mesh_order_command.cpp`, `tests/unit/mesher/test_order_elevator.cpp`, `test_quadratic_ui.cpp` |
 | REQ-029-11 | T03, T06 | `test_order_elevator.cpp`, `test_curved_placement.cpp` |
 | REQ-029-12 | T01 | `tests/unit/core/test_pyramid14.cpp` |
 | REQ-029-13 | T10, T11 | `tests/unit/io/test_vtu_export.cpp`, `tests/unit/io/test_gmsh_*.cpp`, `tests/unit/render/test_quadratic_faces.cpp` |
