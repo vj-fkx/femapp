@@ -71,7 +71,7 @@ cargas, resolver e ver diagramas de esforços.
 | Nº | Feature | Entrega | Depende de | Status |
 |----|---------|---------|------------|--------|
 | 028 | quadratic-solids | T6, Q8, Tet10, Hex20; testes de convergência | 025 | implementando |
-| 029 | quadratic-meshing | Elevação de ordem com nós sobre a geometria; render de faces curvas | 023, 028 | planejada |
+| 029 | quadratic-meshing | Elevação de ordem com nós sobre a geometria (correção e volta à corda), família Lagrange com `Pyramid14`; render adaptativo de faces curvas | 023, 027, 028 | requisitos |
 
 ## v0.7 — Térmica
 
