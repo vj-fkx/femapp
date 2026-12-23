@@ -3,10 +3,14 @@
 // MESH report of a quadratic mesh, the integration of the 2D and 3D
 // assignments in the properties panel and the model tree, and the query and
 // the tables of the stresses at all the nodes of a Quad8 and a Tet10.
+// Feature 029, T12 (REQ-029-07, 10, 18): the quadratic family in the menu,
+// with undo, and the family, the nodes on the geometry and the curved edges
+// kept straight in the MESH report.
 
 #include "command_line_widget.hpp"
 #include "drafting_controller.hpp"
 #include "fields.hpp"
+#include "line_mesh_text.hpp"
 #include "main_window.hpp"
 #include "model_controller.hpp"
 #include "model_tree.hpp"
@@ -103,6 +107,27 @@ struct Window
     [[nodiscard]] geom::ElementOrder order() const
     {
         return drafting->drawing().meshSettings().order;
+    }
+
+    [[nodiscard]] geom::ElementFamily family() const
+    {
+        return drafting->drawing().meshSettings().family;
+    }
+
+    // A 4 x 2 rectangle made a region, structured: 4 x 2 elements.
+    [[nodiscard]] EntityId structuredRegion() const
+    {
+        type({"RECTANG", "0,0", "4,2"});
+        viewport->setDrawingSelection(std::vector{last()});
+        type({"REGION"});
+        if (drafting->isCommandActive()) {
+            type({""});
+        }
+        REQUIRE_FALSE(drafting->isCommandActive());
+        const EntityId region = last();
+        viewport->setDrawingSelection(std::vector{region});
+        type({"MR", "M", "S", ""});
+        return region;
     }
 };
 
@@ -306,17 +331,7 @@ TEST_CASE("REQ-028-17: MESH of a quadratic order says so in its report",
           "[quadratic][quadratic_ui]")
 {
     const Window w;
-    w.type({"RECTANG", "0,0", "4,2"});
-    w.viewport->setDrawingSelection(std::vector{w.last()});
-    w.type({"REGION"});
-    if (w.drafting->isCommandActive()) {
-        w.type({""});
-    }
-    REQUIRE_FALSE(w.drafting->isCommandActive());
-    const EntityId region = w.last();
-    // The structured method: 4 x 2 elements.
-    w.viewport->setDrawingSelection(std::vector{region});
-    w.type({"MR", "M", "S", ""});
+    (void)w.structuredRegion();
     w.type({"MESHORDER", "Q"});
     CHECK(w.order() == geom::ElementOrder::Quadratic);
     w.type({"MESH", "1"});
@@ -325,8 +340,127 @@ TEST_CASE("REQ-028-17: MESH of a quadratic order says so in its report",
     const QString history = w.history();
     CHECK(history.contains(QStringLiteral("Elements: 8 Quad8.")));
     // 5 x 3 corners; 12 horizontal and 10 vertical edges.
-    CHECK(
-        history.contains(QStringLiteral("Element order: quadratic (22 mid-edge node(s) added).")));
+    CHECK(history.contains(
+        QStringLiteral("Element order: quadratic, Serendipity (22 mid-edge node(s) "
+                       "added).")));
+}
+
+TEST_CASE("REQ-029-10: Tools > Mesh Order sets the family, one undo step",
+          "[quadratic][quadratic_ui]")
+{
+    const Window w;
+    QMenu* order = menuOf(*w.window, QStringLiteral("Mesh &Order"));
+    QAction* linear = actionIn(*order, QStringLiteral("&Linear"));
+    QAction* serendipity = actionIn(*order, QStringLiteral("&Serendipity"));
+    QAction* lagrange = actionIn(*order, QStringLiteral("L&agrange"));
+    // After a separator, apart from the order.
+    const QList<QAction*> actions = order->actions();
+    const qsizetype at = actions.indexOf(serendipity);
+    REQUIRE(at > 0);
+    CHECK(actions.at(at - 1)->isSeparator());
+    CHECK(actions.indexOf(lagrange) == at + 1);
+    CHECK(serendipity->isCheckable());
+    CHECK(lagrange->isCheckable());
+    CHECK(serendipity->actionGroup() != nullptr);
+    CHECK(serendipity->actionGroup() == lagrange->actionGroup());
+    CHECK(serendipity->actionGroup() != linear->actionGroup());
+    CHECK(lagrange->statusTip().contains(QStringLiteral("MESHORDER")));
+    emit order->aboutToShow();
+    CHECK(serendipity->isChecked());
+    CHECK_FALSE(lagrange->isChecked());
+    CHECK(linear->isChecked());
+
+    QUndoStack* undo = w.drafting->undoStack();
+    const int steps = undo->count();
+    lagrange->trigger();
+    CHECK_FALSE(w.drafting->isCommandActive());
+    CHECK(w.family() == geom::ElementFamily::Lagrange);
+    CHECK(w.order() == geom::ElementOrder::Linear); // the order is kept
+    CHECK(undo->count() == steps + 1);
+    CHECK(w.history().contains(QStringLiteral("Quadratic family: Lagrange.")));
+    emit order->aboutToShow();
+    CHECK(lagrange->isChecked());
+    CHECK_FALSE(serendipity->isChecked());
+    CHECK(linear->isChecked());
+    // Again: nothing to undo.
+    lagrange->trigger();
+    CHECK(undo->count() == steps + 1);
+
+    // Undone: Serendipity again, and the menu shows it; redone: Lagrange.
+    undo->undo();
+    CHECK(w.family() == geom::ElementFamily::Serendipity);
+    emit order->aboutToShow();
+    CHECK(serendipity->isChecked());
+    CHECK_FALSE(lagrange->isChecked());
+    undo->redo();
+    CHECK(w.family() == geom::ElementFamily::Lagrange);
+    emit order->aboutToShow();
+    CHECK(lagrange->isChecked());
+
+    serendipity->trigger();
+    CHECK(w.family() == geom::ElementFamily::Serendipity);
+    CHECK(undo->count() == steps + 2);
+}
+
+TEST_CASE("REQ-029-10: MESH of the Lagrange family names it in its report",
+          "[quadratic][quadratic_ui]")
+{
+    const Window w;
+    (void)w.structuredRegion();
+    w.type({"MESHORDER", "Q"});
+    w.type({"MESHORDER", "F", "L"});
+    CHECK(w.family() == geom::ElementFamily::Lagrange);
+    w.type({"MESH", "1"});
+    REQUIRE(waitUntil([&] { return w.elements >= 0; }));
+    CHECK(w.elements == 8);
+    const QString history = w.history();
+    CHECK(history.contains(QStringLiteral("Elements: 8 Quad9.")));
+    // 22 mid-edge nodes, as Serendipity, and one at the centre of each quad.
+    CHECK(history.contains(QStringLiteral(
+        "Element order: quadratic, Lagrange (22 mid-edge node(s) and 8 centre node(s) added).")));
+}
+
+TEST_CASE("REQ-029-07: the report says the nodes on the geometry and the edges kept straight",
+          "[quadratic][quadratic_ui]")
+{
+    const Window w;
+    const EntityId region = w.structuredRegion();
+    w.type({"CIRCLE", "10,0", "1"});
+    const EntityId circle = w.last();
+    const geom::Drawing& drawing = w.drafting->drawing();
+
+    fem::mesher::DrawingMeshReport report;
+    report.nodes = 37;
+    report.elements = 8;
+    report.order = geom::ElementOrder::Quadratic;
+    report.midNodes = 22;
+    const auto joined = [&] {
+        return fem::app::meshReportLines(report, 20, &drawing).join(QLatin1Char('\n'));
+    };
+    // Straight edges only: nothing on the geometry, nothing kept straight.
+    CHECK_FALSE(joined().contains(QStringLiteral("on the geometry")));
+    CHECK_FALSE(joined().contains(QStringLiteral("kept straight")));
+
+    report.onGeometry = 6;
+    CHECK(joined().contains(QStringLiteral("6 mid-edge node(s) on the geometry.")));
+    CHECK_FALSE(joined().contains(QStringLiteral("kept straight")));
+
+    report.straightened = 3;
+    report.straightItems = {region, circle};
+    const QString text = joined();
+    INFO(text.toStdString());
+    const auto regionId = QString::number(static_cast<std::uint64_t>(region));
+    const auto circleId = QString::number(static_cast<std::uint64_t>(circle));
+    CHECK(text.contains(QStringLiteral("3 curved edge(s) kept straight to keep the elements "
+                                       "valid: Region %1, Entity %2.")
+                            .arg(regionId, circleId)));
+    // More items than the report lists.
+    const QString cut = fem::app::meshReportLines(report, 1, &drawing).join(QLatin1Char('\n'));
+    CHECK(cut.contains(QStringLiteral("valid: Region %1, 1 more.").arg(regionId)));
+    // Without the items.
+    report.straightItems.clear();
+    CHECK(joined().contains(
+        QStringLiteral("3 curved edge(s) kept straight to keep the elements valid.")));
 }
 
 TEST_CASE("REQ-028-10: the integration of the assignments, edited with undo",

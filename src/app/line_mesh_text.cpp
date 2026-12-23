@@ -490,10 +490,45 @@ QStringList meshReportLines(const mesher::DrawingMeshReport& report, int maxRegi
     if (const QString types = typesText(report.elementsByType); !types.isEmpty()) {
         lines.append(LineMeshText::tr("Elements: %1.").arg(types));
     }
-    // REQ-028-17: the order of the elements, when quadratic.
+    // REQ-028-17: the order of the elements, when quadratic; REQ-029-10, 11:
+    // the family, with the centre nodes of Lagrange.
     if (report.order == geom::ElementOrder::Quadratic) {
-        lines.append(LineMeshText::tr("Element order: quadratic (%n mid-edge node(s) added).",
-                                      nullptr, report.midNodes));
+        if (report.family == geom::ElementFamily::Lagrange) {
+            lines.append(LineMeshText::tr("Element order: quadratic, Lagrange (%n mid-edge node(s) "
+                                          "and %1 centre node(s) added).",
+                                          nullptr, report.midNodes)
+                             .arg(report.centreNodes));
+        } else {
+            lines.append(
+                LineMeshText::tr("Element order: quadratic, Serendipity (%n mid-edge node(s) "
+                                 "added).",
+                                 nullptr, report.midNodes));
+        }
+        // REQ-029-07: the nodes placed on the curves and the faces, and the
+        // curved edges sent back to the chord, with the items they lie on.
+        if (report.onGeometry > 0) {
+            lines.append(LineMeshText::tr("%n mid-edge node(s) on the geometry.", nullptr,
+                                          report.onGeometry));
+        }
+        if (report.straightened > 0) {
+            QStringList items;
+            for (const geom::EntityId item : firstOf(report.straightItems, maxRegions)) {
+                items.append(named(item, drawing));
+            }
+            if (const auto more = static_cast<int>(report.straightItems.size()) - maxRegions;
+                more > 0) {
+                items.append(LineMeshText::tr("%n more", nullptr, more));
+            }
+            lines.append(
+                items.isEmpty()
+                    ? LineMeshText::tr("%n curved edge(s) kept straight to keep the elements "
+                                       "valid.",
+                                       nullptr, report.straightened)
+                    : LineMeshText::tr("%n curved edge(s) kept straight to keep the elements "
+                                       "valid: %1.",
+                                       nullptr, report.straightened)
+                          .arg(items.join(QStringLiteral(", "))));
+        }
     }
     // The bars' lines, without their counts (the first line).
     QStringList bars = meshReportLines(report.lines, 20);

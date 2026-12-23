@@ -903,6 +903,22 @@
         <source>Mesh with quadratic elements, with a node in the middle of each edge (MESHORDER)</source>
         <translation>Malha com elementos quadráticos, com um nó no meio de cada aresta (MESHORDER)</translation>
     </message>
+    <message>
+        <source>&amp;Serendipity</source>
+        <translation>&amp;Serendipity</translation>
+    </message>
+    <message>
+        <source>L&amp;agrange</source>
+        <translation>L&amp;agrange</translation>
+    </message>
+    <message>
+        <source>Quadratic elements with nodes on the edges only: Quad8, Hex20, Wedge15, Pyramid13 (MESHORDER)</source>
+        <translation>Elementos quadráticos com nós só nas arestas: Quad8, Hex20, Wedge15, Pyramid13 (MESHORDER)</translation>
+    </message>
+    <message>
+        <source>Quadratic elements with nodes also at the centres of the quadrilaterals, of the quadrilateral faces and of the hexahedra: Quad9, Hex27, Wedge18, Pyramid14 (MESHORDER)</source>
+        <translation>Elementos quadráticos com nós também nos centros dos quadriláteros, das faces quadrilaterais e dos hexaedros: Quad9, Hex27, Wedge18, Pyramid14 (MESHORDER)</translation>
+    </message>
 </context>
 <context>
     <name>fem::render::Viewport</name>
@@ -1475,6 +1491,30 @@
     <message>
         <source>Quadratic (Q)</source>
         <translation>Quadrática (Q)</translation>
+    </message>
+    <message>
+        <source>Choose the quadratic family (Enter keeps it)</source>
+        <translation>Escolha a família quadrática (Enter mantém)</translation>
+    </message>
+    <message>
+        <source>Quadratic family: Serendipity.</source>
+        <translation>Família quadrática: Serendipity.</translation>
+    </message>
+    <message>
+        <source>Quadratic family: Lagrange.</source>
+        <translation>Família quadrática: Lagrange.</translation>
+    </message>
+    <message>
+        <source>Family (F)</source>
+        <translation>Família (F)</translation>
+    </message>
+    <message>
+        <source>Serendipity (S)</source>
+        <translation>Serendipity (S)</translation>
+    </message>
+    <message>
+        <source>Lagrange (L)</source>
+        <translation>Lagrange (L)</translation>
     </message>
 </context>
 <context>
@@ -2186,10 +2226,45 @@
         </translation>
     </message>
     <message numerus="yes">
-        <source>Element order: quadratic (%n mid-edge node(s) added).</source>
+        <source>Element order: quadratic, Serendipity (%n mid-edge node(s) added).</source>
         <translation>
-            <numerusform>Ordem dos elementos: quadrática (%n nó de meio de aresta acrescentado).</numerusform>
-            <numerusform>Ordem dos elementos: quadrática (%n nós de meio de aresta acrescentados).</numerusform>
+            <numerusform>Ordem dos elementos: quadrática, Serendipity (%n nó de meio de aresta acrescentado).</numerusform>
+            <numerusform>Ordem dos elementos: quadrática, Serendipity (%n nós de meio de aresta acrescentados).</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>Element order: quadratic, Lagrange (%n mid-edge node(s) and %1 centre node(s) added).</source>
+        <translation>
+            <numerusform>Ordem dos elementos: quadrática, Lagrange (%n nó de meio de aresta e %1 nó(s) de centro acrescentados).</numerusform>
+            <numerusform>Ordem dos elementos: quadrática, Lagrange (%n nós de meio de aresta e %1 nó(s) de centro acrescentados).</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%n mid-edge node(s) on the geometry.</source>
+        <translation>
+            <numerusform>%n nó de meio de aresta sobre a geometria.</numerusform>
+            <numerusform>%n nós de meio de aresta sobre a geometria.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%n more</source>
+        <translation>
+            <numerusform>mais %n</numerusform>
+            <numerusform>mais %n</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%n curved edge(s) kept straight to keep the elements valid.</source>
+        <translation>
+            <numerusform>%n aresta curva mantida reta para manter os elementos válidos.</numerusform>
+            <numerusform>%n arestas curvas mantidas retas para manter os elementos válidos.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%n curved edge(s) kept straight to keep the elements valid: %1.</source>
+        <translation>
+            <numerusform>%n aresta curva mantida reta para manter os elementos válidos: %1.</numerusform>
+            <numerusform>%n arestas curvas mantidas retas para manter os elementos válidos: %1.</numerusform>
         </translation>
     </message>
 </context>
@@ -2541,6 +2616,10 @@
     <message>
         <source>Adding mid-edge nodes…</source>
         <translation>Acrescentando nós de meio de aresta…</translation>
+    </message>
+    <message>
+        <source>Placing nodes on the geometry…</source>
+        <translation>Colocando os nós sobre a geometria…</translation>
     </message>
 </context>
 <context>

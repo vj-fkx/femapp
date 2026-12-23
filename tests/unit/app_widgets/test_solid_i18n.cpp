@@ -1,6 +1,7 @@
 // T13 (REQ-025-27) and T18 (REQ-026-28): the texts of 3D elasticity and of the
 // swept mesh have their pt_BR translation; T13 of 028 (REQ-028-25): of the
-// quadratic elements.
+// quadratic elements; T12 of 029 (REQ-029-18): of the quadratic family and
+// of the nodes on the geometry.
 
 #include <QFile>
 #include <QString>
@@ -188,12 +189,43 @@ TEST_CASE("REQ-028-25: the texts of the quadratic elements are translated", "[qu
          {"Mesh &amp;Order", "&amp;Linear", "&amp;Quadratic", kSetOrder,
           "Mesh with linear elements (MESHORDER)",
           "Mesh with quadratic elements, with a node in the middle of each edge (MESHORDER)"}},
-        {"fem::app::LineMeshText", {"Element order: quadratic (%n mid-edge node(s) added)."}},
+        {"fem::app::LineMeshText",
+         {"Element order: quadratic, Serendipity (%n mid-edge node(s) added)."}},
         {"fem::app::ResultsModel", {"centroid", "node %1", "Point"}},
         {"fem::app::ResultDisplay", {"node %1: %2%3", "Centroid: %1%2", "%1 at the nodes: %2%3"}},
         {"fem::app::DraftingController",
          {"Choose the element order (Enter keeps it)", "Element order: linear.",
           "Element order: quadratic.", "Linear (L)", "Quadratic (Q)"}},
         {"fem::app::QualityText", {"Adding mid-edge nodes…"}},
+    });
+}
+
+TEST_CASE("REQ-029-18: the texts of the quadratic family and the curved edges are translated",
+          "[quadratic][i18n]")
+{
+    // Long sources, apart so that their two literals are not taken for a
+    // missing comma in the lists.
+    constexpr const char* kSerendipityTip =
+        "Quadratic elements with nodes on the edges only: Quad8, Hex20, Wedge15, Pyramid13 "
+        "(MESHORDER)";
+    constexpr const char* kLagrangeTip =
+        "Quadratic elements with nodes also at the centres of the quadrilaterals, of the "
+        "quadrilateral faces and of the hexahedra: Quad9, Hex27, Wedge18, Pyramid14 (MESHORDER)";
+    constexpr const char* kLagrangeOrder =
+        "Element order: quadratic, Lagrange (%n mid-edge node(s) and %1 centre node(s) added).";
+    constexpr const char* kStraight =
+        "%n curved edge(s) kept straight to keep the elements valid: %1.";
+    constexpr const char* kStraightNoItems =
+        "%n curved edge(s) kept straight to keep the elements valid.";
+    checkTranslated({
+        {"fem::app::MainWindow",
+         {"&amp;Serendipity", "L&amp;agrange", kSerendipityTip, kLagrangeTip}},
+        {"fem::app::DraftingController",
+         {"Choose the quadratic family (Enter keeps it)", "Quadratic family: Serendipity.",
+          "Quadratic family: Lagrange.", "Family (F)", "Serendipity (S)", "Lagrange (L)"}},
+        {"fem::app::LineMeshText",
+         {"Element order: quadratic, Serendipity (%n mid-edge node(s) added).", kLagrangeOrder,
+          "%n mid-edge node(s) on the geometry.", "%n more", kStraight, kStraightNoItems}},
+        {"fem::app::QualityText", {"Placing nodes on the geometry…"}},
     });
 }

@@ -2050,6 +2050,7 @@ tl::expected<DrawingMeshResult, DrawingMeshError> meshDrawing(const geom::Drawin
     }
     DrawingMeshReport& out = result->report;
     out.order = geom::ElementOrder::Quadratic;
+    out.family = options.family;
     out.midNodes = elevation.midNodes;
     out.centreNodes = elevation.centreNodes;
     out.nodes = result->mesh.nodeCount();
