@@ -5,11 +5,11 @@
 // smoothed, the elements checked, the bad ones fixed by a local search or
 // sent back to the chord.
 
+#include "detail/curved_placement.hpp"
+
 #include <fem/core/element_type.hpp>
 #include <fem/core/mesh.hpp>
 #include <fem/geom/drawing.hpp>
-
-#include "detail/curved_placement.hpp"
 
 #include <cstdint>
 #include <span>
@@ -64,5 +64,14 @@ struct CurvingReport
 // The same mesh with any `threads` (0: all cores).
 [[nodiscard]] CurvingReport applyCurving(core::Mesh& mesh, const PlacementTargets& targets,
                                          const std::stop_token& stop, int threads);
+
+// REQ-029-01 to 09, 11 (design §4, §5.4; ADR 0028): the higher-order nodes
+// of an elevated mesh (at the chord) onto the geometry of `drawing`: the
+// placementTargets, then applyCurving. Imported meshes never come here (no
+// map: nothing moves). The same result with any `threads` (0: all cores);
+// on `stop`, nothing changes and the report says it was cancelled.
+[[nodiscard]] CurvingReport curveToGeometry(const geom::Drawing& drawing, core::Mesh& mesh,
+                                            const LineMeshMap& map, const std::stop_token& stop,
+                                            int threads);
 
 } // namespace fem::mesher::detail

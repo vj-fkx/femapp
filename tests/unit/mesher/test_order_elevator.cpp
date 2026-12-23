@@ -137,6 +137,16 @@ DrawingMeshResult meshed(const Drawing& drawing, const DrawingMeshOptions& o)
     return std::move(*r);
 }
 
+// The linear mesh of `drawing` elevated alone, without the curving of 029
+// that meshDrawing does next (the mid nodes stay on the chords).
+fem::core::Mesh elevatedChord(const Drawing& drawing, double h, ElementFamily family)
+{
+    DrawingMeshResult linear = meshed(drawing, options(h, ElementOrder::Linear));
+    const auto report = elevateToQuadratic(linear.mesh, linear.map, family, {}, 2);
+    REQUIRE_FALSE(report.cancelled);
+    return std::move(linear.mesh);
+}
+
 // The unique vertex pairs of the edges of the elements that are elevated.
 std::size_t uniqueEdges(const fem::core::Mesh& mesh)
 {
@@ -479,7 +489,9 @@ TEST_CASE("REQ-028-15: two swept boxes side by side share the mid nodes of the f
     CHECK(r.mesh.elementCount(ElementType::Hex20) == 16);
     CHECK(r.mesh.nodeCount() ==
           linear.mesh.nodeCount() + static_cast<int>(uniqueEdges(linear.mesh)));
-    checkMidNodes(r.mesh);
+    // REQ-029-03: meshDrawing then moves the mid nodes onto the sphere and
+    // the arcs of the revolution; the elevation alone keeps them on the chords.
+    checkMidNodes(elevatedChord(drawing, 0.4, kSerendipity));
     checkDistinctNodes(r.mesh);
     // The faces point at the same elements, which reach the new nodes.
     CHECK(r.map.solidFaces == linear.map.solidFaces);
@@ -574,7 +586,9 @@ TEST_CASE("REQ-028-14, 17: revolutions in Tet10, Wedge15, Pyramid13 and Hex20, v
     }
     CHECK(r.mesh.nodeCount() ==
           linear.mesh.nodeCount() + static_cast<int>(uniqueEdges(linear.mesh)));
-    checkMidNodes(r.mesh);
+    // REQ-029-03: meshDrawing then moves the mid nodes onto the sphere and
+    // the arcs of the revolution; the elevation alone keeps them on the chords.
+    checkMidNodes(elevatedChord(drawing, 0.4, kSerendipity));
     checkDistinctNodes(r.mesh);
     // Gmsh's orientation at every node of the types core has the shape
     // functions of (Pyramid13 is left out until it has them).
@@ -622,7 +636,9 @@ TEST_CASE("REQ-028-14: the stage Elevation, the progress and the cancellation",
     };
     const auto done = meshDrawing(drawing, options(0.5, ElementOrder::Quadratic), progress);
     REQUIRE(done.has_value());
-    CHECK(stages.back() == MeshStage::Elevation);
+    // REQ-029-07: the Curving stage (029) follows the elevation.
+    CHECK(stages.back() == MeshStage::Curving);
+    CHECK(std::ranges::find(stages, MeshStage::Elevation) != stages.end());
     CHECK(std::ranges::is_sorted(fractions));
     CHECK(fractions.back() == 1.0);
 
@@ -1205,7 +1221,8 @@ TEST_CASE("REQ-029-11: revolutions in Hex27, Wedge18, Pyramid14 and Tet10, confo
     CHECK(static_cast<std::size_t>(one.mesh.nodeCount()) ==
           static_cast<std::size_t>(linear.mesh.nodeCount()) + uniqueEdges(linear.mesh) + faces +
               static_cast<std::size_t>(centreElements(linear.mesh)));
-    CHECK(checkLagrangeNodes(one.mesh) == faces);
+    // REQ-029-03: on the chords before the curving that meshDrawing does next.
+    CHECK(checkLagrangeNodes(elevatedChord(drawing, 0.4, kLagrange)) == faces);
     checkDistinctNodes(one.mesh);
     for (int e = 0; e < one.mesh.elementCount(); ++e) {
         if (fem::core::hasShapeFunctions(one.mesh.elementType(e))) {

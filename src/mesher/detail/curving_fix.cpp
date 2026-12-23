@@ -787,4 +787,14 @@ CurvingReport applyCurving(core::Mesh& mesh, const PlacementTargets& targets,
     return report;
 }
 
+CurvingReport curveToGeometry(const geom::Drawing& drawing, core::Mesh& mesh,
+                              const LineMeshMap& map, const std::stop_token& stop, int threads)
+{
+    const PlacementTargets targets = placementTargets(drawing, mesh, map, stop, threads);
+    if (targets.cancelled || stop.stop_requested()) {
+        return CurvingReport{.cancelled = true};
+    }
+    return applyCurving(mesh, targets, stop, threads);
+}
+
 } // namespace fem::mesher::detail

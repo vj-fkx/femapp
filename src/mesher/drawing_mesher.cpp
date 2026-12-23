@@ -1,3 +1,4 @@
+#include "detail/curving_fix.hpp"
 #include "detail/line_anchors.hpp"
 #include "detail/node_merge.hpp"
 #include "detail/order_elevator.hpp"
@@ -2048,11 +2049,24 @@ tl::expected<DrawingMeshResult, DrawingMeshError> meshDrawing(const geom::Drawin
     if (elevation.cancelled || stopped(progress)) {
         return tl::unexpected(errorOf(DrawingMeshError::Kind::Cancelled));
     }
+
+    // REQ-029-01 to 09 (ADR 0028): the higher-order nodes onto the geometry,
+    // on the joined mesh (one node per edge, so one position); the quality
+    // that follows sees the curved mesh.
+    stage(progress, MeshStage::Curving, 0, 0);
+    detail::CurvingReport curving =
+        detail::curveToGeometry(drawing, result->mesh, result->map, progress.stop, options.threads);
+    if (curving.cancelled || stopped(progress)) {
+        return tl::unexpected(errorOf(DrawingMeshError::Kind::Cancelled));
+    }
     DrawingMeshReport& out = result->report;
     out.order = geom::ElementOrder::Quadratic;
     out.family = options.family;
     out.midNodes = elevation.midNodes;
     out.centreNodes = elevation.centreNodes;
+    out.onGeometry = curving.onGeometry;
+    out.straightened = curving.straightened;
+    out.straightItems = std::move(curving.straightItems);
     out.nodes = result->mesh.nodeCount();
     out.elements = result->mesh.elementCount();
     for (int t = 0; t < core::kElementTypeCount; ++t) {
