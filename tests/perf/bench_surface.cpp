@@ -211,7 +211,8 @@ Run bestOfThree(const std::vector<fem::mesher::SurfaceItem>& items, bool quadrat
         for (int k = 0; k < 3; ++k) {
             auto [mesh, map] = asMesh(*kept, items);
             const auto start = std::chrono::steady_clock::now();
-            const auto report = fem::mesher::detail::elevateToQuadratic(mesh, map, {}, 0);
+            const auto report = fem::mesher::detail::elevateToQuadratic(
+                mesh, map, fem::geom::ElementFamily::Serendipity, {}, 0);
             const double s =
                 std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
             if (best.elevation < 0.0 || s < best.elevation) {

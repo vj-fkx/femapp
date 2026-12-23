@@ -1451,11 +1451,19 @@ void join(DrawingMeshResult& flat, SweepMesh sweeps, const std::vector<SweepItem
     flat.map.nodes.resize(nodeCount);
     flat.map.borders.resize(nodeCount);
     std::vector<std::int32_t> last(sweeps.nodes.size(), -1); // the last item on each node
+    // ADR 0028: the sweep each item was meshed by, its index in
+    // SweepItem::modes (geom::allowedSweeps of a solid; 0 for a region).
+    std::unordered_map<std::uint64_t, int> modeOf;
+    for (const SweepSummary& summary : flat.report.sweeps.meshed) {
+        modeOf.emplace(static_cast<std::uint64_t>(summary.id), static_cast<int>(summary.mode));
+    }
     for (std::size_t i = 0; i < items.size(); ++i) {
+        const auto mode = modeOf.find(static_cast<std::uint64_t>(items[i].id));
+        const int segment = mode == modeOf.end() ? 0 : mode->second;
         for (auto e = static_cast<std::size_t>(sweeps.firstElement[i]);
              e < static_cast<std::size_t>(sweeps.firstElement[i + 1]); ++e) {
             origins[static_cast<std::size_t>(indexOf(handles[e]))] = {.entity = items[i].id,
-                                                                      .segment = 0};
+                                                                      .segment = segment};
             for (std::size_t k = sweeps.offsets[e]; k < sweeps.offsets[e + 1]; ++k) {
                 const auto n = static_cast<std::size_t>(sweeps.connectivity[k]);
                 if (last[n] != static_cast<std::int32_t>(i)) {
@@ -2035,14 +2043,15 @@ tl::expected<DrawingMeshResult, DrawingMeshError> meshDrawing(const geom::Drawin
     // REQ-028-14 to 16: the mid-edge nodes, after the nodes were joined, so
     // that every item with an edge shares its node.
     stage(progress, MeshStage::Elevation, 0, 0);
-    const detail::ElevationReport elevation =
-        detail::elevateToQuadratic(result->mesh, result->map, progress.stop, options.threads);
+    const detail::ElevationReport elevation = detail::elevateToQuadratic(
+        result->mesh, result->map, options.family, progress.stop, options.threads);
     if (elevation.cancelled || stopped(progress)) {
         return tl::unexpected(errorOf(DrawingMeshError::Kind::Cancelled));
     }
     DrawingMeshReport& out = result->report;
     out.order = geom::ElementOrder::Quadratic;
     out.midNodes = elevation.midNodes;
+    out.centreNodes = elevation.centreNodes;
     out.nodes = result->mesh.nodeCount();
     out.elements = result->mesh.elementCount();
     for (int t = 0; t < core::kElementTypeCount; ++t) {
