@@ -1,5 +1,5 @@
 // Feature 028, T04 (REQ-028-13): the element order of the drawing and the
-// command MESHORDER, with undo.
+// command MESHORDER, with undo; feature 029, T02 (REQ-029-10): the family.
 
 #include <fem/geom/command_input.hpp>
 #include <fem/geom/commands.hpp>
@@ -47,6 +47,7 @@ struct Run
         }
     }
     [[nodiscard]] ElementOrder order() const { return drawing.meshSettings().order; }
+    [[nodiscard]] ElementFamily family() const { return drawing.meshSettings().family; }
     [[nodiscard]] bool said(MessageId id) const
     {
         return !messages.empty() && messages.back().id == id;
@@ -113,7 +114,7 @@ TEST_CASE("REQ-028-13: MESHORDER sets the order with one undo step", "[geom][mes
     CHECK(run.session.isActive());
     CHECK(run.session.prompt().id == PromptId::MeshOrder);
     CHECK(run.session.prompt().options ==
-          std::vector{OptionId::OrderLinear, OptionId::OrderQuadratic});
+          std::vector{OptionId::OrderLinear, OptionId::OrderQuadratic, OptionId::OrderFamily});
     run.type("Q");
     CHECK_FALSE(run.session.isActive());
     CHECK(run.order() == ElementOrder::Quadratic);
@@ -159,5 +160,108 @@ TEST_CASE("REQ-028-13: MESHORDER keeps the order on Enter and refuses a point",
     run.enter();
     CHECK_FALSE(run.session.isActive());
     CHECK(run.order() == ElementOrder::Linear);
+    CHECK(run.edits.empty());
+}
+
+TEST_CASE("REQ-029-10: the family is Serendipity by default and part of the settings",
+          "[geom][mesh_order]")
+{
+    const Drawing drawing;
+    CHECK(drawing.meshSettings().family == ElementFamily::Serendipity);
+    CHECK(MeshSettings{} ==
+          MeshSettings{.order = ElementOrder::Linear, .family = ElementFamily::Serendipity});
+    const MeshSettings lagrange{.order = ElementOrder::Quadratic,
+                                .family = ElementFamily::Lagrange};
+    CHECK_FALSE(lagrange == MeshSettings{.order = ElementOrder::Quadratic});
+    CHECK_FALSE(MeshSettings{.family = ElementFamily::Lagrange} == MeshSettings{});
+}
+
+TEST_CASE("REQ-029-10: the family changes as an edit, undone and redone", "[geom][mesh_order]")
+{
+    Drawing drawing;
+    const auto geometry = drawing.geometryRevision();
+    const MeshSettings lagrange{.family = ElementFamily::Lagrange};
+    const DrawingEdit edit = changeMeshSettings(drawing, lagrange);
+    REQUIRE_FALSE(edit.empty());
+    drawing.apply(edit);
+    CHECK(drawing.meshSettings() == lagrange);
+    CHECK(drawing.geometryRevision() != geometry);
+    drawing.revert(edit);
+    CHECK(drawing.meshSettings() == MeshSettings{});
+    CHECK(drawing.geometryRevision() == geometry);
+    drawing.apply(edit);
+    CHECK(drawing.meshSettings().family == ElementFamily::Lagrange);
+}
+
+TEST_CASE("REQ-029-10: MESHORDER Family sets the family with one undo step", "[geom][mesh_order]")
+{
+    Run run;
+    run.start();
+    run.type("Q");
+    REQUIRE(run.edits.size() == 1);
+
+    run.start();
+    run.type("F");
+    CHECK(run.session.isActive());
+    CHECK(run.session.prompt().id == PromptId::MeshFamily);
+    CHECK(run.session.prompt().options ==
+          std::vector{OptionId::FamilySerendipity, OptionId::FamilyLagrange});
+    CHECK(run.edits.size() == 1); // nothing yet
+    run.type("L");                // Lagrange here, not Linear
+    CHECK_FALSE(run.session.isActive());
+    CHECK(run.family() == ElementFamily::Lagrange);
+    CHECK(run.order() == ElementOrder::Quadratic);
+    CHECK(run.said(MessageId::MeshFamilyLagrange));
+    REQUIRE(run.edits.size() == 2);
+    const auto& settings = run.edits[1].meshSettings;
+    REQUIRE(settings.has_value());
+    if (settings) {
+        CHECK(settings->first ==
+              MeshSettings{.order = ElementOrder::Quadratic, .family = ElementFamily::Serendipity});
+        CHECK(settings->second ==
+              MeshSettings{.order = ElementOrder::Quadratic, .family = ElementFamily::Lagrange});
+    }
+
+    // Undo and redo the family alone; the order stays.
+    run.drawing.revert(run.edits[1]);
+    CHECK(run.family() == ElementFamily::Serendipity);
+    CHECK(run.order() == ElementOrder::Quadratic);
+    run.drawing.apply(run.edits[1]);
+    CHECK(run.family() == ElementFamily::Lagrange);
+
+    // The same family again: no undo step.
+    run.start();
+    run.type("family");
+    run.type("lagrange");
+    CHECK(run.said(MessageId::MeshFamilyLagrange));
+    CHECK(run.edits.size() == 2);
+
+    // The order keeps the family; back to Serendipity.
+    run.start();
+    run.type("L");
+    CHECK(run.order() == ElementOrder::Linear);
+    CHECK(run.family() == ElementFamily::Lagrange);
+    run.start();
+    run.type("F");
+    run.type("S");
+    CHECK(run.family() == ElementFamily::Serendipity);
+    CHECK(run.said(MessageId::MeshFamilySerendipity));
+    CHECK(run.edits.size() == 4);
+}
+
+TEST_CASE("REQ-029-10: MESHORDER Family keeps the family on Enter and refuses others",
+          "[geom][mesh_order]")
+{
+    Run run;
+    run.start();
+    run.type("F");
+    run.type("Q");
+    CHECK(run.said(MessageId::InvalidInput));
+    CHECK(run.session.isActive());
+    run.type("1,2");
+    CHECK(run.said(MessageId::InvalidInput));
+    run.enter();
+    CHECK_FALSE(run.session.isActive());
+    CHECK(run.family() == ElementFamily::Serendipity);
     CHECK(run.edits.empty());
 }

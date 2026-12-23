@@ -1480,6 +1480,9 @@ QString DraftingController::promptIdText(geom::PromptId id)
     case geom::PromptId::MeshOrder: // REQ-028-13
         text = tr("Choose the element order (Enter keeps it)");
         break;
+    case geom::PromptId::MeshFamily: // REQ-029-10
+        text = tr("Choose the quadratic family (Enter keeps it)");
+        break;
     }
     return text;
 }
@@ -1795,6 +1798,10 @@ QString DraftingController::messageText(const geom::Message& message, const Meas
         return tr("Element order: linear.");
     case geom::MessageId::MeshOrderQuadratic:
         return tr("Element order: quadratic.");
+    case geom::MessageId::MeshFamilySerendipity: // REQ-029-10
+        return tr("Quadratic family: Serendipity.");
+    case geom::MessageId::MeshFamilyLagrange:
+        return tr("Quadratic family: Lagrange.");
     case geom::MessageId::MeshOptionsSet:
         return tr("Mesh options of %n region(s) set.", nullptr, message.count);
     case geom::MessageId::MeshRegionHoles:
@@ -2027,6 +2034,12 @@ QString DraftingController::optionText(geom::OptionId option)
         return tr("Linear (L)");
     case geom::OptionId::OrderQuadratic:
         return tr("Quadratic (Q)");
+    case geom::OptionId::OrderFamily: // REQ-029-10
+        return tr("Family (F)");
+    case geom::OptionId::FamilySerendipity:
+        return tr("Serendipity (S)");
+    case geom::OptionId::FamilyLagrange:
+        return tr("Lagrange (L)");
     }
     return {};
 }

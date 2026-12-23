@@ -155,7 +155,8 @@ femapp_add_test(geom SOURCES
     test_surface_contacts.cpp
     test_ucs.cpp
     test_ucs_commands.cpp
-    test_mesh_order_command.cpp)
+    test_mesh_order_command.cpp
+    test_sweep_chart.cpp)
 # 015: the private headers of geom (detail/) are tested directly.
 target_include_directories(test_geom PRIVATE "${PROJECT_SOURCE_DIR}/src/geom")
 # 020 (T03): the STEP and IGES tests make their documents with

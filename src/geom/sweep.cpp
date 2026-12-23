@@ -13,6 +13,7 @@
 #include <cstddef>
 #include <memory>
 #include <numbers>
+#include <optional>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -206,6 +207,68 @@ Vec3 sweepPoint(const SweepShape& sweep, const Vec3& start, double fraction)
     const Vec3 radial = offset - offset.dot(sweep.axisDirection) * sweep.axisDirection;
     return start +
            (Eigen::AngleAxisd(fraction * sweep.angle, sweep.axisDirection) * radial - radial);
+}
+
+std::optional<SweepCoordinates> sweepChart(const SweepShape& sweep, const Vec3& point,
+                                           double nearFraction, double tolerance)
+{
+    const double height = sweep.height();
+    if (!(height > 0.0) || sweep.section.loops.empty() || sweep.section.loops.front().empty()) {
+        return std::nullopt;
+    }
+    const double slack = std::max(tolerance, 0.0) / height; // in fractions
+    const auto inRange = [slack](double f) { return f >= -slack && f <= 1.0 + slack; };
+    const Vec3& normal = sweep.section.normal;
+    if (sweep.kind == SweepKind::Extrusion) {
+        const double rise = sweep.vector.dot(normal);
+        if (!(rise > 0.0)) {
+            return std::nullopt;
+        }
+        const Vec3 origin = edgeStart(sweep.section.loops.front().front());
+        const double fraction = (point - origin).dot(normal) / rise;
+        if (!inRange(fraction)) {
+            return std::nullopt;
+        }
+        return SweepCoordinates{.section = point - fraction * sweep.vector,
+                                .fraction = std::clamp(fraction, 0.0, 1.0)};
+    }
+    // Revolution: the section is on the side `out` of the axis, and turning
+    // counterclockwise about the axis moves it along the normal.
+    const Vec3& axis = sweep.axisDirection;
+    const Vec3 out = normal.cross(axis).normalized();
+    const Vec3 offset = point - sweep.axisPoint;
+    const Vec3 foot = sweep.axisPoint + offset.dot(axis) * axis;
+    const Vec3 radial = point - foot;
+    const double radius = radial.norm();
+    const Vec3 section = foot + radius * out;
+    if (radius <= std::max(tolerance, 0.0)) {
+        return SweepCoordinates{.section = section, .fraction = std::clamp(nearFraction, 0.0, 1.0)};
+    }
+    double turned = std::atan2(radial.dot(normal), radial.dot(out)); // (-pi, pi]
+    if (turned < 0.0) {
+        turned += kTurn;
+    }
+    const double period = kTurn / sweep.angle; // one whole turn, in fractions
+    const double fraction = turned / sweep.angle;
+    // The same point a turn before or after: keep those in range, the one
+    // nearest [0, 1], or for a full turn (the seam) nearest `nearFraction`.
+    std::optional<double> best;
+    double bestScore = 0.0;
+    for (const double f : {fraction, fraction - period, fraction + period}) {
+        if (!inRange(f)) {
+            continue;
+        }
+        const double score =
+            sweep.fullTurn() ? std::abs(f - nearFraction) : std::max({-f, f - 1.0, 0.0});
+        if (!best || score < bestScore) {
+            best = f;
+            bestScore = score;
+        }
+    }
+    if (!best) {
+        return std::nullopt;
+    }
+    return SweepCoordinates{.section = section, .fraction = std::clamp(*best, 0.0, 1.0)};
 }
 
 tl::expected<std::vector<SweepShape>, SweepRefusal> allowedSweeps(const SolidEntity& solid)

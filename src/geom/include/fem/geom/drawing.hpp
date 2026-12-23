@@ -567,11 +567,15 @@ struct Derivation
 // solids and surfaces (the bars stay Line2).
 enum class ElementOrder : std::uint8_t { Linear, Quadratic };
 
+// REQ-029-10: the family of the quadratic elements (ignored when Linear).
+enum class ElementFamily : std::uint8_t { Serendipity, Lagrange };
+
 // REQ-028-13: kept in the drawing and the project, changed as an edit (one
 // undo step, DrawingEdit::meshSettings).
 struct MeshSettings
 {
     ElementOrder order = ElementOrder::Linear;
+    ElementFamily family = ElementFamily::Serendipity;
 
     friend bool operator==(const MeshSettings&, const MeshSettings&) = default;
 };
