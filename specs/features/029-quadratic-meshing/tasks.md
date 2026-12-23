@@ -1,7 +1,10 @@
 # Tarefas — 029 quadratic-meshing
 
-Status: rascunho
+Status: em andamento
 Design: [design.md](design.md) · Requisitos: [requirements.md](requirements.md) · ADR: [0028](../../decisions/0028-nos-de-ordem-alta-sobre-a-geometria-apos-a-uniao.md)
+
+Aprovado pelo mantenedor em 2026-12-22 ("Approve and implement"), em paralelo
+onde der.
 
 Regras:
 - Uma tarefa = uma mudança pequena, compilável e testável.
