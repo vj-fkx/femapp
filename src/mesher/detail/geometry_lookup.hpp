@@ -210,16 +210,20 @@ private:
 
     std::vector<ShellFaceSource> m_shellFaces;
     std::vector<std::int32_t> m_elementShell;
-    std::vector<UvEntry> m_uv; // sorted by key
+    std::vector<UvEntry> m_uv;               // sorted by key
+    std::vector<std::int32_t> m_nodeUvStart; // per node + 1, into m_nodeUv
+    std::vector<std::int32_t> m_nodeUv;      // into m_uv, by node
     std::vector<ParametersEntry> m_shellParameterIndex;
     std::vector<CurveParameter> m_shellParameters;
 
     std::vector<SweepSource> m_sweeps;
     std::vector<std::int32_t> m_elementSweep;
-    std::vector<CornerEntry> m_sweepCorners; // sorted by key
-    std::vector<WallEdge> m_wallEdges;       // sorted
-    std::vector<WallFace> m_wallFaces;       // sorted
-    std::vector<SectionEntry> m_sections;    // sorted by (sweep, curve, node)
+    std::vector<CornerEntry> m_sweepCorners;     // sorted by key
+    std::vector<std::int32_t> m_nodeCornerStart; // per node + 1, into m_nodeCorners
+    std::vector<std::int32_t> m_nodeCorners;     // into m_sweepCorners, by node
+    std::vector<WallEdge> m_wallEdges;           // sorted
+    std::vector<WallFace> m_wallFaces;           // sorted
+    std::vector<SectionEntry> m_sections;        // sorted by (sweep, curve, node)
 };
 
 } // namespace fem::mesher::detail

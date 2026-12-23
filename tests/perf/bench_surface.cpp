@@ -3,13 +3,23 @@
 // one million Tri3 in all. Release, the best of three. Run by hand.
 // NFR-028-04: with "--order quadratic", the mesh of each case is also
 // elevated (Tri6, Quad8) and the elevation's share of the surface mesher's
-// time is printed (limit 20%).
+// time is printed (limit 20%). NFR-029-03: with "--curved", surfaces of
+// curved geometry (a cylinder in Quad4, a sphere in Tri3, about one million
+// elements each) are meshed by MESH linear and quadratic (the elevation and
+// the curving onto the geometry); the curving adds at most 40% of the linear
+// time or 0.6 s per million elements, whichever is larger. The elevation and
+// the curving alone are printed too (on a copy of the linear mesh).
 
 #include "../unit/mesher/surface_test_shapes.hpp"
+#include "detail/curving_fix.hpp"
 #include "detail/order_elevator.hpp"
 
 #include <fem/core/element_type.hpp>
 #include <fem/core/mesh_builder.hpp>
+#include <fem/geom/drawing.hpp>
+#include <fem/geom/solid.hpp>
+#include <fem/geom/surface.hpp>
+#include <fem/mesher/drawing_mesher.hpp>
 #include <fem/mesher/surface_mesher.hpp>
 
 #include <algorithm>
@@ -22,6 +32,7 @@
 #include <cstring>
 #include <exception>
 #include <functional>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <utility>
@@ -41,6 +52,9 @@ using fem::geom::Vec2;
 using fem::geom::Vec3;
 
 constexpr double kSide = 10.0;
+// NFR-029-03: about one million elements each.
+constexpr double kCylinderSize = 0.0045;
+constexpr double kSphereSize = 0.0076;
 
 // z = a sin(bu) cos(cv) over (u, v): smooth and curved, with exact
 // derivatives, like a B-spline patch.
@@ -236,6 +250,139 @@ void print(const char* name, const Run& r, double limit)
     }
 }
 
+// NFR-029-03: MESH of `drawing`, linear and quadratic, the best of three
+// each; the added time against its limit.
+double bestMesh(const fem::geom::Drawing& drawing, double size, fem::geom::ElementOrder order,
+                int& elements, int& nodes)
+{
+    fem::mesher::DrawingMeshOptions options;
+    options.lines.defaults.length = size;
+    options.order = order;
+    double best = std::numeric_limits<double>::infinity();
+    for (int k = 0; k < 3; ++k) {
+        const auto start = std::chrono::steady_clock::now();
+        const auto mesh = fem::mesher::meshDrawing(drawing, options);
+        const double s =
+            std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+        if (!mesh) {
+            std::printf("  refused (kind %d)\n", static_cast<int>(mesh.error().kind));
+            return -1.0;
+        }
+        elements = mesh->mesh.elementCount();
+        nodes = mesh->mesh.nodeCount();
+        best = std::min(best, s);
+    }
+    return best;
+}
+
+bool runCurved(const char* name, const fem::geom::Drawing& drawing, double size)
+{
+    int elements = 0;
+    int linearNodes = 0;
+    int quadraticNodes = 0;
+    const double linear =
+        bestMesh(drawing, size, fem::geom::ElementOrder::Linear, elements, linearNodes);
+    const double quadratic =
+        bestMesh(drawing, size, fem::geom::ElementOrder::Quadratic, elements, quadraticNodes);
+    if (linear < 0.0 || quadratic < 0.0) {
+        return false;
+    }
+    const double added = quadratic - linear;
+    const double limit = std::max(0.4 * linear, 0.6 * elements / 1e6);
+    const bool ok = added <= limit;
+    std::printf("%s: %d elements; linear %d nodes %.2f s; quadratic %d nodes %.2f s; added "
+                "+%.3f s (+%.1f%%, limit %.3f s) %s\n",
+                name, elements, linearNodes, linear, quadraticNodes, quadratic, added,
+                100.0 * added / linear, limit, ok ? "PASS" : "FAILED");
+
+    fem::mesher::DrawingMeshOptions options;
+    options.lines.defaults.length = size;
+    const auto mesh = fem::mesher::meshDrawing(drawing, options);
+    if (mesh) {
+        double elevation = std::numeric_limits<double>::infinity();
+        double curving = std::numeric_limits<double>::infinity();
+        fem::mesher::detail::CurvingReport report;
+        for (int k = 0; k < 3; ++k) {
+            fem::core::Mesh copy = mesh->mesh;
+            fem::mesher::LineMeshMap map = mesh->map;
+            const auto start = std::chrono::steady_clock::now();
+            (void)fem::mesher::detail::elevateToQuadratic(
+                copy, map, fem::geom::ElementFamily::Serendipity, {}, 0);
+            const auto middle = std::chrono::steady_clock::now();
+            report = fem::mesher::detail::curveToGeometry(drawing, copy, map, {}, 0);
+            const auto end = std::chrono::steady_clock::now();
+            elevation = std::min(elevation, std::chrono::duration<double>(middle - start).count());
+            curving = std::min(curving, std::chrono::duration<double>(end - middle).count());
+        }
+        std::printf("%s: the elevation alone %.3f s, the curving alone %.3f s (%d nodes on the "
+                    "geometry, %d edges back to the chord)\n",
+                    name, elevation, curving, report.onGeometry, report.straightened);
+    }
+    return ok;
+}
+
+fem::geom::Drawing drawingOf(fem::geom::SurfaceEntity surface)
+{
+    fem::geom::Drawing drawing;
+    fem::geom::DrawingEdit edit;
+    edit.added.push_back({.id = drawing.nextId(), .shape = std::move(surface), .layer = {}});
+    drawing.apply(edit);
+    return drawing;
+}
+
+// A cylinder of radius 1 and height 2 in Quad4.
+std::optional<fem::geom::Drawing> cylinder()
+{
+    auto profile = fem::geom::surfaceProfileOf(
+        fem::geom::CircleEntity{.center = Vec3::Zero(), .radius = 1.0}, 1e-9);
+    if (!profile) {
+        return std::nullopt;
+    }
+    auto surface = fem::geom::extrudeSurface(*profile, Vec3(0, 0, 2), 1e-9);
+    if (!surface) {
+        return std::nullopt;
+    }
+    surface->mesh.element = RegionElement::Quad;
+    return drawingOf(std::move(*surface));
+}
+
+// The skin of a solid sphere of radius 1 in Tri3.
+std::optional<fem::geom::Drawing> sphere()
+{
+    auto solid = fem::geom::makeSphere(fem::geom::WorkPlane{}, Vec3::Zero(), 1.0, 1e-9);
+    if (!solid) {
+        std::puts("the sphere was refused");
+        return std::nullopt;
+    }
+    // REQ-027-13: the solid meshed by the Tri3 of its face.
+    solid->mesh.kind = fem::geom::SolidMeshKind::Surface;
+    solid->mesh.element = RegionElement::Tri;
+    fem::geom::Drawing drawing;
+    fem::geom::DrawingEdit edit;
+    edit.added.push_back({.id = drawing.nextId(), .shape = std::move(*solid), .layer = {}});
+    drawing.apply(edit);
+    return drawing;
+}
+
+int runAllCurved(const std::vector<const char*>& names)
+{
+    const auto wanted = [&](const char* name) {
+        return names.empty() || std::ranges::any_of(names, [name](const char* n) {
+                   return std::strcmp(n, name) == 0;
+               });
+    };
+    bool ok = true;
+    if (wanted("cylinder")) {
+        const auto drawing = cylinder();
+        ok = drawing && runCurved("cylinder, Quad4", *drawing, kCylinderSize) && ok;
+    }
+    if (wanted("sphere")) {
+        const auto drawing = sphere();
+        ok = drawing && runCurved("sphere, Tri3", *drawing, kSphereSize) && ok;
+    }
+    return ok ? 0 : 1;
+}
+
 } // namespace
 
 int main(int argc, char** argv)
@@ -244,14 +391,21 @@ int main(int argc, char** argv)
         // Optional: run only the cases named ("tri", "quad", "many"); NFR-028-04:
         // "--order quadratic" measures the elevation too.
         bool quadratic = false;
+        bool curved = false;
         std::vector<const char*> names;
         for (int k = 1; k < argc; ++k) {
-            if (std::strcmp(argv[k], "--order") == 0 && k + 1 < argc) {
+            if (std::strcmp(argv[k], "--curved") == 0) {
+                curved = true;
+            } else if (std::strcmp(argv[k], "--order") == 0 && k + 1 < argc) {
                 quadratic = std::strcmp(argv[k + 1], "quadratic") == 0;
                 ++k;
             } else {
                 names.push_back(argv[k]);
             }
+        }
+        if (curved) {
+            // NFR-029-03: "cylinder", "sphere" or both.
+            return runAllCurved(names);
         }
         const auto wanted = [&](const char* name) {
             return names.empty() || std::ranges::any_of(names, [name](const char* n) {
