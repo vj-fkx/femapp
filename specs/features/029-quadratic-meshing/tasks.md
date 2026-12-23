@@ -57,11 +57,11 @@ Regras:
   furo pequeno em malha grossa sem invertidos, caso que só passa com a
   correção, caso com volta à corda e os itens no relatório, parada sem
   mudança, determinismo. Cobre: 05, 06, 07, 09.
-- [ ] **T08** O passo no `meshDrawing` (`MeshStage::Curving`, os campos do
+- [x] **T08** O passo no `meshDrawing` (`MeshStage::Curving`, os campos do
   `DrawingMeshReport`) e a família do desenho no `setup`. Teste de ponta a
   ponta com região, superfície e varredura no mesmo desenho. Cobre: 04, 07,
   10.
-- [ ] **T09** Testes de convergência geométrica: disco (`Tri6`, `Quad8`),
+- [x] **T09** Testes de convergência geométrica: disco (`Tri6`, `Quad8`),
   cilindro e esfera (`Tet10`, `Hex20`, varridos e de pele), 4
   refinamentos, taxa ≥ 3,5, com a taxa da corda registrada. Cobre: N01.
 
@@ -77,7 +77,7 @@ Regras:
   posições deformadas), nas bordas e no picking; a `Pyramid14` no corte e
   nas faces. Testes: níveis, orçamento, vértices comuns iguais bit a bit,
   picking. Cobre: 13, 14, 15, 16.
-- [ ] **T12** `app`: Tools ▸ Mesh Order com Serendipity/Lagrange (com
+- [x] **T12** `app`: Tools ▸ Mesh Order com Serendipity/Lagrange (com
   desfazer), o relatório do `MESH` (nós sobre a geometria, arestas
   retas e itens), textos e pt_BR com o teste. Cobre: 07, 10, 18.
 
