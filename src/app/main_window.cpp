@@ -2730,6 +2730,7 @@ void MainWindow::createDraftingMenus()
                           "revolution (MESHSWEEP)"));
     // REQ-028-13: the order of the elements MESH makes, by MESHORDER (one
     // undo step); the check follows the drawing (an undo, a project opened).
+    // REQ-029-10: and, after a separator, the quadratic family, likewise.
     QMenu* orderMenu = toolsMenu->addMenu(tr("Mesh &Order"));
     orderMenu->menuAction()->setStatusTip(
         tr("Set the order of the elements made by MESH: linear, or quadratic with mid-edge nodes "
@@ -2740,20 +2741,47 @@ void MainWindow::createDraftingMenus()
         {tr("&Linear"), QStringLiteral("L"), geom::ElementOrder::Linear},
         {tr("&Quadratic"), QStringLiteral("Q"), geom::ElementOrder::Quadratic},
     }};
-    for (const auto& [text, option, order] : orders) {
+    std::array<std::pair<QAction*, geom::ElementOrder>, 2> orderActions{};
+    for (std::size_t i = 0; i < orders.size(); ++i) {
+        const auto& [text, option, order] = orders.at(i);
         QAction* action = withOption(orderMenu, text, CommandName::MeshOrder, {option});
         action->setCheckable(true);
-        action->setData(static_cast<int>(order));
         action->setStatusTip(order == geom::ElementOrder::Linear
                                  ? tr("Mesh with linear elements (MESHORDER)")
                                  : tr("Mesh with quadratic elements, with a node in the middle "
                                       "of each edge (MESHORDER)"));
         orderGroup->addAction(action);
+        orderActions.at(i) = {action, order};
     }
-    connect(orderMenu, &QMenu::aboutToShow, this, [this, orderMenu] {
-        const auto order = static_cast<int>(m_drafting->drawing().meshSettings().order);
-        for (QAction* action : orderMenu->actions()) {
-            action->setChecked(action->data().toInt() == order);
+    orderMenu->addSeparator();
+    // NOLINTNEXTLINE(cppcoreguidelines-owning-memory): owned by its Qt parent.
+    auto* familyGroup = new QActionGroup(orderMenu);
+    const std::array<std::tuple<QString, QString, geom::ElementFamily>, 2> families{{
+        {tr("&Serendipity"), QStringLiteral("S"), geom::ElementFamily::Serendipity},
+        {tr("L&agrange"), QStringLiteral("L"), geom::ElementFamily::Lagrange},
+    }};
+    std::array<std::pair<QAction*, geom::ElementFamily>, 2> familyActions{};
+    for (std::size_t i = 0; i < families.size(); ++i) {
+        const auto& [text, option, family] = families.at(i);
+        QAction* action =
+            withOption(orderMenu, text, CommandName::MeshOrder, {QStringLiteral("F"), option});
+        action->setCheckable(true);
+        action->setStatusTip(family == geom::ElementFamily::Serendipity
+                                 ? tr("Quadratic elements with nodes on the edges only: Quad8, "
+                                      "Hex20, Wedge15, Pyramid13 (MESHORDER)")
+                                 : tr("Quadratic elements with nodes also at the centres of the "
+                                      "quadrilaterals, of the quadrilateral faces and of the "
+                                      "hexahedra: Quad9, Hex27, Wedge18, Pyramid14 (MESHORDER)"));
+        familyGroup->addAction(action);
+        familyActions.at(i) = {action, family};
+    }
+    connect(orderMenu, &QMenu::aboutToShow, this, [this, orderActions, familyActions] {
+        const geom::MeshSettings& mesh = m_drafting->drawing().meshSettings();
+        for (const auto& [action, order] : orderActions) {
+            action->setChecked(order == mesh.order);
+        }
+        for (const auto& [action, family] : familyActions) {
+            action->setChecked(family == mesh.family);
         }
     });
 

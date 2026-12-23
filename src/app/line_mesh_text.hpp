@@ -62,7 +62,9 @@ struct MeshSize
 // one line each meshed and each left out, up to `maxRegions` of each, and
 // what touches one without being tied to it. `drawing` tells a solid from a
 // region ("Entity" without it). REQ-028-17: after the elements by type, the
-// order and the mid-edge nodes added when the order is quadratic.
+// order and the mid-edge nodes added when the order is quadratic; REQ-029-07,
+// 10: with the family (and the centre nodes of Lagrange), the mid-edge nodes
+// on the geometry and the curved edges kept straight, naming their items.
 [[nodiscard]] QStringList meshReportLines(const mesher::DrawingMeshReport& report,
                                           int maxRegions = 20,
                                           const geom::Drawing* drawing = nullptr);

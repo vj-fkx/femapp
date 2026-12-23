@@ -432,5 +432,6 @@ TEST_CASE("REQ-028-17: the report says when the elements are quadratic", "[app][
     const QStringList quadratic = fem::app::meshReportLines(report);
     REQUIRE(quadratic.size() == linear.size() + 1);
     CHECK(text(quadratic[1]) == "Elements: 8 Quad8.");
-    CHECK(text(quadratic[2]) == "Element order: quadratic (22 mid-edge node(s) added).");
+    CHECK(text(quadratic[2]) ==
+          "Element order: quadratic, Serendipity (22 mid-edge node(s) added).");
 }

@@ -87,7 +87,8 @@ struct DrawingMeshReport
     std::array<int, core::kElementTypeCount> elementsByType{};
     int nodes = 0;
     int elements = 0;
-    geom::ElementOrder order = geom::ElementOrder::Linear; // REQ-028-17
+    geom::ElementOrder order = geom::ElementOrder::Linear;         // REQ-028-17
+    geom::ElementFamily family = geom::ElementFamily::Serendipity; // REQ-029-10, when quadratic
     int midNodes = 0;    // REQ-028-14: the nodes the elevation added
     int centreNodes = 0; // REQ-029-11: the face and element centres (Lagrange)
     // REQ-029-07: the higher-order nodes moved onto the geometry, the curved
