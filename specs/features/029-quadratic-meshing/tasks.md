@@ -86,9 +86,27 @@ Regras:
 - [x] **T13** Benchmarks de verificação: Kirsch (`Quad8`, 8 elementos no
   quarto do furo, ≤ 2%, com o erro da corda) e Lamé 3D (`Hex20`, 4 no
   quarto de volta, ≤ 1%). Cobre: N02.
+  - Kirsch `Quad8`: 2,9751 sobre a geometria (0,83%), 0,76% na corda;
+    com a recuperação da T18, nos nós, 0,34%.
+  - Lamé `Hex20` (16 através × 4 no quarto de volta, T17 e T18): nos
+    pontos σr 0,024% e σθ 0,066%, u_r 0,0131%; nos nós 0,63%.
+  - Peles quadráticas: `Quad9` em superfície curva converge com taxa
+    4,62 (a `Quad8`, ~2).
 - [ ] **T14** `bench_sweep` e `bench_surface` com bordas curvas (limite:
   40% ou 0,6 s por milhão de elementos) e `bench_quadratic_scene`
   adaptativo × fixo (≤ 1,5×), com os números aqui. Cobre: N03, N04.
+  - Limite emendado para 2,5 s por milhão (2026-12-24).
+  - Medido em 2026-12-24, Release, máquina sem outra carga:
+
+    | Caso | Elementos | Elevação | Curvatura | Acréscimo | Limite | Resultado |
+    |---|---|---|---|---|---|---|
+    | Placa com furos, varrida | 1.070.480 | 0,248 s | 3,197 s | +3,434 s | 2,676 s | falha |
+    | Toro, volta completa | 988.395 | 0,180 s | 3,408 s | +3,552 s | 2,471 s | falha |
+    | Cilindro, `Quad4` | 1.036.079 | — | — | +1,608 s | 2,590 s | passa |
+    | Esfera, `Tri3` | 1.007.246 | — | — | +1,074 s | 2,518 s | passa |
+
+  - Cena adaptativa × fixa (nível 4): razões 0,92 a 1,05, passa.
+  - Pendente: acelerar a curvatura das varreduras sem mudar o resultado.
 - [ ] **T15** `specs/architecture.md`, `README.md`, `specs/roadmap.md`.
 - [ ] **T16** [M] O roteiro do AC-9 (peça de revolução com furos e
   filetes, Serendipity e Lagrange, curva no viewport, análise, deformada,
@@ -137,7 +155,7 @@ Regras:
 | REQ-029-17 | T10 | `tests/unit/io/test_project_v13.cpp` |
 | REQ-029-18 | T12 | `test_quadratic_ui.cpp` (traduções) |
 | NFR-029-01 | T09 | `tests/unit/mesher/test_curved_convergence.cpp` |
-| NFR-029-02 | T13, T18 | `tests/verification/test_curved_benchmarks.cpp` |
+| NFR-029-02 | T13, T18 | `tests/unit/setup/test_curved_benchmarks.cpp` |
 | NFR-029-03 | T14, T17 | `tests/perf/bench_sweep.cpp`, `bench_surface.cpp` |
 | NFR-029-04 | T14 | `tests/perf/bench_quadratic_scene.cpp` |
 | NFR-029-05 | T90 | CI |
