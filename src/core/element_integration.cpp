@@ -66,28 +66,44 @@ const LocalRules& localRules()
     return rules;
 }
 
-// The monomials of the linear field through the recovery points of a type:
-// the space of the corresponding linear type (the pyramid: a + b x + c y +
-// d z, fitted by least squares).
+// The monomials of the field through the recovery points of a type
+// (design 029 §5.10): the complete quadratic polynomial in the reference
+// coordinates (6 terms in 2D, 10 in 3D); the pyramid keeps the linear
+// a + b x + c y + d z of design 028 §5.3. Fitted by least squares.
 using Monomial = std::array<int, 3>;
 
-std::vector<Monomial> linearSpaceOf(ElementFamily family)
+std::vector<Monomial> recoverySpaceOf(ElementFamily family)
 {
     switch (family) {
     case ElementFamily::Triangle:
-        return {{0, 0, 0}, {1, 0, 0}, {0, 1, 0}};
     case ElementFamily::Quadrilateral:
-        return {{0, 0, 0}, {1, 0, 0}, {0, 1, 0}, {1, 1, 0}};
+        return {{0, 0, 0}, {1, 0, 0}, {0, 1, 0}, {2, 0, 0}, {1, 1, 0}, {0, 2, 0}};
     case ElementFamily::Tetrahedron:
+    case ElementFamily::Hexahedron:
+    case ElementFamily::Wedge:
+        return {{0, 0, 0}, {1, 0, 0}, {0, 1, 0}, {0, 0, 1}, {2, 0, 0},
+                {0, 2, 0}, {0, 0, 2}, {1, 1, 0}, {0, 1, 1}, {1, 0, 1}};
     case ElementFamily::Pyramid:
         return {{0, 0, 0}, {1, 0, 0}, {0, 1, 0}, {0, 0, 1}};
-    case ElementFamily::Hexahedron:
-        return {{0, 0, 0}, {1, 0, 0}, {0, 1, 0}, {0, 0, 1},
-                {1, 1, 0}, {0, 1, 1}, {1, 0, 1}, {1, 1, 1}};
-    case ElementFamily::Wedge:
-        return {{0, 0, 0}, {1, 0, 0}, {0, 1, 0}, {0, 0, 1}, {1, 0, 1}, {0, 1, 1}};
     default:
         return {};
+    }
+}
+
+// The centre of Gmsh's reference element of a family.
+std::array<double, 3> referenceCentre(ElementFamily family)
+{
+    switch (family) {
+    case ElementFamily::Triangle:
+        return {1.0 / 3.0, 1.0 / 3.0, 0.0};
+    case ElementFamily::Tetrahedron:
+        return {0.25, 0.25, 0.25};
+    case ElementFamily::Wedge:
+        return {1.0 / 3.0, 1.0 / 3.0, 0.0};
+    case ElementFamily::Pyramid:
+        return {0.0, 0.0, 0.25};
+    default:
+        return {0.0, 0.0, 0.0};
     }
 }
 
@@ -121,20 +137,22 @@ bool isQuadraticSolidOrPlane(ElementType type) noexcept
     }
 }
 
-// The recovery points of a quadratic type: its reduced rule (design §5.3).
+// The recovery points of a quadratic type (design 029 §5.10): the points
+// of its full rule (Tri6: the 6-point degree 4 rule); the pyramids keep the
+// 5 points of design 028 §5.3.
 std::span<const QuadraturePoint> recoveryPointsOf(ElementType type)
 {
     switch (elementTypeInfo(type).family) {
     case ElementFamily::Triangle:
-        return quadrature(ElementFamily::Triangle, 2);
+        return quadrature(ElementFamily::Triangle, 4);
     case ElementFamily::Quadrilateral:
-        return quadrature(ElementFamily::Quadrilateral, 3);
+        return quadrature(ElementFamily::Quadrilateral, 5);
     case ElementFamily::Tetrahedron:
-        return quadrature(ElementFamily::Tetrahedron, 2);
+        return quadrature(ElementFamily::Tetrahedron, 5);
     case ElementFamily::Hexahedron:
-        return quadrature(ElementFamily::Hexahedron, 3);
+        return quadrature(ElementFamily::Hexahedron, 5);
     case ElementFamily::Wedge:
-        return quadrature(ElementFamily::Wedge, 2);
+        return quadrature(ElementFamily::Wedge, 4);
     case ElementFamily::Pyramid:
         return localRules().pyramidRecovery;
     default:
@@ -148,14 +166,17 @@ RecoveryRule makeRecoveryRule(ElementType type)
     if (!isQuadraticSolidOrPlane(type)) {
         return rule;
     }
+    const ElementFamily family = elementTypeInfo(type).family;
     rule.points = recoveryPointsOf(type);
-    const std::vector<Monomial> space = linearSpaceOf(elementTypeInfo(type).family);
+    rule.centre = referenceCentre(family);
+    const std::vector<Monomial> space = recoverySpaceOf(family);
     const auto nodes = referenceNodeCoordinates(type);
     const auto terms = static_cast<Eigen::Index>(space.size());
     const auto pointCount = static_cast<Eigen::Index>(rule.points.size());
     const auto nodeCount = static_cast<Eigen::Index>(nodes.size());
     Eigen::MatrixXd atPoints(pointCount, terms);
     Eigen::MatrixXd atNodes(nodeCount, terms);
+    Eigen::RowVectorXd atCentre(terms);
     for (Eigen::Index j = 0; j < terms; ++j) {
         const Monomial& m = space[static_cast<std::size_t>(j)];
         for (Eigen::Index q = 0; q < pointCount; ++q) {
@@ -164,10 +185,12 @@ RecoveryRule makeRecoveryRule(ElementType type)
         for (Eigen::Index i = 0; i < nodeCount; ++i) {
             atNodes(i, j) = monomial(m, nodes[static_cast<std::size_t>(i)]);
         }
+        atCentre(j) = monomial(m, rule.centre);
     }
-    // Square and invertible except for the pyramid, where it is the least
-    // squares fit.
-    rule.toNodes = atNodes * atPoints.completeOrthogonalDecomposition().pseudoInverse();
+    // The least squares fit (Tri6: square, the interpolation).
+    const Eigen::MatrixXd fit = atPoints.completeOrthogonalDecomposition().pseudoInverse();
+    rule.toNodes = atNodes * fit;
+    rule.toCentre = atCentre * fit;
     return rule;
 }
 

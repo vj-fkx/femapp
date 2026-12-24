@@ -4,6 +4,7 @@
 #include <fem/core/quadrature.hpp>
 
 #include <Eigen/Core>
+#include <array>
 #include <cstdint>
 #include <span>
 
@@ -32,18 +33,22 @@ enum class Integration : std::uint8_t { Full, Reduced };
 [[nodiscard]] std::span<const QuadraturePoint>
 integrationRule(ElementType type, Integration integration, bool axisymmetric = false);
 
-// REQ-028-18: where the stresses of a quadratic element are computed
-// (design 028 §5.3, the Barlow points: Tri6 3, Quad8/9 2 x 2, Tet10 4,
-// Hex20/27 2 x 2 x 2, Wedge15/18 3 x 2, Pyramid13/14 a symmetric 5-point
-// degree 2 rule), and the matrix that takes the values at those points to
-// every node of the element: the linear field through them (the space of
-// the corresponding linear type; for the pyramid, the least squares fit of
-// a + b x + c y + d z), evaluated at the nodes. The mean of the points is
-// the centroid of the reference element.
+// REQ-028-18: where the stresses of a quadratic element are computed and
+// how they reach the nodes (design 029 §5.10, amending 028 §5.3): the points
+// of the type's full rule (Tri6 the 6-point degree 4 rule, Quad8/9 3 x 3,
+// Tet10 14, Hex20/27 3 x 3 x 3, Wedge15/18 6 x 3) and the least squares fit
+// through them of the complete quadratic polynomial in the reference
+// coordinates (6 terms in 2D, 10 in 3D), evaluated at every node (toNodes)
+// and at the centre of the reference element (toCentre). Exact for a
+// quadratic stress field in the reference coordinates. Pyramid13/14 keep
+// the symmetric 5-point degree 2 rule and the least squares fit of
+// a + b x + c y + d z. Independent of the integration chosen.
 struct RecoveryRule
 {
     std::span<const QuadraturePoint> points;
-    Eigen::MatrixXd toNodes; // nodeCount x points.size()
+    Eigen::MatrixXd toNodes;        // nodeCount x points.size()
+    Eigen::RowVectorXd toCentre;    // 1 x points.size()
+    std::array<double, 3> centre{}; // the reference centre toCentre gives
 };
 
 // The rule of a quadratic type; other types get an empty rule (no points,

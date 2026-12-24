@@ -795,7 +795,7 @@ quadraticPlaneStresses(const ElementNodes& nodes, const PlaneData& data,
         result.stress[k] = planeTensor(nodeStress.row(i).transpose());
         result.strain[k] = planeTensor(nodeStrain.row(i).transpose());
     }
-    result.centroidStress = planeTensor(stress.colwise().mean().transpose());
+    result.centroidStress = planeTensor((recovery.toCentre * stress).transpose());
     return result;
 }
 
@@ -915,7 +915,7 @@ quadraticSolidStresses(const ElementNodes& nodes, const SolidData& data,
         result.stress[k] = solidTensor(nodeStress.row(i).transpose());
         result.strain[k] = solidTensor(nodeStrain.row(i).transpose());
     }
-    result.centroidStress = solidTensor(stress.colwise().mean().transpose());
+    result.centroidStress = solidTensor((recovery.toCentre * stress).transpose());
     return result;
 }
 

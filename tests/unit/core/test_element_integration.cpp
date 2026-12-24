@@ -3,6 +3,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstddef>
@@ -152,59 +153,69 @@ TEST_CASE("REQ-028-03: integration rules of the linear types", "[core][integrati
     CHECK(fem::core::integrationRule(ElementType::Tri10, Integration::Full).empty());
 }
 
-// REQ-028-18: the recovery points (the Barlow points, design §5.3), with the
-// centroid as their mean, and toNodes that reproduces any linear field
-// exactly at every node.
-TEST_CASE("REQ-028-18: recovery rules reproduce linear fields at all nodes", "[core][integration]")
+// REQ-028-18, design 029 §5.10: the recovery points (the full rule; the
+// pyramid's 5 points), and toNodes and toCentre that reproduce any complete
+// quadratic field in the reference coordinates exactly (the pyramid: any
+// linear field) at every node and at the centre.
+TEST_CASE("NFR-029-02: recovery rules reproduce quadratic fields at all nodes",
+          "[core][integration]")
 {
-    constexpr std::array<std::pair<ElementType, std::size_t>, 9> kPoints = {{
-        {ElementType::Tri6, 3},
-        {ElementType::Quad8, 4},
-        {ElementType::Quad9, 4},
-        {ElementType::Tet10, 4},
-        {ElementType::Hex20, 8},
-        {ElementType::Hex27, 8},
-        {ElementType::Wedge15, 6},
-        {ElementType::Wedge18, 6},
+    constexpr std::array<std::pair<ElementType, std::size_t>, 10> kPoints = {{
+        {ElementType::Tri6, 6},
+        {ElementType::Quad8, 9},
+        {ElementType::Quad9, 9},
+        {ElementType::Tet10, 14},
+        {ElementType::Hex20, 27},
+        {ElementType::Hex27, 27},
+        {ElementType::Wedge15, 18},
+        {ElementType::Wedge18, 18},
         {ElementType::Pyramid13, 5},
+        {ElementType::Pyramid14, 5},
     }};
     std::mt19937 random(3);
     std::uniform_real_distribution<double> coefficient(-2.0, 2.0);
     for (const auto& [type, count] : kPoints) {
         const auto& info = fem::core::elementTypeInfo(type);
         INFO(std::string(info.name));
+        const bool pyramid = info.family == ElementFamily::Pyramid;
         const fem::core::RecoveryRule& rule = fem::core::recoveryRule(type);
         REQUIRE(rule.points.size() == count);
         REQUIRE(rule.toNodes.rows() == info.nodeCount);
         REQUIRE(rule.toNodes.cols() == static_cast<Eigen::Index>(count));
+        REQUIRE(rule.toCentre.cols() == static_cast<Eigen::Index>(count));
         // The points are inside and integrate a constant.
-        checkExact(type, rule.points, info.family == ElementFamily::Pyramid ? 2 : 1);
+        checkExact(type, rule.points, pyramid ? 2 : 1);
 
+        // The centre: the centroid of the reference element.
         const auto nodes = fem::core::referenceNodeCoordinates(type);
         std::array<double, 3> centroid{};
-        std::array<double, 3> mean{};
         for (const auto& node : nodes.first(static_cast<std::size_t>(info.vertexCount))) {
             for (std::size_t k = 0; k < 3; ++k) {
                 centroid.at(k) += node.at(k) / info.vertexCount;
             }
         }
-        if (info.family == ElementFamily::Pyramid) {
+        if (pyramid) {
             centroid = {0.0, 0.0, 0.25};
         }
-        for (const QuadraturePoint& q : rule.points) {
-            for (std::size_t k = 0; k < 3; ++k) {
-                mean.at(k) += q.xi.at(k) / static_cast<double>(count);
-            }
-        }
         for (std::size_t k = 0; k < 3; ++k) {
-            CHECK(std::abs(mean.at(k) - centroid.at(k)) < 1e-14);
+            CHECK(std::abs(rule.centre.at(k) - centroid.at(k)) < 1e-14);
         }
 
+        const bool solid = info.dimension == 3;
         for (int trial = 0; trial < 5; ++trial) {
-            const std::array<double, 4> c = {coefficient(random), coefficient(random),
-                                             coefficient(random), coefficient(random)};
-            const auto field = [&c](const std::array<double, 3>& x) {
-                return c[0] + c[1] * x[0] + c[2] * x[1] + c[3] * x[2];
+            std::array<double, 10> c{};
+            for (double& v : c) {
+                v = coefficient(random);
+            }
+            if (pyramid) {
+                std::fill(c.begin() + 4, c.end(), 0.0);
+            }
+            const auto field = [&c, solid](const std::array<double, 3>& p) {
+                const double x = p[0];
+                const double y = p[1];
+                const double z = solid ? p[2] : 0.0;
+                return c[0] + c[1] * x + c[2] * y + c[3] * z + c[4] * x * x + c[5] * y * y +
+                       c[6] * z * z + c[7] * x * y + c[8] * y * z + c[9] * x * z;
             };
             Eigen::VectorXd values(static_cast<Eigen::Index>(count));
             for (std::size_t q = 0; q < count; ++q) {
@@ -213,8 +224,9 @@ TEST_CASE("REQ-028-18: recovery rules reproduce linear fields at all nodes", "[c
             const Eigen::VectorXd atNodes = rule.toNodes * values;
             for (std::size_t i = 0; i < nodes.size(); ++i) {
                 INFO("node " << i);
-                CHECK(std::abs(atNodes(static_cast<Eigen::Index>(i)) - field(nodes[i])) < 1e-12);
+                CHECK(std::abs(atNodes(static_cast<Eigen::Index>(i)) - field(nodes[i])) < 1e-11);
             }
+            CHECK(std::abs(rule.toCentre.dot(values) - field(rule.centre)) < 1e-11);
         }
     }
     CHECK(fem::core::recoveryRule(ElementType::Hex8).points.empty());
