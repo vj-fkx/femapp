@@ -756,17 +756,17 @@ TEST_CASE("NFR-028-02: NAFEMS LE10 with Hex20 and Tet10", "[core][quadratic][ben
     // u = v = 0 on the outer face, w = 0 on its middle line. sigma_yy =
     // -5.38 MPa at D = (2, 0, 0.3), the nodal average. The Tet10 split is
     // mirrored so that six tetrahedra of the cell meet at D (with the plain
-    // split only two do, and their mean at D is off by 3 to 4%). Recorded:
-    // Hex20 3 x 6 x 2, 6 x 12 x 4, 9 x 18 x 6: -5.414, -5.315, -5.325;
-    // Tet10 (mirrored) at the same sizes, 14-point rule: 6 x 12 x 4 -5.179
-    // (3.7 %), 9 x 18 x 6 -5.265 (with the former 4-point rule: -4.873,
-    // -5.173, -5.263).
+    // split only two do, and their mean at D is off by 3 to 4%). With the
+    // quadratic recovery of 029 (design 5.10), Hex20 at D: 3 x 6 x 2 3.95%,
+    // 6 x 12 x 4 3.84% (the corner overshoots on the coarse mesh), 9 x 18 x 6
+    // 2.66%, 12 x 24 x 8 1.81%; Tet10 9 x 18 x 6 0.62%. With the linear
+    // recovery of 028 Hex20 6 x 12 x 4 was 1.21% and Tet10 9 x 18 x 6 2.13%.
+    // Both on 9 x 18 x 6 (decided by the maintainer on 2026-12-24).
     const ElementType type = GENERATE(ElementType::Hex20, ElementType::Tet10);
     const std::string name(fem::core::elementTypeInfo(type).name);
-    const bool tet = type == ElementType::Tet10;
-    const int kRadial = tet ? 9 : 6;
-    const int kAround = tet ? 18 : 12;
-    const int kThick = tet ? 6 : 4;
+    constexpr int kRadial = 9;
+    constexpr int kAround = 18;
+    constexpr int kThick = 6;
     const ParamMesh spec = solidGrid(
         type, kRadial, kAround, kThick,
         [](const Param& p) {

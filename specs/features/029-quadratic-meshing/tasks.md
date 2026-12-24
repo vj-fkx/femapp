@@ -98,14 +98,14 @@ Regras:
   não tem aresta na camada sobre borda curva da seção; o teste de Lamé
   volta ao erro de u_r da posição exata; os limites dos benchmarks de
   NFR-029-03 passam a 2,5 s por milhão. Cobre: 03, 05, N03.
-- [ ] **T18** (emenda de 2026-12-24, design §5.10) Tensões nos nós dos
-  quadráticos pela recuperação superconvergente em patch (SPR); testes de
-  exatidão para campo quadrático global; Lamé com as tensões nos nós dentro
-  de 1%; benchmarks da 028 dentro dos limites. Cobre: N02 (e REQ-028-19).
+- [ ] **T18** (emenda de 2026-12-24, design §5.10) Recuperação das tensões
+  dos quadráticos por polinômio quadrático completo pelos pontos da regra
+  completa; Lamé nos nós dentro de 1% (16 × 4); LE10 `Hex20` na malha
+  9×18×6. Cobre: N02 (e REQ-028-18).
 - [ ] **T19** (pedido de 2026-12-24, design §5.10) Todos os benchmarks de
   tensão (024, 025, 028, 029) medidos nos nós com a média que o programa
-  mostra, nas tolerâncias de cada requisito; a SPR linear para os elementos
-  lineares se algum não passar. Cobre: NFR-024-02, NFR-025-02, NFR-028-02,
+  mostra, nas tolerâncias de cada requisito; se algum linear não passar,
+  propor a revisão da recuperação dos lineares. Cobre: NFR-024-02, NFR-025-02, NFR-028-02,
   N02.
 - [ ] **T90** Build e testes verdes nas três plataformas (CI). Cobre: N05.
 - [ ] **T91** `clang-format` e `clang-tidy` sem pendências.

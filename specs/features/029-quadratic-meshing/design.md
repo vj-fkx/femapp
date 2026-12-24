@@ -342,64 +342,46 @@ duas mudanças são uma edição com desfazer (`DrawingEdit::meshSettings`).
 Relatório: "%n mid-edge node(s) on the geometry." e, se houver, "%n curved
 edge(s) kept straight to keep the elements valid: <itens>."
 
-### 5.10 Tensões nos nós por recuperação em patch (emenda de 2026-12-24)
+### 5.10 Recuperação das tensões nos quadráticos (emenda de 2026-12-24)
 
-O benchmark de Lamé (NFR-029-02) mostrou que a média nos nós dos valores
-de cada elemento (o campo linear pelos pontos de Barlow da 028, §5.3 do
-design da 028) erra 11% com 4 elementos no quarto de volta, mesmo com 16
-através da parede, embora as tensões nos pontos errem 0,02%: um campo
-linear por elemento em componentes cartesianas não acompanha a variação
-em 22,5°. Um ajuste quadrático por elemento pelos pontos da regra completa
-passou em Lamé, mas levou a NAFEMS LE10 (`Hex20`) de 1,2% a 3,8% (o
-polinômio extrapola mal no canto da borda). O mantenedor pediu uma
-recuperação mais sofisticada: a **recuperação superconvergente em patch**
-(SPR, Zienkiewicz–Zhu, 1992).
+O benchmark de Lamé (NFR-029-02) mostrou que o campo linear pelos pontos de
+Barlow da 028 (§5.3 do design da 028) erra 11% nos nós com 4 elementos no
+quarto de volta, mesmo com 16 através da parede, embora as tensões nos
+pontos errem 0,02%: um campo linear por elemento em componentes cartesianas
+não acompanha a variação em 22,5°. A recuperação dos tipos quadráticos
+passa a ser um ajuste por mínimos quadrados de um **polinômio quadrático
+completo** nas coordenadas de referência, pelos pontos da regra completa:
+`Quad8`/`Quad9` 3×3 pontos e 6 termos; `Hex20`/`Hex27` 27 pontos e 10
+termos; `Wedge15`/`Wedge18` 18 pontos e 10 termos; `Tet10` 14 pontos e 10
+termos; `Tri6` os 6 pontos da regra de grau 4 (interpolação). As pirâmides
+seguem com o campo linear pelos 5 pontos. `toNodes` e `toCentre` são
+pré-calculadas por tipo e independentes da integração escolhida. A média
+nos nós segue a da 028.
 
-- **Onde:** só na média nos nós (`Averaging::Nodal`) dos elementos
-  quadráticos 2D e 3D (exceto as pirâmides, que seguem com a média). Os
-  valores por elemento (`Averaging::Element`, o clique, as tabelas) e a
-  recuperação por elemento da 028 não mudam; os lineares também não.
-- **Pontos de amostragem:** os pontos de recuperação de cada elemento (os de
-  Barlow, `recoveryRule`), onde as tensões são superconvergentes. Os
-  valores ali saem exatos das tabelas por nó já guardadas (o campo linear
-  da 028 interpola os pontos: `Tri6` 3, `Quad8/9` 4, `Tet10` 4, `Hex20/27`
-  8, `Wedge15/18` 6), sem mudar o formato do projeto.
-- **Patch:** para cada nó de vértice e cada grupo da média (o mesmo
-  `solidGroup`/`planeGroup` de hoje), os elementos quadráticos do grupo que
-  contêm o vértice. Cada componente do tensor (e εθ/σθ no axissimétrico) é
-  ajustada por mínimos quadrados a um polinômio **quadrático completo nas
-  coordenadas globais**, centrado no vértice e escalado pelo tamanho do
-  patch (6 termos em 2D, 10 em 3D), por QR com pivoteamento; com menos
-  pontos que 1,5 vez os termos, ou posto deficiente, o ajuste é linear; com
-  menos pontos que os termos lineares, o patch não dá ajuste.
-- **Valores nos nós:** cada nó do elemento (vértices, meios, centros de face
-  e de elemento) recebe a média das avaliações, nele, dos ajustes dos
-  patches que o contêm e que têm ajuste quadrático; se nenhum, dos lineares;
-  se nenhum, a média dos valores dos elementos (o de hoje). Assim os nós da
-  borda, cujos patches são pequenos, recebem os ajustes dos patches
-  interiores vizinhos (o tratamento usual do SPR).
-- **Quando:** calculado em paralelo no fim da análise e na abertura do
-  projeto, guardado no `StaticResult` como tensores por nó do elemento (os
-  mesmos offsets de `ElementTensors`) e lido pelos campos nodais; as
-  grandezas derivadas (von Mises, principais) saem do tensor recuperado. O
-  resultado é o mesmo com qualquer número de threads (soma em ordem fixa).
-- **Teste:** exato para um campo de tensões quadrático nas coordenadas
-  globais numa malha distorcida; Lamé 3D com `Hex20`, 4 elementos no quarto
-  de volta (e quantos forem precisos através da parede, a REQ não fixa)
-  com as tensões nos nós dentro de 1%; os benchmarks da 028 (Cook, LE1,
-  LE10, Lamé) seguem dentro dos limites.
+Resultados: Lamé 3D `Hex20` (16 através × 4 no quarto de volta) 0,63% nos
+nós; LE1 `Quad8` 1,04% → 0,27%; LE10 `Tet10` 2,13% → 0,62%. A LE10 com
+`Hex20` na malha grossa 6×12×4 piora de 1,21% para 3,84% (o polinômio
+extrapola mal no canto D); na 9×18×6, 2,66%, e o teste passa a usar essa
+malha (a NFR-028-02 não fixa a malha; decidido pelo mantenedor em
+2026-12-24). Com 4 elementos através da parede, 1% nos nós é inalcançável
+por qualquer recuperação: as tensões calculadas dos deslocamentos já erram
+6% ali.
+
+**Alternativa tentada e descartada:** a recuperação superconvergente em
+patch (SPR, Zienkiewicz–Zhu) com polinômio quadrático global por vértice,
+pedida pelo mantenedor. Errou Lamé em 38% nos nós (os ajustes dos patches
+extrapolam mal nos planos de simetria, com patches de 45°) e levou a LE10
+a 4,1% (`Hex20`) e 4,8% (`Tet10`). O código ficou no ramo
+`worktree-agent-a87707ba6519cd7f7` (e2fec04), não incorporado.
 
 **Elementos lineares (pedido do mantenedor em 2026-12-24):** todas as
 medidas de tensão dos benchmarks (024, 025, 028 e 029) passam a ser feitas
 nos nós, como o programa mostra (`Averaging::Nodal`), com as tolerâncias de
 cada requisito. Os benchmarks lineares (024: Kirsch, Lamé plano e
 axissimétrico, LE1; 025: Lamé 3D, esfera oca, LE10) são medidos primeiro
-com a média de hoje; se algum não passar nos nós, a SPR vale também para os
-lineares: pontos de amostragem superconvergentes (`Tri3` e `Tet4` o
-centroide; `Quad4`, `Hex8` e `Wedge6` os pontos de Gauss 2×2, 2×2×2 e 3×2),
-polinômio **linear** completo nas coordenadas globais (3 termos em 2D, 4 em
-3D), as mesmas regras de patch, de borda e de grupos; a `Pyramid5` segue com
-a média.
+com a recuperação de hoje; se algum não passar nos nós, a recuperação dos
+lineares é revista (proposta ao mantenedor com os números), já que a SPR
+não deu bom resultado nos quadráticos.
 
 ## 6. Fluxo
 
