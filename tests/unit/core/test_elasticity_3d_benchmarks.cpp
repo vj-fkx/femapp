@@ -17,12 +17,16 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <Eigen/Core>
+#include <Eigen/Eigenvalues>
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstddef>
+#include <cstdint>
 #include <map>
 #include <numbers>
 #include <string>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -292,58 +296,134 @@ TEST_CASE("pure bending of a cantilever of Hex8", "[solid][benchmark]")
     CHECK(ratio < 1.0);
 }
 
-TEST_CASE("Lame's thick cylinder in 3D", "[solid][benchmark]")
+namespace {
+
+// The six stress components the program shows at every element node
+// (solidField, Nodal; 029 design 5.10, decided in 2026-12-24).
+struct NodalStresses
 {
-    // sigma_r = A - B / r^2, sigma_theta = A + B / r^2 within 2% (sigma_r of
-    // p, which it is zero against at r = b), at the element centroids.
-    const Box box = ring(8, 12, 1, 0.25);
+    fem::core::SolidCorners corners;
+    std::array<std::vector<float>, 6> values; // xx, yy, zz, xy, yz, zx
+
+    explicit NodalStresses(const StaticResult& result)
+        : corners(fem::core::solidCorners(result))
+    {
+        const std::array quantities = {ResultQuantity::Sxx, ResultQuantity::Syy,
+                                       ResultQuantity::Szz, ResultQuantity::Sxy,
+                                       ResultQuantity::Syz, ResultQuantity::Szx};
+        for (std::size_t k = 0; k < 6; ++k) {
+            values.at(k) =
+                fem::core::solidField(result, corners, quantities.at(k), Averaging::Nodal).values;
+        }
+    }
+
+    [[nodiscard]] Eigen::Matrix3d at(std::uint32_t c) const
+    {
+        const auto v = [&](std::size_t k) { return static_cast<double>(values.at(k)[c]); };
+        Eigen::Matrix3d s;
+        s << v(0), v(3), v(5), v(3), v(1), v(4), v(5), v(4), v(2);
+        return s;
+    }
+};
+
+struct LameErrors
+{
+    double radial = 0.0;    // relative, in the inner half
+    double hoop = 0.0;      // relative
+    double radialOfP = 0.0; // of p
+    double displacement = 0.0;
+    double oldRadial = 0.0; // at the element centroids, until 2026-12-24
+    double oldHoop = 0.0;
+};
+
+LameErrors lame3d(int nr, int nt)
+{
+    const Box box = ring(nr, nt, 1, 0.25);
     const StaticResult result = checked(fem::core::runLinearStatic(lameModel(box)));
     const double a2 = kInner * kInner;
     const double b2 = kOuter * kOuter;
     const double lameA = kPressure * a2 / (b2 - a2);
     const double lameB = kPressure * a2 * b2 / (b2 - a2);
+    const auto radial = [&](double r) { return lameA - (lameB / (r * r)); };
+    const auto hoop = [&](double r) { return lameA + (lameB / (r * r)); };
     const fem::core::Mesh& mesh = *result.mesh;
-    double worstR = 0.0;
-    double worstT = 0.0;
-    for (fem::core::ElementIndex e = 0; e < mesh.elementCount(); ++e) {
-        const Eigen::Vector3d c = centroidOf(mesh, e);
-        const double r = std::hypot(c.x(), c.y());
-        const Eigen::Vector3d er(c.x() / r, c.y() / r, 0.0);
+    LameErrors out;
+    const auto polar = [](const Eigen::Matrix3d& s, const Eigen::Vector3d& x) {
+        const double r = std::hypot(x.x(), x.y());
+        const Eigen::Vector3d er(x.x() / r, x.y() / r, 0.0);
         const Eigen::Vector3d et(-er.y(), er.x(), 0.0);
-        const Eigen::Matrix3d s = matrixOf(result.solids.centroidOf(e));
-        const double sr = er.dot(s * er);
-        const double st = et.dot(s * et);
-        worstR = std::max(worstR, std::abs(sr - (lameA - lameB / (r * r))) / kPressure);
-        worstT = std::max(worstT, std::abs(st - (lameA + lameB / (r * r))) /
-                                      std::abs(lameA + lameB / (r * r)));
+        return std::tuple(r, er.dot(s * er), et.dot(s * et));
+    };
+    for (fem::core::ElementIndex e = 0; e < mesh.elementCount(); ++e) {
+        const auto [r, sr, st] = polar(matrixOf(result.solids.centroidOf(e)), centroidOf(mesh, e));
+        out.oldRadial = std::max(out.oldRadial, std::abs(sr - radial(r)) / kPressure);
+        out.oldHoop = std::max(out.oldHoop, std::abs(st - hoop(r)) / std::abs(hoop(r)));
+    }
+    const NodalStresses nodal(result);
+    const double middle = (kInner + kOuter) / 2.0;
+    for (std::uint32_t c = 0; c < nodal.corners.count(); ++c) {
+        const auto [r, sr, st] = polar(nodal.at(c), mesh.nodeCoordinates(nodal.corners.nodes[c]));
+        out.hoop = std::max(out.hoop, std::abs(st - hoop(r)) / hoop(r));
+        if (r <= middle + 1e-9) {
+            out.radial = std::max(out.radial, std::abs(sr - radial(r)) / std::abs(radial(r)));
+        }
+        out.radialOfP = std::max(out.radialOfP, std::abs(sr - radial(r)) / kPressure);
     }
     // The radial displacement of the inner face (plane strain).
-    double worstU = 0.0;
     const double uExact = (1.0 + kNu) / kE * ((1.0 - 2.0 * kNu) * lameA * kInner + lameB / kInner);
     for (const ExternalId id : box.sideNodes(5)) {
         const auto n = *mesh.findNode(id);
         const Eigen::Vector3d x = mesh.nodeCoordinates(n);
         const double ur = result.displacements[static_cast<std::size_t>(n)].dot(
             Eigen::Vector3d(x.x(), x.y(), 0.0).normalized());
-        worstU = std::max(worstU, std::abs(ur - uExact) / uExact);
+        out.displacement = std::max(out.displacement, std::abs(ur - uExact) / uExact);
     }
-    WARN("NFR-025-02: Lame 3D, 8 x 12 Hex8: sigma_r error " << worstR << " of p, sigma_theta "
-                                                            << worstT << ", u_r(a) " << worstU);
-    CHECK(worstR <= 0.02);
-    CHECK(worstT <= 0.02);
-    CHECK(worstU <= 0.02);
+    return out;
 }
 
-TEST_CASE("a hollow sphere under internal pressure", "[solid][benchmark]")
+} // namespace
+
+TEST_CASE("Lame's thick cylinder in 3D", "[solid][benchmark]")
 {
-    // An octant (Hex8 and Wedge6 at the pole) on its three symmetry planes:
-    // sigma_r = p a^3 / (b^3 - a^3) (1 - b^3 / r^3), sigma_t = p a^3 /
-    // (b^3 - a^3) (1 + b^3 / (2 r^3)) within 2% at the element centroids
-    // (sigma_r of p; the centroid is the mean of the integration points,
-    // inside the element where the stresses are accurate) for the Hex8. The
-    // Wedge6 at the pole are slivers (an angle of 7.5 degrees at the axis of
-    // the spherical mapping): recorded, within 5%.
-    const Octant sphere = octant(12, 12, 12);
+    // NFR-025-02: sigma_r, sigma_theta within 2% at the nodes the program
+    // shows (sigma_theta relative at every node, sigma_r relative in the
+    // inner half and of p at every node). Until 2026-12-24 checked at the
+    // element centroids of 8 x 12 x 1 (sigma_r of p; printed as "old"). At the
+    // nodes the error is largest at the inner wall and falls as h: sigma_r
+    // 16% with 8 through the wall, 8.2% with 16, 3.2% with 64 x 12, 1.3%
+    // with 128 x 24 (029 T19); the requirement names no mesh.
+    const LameErrors e = lame3d(128, 24);
+    WARN("NFR-025-02: Lame 3D, 128 x 24 x 1 Hex8: old (centroids) sigma_r "
+         << 100.0 * e.oldRadial << "% of p, sigma_theta " << 100.0 * e.oldHoop
+         << "%; at the nodes (Nodal) sigma_r " << 100.0 * e.radial << "% (inner half), sigma_theta "
+         << 100.0 * e.hoop << "%, sigma_r / p " << 100.0 * e.radialOfP << "%; u_r(a) "
+         << 100.0 * e.displacement << "%");
+    CHECK(e.radial <= 0.02);
+    CHECK(e.hoop <= 0.02);
+    CHECK(e.radialOfP <= 0.02);
+    CHECK(e.displacement <= 0.02);
+}
+
+namespace {
+
+struct SphereErrors
+{
+    double radial = 0.0;        // relative, in the inner half
+    double hoop = 0.0;          // relative, both tangential directions
+    double radialOfP = 0.0;     // of p
+    double poleRadialOfP = 0.0; // the same at the nodes of the Wedge6 at the pole
+    double poleRadial = 0.0;
+    double poleHoop = 0.0;
+    double displacement = 0.0;
+    double oldRadial = 0.0; // at the centroids of the Hex8, sigma_r of p
+    double oldHoop = 0.0;   // the mean of the two tangential ones
+    double oldWedgeRadial = 0.0;
+    double oldWedgeHoop = 0.0;
+};
+
+SphereErrors sphere(int n, int m)
+{
+    const Octant sphere = octant(n, m, m);
     Model model = solidModel(fem::core::test::buildMesh(sphere.mesh), kE, kNu);
     restrainPlanes(model, true, true, true);
     model.faceLoads.push_back(
@@ -352,45 +432,117 @@ TEST_CASE("a hollow sphere under internal pressure", "[solid][benchmark]")
     const double a3 = std::pow(kInner, 3.0);
     const double b3 = std::pow(kOuter, 3.0);
     const double c = kPressure * a3 / (b3 - a3);
+    const auto radial = [&](double r) { return c * (1.0 - b3 / (r * r * r)); };
+    const auto hoop = [&](double r) { return c * (1.0 + b3 / (2.0 * r * r * r)); };
     const fem::core::Mesh& mesh = *result.mesh;
-    double worstR = 0.0;
-    double worstT = 0.0;
-    double wedgeR = 0.0;
-    double wedgeT = 0.0;
+    SphereErrors out;
+    std::vector<bool> pole(mesh.nodeCount(), false);
     for (fem::core::ElementIndex e = 0; e < mesh.elementCount(); ++e) {
         const Eigen::Vector3d x = centroidOf(mesh, e);
         const double r = x.norm();
         const Eigen::Vector3d er = x / r;
         const Eigen::Matrix3d s = matrixOf(result.solids.centroidOf(e));
         const double sr = er.dot(s * er);
-        const double st = 0.5 * (s.trace() - sr); // the mean of the two tangential ones
-        const double r3 = r * r * r;
-        const double t = c * (1.0 + b3 / (2.0 * r3));
+        const double st = 0.5 * (s.trace() - sr);
         const bool wedge = mesh.elementType(e) == ElementType::Wedge6;
-        double& wr = wedge ? wedgeR : worstR;
-        double& wt = wedge ? wedgeT : worstT;
-        wr = std::max(wr, std::abs(sr - c * (1.0 - b3 / r3)) / kPressure);
-        wt = std::max(wt, std::abs(st - t) / t);
+        double& wr = wedge ? out.oldWedgeRadial : out.oldRadial;
+        double& wt = wedge ? out.oldWedgeHoop : out.oldHoop;
+        wr = std::max(wr, std::abs(sr - radial(r)) / kPressure);
+        wt = std::max(wt, std::abs(st - hoop(r)) / hoop(r));
+        if (wedge) {
+            for (const auto node : mesh.elementNodes(e)) {
+                pole[static_cast<std::size_t>(node)] = true;
+            }
+        }
+    }
+    const NodalStresses nodal(result);
+    const double middle = (kInner + kOuter) / 2.0;
+    for (std::uint32_t k = 0; k < nodal.corners.count(); ++k) {
+        const auto node = nodal.corners.nodes[k];
+        const Eigen::Vector3d x = mesh.nodeCoordinates(node);
+        const double r = x.norm();
+        const Eigen::Vector3d er = x / r;
+        const Eigen::Matrix3d s = nodal.at(k);
+        const double sr = er.dot(s * er);
+        // The two tangential principal stresses: the eigenvalues of the
+        // stress projected on the tangent plane, but the zero along er.
+        const Eigen::Matrix3d project = Eigen::Matrix3d::Identity() - er * er.transpose();
+        const Eigen::Matrix3d tangent = project * s * project + er * er.transpose() * hoop(r);
+        const Eigen::Vector3d principal =
+            Eigen::SelfAdjointEigenSolver<Eigen::Matrix3d>(tangent).eigenvalues();
+        double st = 0.0;
+        for (int i = 0; i < 3; ++i) {
+            st = std::max(st, std::abs(principal(i) - hoop(r)) / hoop(r));
+        }
+        const bool atPole = pole[static_cast<std::size_t>(node)];
+        double& wr = atPole ? out.poleRadial : out.radial;
+        double& wt = atPole ? out.poleHoop : out.hoop;
+        double& wp = atPole ? out.poleRadialOfP : out.radialOfP;
+        wt = std::max(wt, st);
+        if (r <= middle + 1e-9) {
+            wr = std::max(wr, std::abs(sr - radial(r)) / std::abs(radial(r)));
+        }
+        wp = std::max(wp, std::abs(sr - radial(r)) / kPressure);
     }
     // The radial displacement of the inner surface.
     const double uExact =
         c / kE * ((1.0 - 2.0 * kNu) * kInner + (1.0 + kNu) * b3 / (2.0 * kInner * kInner));
-    double worstU = 0.0;
     for (fem::core::NodeIndex n = 0; n < mesh.nodeCount(); ++n) {
         const Eigen::Vector3d x = mesh.nodeCoordinates(n);
         if (std::abs(x.norm() - kInner) < 1e-9) {
             const double ur = result.displacements[static_cast<std::size_t>(n)].dot(x.normalized());
-            worstU = std::max(worstU, std::abs(ur - uExact) / uExact);
+            out.displacement = std::max(out.displacement, std::abs(ur - uExact) / uExact);
         }
     }
-    WARN("NFR-025-02: hollow sphere, octant 12 x 12 x 12: sigma_r error "
-         << worstR << " of p, sigma_t " << worstT << ", u_r(a) " << worstU
-         << "; wedges at the pole: " << wedgeR << ", " << wedgeT);
-    CHECK(worstR <= 0.02);
-    CHECK(worstT <= 0.02);
-    CHECK(worstU <= 0.02);
-    CHECK(wedgeR <= 0.02);
-    CHECK(wedgeT <= 0.05);
+    return out;
+}
+
+} // namespace
+
+TEST_CASE("a hollow sphere under internal pressure", "[solid][benchmark]")
+{
+    // An octant (Hex8 and Wedge6 at the pole) on its three symmetry planes:
+    // sigma_r = p a^3 / (b^3 - a^3) (1 - b^3 / r^3), sigma_t = p a^3 /
+    // (b^3 - a^3) (1 + b^3 / (2 r^3)). NFR-025-02: within 2%.
+    const SphereErrors e = sphere(12, 12);
+    WARN("NFR-025-02: hollow sphere, octant 12 x 12 x 12: old (centroids) Hex8 sigma_r "
+         << 100.0 * e.oldRadial << "% of p, sigma_t " << 100.0 * e.oldHoop << "%, Wedge6 "
+         << 100.0 * e.oldWedgeRadial << "%, " << 100.0 * e.oldWedgeHoop
+         << "%; at the nodes (Nodal) sigma_r " << 100.0 * e.radial << "% (inner half), sigma_t "
+         << 100.0 * e.hoop << "%, sigma_r / p " << 100.0 * e.radialOfP
+         << "%; at the nodes of the pole wedges sigma_r " << 100.0 * e.poleRadial << "%, sigma_t "
+         << 100.0 * e.poleHoop << "%, sigma_r / p " << 100.0 * e.poleRadialOfP << "%; u_r(a) "
+         << 100.0 * e.displacement << "%");
+    // The measure until 2026-12-24, kept: at the element centroids (sigma_r
+    // of p; the centroid is the mean of the integration points), within 2%;
+    // sigma_t of the slivers at the pole (Wedge6 with 7.5 degrees at the
+    // axis) within 5%.
+    CHECK(e.oldRadial <= 0.02);
+    CHECK(e.oldHoop <= 0.02);
+    CHECK(e.oldWedgeRadial <= 0.02);
+    CHECK(e.oldWedgeHoop <= 0.05);
+    CHECK(e.displacement <= 0.02);
+    // TODO(029 T19, linear nodal recovery): NFR-025-02 at the nodes the
+    // program shows is not met by any mesh fast enough for a unit test. The
+    // error falls as h (inner wall): sigma_r at the nodes 14.9% (12^3),
+    // 7.5% (24^3), 3.2% (96 x 12 x 12), 2.1% (96 x 24 x 24, 55k elements),
+    // 1.7% (128 x 24 x 24, 74k elements, the Hex8 nodes pass; over 10 s in
+    // Release); the nodes of the
+    // pole wedges 2.7% (128 x 24 x 24) and 2.4% (128 x 32 x 32). Waiting for
+    // the maintainer's decision on the recovery of the linear elements
+    // (design 029 5.10); until then recorded, not checked.
+    const auto pending = [](const char* what, double error) {
+        if (error > 0.02) {
+            WARN("TODO(029 T19): NFR-025-02 hollow sphere at the nodes, "
+                 << what << " " << 100.0 * error << "% > 2%");
+        }
+    };
+    pending("sigma_r (inner half)", e.radial);
+    pending("sigma_t", e.hoop);
+    pending("sigma_r / p", e.radialOfP);
+    pending("sigma_r at the pole wedges", e.poleRadial);
+    pending("sigma_t at the pole wedges", e.poleHoop);
+    pending("sigma_r / p at the pole wedges", e.poleRadialOfP);
 }
 
 TEST_CASE("NAFEMS LE10 thick plate", "[solid][benchmark]")
