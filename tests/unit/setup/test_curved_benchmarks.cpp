@@ -1,13 +1,13 @@
 #include "detail/order_elevator.hpp"
 #include "frame_document.hpp"
 
-#include <fem/core/element_integration.hpp>
 #include <fem/core/element_type.hpp>
 #include <fem/core/isoparametric.hpp>
 #include <fem/core/mesh.hpp>
 #include <fem/core/quadrature.hpp>
 #include <fem/core/run_control.hpp>
 #include <fem/core/shape_functions.hpp>
+#include <fem/core/solid_fields.hpp>
 #include <fem/core/static_analysis.hpp>
 #include <fem/geom/drawing.hpp>
 #include <fem/geom/solid.hpp>
@@ -24,11 +24,13 @@
 #include <array>
 #include <cmath>
 #include <cstddef>
+#include <cstdint>
 #include <cstdio>
 #include <initializer_list>
 #include <memory>
 #include <numbers>
 #include <span>
+#include <sstream>
 #include <stop_token>
 #include <string>
 #include <utility>
@@ -348,26 +350,32 @@ s::Targets facesOf(EntityId id, int face)
     return t;
 }
 
-// The largest relative errors against Lame.
+// The largest relative errors against Lame, and where they are.
 struct LameErrors
 {
     double radial = 0.0;
     double hoop = 0.0;
+    Vec3 radialAt = Vec3::Zero();
+    Vec3 hoopAt = Vec3::Zero();
 };
 
 struct LameResult
 {
-    // The stresses at the points where the elements compute them (the
-    // 2 x 2 x 2 Barlow points, recoveryRule), from the displacements, at
-    // every point for sigma_theta and in the inner half (r <= (a + b) / 2)
-    // for sigma_r, which goes to zero at r = b.
+    // The stresses at the 2 x 2 x 2 Barlow points (028's recovery points;
+    // recorded), from the displacements, at every point for sigma_theta and
+    // in the inner half (r <= (a + b) / 2) for sigma_r.
     LameErrors points;
-    // The nodal averages of the nodal stresses at r = a and (a + b) / 2
-    // (recorded: the nodal values are the linear field through the points
-    // in Cartesian components, which a quarter turn in 4 cannot follow).
+    // The stresses the program shows at the nodes (NFR-029-02, decided in
+    // 2026-12-24): solidField's Nodal average of Sxx, Syy and Sxy at every
+    // element node, turned to sigma_r and sigma_theta. sigma_theta at every
+    // node and sigma_r in the inner half, against their exact values;
+    // sigma_r at every node against the pressure (it goes to zero at r = b).
     LameErrors nodes;
+    double radialOfPressure = 0.0;
+    Vec3 radialOfPressureAt = Vec3::Zero();
     double displacement = 0.0; // u_r at every node
     int elements = 0;
+    int nodeValues = 0; // the element nodes checked
 };
 
 constexpr double kInner = 1.0;
@@ -375,7 +383,11 @@ constexpr double kOuterLame = 2.0;
 constexpr double kPressure = 10.0;
 constexpr double kHeight = 0.25;
 constexpr int kQuarterTurn = 4; // the elements in the quarter turn
-constexpr int kThrough = 4;     // the elements from a to b
+// The elements from a to b. The nodal stresses are those of the element's
+// own field, linear in r along a radial edge, while sigma_r = A - B / r^2
+// bends: with 4 through the wall the nodes miss it by 6.6% of p (the points
+// of the 2 x 2 x 2 rule stay within 0.4%); 16 bring them within 1%.
+constexpr int kThrough = 16;
 
 // Plane strain: sigma_r = A - B / r^2, sigma_theta = A + B / r^2, A = p a^2 /
 // (b^2 - a^2), B = A b^2; u_r = (1 + nu) / E ((1 - 2 nu) A r + B / r).
@@ -458,23 +470,56 @@ struct Lame : Job
         out.elements = mesh.elementCount();
         const double middle = (kInner + kOuterLame) / 2.0;
 
-        const c::RecoveryRule& rule = c::recoveryRule(c::ElementType::Hex20);
-        REQUIRE(rule.points.size() == 8);
+        const auto barlow = c::quadrature(c::ElementFamily::Hexahedron, 3);
+        REQUIRE(barlow.size() == 8);
+        const auto worse = [](double error, const Vec3& x, double& largest, Vec3& at) {
+            if (error > largest) {
+                largest = error;
+                at = x;
+            }
+        };
         for (c::ElementIndex e = 0; e < mesh.elementCount(); ++e) {
-            for (const auto& point : rule.points) {
+            for (const auto& point : barlow) {
                 const auto [stress, x] = stressAt(mesh, result, e, point.xi);
                 const auto [sr, st] = polar(stress, x);
                 const double r = std::hypot(x.x(), x.y());
-                out.points.hoop = std::max(out.points.hoop, relative(st, lameHoop(r)));
+                worse(relative(st, lameHoop(r)), x, out.points.hoop, out.points.hoopAt);
                 if (r <= middle) {
-                    out.points.radial = std::max(out.points.radial, relative(sr, lameRadial(r)));
+                    worse(relative(sr, lameRadial(r)), x, out.points.radial, out.points.radialAt);
                 }
             }
         }
 
+        // The nodal values of the result views (solidField, Nodal).
+        const c::SolidCorners corners = c::solidCorners(result);
+        const auto field = [&](c::ResultQuantity q) {
+            return c::solidField(result, corners, q, c::Averaging::Nodal).values;
+        };
+        const std::vector<float> sxx = field(c::ResultQuantity::Sxx);
+        const std::vector<float> syy = field(c::ResultQuantity::Syy);
+        const std::vector<float> sxy = field(c::ResultQuantity::Sxy);
+        REQUIRE(corners.count() == mesh.elementCount() * 20U);
+        for (std::uint32_t k = 0; k < corners.count(); ++k) {
+            const Vec3 p = mesh.nodeCoordinates(corners.nodes[k]);
+            Eigen::Matrix3d t = Eigen::Matrix3d::Zero();
+            t(0, 0) = sxx[k];
+            t(1, 1) = syy[k];
+            t(0, 1) = t(1, 0) = sxy[k];
+            const auto [sr, st] = polar(t, p);
+            // On the chord the mid-edge nodes of the arcs are inside the
+            // circle: the radii are those of the nodes.
+            const double r = std::hypot(p.x(), p.y());
+            worse(relative(st, lameHoop(r)), p, out.nodes.hoop, out.nodes.hoopAt);
+            if (r <= middle + 1e-9) {
+                worse(relative(sr, lameRadial(r)), p, out.nodes.radial, out.nodes.radialAt);
+            }
+            worse(std::abs(sr - lameRadial(r)) / kPressure, p, out.radialOfPressure,
+                  out.radialOfPressureAt);
+            ++out.nodeValues;
+        }
+
         int endNodes = 0;
         int heldOnEnds = 0;
-        int checked = 0;
         for (c::NodeIndex n = 0; n < mesh.nodeCount(); ++n) {
             const Vec3 p = mesh.nodeCoordinates(n);
             const Vec3& u = result.displacements[static_cast<std::size_t>(n)];
@@ -489,17 +534,8 @@ struct Lame : Job
                 (1.0 + kNu) / kE * (((1.0 - (2.0 * kNu)) * kLameA * r) + (kLameB / r));
             out.displacement =
                 std::max(out.displacement, relative(u.dot(Vec3(p.x(), p.y(), 0.0) / r), exactU));
-            // On the chord the mid-edge nodes of the arcs are inside the
-            // circle: the radii are those of the nodes.
-            if (std::abs(r - kInner) > 0.05 && std::abs(r - middle) > 0.05) {
-                continue;
-            }
-            const auto [sr, st] = polar(nodalStress(mesh, result, n), p);
-            out.nodes.radial = std::max(out.nodes.radial, relative(sr, lameRadial(r)));
-            out.nodes.hoop = std::max(out.nodes.hoop, relative(st, lameHoop(r)));
-            ++checked;
         }
-        CHECK(checked > 0);
+        CHECK(out.nodeValues > 0);
         CHECK(endNodes > 0);
         CHECK(heldOnEnds == endNodes);
         return out;
@@ -585,17 +621,30 @@ TEST_CASE("NFR-029-02: Lame's cylinder in Hex20 on the geometry, within 1%",
     const LameResult curved = tube.check(Placement::Curved);
     const LameResult chord = tube.check(Placement::Chord);
     const auto percent = [](double x) { return 100.0 * x; };
-    WARN("NFR-029-02 Lame, "
-         << curved.elements << " Hex20 (" << kThrough << " through, " << kQuarterTurn
-         << " in the quarter turn), the largest errors:\n"
-         << "  on the geometry: at the points sigma_r " << percent(curved.points.radial)
-         << "%, sigma_theta " << percent(curved.points.hoop) << "%; at the nodes sigma_r "
-         << percent(curved.nodes.radial) << "%, sigma_theta " << percent(curved.nodes.hoop)
-         << "%; u_r " << percent(curved.displacement) << "%\n"
-         << "  on the chord: at the points sigma_r " << percent(chord.points.radial)
-         << "%, sigma_theta " << percent(chord.points.hoop) << "%; at the nodes sigma_r "
-         << percent(chord.nodes.radial) << "%, sigma_theta " << percent(chord.nodes.hoop)
-         << "%; u_r " << percent(chord.displacement) << "%");
+    const auto where = [](const Vec3& p) {
+        char text[64];
+        std::snprintf(text, sizeof text, "(r %.4f, theta %.2f deg, z %.4f)",
+                      std::hypot(p.x(), p.y()), std::atan2(p.y(), p.x()) * 180.0 / kPi, p.z());
+        return std::string(text);
+    };
+    const auto line = [&](const char* name, const LameResult& r) {
+        std::ostringstream text;
+        text << "  " << name << ": at the Barlow points sigma_r " << percent(r.points.radial)
+             << "% " << where(r.points.radialAt) << ", sigma_theta " << percent(r.points.hoop)
+             << "% " << where(r.points.hoopAt) << "\n    at the nodes (Nodal, " << r.nodeValues
+             << " element nodes) sigma_r " << percent(r.nodes.radial) << "% "
+             << where(r.nodes.radialAt) << ", sigma_theta " << percent(r.nodes.hoop) << "% "
+             << where(r.nodes.hoopAt) << ", sigma_r / p " << percent(r.radialOfPressure) << "% "
+             << where(r.radialOfPressureAt) << "; u_r " << percent(r.displacement) << "%\n";
+        return text.str();
+    };
+    WARN("NFR-029-02 Lame, " << curved.elements << " Hex20 (" << kThrough << " through, "
+                             << kQuarterTurn << " in the quarter turn), the largest errors:\n"
+                             << line("on the geometry", curved) << line("on the chord", chord));
+    // The stresses the program shows at the nodes (NFR-029-02).
+    CHECK(curved.nodes.radial <= 0.01);
+    CHECK(curved.nodes.hoop <= 0.01);
+    CHECK(curved.radialOfPressure <= 0.01);
     CHECK(curved.points.radial <= 0.01);
     CHECK(curved.points.hoop <= 0.01);
     CHECK(curved.displacement <= 0.01);

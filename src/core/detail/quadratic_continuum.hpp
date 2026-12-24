@@ -50,8 +50,9 @@ namespace fem::core::detail {
 
 // REQ-028-18: the stresses and total strains of one element at every node
 // (local order, `count` of them) and the stress at its centroid. Computed
-// at recoveryRule(type).points and taken to the nodes by its toNodes; the
-// centroid is the mean of the points. Independent of the integration.
+// at recoveryRule(type).points and taken to the nodes by its toNodes and to
+// the centre of the element by its toCentre. Independent of the
+// integration.
 template <class Tensor>
 struct QuadraticTensors
 {

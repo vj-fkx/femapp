@@ -1373,17 +1373,13 @@ TEST_CASE("REQ-028-18: pure bending is recovered exactly at every node", "[core]
                     CHECK(std::abs(other) < 1e-10 * kE * kappa);
                 }
             }
-            // The centroid: the mean of the points (here the centroid of the
-            // reference element, mapped affinely).
+            // The centroid: the recovered field at the centre of the
+            // reference element (design 029 §5.10).
             Eigen::Vector3d centre = Eigen::Vector3d::Zero();
-            for (const auto& p : fem::core::recoveryRule(type).points) {
-                Eigen::Vector3d x = Eigen::Vector3d::Zero();
-                fem::core::ShapeValues sv;
-                fem::core::evaluateShape(type, p.xi, sv);
-                for (int i = 0; i < nodes.count; ++i) {
-                    x += sv.n[static_cast<std::size_t>(i)] * nodes.x[static_cast<std::size_t>(i)];
-                }
-                centre += x / static_cast<double>(fem::core::recoveryRule(type).points.size());
+            fem::core::ShapeValues sv;
+            fem::core::evaluateShape(type, fem::core::recoveryRule(type).centre, sv);
+            for (int i = 0; i < nodes.count; ++i) {
+                centre += sv.n[static_cast<std::size_t>(i)] * nodes.x[static_cast<std::size_t>(i)];
             }
             CHECK(std::abs(r->centroidStress.xx - kE * kappa * centre.z()) < 1e-10 * kE * kappa);
         }
