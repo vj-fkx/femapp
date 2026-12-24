@@ -93,6 +93,15 @@ Regras:
 - [ ] **T16** [M] O roteiro do AC-9 (peça de revolução com furos e
   filetes, Serendipity e Lagrange, curva no viewport, análise, deformada,
   corte, 30 FPS). Cobre: 14, 15.
+- [ ] **T17** (emenda de 2026-12-24, design §5.1) Varreduras: as arestas
+  internas da camada recebem como alvo o meio da corda quando o elemento
+  não tem aresta na camada sobre borda curva da seção; o teste de Lamé
+  volta ao erro de u_r da posição exata; os limites dos benchmarks de
+  NFR-029-03 passam a 2,5 s por milhão. Cobre: 03, 05, N03.
+- [ ] **T18** (emenda de 2026-12-24, design §5.10) Recuperação das tensões
+  dos quadráticos por polinômio quadrático completo pelos pontos da regra
+  completa; teste de exatidão para campo quadrático; Lamé com as tensões
+  nos nós dentro de 1%. Cobre: N02 (e REQ-028-18).
 - [ ] **T90** Build e testes verdes nas três plataformas (CI). Cobre: N05.
 - [ ] **T91** `clang-format` e `clang-tidy` sem pendências.
 - [ ] **T92** Conferir os critérios de aceite.
@@ -105,7 +114,7 @@ Regras:
 | REQ-029-02 | T05, T06 | `tests/unit/mesher/test_curved_placement.cpp` |
 | REQ-029-03 | T02, T04, T05, T06 | `tests/unit/geom/test_sweep_chart.cpp`, `test_curved_placement.cpp` |
 | REQ-029-04 | T06, T08 | `test_curved_placement.cpp`, `tests/unit/mesher/test_drawing_curving.cpp` |
-| REQ-029-05 | T07 | `tests/unit/mesher/test_curving_fix.cpp` |
+| REQ-029-05 | T07, T17 | `tests/unit/mesher/test_curving_fix.cpp` |
 | REQ-029-06 | T07 | `test_curving_fix.cpp` |
 | REQ-029-07 | T07, T08, T12 | `test_curving_fix.cpp`, `tests/unit/app_widgets/test_quadratic_ui.cpp` |
 | REQ-029-08 | T06 | `test_curved_placement.cpp` |
@@ -120,7 +129,7 @@ Regras:
 | REQ-029-17 | T10 | `tests/unit/io/test_project_v13.cpp` |
 | REQ-029-18 | T12 | `test_quadratic_ui.cpp` (traduções) |
 | NFR-029-01 | T09 | `tests/unit/mesher/test_curved_convergence.cpp` |
-| NFR-029-02 | T13 | `tests/verification/test_curved_benchmarks.cpp` |
-| NFR-029-03 | T14 | `tests/perf/bench_sweep.cpp`, `bench_surface.cpp` |
+| NFR-029-02 | T13, T18 | `tests/verification/test_curved_benchmarks.cpp` |
+| NFR-029-03 | T14, T17 | `tests/perf/bench_sweep.cpp`, `bench_surface.cpp` |
 | NFR-029-04 | T14 | `tests/perf/bench_quadratic_scene.cpp` |
 | NFR-029-05 | T90 | CI |

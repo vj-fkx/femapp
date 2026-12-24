@@ -190,6 +190,13 @@ tem duas posições, REQ-029-04):
      no interior do sólido (REQ-029-03).
    - Diagonal numa parede (fração e ponto diferentes, as duas pontas na
      mesma borda da seção): (s, f) médios, s o comprimento de arco na seção.
+   - Na camada, fora das bordas curvas da seção (aresta interna da
+     seção movida rigidamente): o alvo é o meio da corda, que já é o ponto
+     exato, desde que nenhuma aresta do elemento na mesma camada esteja
+     sobre uma borda curva da seção; se estiver, fica sem alvo e recebe a
+     suavização (§5.2). Sem isso, a suavização misturava nela o arco da
+     revolução e a tirava do lugar (decidido pelo mantenedor em
+     2026-12-24).
 4. **Interior de face de casca** — a aresta está numa face de casca e não
    na borda dela: `FaceSurface::project` dos cantos (com o (u, v) do canto
    vizinho como dica; cache por canto), o meio de (u, v) — numa superfície
@@ -333,6 +340,24 @@ Order ganha, após um separador, Serendipity e Lagrange (exclusivos). As
 duas mudanças são uma edição com desfazer (`DrawingEdit::meshSettings`).
 Relatório: "%n mid-edge node(s) on the geometry." e, se houver, "%n curved
 edge(s) kept straight to keep the elements valid: <itens>."
+
+### 5.10 Recuperação das tensões nos quadráticos (emenda de 2026-12-24)
+
+O benchmark de Lamé (NFR-029-02) mostrou que o campo linear pelos pontos de
+Barlow (028, design §5.3) erra até 11,6% nos nós com 4 elementos no quarto
+de volta, embora as tensões nos pontos errem 0,4%: um campo linear em
+componentes cartesianas não acompanha a variação em 22,5° por elemento. O
+mantenedor decidiu que o limite de 1% vale para as tensões nos nós. A
+recuperação dos tipos quadráticos passa a ser um ajuste por mínimos
+quadrados de um **polinômio quadrático completo** nas coordenadas de
+referência, pelos pontos da regra completa: `Quad8`/`Quad9` 3×3 pontos e 6
+termos; `Hex20`/`Hex27` 27 pontos e 10 termos; `Wedge15`/`Wedge18` 18
+pontos e 10 termos; `Tet10` 14 pontos e 10 termos; `Tri6` os 6 pontos da
+regra de grau 4 e 6 termos (interpolação). As pirâmides seguem com o campo
+linear pelos 5 pontos. `toNodes` continua pré-calculada por tipo e
+independente da integração escolhida; o centroide é o polinômio no centro.
+Exata para campos de tensão quadráticos (teste), logo também para os
+lineares (os testes da 028 seguem).
 
 ## 6. Fluxo
 

@@ -77,8 +77,8 @@ uma subdivisão que se adapta à curvatura.
 | ID | Requisito | Como medir |
 |----|-----------|------------|
 | NFR-029-01 | Convergência geométrica: a área de um disco malhado em `Tri6` e em `Quad8` sobre a geometria DEVE ter erro caindo com taxa ≥ 3,5 ao refinar (a corda dá ~2); o volume de um cilindro e de uma esfera varridos ou de superfície (pele) em `Tet10`/`Hex20`, idem com taxa ≥ 3,5. | Testes de `mesher` com 4 refinamentos |
-| NFR-029-02 | Benchmarks: a placa com furo circular sob tração (Kirsch, concentração 3,0) com `Quad8` sobre a geometria, numa malha com 8 elementos no quarto do furo, DEVE dar a concentração dentro de 2% (com a corda, registrar o erro para comparação); o cilindro de Lamé 3D com `Hex20` sobre a geometria e 4 elementos no quarto de volta DEVE dar as tensões dentro de 1%. | Testes de `setup` |
-| NFR-029-03 | A colocação sobre a geometria, com a correção de REQ-029-05 e 06, DEVE somar ao `MESH` linear da mesma geometria no máximo 40% ou 0,6 s por milhão de elementos, o que for maior. | `bench_sweep` e `bench_surface` em Release |
+| NFR-029-02 | Benchmarks: a placa com furo circular sob tração (Kirsch, concentração 3,0) com `Quad8` sobre a geometria, numa malha com 8 elementos no quarto do furo, DEVE dar a concentração dentro de 2% (com a corda, registrar o erro para comparação); o cilindro de Lamé 3D com `Hex20` sobre a geometria e 4 elementos no quarto de volta DEVE dar as tensões nos nós (as que o programa mostra) dentro de 1% (decidido em 2026-12-24). | Testes de `setup` |
+| NFR-029-03 | A colocação sobre a geometria, com a correção de REQ-029-05 e 06, DEVE somar ao `MESH` linear da mesma geometria no máximo 40% ou 2,5 s por milhão de elementos, o que for maior (emendado em 2026-12-24: era 0,6 s; as varreduras lineares levam só 0,3 a 0,5 s por milhão). | `bench_sweep` e `bench_surface` em Release |
 | NFR-029-04 | A construção da cena com a subdivisão adaptativa DEVE levar no máximo 1,5 vez a da subdivisão fixa da 028 na mesma malha. | `bench_quadratic_scene` em Release |
 | NFR-029-05 | Build e testes verdes nas três plataformas; a cobertura de linhas de `core` e `mesher` segue em pelo menos 80%. | CI |
 
