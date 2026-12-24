@@ -14,6 +14,7 @@
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -227,54 +228,139 @@ TEST_CASE("Kirsch's plate with a hole", "[plane][benchmark]")
     CHECK(nodal(result, grid.node(0, 0), ResultQuantity::Syy) == Catch::Approx(-kS0).epsilon(0.05));
 }
 
+namespace {
+
+// Lame's cylinder a = 1, b = 2, p = 1: sigma_r = A - B / r^2, sigma_theta =
+// A + B / r^2, A = p a^2 / (b^2 - a^2), B = A b^2; sigma_axial = 2 nu A.
+constexpr double kLameP = 1.0;
+constexpr double kLameNu = 0.3;
+constexpr double kLameA = kLameP / 3.0;
+constexpr double kLameB = 4.0 * kLameA;
+
+double lameRadial(double r)
+{
+    return kLameA - (kLameB / (r * r));
+}
+
+double lameHoop(double r)
+{
+    return kLameA + (kLameB / (r * r));
+}
+
+// The largest errors of the stresses the program shows at the nodes
+// (planeField, Nodal; 029 design 5.10, decided in 2026-12-24): sigma_theta
+// and sigma_axial relative at every node, sigma_r relative in the inner half
+// (r <= 1.5) and of p at every node (it goes to zero at r = b); the axial
+// stress (plane strain zz, axisymmetric yy) of p.
+struct LameNodal
+{
+    double radial = 0.0;
+    double hoop = 0.0;
+    double radialOfP = 0.0;
+    double axial = 0.0;
+    std::uint32_t values = 0;
+};
+
+LameNodal lameAtNodes(const StaticResult& result, bool axisymmetric)
+{
+    const fem::core::PlaneCorners corners = fem::core::planeCorners(result);
+    const auto field = [&](ResultQuantity q) {
+        return fem::core::planeField(result, corners, q, Averaging::Nodal).values;
+    };
+    const std::vector<float> sxx = field(ResultQuantity::Sxx);
+    const std::vector<float> syy = field(ResultQuantity::Syy);
+    const std::vector<float> sxy = field(ResultQuantity::Sxy);
+    const std::vector<float> szz = field(ResultQuantity::Szz);
+    LameNodal out;
+    for (std::uint32_t c = 0; c < corners.count(); ++c) {
+        const Eigen::Vector3d x = result.mesh->nodeCoordinates(corners.nodes[c]);
+        double r = 0.0;
+        double sr = 0.0;
+        double st = 0.0;
+        double sa = 0.0;
+        if (axisymmetric) { // x = r, y = z axial, zz = theta
+            r = x.x();
+            sr = sxx[c];
+            st = szz[c];
+            sa = syy[c];
+        } else {
+            r = std::hypot(x.x(), x.y());
+            const double cs = x.x() / r;
+            const double sn = x.y() / r;
+            sr = (sxx[c] * cs * cs) + (syy[c] * sn * sn) + (2.0 * sxy[c] * sn * cs);
+            st = (sxx[c] * sn * sn) + (syy[c] * cs * cs) - (2.0 * sxy[c] * sn * cs);
+            sa = szz[c];
+        }
+        const auto relative = [](double v, double exact) {
+            return std::abs(v - exact) / std::abs(exact);
+        };
+        out.hoop = std::max(out.hoop, relative(st, lameHoop(r)));
+        out.axial = std::max(out.axial, std::abs(sa - (2.0 * kLameNu * kLameA)) / kLameP);
+        if (r <= 1.5 + 1e-9) {
+            out.radial = std::max(out.radial, relative(sr, lameRadial(r)));
+        }
+        out.radialOfP = std::max(out.radialOfP, std::abs(sr - lameRadial(r)) / kLameP);
+        ++out.values;
+    }
+    return out;
+}
+
+} // namespace
+
 TEST_CASE("Lame's thick cylinder under internal pressure", "[plane][benchmark]")
 {
-    // a = 1, b = 2, p = 1: sigma_r = A - B / r^2, sigma_theta = A + B / r^2,
-    // A = p a^2 / (b^2 - a^2), B = A b^2.
-    constexpr double kP = 1.0;
-    constexpr double kNu = 0.3;
-    const double a = kP / 3.0;
-    const double b = 4.0 * a;
-    const double r = 1.5;
-    const double radial = a - b / (r * r);
-    const double hoop = a + b / (r * r);
-
+    // NFR-024-02: sigma_r, sigma_theta within 2% at the nodes the program
+    // shows (lameAtNodes). Until 2026-12-24 checked at the node r = 1.5 only,
+    // on 16 x 24 and 16 x 2 (printed as "old"). The error at the nodes is
+    // largest at the inner wall and falls as h: sigma_r 8.2% with 16 through
+    // the wall, 2.1% with 64, 1.0 to 1.3% with 128 (029 T19); the
+    // requirement names no mesh.
+    const auto report =
+        [](const char* name, double oldRadial, double oldHoop, const LameNodal& n) {
+            WARN("NFR-024-02: Lame, "
+                 << name << ": old (node r = 1.5) sigma_r "
+                 << 100.0 * std::abs(oldRadial - lameRadial(1.5)) / std::abs(lameRadial(1.5))
+                 << "%, sigma_theta " << 100.0 * std::abs(oldHoop - lameHoop(1.5)) / lameHoop(1.5)
+                 << "%; at all " << n.values << " nodes (Nodal) sigma_r " << 100.0 * n.radial
+                 << "% (r <= 1.5), sigma_theta " << 100.0 * n.hoop << "%, sigma_r / p "
+                 << 100.0 * n.radialOfP << "%, sigma_axial / p " << 100.0 * n.axial << "%");
+            CHECK(n.radial <= 0.02);
+            CHECK(n.hoop <= 0.02);
+            CHECK(n.radialOfP <= 0.02);
+            CHECK(n.axial <= 0.02);
+        };
     SECTION("plane strain, a quarter ring")
     {
-        constexpr int kRadial = 16;
+        constexpr int kRadial = 128;
         constexpr int kAround = 24;
         const Grid grid = makeGrid(kRadial, kAround, [](double s, double t) {
             const double theta = t * std::numbers::pi / 2.0;
             return Eigen::Vector2d((1.0 + s) * std::cos(theta), (1.0 + s) * std::sin(theta));
         });
-        Model model =
-            planeModel(fem::core::test::buildMesh(grid.mesh), PlaneState::PlaneStrain, 1000.0, kNu);
+        Model model = planeModel(fem::core::test::buildMesh(grid.mesh), PlaneState::PlaneStrain,
+                                 1000.0, kLameNu);
         restrain(model, ids(grid, 0), DofType::V);
         restrain(model, ids(grid, 2), DofType::U);
-        addPressure(model, grid.border(3), kP);
+        addPressure(model, grid.border(3), kLameP);
         const StaticResult result = checked(fem::core::runLinearStatic(model));
         const Eigen::Vector4d s = nodalStress(result, grid.node(kRadial / 2, kAround / 2));
         const double c = std::cos(std::numbers::pi / 4.0);
         const double sr = s(0) * c * c + s(1) * c * c + 2.0 * s(2) * c * c;
         const double st = s(0) * c * c + s(1) * c * c - 2.0 * s(2) * c * c;
-        CHECK(sr == Catch::Approx(radial).epsilon(0.02));
-        CHECK(st == Catch::Approx(hoop).epsilon(0.02));
-        CHECK(s(3) == Catch::Approx(kNu * (radial + hoop)).epsilon(0.02));
+        report("plane strain, 128 x 24 QM6", sr, st, lameAtNodes(result, false));
     }
     SECTION("axisymmetric, a ring held in z")
     {
-        constexpr int kRadial = 16;
+        constexpr int kRadial = 128;
         const Grid grid = rectangle(kRadial, 2, 1.0, 0.25, 1.0, 0.0);
         Model model = planeModel(fem::core::test::buildMesh(grid.mesh), PlaneState::Axisymmetric,
-                                 1000.0, kNu);
+                                 1000.0, kLameNu);
         restrain(model, ids(grid, 0), DofType::V);
         restrain(model, ids(grid, 2), DofType::V);
-        addPressure(model, grid.border(3), kP);
+        addPressure(model, grid.border(3), kLameP);
         const StaticResult result = checked(fem::core::runLinearStatic(model));
         const Eigen::Vector4d s = nodalStress(result, grid.node(kRadial / 2, 1));
-        CHECK(s(0) == Catch::Approx(radial).epsilon(0.02));
-        CHECK(s(3) == Catch::Approx(hoop).epsilon(0.02));
-        CHECK(s(1) == Catch::Approx(kNu * (radial + hoop)).epsilon(0.02));
+        report("axisymmetric, 128 x 2 QM6", s(0), s(3), lameAtNodes(result, true));
     }
 }
 
