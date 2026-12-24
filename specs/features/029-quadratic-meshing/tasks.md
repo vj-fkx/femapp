@@ -83,7 +83,7 @@ Regras:
 
 ## Fase 4 — Medidas e fechamento
 
-- [ ] **T13** Benchmarks de verificação: Kirsch (`Quad8`, 8 elementos no
+- [x] **T13** Benchmarks de verificação: Kirsch (`Quad8`, 8 elementos no
   quarto do furo, ≤ 2%, com o erro da corda) e Lamé 3D (`Hex20`, 4 no
   quarto de volta, ≤ 1%). Cobre: N02.
 - [ ] **T14** `bench_sweep` e `bench_surface` com bordas curvas (limite:
@@ -93,12 +93,12 @@ Regras:
 - [ ] **T16** [M] O roteiro do AC-9 (peça de revolução com furos e
   filetes, Serendipity e Lagrange, curva no viewport, análise, deformada,
   corte, 30 FPS). Cobre: 14, 15.
-- [ ] **T17** (emenda de 2026-12-24, design §5.1) Varreduras: as arestas
+- [x] **T17** (emenda de 2026-12-24, design §5.1) Varreduras: as arestas
   internas da camada recebem como alvo o meio da corda quando o elemento
   não tem aresta na camada sobre borda curva da seção; o teste de Lamé
   volta ao erro de u_r da posição exata; os limites dos benchmarks de
   NFR-029-03 passam a 2,5 s por milhão. Cobre: 03, 05, N03.
-- [ ] **T18** (emenda de 2026-12-24, design §5.10) Recuperação das tensões
+- [x] **T18** (emenda de 2026-12-24, design §5.10) Recuperação das tensões
   dos quadráticos por polinômio quadrático completo pelos pontos da regra
   completa; Lamé nos nós dentro de 1% (16 × 4); LE10 `Hex20` na malha
   9×18×6. Cobre: N02 (e REQ-028-18).
