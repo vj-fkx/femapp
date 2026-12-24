@@ -2,6 +2,7 @@
 // onto the geometry as a step of meshDrawing, end to end, with a region, a
 // surface and a swept solid in the same drawing (REQ-029-04, 07, 10).
 
+#include "detail/curved_placement.hpp"
 #include "detail/curving_fix.hpp"
 #include "detail/geometry_lookup.hpp"
 #include "detail/order_elevator.hpp"
@@ -426,6 +427,197 @@ TEST_CASE("REQ-029-08, 09: curveToGeometry: no map moves nothing; stopped change
     CHECK_FALSE(curved.cancelled);
     CHECK(curved.onGeometry > 300);
     CHECK_FALSE(same(linear.mesh));
+}
+
+namespace {
+
+// The angle of x about the axis y through the origin, and its radius.
+double sweepAngle(const Vec3& x)
+{
+    return std::atan2(-x.z(), x.x());
+}
+
+double sweepRadius(const Vec3& x)
+{
+    return std::hypot(x.x(), x.z());
+}
+
+// A quarter turn about the axis y through the origin of `section`.
+EntityId addQuarterTurn(Drawing& drawing, const RegionEntity& section)
+{
+    auto solid = fem::geom::revolve(section, Vec3::Zero(), Vec3::UnitY(), 0.5 * kPi, 1e-9);
+    REQUIRE(solid.has_value());
+    solid->mesh.mode = fem::geom::SweepKind::Revolution;
+    return add(drawing, *solid);
+}
+
+// Every mid-edge node with its corners and the elements that have it.
+struct MidEdge
+{
+    NodeIndex a = 0;
+    NodeIndex b = 0;
+    std::vector<int> elements;
+};
+
+std::map<NodeIndex, MidEdge> midEdgesOf(const fem::core::Mesh& mesh)
+{
+    std::map<NodeIndex, MidEdge> out;
+    for (int e = 0; e < mesh.elementCount(); ++e) {
+        const auto linear = fem::mesher::detail::linearTypeOf(mesh.elementType(e));
+        if (!linear) {
+            continue;
+        }
+        const auto nodes = mesh.elementNodes(e);
+        const auto edges = fem::mesher::detail::elevationEdges(*linear);
+        const auto v = static_cast<std::size_t>(fem::core::elementTypeInfo(*linear).vertexCount);
+        for (std::size_t k = 0; k < edges.size(); ++k) {
+            MidEdge& m = out[nodes[v + k]];
+            m.a = nodes[edges[k][0]];
+            m.b = nodes[edges[k][1]];
+            m.elements.push_back(e);
+        }
+    }
+    return out;
+}
+
+} // namespace
+
+TEST_CASE("REQ-029-03/05: a revolved rectangle in Hex20: every mid node exact, in-layer ones at "
+          "the chord",
+          "[mesher][curving]")
+{
+    // Lame's section: 1 <= r <= 2, 0 <= y <= 1, a quarter turn.
+    Drawing drawing;
+    RegionEntity section;
+    const std::array<Vec3, 4> p{Vec3(1, 0, 0), Vec3(2, 0, 0), Vec3(2, 1, 0), Vec3(1, 1, 0)};
+    RegionLoop& loop = section.loops.emplace_back();
+    for (std::size_t k = 0; k < 4; ++k) {
+        loop.push_back({.shape = LineEntity{.start = p[k], .end = p[(k + 1) % 4]}});
+    }
+    addQuarterTurn(drawing, section);
+    DrawingMeshOptions o = options(ElementOrder::Quadratic, ElementFamily::Serendipity, 2);
+    o.lines.defaults.length = 0.25;
+    const DrawingMeshResult r = meshed(drawing, o);
+    REQUIRE(r.mesh.elementCount(ElementType::Hex20) == r.mesh.elementCount());
+    // Exact within 1e-12 of the outer radius.
+    constexpr double kExact = 2.0e-12;
+    const auto onWall = [](const Vec3& x) {
+        return std::abs(sweepRadius(x) - 1) < kTol || std::abs(sweepRadius(x) - 2) < kTol ||
+               std::abs(x.y()) < kTol || std::abs(x.y() - 1) < kTol;
+    };
+    int along = 0;
+    int inLayer = 0;
+    int interior = 0;
+    int onGeometry = 0;
+    for (const auto& [mid, edge] : midEdgesOf(r.mesh)) {
+        const Vec3 a = r.mesh.nodeCoordinates(edge.a);
+        const Vec3 b = r.mesh.nodeCoordinates(edge.b);
+        const Vec3 x = r.mesh.nodeCoordinates(mid);
+        if (std::abs(sweepAngle(a) - sweepAngle(b)) < kTol) {
+            // In a layer: a rigid copy of an edge of the section.
+            CHECK((x - (0.5 * (a + b))).norm() < kExact);
+            ++inLayer;
+            // On a wall: on the section curve (counted); inside: held.
+            const bool wall =
+                (std::abs(sweepRadius(a) - 1) < kTol && std::abs(sweepRadius(b) - 1) < kTol) ||
+                (std::abs(sweepRadius(a) - 2) < kTol && std::abs(sweepRadius(b) - 2) < kTol) ||
+                (std::abs(a.y()) < kTol && std::abs(b.y()) < kTol) ||
+                (std::abs(a.y() - 1) < kTol && std::abs(b.y() - 1) < kTol);
+            onGeometry += wall ? 1 : 0;
+            interior += onWall(a) && onWall(b) ? 0 : 1;
+        } else {
+            // Along the turn: on the arc, halfway.
+            REQUIRE(std::abs(sweepRadius(a) - sweepRadius(b)) < kTol);
+            REQUIRE(std::abs(a.y() - b.y()) < kTol);
+            CHECK(std::abs(sweepRadius(x) - sweepRadius(a)) < kExact);
+            CHECK(std::abs(x.y() - a.y()) < kExact);
+            CHECK(std::abs(sweepAngle(x) - (0.5 * (sweepAngle(a) + sweepAngle(b)))) *
+                      sweepRadius(a) <
+                  kExact);
+            ++along;
+            ++onGeometry;
+        }
+    }
+    CHECK(along > 50);
+    CHECK(interior > 20);
+    // The nodes held at the chord are not reported as moved onto the geometry.
+    CHECK(r.report.onGeometry == onGeometry);
+    CHECK(r.report.onGeometry < r.report.midNodes);
+    CHECK(r.report.straightened == 0);
+    CHECK(inLayer + along == r.report.midNodes);
+}
+
+TEST_CASE("REQ-029-03/05: a revolved disc: in-layer edges next to the curved wall are smoothed",
+          "[mesher][curving]")
+{
+    // A quarter of a torus: a disc of radius 1 at 3 from the axis.
+    Drawing drawing;
+    RegionEntity section;
+    section.loops.push_back({{.shape = CircleEntity{.center = Vec3(3, 0, 0), .radius = 1.0}}});
+    addQuarterTurn(drawing, section);
+    DrawingMeshOptions o = options(ElementOrder::Quadratic, ElementFamily::Serendipity, 2);
+    o.lines.defaults.length = 0.25;
+    const DrawingMeshResult r = meshed(drawing, o);
+    const auto toTube = [](const Vec3& x) {
+        return std::abs(std::hypot(sweepRadius(x) - 3.0, x.y()) - 1.0);
+    };
+    // The targets: corner charts only, so the curved mesh gives the same
+    // nodes and flags (a held node's position is where it is).
+    const auto targets = fem::mesher::detail::placementTargets(drawing, r.mesh, r.map, {}, 2);
+    REQUIRE_FALSE(targets.cancelled);
+    REQUIRE(targets.chord.size() == targets.node.size());
+    std::map<NodeIndex, bool> held; // node -> held at its chord
+    for (std::size_t k = 0; k < targets.node.size(); ++k) {
+        held[targets.node[k]] = targets.chord[k] != 0;
+    }
+    const auto mids = midEdgesOf(r.mesh);
+    // Whether an element has an edge in the layer at `angle` on the tube.
+    const auto touchesTube = [&](int e, double angle) {
+        const auto nodes = r.mesh.elementNodes(e);
+        const auto linear = fem::mesher::detail::linearTypeOf(r.mesh.elementType(e));
+        for (const auto& edge : fem::mesher::detail::elevationEdges(*linear)) {
+            const Vec3 u = r.mesh.nodeCoordinates(nodes[edge[0]]);
+            const Vec3 v = r.mesh.nodeCoordinates(nodes[edge[1]]);
+            if (toTube(u) < kTol && toTube(v) < kTol && std::abs(sweepAngle(u) - angle) < kTol &&
+                std::abs(sweepAngle(v) - angle) < kTol) {
+                return true;
+            }
+        }
+        return false;
+    };
+    int heldCount = 0;
+    int smoothed = 0;
+    int moved = 0;
+    for (const auto& [mid, edge] : mids) {
+        const Vec3 a = r.mesh.nodeCoordinates(edge.a);
+        const Vec3 b = r.mesh.nodeCoordinates(edge.b);
+        const double angle = sweepAngle(a);
+        if (std::abs(angle - sweepAngle(b)) > kTol || (toTube(a) < kTol && toTube(b) < kTol)) {
+            continue;
+        }
+        // In a layer, off the curved wall.
+        const bool nearWall =
+            std::ranges::any_of(edge.elements, [&](int e) { return touchesTube(e, angle); });
+        const auto it = held.find(mid);
+        const Vec3 x = r.mesh.nodeCoordinates(mid);
+        if (nearWall) {
+            CHECK(it == held.end());
+            ++smoothed;
+            moved += (x - (0.5 * (a + b))).norm() > 1e-9 ? 1 : 0;
+        } else {
+            REQUIRE(it != held.end());
+            CHECK(it->second);
+            CHECK((x - (0.5 * (a + b))).norm() < 1e-12);
+            ++heldCount;
+        }
+    }
+    CHECK(heldCount > 20);
+    CHECK(smoothed > 20);
+    CHECK(moved > 10);
+    // Only the targets off the chord are reported.
+    const auto heldTargets = std::ranges::count_if(held, [](const auto& h) { return h.second; });
+    CHECK(r.report.straightened == 0);
+    CHECK(r.report.onGeometry == static_cast<int>(targets.node.size() - heldTargets));
 }
 
 // NOLINTEND(bugprone-unchecked-optional-access)

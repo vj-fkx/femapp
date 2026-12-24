@@ -280,9 +280,11 @@ public:
         m_curved.resize(targets.node.size());
         m_items = targets.item;
         m_items.resize(targets.node.size());
+        m_chord.assign(targets.node.size(), 0);
         for (std::size_t k = 0; k < targets.node.size(); ++k) {
             const auto n = static_cast<std::size_t>(targets.node[k]);
             m_curved[k] = targets.position[k] != m_original[n] ? 1 : 0;
+            m_chord[k] = k < targets.chord.size() ? targets.chord[k] : 0;
         }
         buildStencils();
     }
@@ -468,7 +470,9 @@ public:
         }
         std::int32_t targets = 0;
         for (std::size_t n = 0; n < m_target.size(); ++n) {
-            if (m_target[n] >= 0 && reverted[n] == 0) {
+            // A node held at its chord is not one moved onto the geometry.
+            if (m_target[n] >= 0 && reverted[n] == 0 &&
+                m_chord[static_cast<std::size_t>(m_target[n])] == 0) {
                 ++targets;
             }
         }
@@ -750,7 +754,9 @@ private:
         for (std::size_t k = 0; k < edges.size(); ++k) {
             const NodeIndex n = nodes[vertices + k];
             const auto node = static_cast<std::size_t>(n);
-            if (m_target[node] < 0 && m_locked[node] == 0) {
+            // A node held at its chord may move here like one with no target.
+            const std::int32_t t = m_target[node];
+            if ((t < 0 || m_chord[static_cast<std::size_t>(t)] != 0) && m_locked[node] == 0) {
                 movable.push_back(n);
             }
         }
@@ -885,6 +891,7 @@ private:
     std::vector<NodeKind> m_kind;
     std::vector<std::int32_t> m_target; // per node: its target, or -1
     std::vector<std::uint8_t> m_curved; // per target: off the chord
+    std::vector<std::uint8_t> m_chord;  // per target: held at its chord (not reported)
     std::vector<geom::EntityId> m_items;
     std::vector<ElementIndex> m_elements; // of a quadratic type, in order
     std::vector<std::int32_t> m_nodeStart;

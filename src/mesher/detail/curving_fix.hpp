@@ -54,9 +54,9 @@ struct CurvingReport
 // element of a quadratic type checked: it passes when its
 // curvedScaledJacobian is at least 0.2, or at least that of its chord
 // element when that one is below 0.2. Those that fail, in index order: a
-// pattern search on their mid-edge nodes without a target (steps of +-h/4
-// along the axes, h the shortest edge, halved up to 5 times, a step kept
-// when it raises the worst scaled Jacobian of the elements of the node and
+// pattern search on their mid-edge nodes without a target or held at the
+// chord (PlacementTargets::chord; steps of +-h/4 along the axes, h the
+// shortest edge, halved up to 5 times, a step kept when it raises the worst scaled Jacobian of the elements of the node and
 // fails none that passed; up to 3 rounds); if still failing, all their
 // higher-order nodes back to the chord, the neighbours they change checked
 // again. Ends because the chord mesh passes. Writes the mesh only at the

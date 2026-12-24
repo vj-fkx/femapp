@@ -24,12 +24,16 @@ namespace fem::mesher::detail {
 
 // The higher-order nodes that have a target on the geometry, in increasing
 // order, with the target and the drawing item it lies on (a region, a
-// surface or a solid). On `cancelled`, the lists are empty.
+// surface or a solid). `chord` (empty, or one per node): 1 for a node held at
+// the middle of its chord, where it already is exactly (an edge inside a
+// layer of a sweep, T17): fixed for the smoothing, not counted as moved onto
+// the geometry. On `cancelled`, the lists are empty.
 struct PlacementTargets
 {
     std::vector<core::NodeIndex> node;
     std::vector<geom::Vec3> position;
     std::vector<geom::EntityId> item;
+    std::vector<std::uint8_t> chord;
     bool cancelled = false;
 };
 
@@ -42,8 +46,11 @@ struct PlacementTargets
 //  2. the boundary of a face of a surface or skin: the same on the TopoEdge
 //     both corners lie on;
 //  3. a swept element: in the layer on a wall, halfway along the section
-//     curve then swept; along the sweep, sweepPoint(p, (fa + fb) / 2), also
-//     inside the solid; across a wall, the mean arc length and fraction;
+//     curve then swept; in the layer off the walls, held at the chord
+//     (`chord`) unless an element of the edge has an edge of the same layer
+//     on a curved wall (then none: smoothed); along the sweep,
+//     sweepPoint(p, (fa + fb) / 2), also inside the solid; across a wall,
+//     the mean arc length and fraction;
 //  4. inside a face of a surface or skin: the point of the mean (u, v), by
 //     the shortest difference on a periodic surface.
 // A Quad9 centre on a shell face: the mean (u, v) of its corners; a face

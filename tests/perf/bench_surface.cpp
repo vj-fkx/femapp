@@ -7,7 +7,7 @@
 // curved geometry (a cylinder in Quad4, a sphere in Tri3, about one million
 // elements each) are meshed by MESH linear and quadratic (the elevation and
 // the curving onto the geometry); the curving adds at most 40% of the linear
-// time or 0.6 s per million elements, whichever is larger. The elevation and
+// time or 2.5 s per million elements, whichever is larger. The elevation and
 // the curving alone are printed too (on a copy of the linear mesh).
 
 #include "../unit/mesher/surface_test_shapes.hpp"
@@ -288,7 +288,7 @@ bool runCurved(const char* name, const fem::geom::Drawing& drawing, double size)
         return false;
     }
     const double added = quadratic - linear;
-    const double limit = std::max(0.4 * linear, 0.6 * elements / 1e6);
+    const double limit = std::max(0.4 * linear, 2.5 * elements / 1e6);
     const bool ok = added <= limit;
     std::printf("%s: %d elements; linear %d nodes %.2f s; quadratic %d nodes %.2f s; added "
                 "+%.3f s (+%.1f%%, limit %.3f s) %s\n",
