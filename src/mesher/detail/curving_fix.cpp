@@ -22,6 +22,7 @@
 #include <cmath>
 #include <cstddef>
 #include <limits>
+#include <mutex>
 #include <optional>
 #include <set>
 #include <stdexcept>
@@ -43,6 +44,7 @@ constexpr int kSmoothingIterations = 10;     // design §5.2
 constexpr int kSearchRounds = 3;             // design §5.3
 constexpr int kSearchHalvings = 5;           // design §5.3
 constexpr std::size_t kGrain = 1024;
+constexpr double kUnknown = std::numeric_limits<double>::quiet_NaN();
 
 enum class NodeKind : std::uint8_t { Vertex, Mid, Centre };
 
@@ -81,6 +83,108 @@ Vec3 polygonNormal(std::span<const Vec3> corners)
     }
     const double norm = sum.norm();
     return norm > 0.0 ? Vec3(sum / norm) : Vec3::Zero();
+}
+
+// The derivatives of the shape functions of a type at the points where
+// curvedScaledJacobian measures det J (the natural coordinates of its nodes,
+// then the points of its full rule), from core::evaluateShape once per type
+// and point: the same numbers as evaluating them every time.
+struct ShapeTable
+{
+    int count = 0;     // nodes
+    int dimension = 0; // 2 or 3
+    int points = 0;
+    std::vector<std::array<double, 3>> dn; // [point * count + node]
+};
+
+const ShapeTable& shapeTable(ElementType type)
+{
+    static std::array<std::once_flag, core::kElementTypeCount> once;
+    static std::array<ShapeTable, core::kElementTypeCount> tables;
+    const auto index = static_cast<std::size_t>(type);
+    std::call_once(once.at(index), [&] {
+        const auto& info = core::elementTypeInfo(type);
+        ShapeTable table;
+        table.count = info.nodeCount;
+        table.dimension = info.dimension;
+        core::ShapeValues values;
+        const auto add = [&](const std::array<double, 3>& xi) {
+            core::evaluateShape(type, xi, values);
+            for (int i = 0; i < values.count; ++i) {
+                table.dn.push_back(values.dn.at(static_cast<std::size_t>(i)));
+            }
+            table.count = values.count;
+            ++table.points;
+        };
+        for (const auto& xi : core::referenceNodeCoordinates(type)) {
+            add(xi);
+        }
+        for (const auto& point : core::integrationRule(type, core::Integration::Full)) {
+            add(point.xi);
+        }
+        tables.at(index) = std::move(table);
+    });
+    return tables.at(index);
+}
+
+// The unit normal about which the det J of an area element is measured
+// (that of the polygon of its corners); +z for a volume element; zero for a
+// degenerate area element.
+Vec3 measureNormal(ElementType type, std::span<const Vec3> nodes)
+{
+    const auto& info = core::elementTypeInfo(type);
+    if (info.dimension == 2) {
+        return polygonNormal(nodes.first(static_cast<std::size_t>(info.vertexCount)));
+    }
+    return Vec3::UnitZ();
+}
+
+// curvedScaledJacobian, the same number; but once it is known to be below
+// `cutoff` it stops and returns a value below `cutoff` that is not below
+// the scaled Jacobian (its least det J over the greatest so far, or 0 once
+// a det J is not positive): every comparison with `cutoff` comes out as
+// with the whole evaluation.
+double scaledJacobianAbove(ElementType type, std::span<const Vec3> nodes, double cutoff)
+{
+    const ShapeTable& table = shapeTable(type);
+    const Vec3 normal = measureNormal(type, nodes);
+    if (table.dimension == 2 && normal.isZero(0.0)) {
+        return 0.0;
+    }
+    double least = std::numeric_limits<double>::infinity();
+    double greatest = -std::numeric_limits<double>::infinity();
+    const auto count = static_cast<std::size_t>(table.count);
+    const std::array<double, 3>* dn = table.dn.data();
+    for (int p = 0; p < table.points; ++p, dn += count) {
+        std::array<Vec3, 3> columns = {Vec3::Zero(), Vec3::Zero(), Vec3::Zero()};
+        if (table.dimension == 2) {
+            for (std::size_t i = 0; i < count; ++i) {
+                columns[0] += dn[i][0] * nodes[i];
+                columns[1] += dn[i][1] * nodes[i];
+            }
+        } else {
+            for (std::size_t i = 0; i < count; ++i) {
+                columns[0] += dn[i][0] * nodes[i];
+                columns[1] += dn[i][1] * nodes[i];
+                columns[2] += dn[i][2] * nodes[i];
+            }
+        }
+        const double det = table.dimension == 2 ? columns[0].cross(columns[1]).dot(normal)
+                                                : columns[0].dot(columns[1].cross(columns[2]));
+        least = std::min(least, det);
+        greatest = std::max(greatest, det);
+        // Least only falls and greatest only grows: the ratio so far bounds
+        // the final one from above (division is monotone); a det J not
+        // positive makes the final one at most 0.
+        const double bound = least > 0.0 ? std::min(1.0, least / greatest) : 0.0;
+        if (bound < cutoff) {
+            return bound;
+        }
+    }
+    if (!(greatest > 0.0)) {
+        return least < 0.0 ? -1.0 : 0.0;
+    }
+    return std::min(1.0, least / greatest);
 }
 
 // A face or element centre without a target: weight times the sum of the
@@ -144,25 +248,33 @@ public:
                 }
             }
         }
-        // The node -> element lists, in element order.
-        m_nodeStart.assign(nodeCount + 1, 0);
-        for (const ElementIndex e : m_elements) {
-            for (const NodeIndex n : mesh.elementNodes(e)) {
-                ++m_nodeStart[static_cast<std::size_t>(n) + 1];
-            }
-        }
-        for (std::size_t n = 0; n < nodeCount; ++n) {
-            m_nodeStart[n + 1] += m_nodeStart[n];
-        }
-        m_nodeElements.resize(static_cast<std::size_t>(m_nodeStart.back()));
+        // The node -> element lists, in element order: counted and written
+        // in parallel, each list then sorted.
         {
-            std::vector<std::int32_t> fill(m_nodeStart.begin(), m_nodeStart.end() - 1);
-            for (const ElementIndex e : m_elements) {
-                for (const NodeIndex n : mesh.elementNodes(e)) {
-                    m_nodeElements[static_cast<std::size_t>(fill[static_cast<std::size_t>(n)]++)] =
-                        e;
+            std::vector<std::atomic<std::int32_t>> counts(nodeCount + 1);
+            parallel(m_elements.size(), [&](std::size_t k) {
+                for (const NodeIndex n : mesh.elementNodes(m_elements[k])) {
+                    counts[static_cast<std::size_t>(n) + 1].fetch_add(1, std::memory_order_relaxed);
                 }
+            });
+            m_nodeStart.assign(nodeCount + 1, 0);
+            for (std::size_t n = 0; n < nodeCount; ++n) {
+                m_nodeStart[n + 1] = m_nodeStart[n] + counts[n + 1].load(std::memory_order_relaxed);
+                counts[n].store(m_nodeStart[n], std::memory_order_relaxed);
             }
+            m_nodeElements.resize(static_cast<std::size_t>(m_nodeStart.back()));
+            parallel(m_elements.size(), [&](std::size_t k) {
+                const ElementIndex e = m_elements[k];
+                for (const NodeIndex n : mesh.elementNodes(e)) {
+                    const std::int32_t at =
+                        counts[static_cast<std::size_t>(n)].fetch_add(1, std::memory_order_relaxed);
+                    m_nodeElements[static_cast<std::size_t>(at)] = e;
+                }
+            });
+            parallel(nodeCount, [&](std::size_t n) {
+                std::sort(m_nodeElements.begin() + m_nodeStart[n],
+                          m_nodeElements.begin() + m_nodeStart[n + 1]);
+            });
         }
         // Which targets are off the chord, and their items (for the report).
         m_curved.resize(targets.node.size());
@@ -243,9 +355,9 @@ public:
                 free.push_back(static_cast<NodeIndex>(n));
             }
         }
-        std::vector<std::vector<NodeIndex>> neighbours(free.size());
-        parallel(free.size(), [&](std::size_t k) {
-            std::vector<NodeIndex>& list = neighbours[k];
+        // Their neighbours, sorted, in one array: counted, then written.
+        const auto neighboursOf = [&](std::size_t k, std::vector<NodeIndex>& list) {
+            list.clear();
             for (const ElementIndex e : elementsOf(free[k])) {
                 for (const NodeIndex n : m_mesh.elementNodes(e)) {
                     const auto node = static_cast<std::size_t>(n);
@@ -259,18 +371,41 @@ public:
             std::ranges::sort(list);
             const auto [first, last] = std::ranges::unique(list);
             list.erase(first, last);
+        };
+        std::vector<std::int64_t> start(free.size() + 1, 0);
+        parallelChunks(free.size(), [&](std::size_t begin, std::size_t end) {
+            std::vector<NodeIndex> list;
+            for (std::size_t k = begin; k < end; ++k) {
+                neighboursOf(k, list);
+                start[k + 1] = static_cast<std::int64_t>(list.size());
+            }
         });
+        for (std::size_t k = 0; k < free.size(); ++k) {
+            start[k + 1] += start[k];
+        }
+        std::vector<NodeIndex> neighbours(static_cast<std::size_t>(start.back()));
+        parallelChunks(free.size(), [&](std::size_t begin, std::size_t end) {
+            std::vector<NodeIndex> list;
+            for (std::size_t k = begin; k < end; ++k) {
+                neighboursOf(k, list);
+                std::ranges::copy(list, neighbours.begin() + start[k]);
+            }
+        });
+        if (stopped()) {
+            return false;
+        }
         // Jacobi: every new value from the old ones only.
         std::vector<Vec3> next(free.size(), Vec3::Zero());
         for (int iteration = 0; iteration < kSmoothingIterations; ++iteration) {
             parallel(free.size(), [&](std::size_t k) {
-                const std::vector<NodeIndex>& list = neighbours[k];
+                const auto begin = static_cast<std::size_t>(start[k]);
+                const auto end = static_cast<std::size_t>(start[k + 1]);
                 Vec3 sum = Vec3::Zero();
-                for (const NodeIndex n : list) {
-                    sum += delta[static_cast<std::size_t>(n)];
+                for (std::size_t i = begin; i < end; ++i) {
+                    sum += delta[static_cast<std::size_t>(neighbours[i])];
                 }
-                next[k] = list.empty() ? delta[static_cast<std::size_t>(free[k])]
-                                       : Vec3(sum / static_cast<double>(list.size()));
+                next[k] = begin == end ? delta[static_cast<std::size_t>(free[k])]
+                                       : Vec3(sum / static_cast<double>(end - begin));
             });
             parallel(free.size(),
                      [&](std::size_t k) { delta[static_cast<std::size_t>(free[k])] = next[k]; });
@@ -287,13 +422,22 @@ public:
     bool fix(std::vector<Vec3>& delta, CurvingReport& report)
     {
         const auto elementCount = static_cast<std::size_t>(m_mesh.elementCount());
-        m_required.assign(elementCount, 0.0);
+        // The required value of an element only when it is needed: one at
+        // its chord passes (its scaled Jacobian is that of the chord), one
+        // with at least 0.2 passes whatever its chord.
+        m_required.assign(elementCount, kUnknown);
         std::vector<std::uint8_t> failing(elementCount, 0);
-        const std::vector<Vec3> zero(m_original.size(), Vec3::Zero());
         parallel(m_elements.size(), [&](std::size_t k) {
             const ElementIndex e = m_elements[k];
-            const double chord = quality(e, zero);
-            m_required[static_cast<std::size_t>(e)] = std::min(kLeastScaledJacobian, chord);
+            const auto nodes = m_mesh.elementNodes(e);
+            if (std::ranges::all_of(nodes, [&](NodeIndex n) {
+                    return delta[static_cast<std::size_t>(n)].isZero(0.0);
+                })) {
+                return;
+            }
+            if (quality(e, delta, kLeastScaledJacobian) >= kLeastScaledJacobian) {
+                return;
+            }
             failing[static_cast<std::size_t>(e)] = passes(e, delta) ? 0 : 1;
         });
         if (stopped()) {
@@ -424,6 +568,23 @@ private:
         });
     }
 
+    // f(begin, end) over the chunks of [0, count), in parallel in the arena;
+    // skipped once stopped.
+    template <typename F>
+    void parallelChunks(std::size_t count, const F& f)
+    {
+        m_arena.execute([&] {
+            tbb::parallel_for(tbb::blocked_range<std::size_t>(0, count, kGrain),
+                              [&](const tbb::blocked_range<std::size_t>& range) {
+                                  if (m_stop.stop_requested()) {
+                                      m_cancelled.store(true, std::memory_order_relaxed);
+                                      return;
+                                  }
+                                  f(range.begin(), range.end());
+                              });
+        });
+    }
+
     [[nodiscard]] std::span<const ElementIndex> elementsOf(NodeIndex n) const
     {
         const auto node = static_cast<std::size_t>(n);
@@ -527,21 +688,44 @@ private:
         }
     }
 
-    [[nodiscard]] double quality(ElementIndex e, const std::vector<Vec3>& delta) const
+    // The curvedScaledJacobian of e moved by delta; below `cutoff`, only a
+    // value below it (scaledJacobianAbove).
+    [[nodiscard]] double quality(ElementIndex e, const std::vector<Vec3>& delta,
+                                 double cutoff = -std::numeric_limits<double>::infinity()) const
     {
         const auto nodes = m_mesh.elementNodes(e);
-        std::array<Vec3, core::kMaxNodes> x{};
+        std::array<Vec3, core::kMaxNodes> x;
         for (std::size_t i = 0; i < nodes.size(); ++i) {
             const auto n = static_cast<std::size_t>(nodes[i]);
-            x.at(i) = m_original[n] + delta[n];
+            x[i] = m_original[n] + delta[n];
         }
-        return curvedScaledJacobian(m_mesh.elementType(e),
-                                    std::span<const Vec3>(x.data(), nodes.size()));
+        return scaledJacobianAbove(m_mesh.elementType(e),
+                                   std::span<const Vec3>(x.data(), nodes.size()), cutoff);
     }
 
     [[nodiscard]] bool passes(ElementIndex e, const std::vector<Vec3>& delta) const
     {
-        return quality(e, delta) >= m_required[static_cast<std::size_t>(e)];
+        const double least = required(e);
+        return quality(e, delta, least) >= least;
+    }
+
+    // The least scaled Jacobian e must keep: 0.2, or that of its chord when
+    // below; computed once, when first asked (each element by one thread).
+    [[nodiscard]] double required(ElementIndex e) const
+    {
+        double& value = m_required[static_cast<std::size_t>(e)];
+        if (std::isnan(value)) {
+            const auto nodes = m_mesh.elementNodes(e);
+            std::array<Vec3, core::kMaxNodes> x;
+            for (std::size_t i = 0; i < nodes.size(); ++i) {
+                x[i] = m_original[static_cast<std::size_t>(nodes[i])];
+            }
+            const double chord = scaledJacobianAbove(m_mesh.elementType(e),
+                                                     std::span<const Vec3>(x.data(), nodes.size()),
+                                                     -std::numeric_limits<double>::infinity());
+            value = std::min(kLeastScaledJacobian, chord);
+        }
+        return value;
     }
 
     // Design §5.3, 1: the pattern search on the free mid nodes of e.
@@ -602,7 +786,7 @@ private:
                 double worst = std::numeric_limits<double>::infinity();
                 for (std::size_t a = 0; a < affected.size(); ++a) {
                     sj[a] = quality(affected[a], delta);
-                    pass[a] = sj[a] >= m_required[static_cast<std::size_t>(affected[a])] ? 1 : 0;
+                    pass[a] = sj[a] >= required(affected[a]) ? 1 : 0;
                     worst = std::min(worst, sj[a]);
                 }
                 double step = h / 4.0;
@@ -613,22 +797,24 @@ private:
                             const Vec3 before = delta[node];
                             delta[node] = before + (sign * step * direction);
                             follow(n, delta);
+                            // Kept when no element that passed fails and the
+                            // least of them is above worst: an element
+                            // below its cutoff rejects the step at once.
+                            const double above =
+                                std::nextafter(worst, std::numeric_limits<double>::infinity());
                             double trial = std::numeric_limits<double>::infinity();
                             bool keeps = true;
                             for (std::size_t a = 0; a < affected.size() && keeps; ++a) {
-                                const double value = quality(affected[a], delta);
-                                trial = std::min(trial, value);
-                                keeps = pass[a] == 0 ||
-                                        value >= m_required[static_cast<std::size_t>(affected[a])];
+                                const double cutoff =
+                                    pass[a] != 0 ? std::max(above, required(affected[a])) : above;
+                                sj[a] = quality(affected[a], delta, cutoff);
+                                trial = std::min(trial, sj[a]);
+                                keeps = sj[a] >= cutoff;
                             }
                             if (keeps && trial > worst) {
                                 worst = trial;
                                 for (std::size_t a = 0; a < affected.size(); ++a) {
-                                    pass[a] =
-                                        quality(affected[a], delta) >=
-                                                m_required[static_cast<std::size_t>(affected[a])]
-                                            ? 1
-                                            : 0;
+                                    pass[a] = sj[a] >= required(affected[a]) ? 1 : 0;
                                 }
                             } else {
                                 delta[node] = before;
@@ -706,7 +892,8 @@ private:
     std::vector<Stencil> m_stencils;
     std::vector<std::int32_t> m_dependStart;
     std::vector<std::int32_t> m_depend;
-    std::vector<double> m_required; // per element: the least scaled Jacobian
+    // Per element: the least scaled Jacobian, NaN until asked.
+    mutable std::vector<double> m_required;
     std::vector<std::uint8_t> m_locked;
 };
 
@@ -714,42 +901,7 @@ private:
 
 double curvedScaledJacobian(core::ElementType type, std::span<const geom::Vec3> nodes)
 {
-    const auto& info = core::elementTypeInfo(type);
-    Vec3 normal = Vec3::UnitZ();
-    if (info.dimension == 2) {
-        normal = polygonNormal(nodes.first(static_cast<std::size_t>(info.vertexCount)));
-        if (normal.isZero(0.0)) {
-            return 0.0;
-        }
-    }
-    double least = std::numeric_limits<double>::infinity();
-    double greatest = -std::numeric_limits<double>::infinity();
-    core::ShapeValues values;
-    const auto at = [&](const std::array<double, 3>& xi) {
-        core::evaluateShape(type, xi, values);
-        std::array<Vec3, 3> columns = {Vec3::Zero(), Vec3::Zero(), Vec3::Zero()};
-        for (int i = 0; i < values.count; ++i) {
-            const auto node = static_cast<std::size_t>(i);
-            for (int k = 0; k < info.dimension; ++k) {
-                columns.at(static_cast<std::size_t>(k)) +=
-                    values.dn.at(node).at(static_cast<std::size_t>(k)) * nodes[node];
-            }
-        }
-        const double det = info.dimension == 2 ? columns[0].cross(columns[1]).dot(normal)
-                                               : columns[0].dot(columns[1].cross(columns[2]));
-        least = std::min(least, det);
-        greatest = std::max(greatest, det);
-    };
-    for (const auto& xi : core::referenceNodeCoordinates(type)) {
-        at(xi);
-    }
-    for (const auto& point : core::integrationRule(type, core::Integration::Full)) {
-        at(point.xi);
-    }
-    if (!(greatest > 0.0)) {
-        return least < 0.0 ? -1.0 : 0.0;
-    }
-    return std::min(1.0, least / greatest);
+    return scaledJacobianAbove(type, nodes, -std::numeric_limits<double>::infinity());
 }
 
 std::vector<geom::Vec3> smoothedDisplacements(const core::Mesh& mesh,

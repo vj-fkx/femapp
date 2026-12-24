@@ -9,6 +9,7 @@
 
 #include <tbb/blocked_range.h>
 #include <tbb/parallel_for.h>
+#include <tbb/parallel_sort.h>
 #include <tbb/task_arena.h>
 
 #include <algorithm>
@@ -85,6 +86,41 @@ int cornerCount(ElementType type)
     const core::ElementTypeInfo& info = core::elementTypeInfo(type);
     return info.dimension >= 2 ? info.vertexCount : 0;
 }
+
+// The slot of a node of a face: in an array over all the nodes for a face
+// with many elements, else in a hash map.
+class NodeSlots
+{
+public:
+    NodeSlots(std::size_t elements, std::size_t nodeCount)
+    {
+        if (elements * 64 >= nodeCount) {
+            m_dense.assign(nodeCount, -1);
+        }
+    }
+
+    [[nodiscard]] std::int32_t find(NodeIndex n) const
+    {
+        if (!m_dense.empty()) {
+            return m_dense[static_cast<std::size_t>(n)];
+        }
+        const auto it = m_sparse.find(n);
+        return it == m_sparse.end() ? -1 : it->second;
+    }
+
+    void insert(NodeIndex n, std::int32_t slot)
+    {
+        if (!m_dense.empty()) {
+            m_dense[static_cast<std::size_t>(n)] = slot;
+        } else {
+            m_sparse.emplace(n, slot);
+        }
+    }
+
+private:
+    std::vector<std::int32_t> m_dense;
+    std::unordered_map<NodeIndex, std::int32_t> m_sparse;
+};
 
 template <typename T, typename Key>
 const T* findKey(const std::vector<T>& sorted, const Key& key)
@@ -326,53 +362,119 @@ void GeometryLookup::buildShells(const geom::Drawing& drawing, const core::Mesh&
             }
             const double tol = std::max(m_tolerance, 10.0 * source.topology->tolerance);
             const auto key = static_cast<std::int32_t>(f);
-            std::unordered_map<NodeIndex, std::size_t> seen; // into cache.uv
-            std::vector<std::pair<NodeIndex, NodeIndex>> edges;
             FaceCache& cache = caches[f];
+            std::vector<std::pair<NodeIndex, NodeIndex>> edges;
+            // The corners in the order they are first met (element by
+            // element), each projected hinted by the first valid (u, v)
+            // among its candidates: the corners of its element met before,
+            // then those new in its element before it. The candidates come
+            // earlier: by levels (one more than the deepest candidate) the
+            // corners project in parallel with the same hints as one by one.
+            NodeSlots seen(map.surfaceFaces[f].elements.size(),
+                           static_cast<std::size_t>(mesh.nodeCount())); // into cache.uv
+            std::vector<std::int32_t> candidateStart{0};
+            std::vector<std::int32_t> candidates;
+            std::vector<std::int32_t> level;
+            std::vector<std::int32_t> before; // the corners of an element met before it
             for (const core::ElementIndex e : map.surfaceFaces[f].elements) {
                 if (e < 0 || e >= mesh.elementCount()) {
                     continue;
                 }
                 const auto nodes = mesh.elementNodes(e);
                 const int corners = cornerCount(mesh.elementType(e));
-                std::optional<Vec2> hint;
-                for (int k = 0; k < corners && !hint; ++k) {
-                    const auto it = seen.find(nodes[static_cast<std::size_t>(k)]);
-                    if (it != seen.end() && cache.uv[it->second].valid) {
-                        hint = cache.uv[it->second].uv;
+                before.clear();
+                for (int k = 0; k < corners; ++k) {
+                    const std::int32_t slot = seen.find(nodes[static_cast<std::size_t>(k)]);
+                    if (slot >= 0) {
+                        before.push_back(slot);
                     }
                 }
                 for (int k = 0; k < corners; ++k) {
                     const NodeIndex n = nodes[static_cast<std::size_t>(k)];
                     const NodeIndex next = nodes[static_cast<std::size_t>((k + 1) % corners)];
                     edges.emplace_back(std::min(n, next), std::max(n, next));
-                    if (seen.contains(n)) {
+                    if (seen.find(n) >= 0) {
                         continue;
                     }
-                    const Vec3 p = position(mesh, n);
-                    UvEntry entry{.key = {key, n}};
-                    const auto onFace = [&](const std::optional<Vec2>& uv) {
-                        return uv && (source.surface->point(*uv) - p).norm() <= tol;
-                    };
-                    std::optional<Vec2> uv = source.surface->project(p, hint ? &*hint : nullptr);
-                    if (!onFace(uv) && hint) {
-                        // Near a seam or a pole the hinted search may fail.
-                        uv = source.surface->project(p, nullptr);
+                    const auto index = static_cast<std::int32_t>(cache.uv.size());
+                    std::int32_t depth = 0;
+                    for (const std::int32_t c : before) {
+                        candidates.push_back(c);
+                        depth = std::max(depth, level[static_cast<std::size_t>(c)] + 1);
                     }
-                    if (onFace(uv)) {
-                        entry.uv = *uv;
-                        entry.valid = true;
-                        if (!hint) {
-                            hint = *uv;
-                        }
-                    }
-                    seen.emplace(n, cache.uv.size());
-                    cache.uv.push_back(entry);
+                    candidateStart.push_back(static_cast<std::int32_t>(candidates.size()));
+                    level.push_back(depth);
+                    seen.insert(n, index);
+                    cache.uv.push_back(UvEntry{.key = {key, n}});
+                    before.push_back(index);
                 }
             }
-            std::ranges::sort(cache.uv, {}, &UvEntry::key);
+            // The corners by level.
+            const std::int32_t levels = level.empty() ? 0 : *std::ranges::max_element(level) + 1;
+            std::vector<std::int32_t> levelStart(static_cast<std::size_t>(levels) + 1, 0);
+            for (const std::int32_t l : level) {
+                ++levelStart[static_cast<std::size_t>(l) + 1];
+            }
+            for (std::size_t l = 0; l < static_cast<std::size_t>(levels); ++l) {
+                levelStart[l + 1] += levelStart[l];
+            }
+            std::vector<std::int32_t> byLevel(level.size());
+            {
+                std::vector<std::int32_t> fill(levelStart.begin(), levelStart.end() - 1);
+                for (std::size_t i = 0; i < level.size(); ++i) {
+                    byLevel[static_cast<std::size_t>(fill[static_cast<std::size_t>(level[i])]++)] =
+                        static_cast<std::int32_t>(i);
+                }
+            }
+            const auto projectOne = [&](std::size_t i) {
+                UvEntry& entry = cache.uv[i];
+                std::optional<Vec2> hint;
+                for (auto c = static_cast<std::size_t>(candidateStart[i]);
+                     c < static_cast<std::size_t>(candidateStart[i + 1]) && !hint; ++c) {
+                    const UvEntry& other = cache.uv[static_cast<std::size_t>(candidates[c])];
+                    if (other.valid) {
+                        hint = other.uv;
+                    }
+                }
+                const Vec3 p = position(mesh, entry.key.node);
+                const auto onFace = [&](const std::optional<Vec2>& uv) {
+                    return uv && (source.surface->point(*uv) - p).norm() <= tol;
+                };
+                std::optional<Vec2> uv = source.surface->project(p, hint ? &*hint : nullptr);
+                if (!onFace(uv) && hint) {
+                    // Near a seam or a pole the hinted search may fail.
+                    uv = source.surface->project(p, nullptr);
+                }
+                if (onFace(uv)) {
+                    entry.uv = *uv;
+                    entry.valid = true;
+                }
+            };
+            for (std::size_t l = 0; l < static_cast<std::size_t>(levels); ++l) {
+                if (stop.stop_requested()) {
+                    return;
+                }
+                const auto from = static_cast<std::size_t>(levelStart[l]);
+                const auto to = static_cast<std::size_t>(levelStart[l + 1]);
+                if (to - from < kGrain) {
+                    for (std::size_t i = from; i < to; ++i) {
+                        projectOne(static_cast<std::size_t>(byLevel[i]));
+                    }
+                    continue;
+                }
+                tbb::parallel_for(tbb::blocked_range<std::size_t>(from, to, kGrain / 4),
+                                  [&](const tbb::blocked_range<std::size_t>& range) {
+                                      for (std::size_t i = range.begin(); i != range.end(); ++i) {
+                                          projectOne(static_cast<std::size_t>(byLevel[i]));
+                                      }
+                                  });
+            }
+            // (The keys and the edges are values: sorted in parallel, the
+            // same order.)
+            tbb::parallel_sort(cache.uv.begin(), cache.uv.end(),
+                               [](const UvEntry& a, const UvEntry& b) { return a.key < b.key; });
             // The boundary of the face: the edges of one of its elements.
-            std::ranges::sort(edges);
+            tbb::parallel_sort(edges.begin(), edges.end());
             std::vector<NodeIndex> boundary;
             for (std::size_t i = 0; i < edges.size();) {
                 std::size_t j = i + 1;
@@ -388,7 +490,9 @@ void GeometryLookup::buildShells(const geom::Drawing& drawing, const core::Mesh&
             std::ranges::sort(boundary);
             const auto [first, last] = std::ranges::unique(boundary);
             boundary.erase(first, last);
-            for (const NodeIndex n : boundary) {
+            std::vector<std::vector<std::pair<NodeIndex, CurveParameter>>> found(boundary.size());
+            tbb::parallel_for(std::size_t{0}, boundary.size(), [&](std::size_t b) {
+                const NodeIndex n = boundary[b];
                 const Vec3 p = position(mesh, n);
                 for (const int edgeIndex : source.edges) {
                     const geom::TopoEdge& edge =
@@ -401,10 +505,12 @@ void GeometryLookup::buildShells(const geom::Drawing& drawing, const core::Mesh&
                     const double hi = std::max(edge.first, edge.last);
                     const double slack = 1e-9 * std::max(1.0, hi - lo);
                     if (hit.distance <= tol && hit.t >= lo - slack && hit.t <= hi + slack) {
-                        cache.parameters.emplace_back(
-                            n, CurveParameter{.curve = edgeIndex, .t = hit.t});
+                        found[b].emplace_back(n, CurveParameter{.curve = edgeIndex, .t = hit.t});
                     }
                 }
+            });
+            for (const auto& list : found) {
+                cache.parameters.insert(cache.parameters.end(), list.begin(), list.end());
             }
         });
     });
@@ -421,6 +527,20 @@ void GeometryLookup::buildShells(const geom::Drawing& drawing, const core::Mesh&
             m_shellParameterIndex.push_back(entry);
         }
     }
+    // Per node, its (u, v) entries (one per face it is in), in face order.
+    m_nodeUvStart.assign(static_cast<std::size_t>(mesh.nodeCount()) + 1, 0);
+    for (const UvEntry& entry : m_uv) {
+        ++m_nodeUvStart[static_cast<std::size_t>(entry.key.node) + 1];
+    }
+    for (std::size_t n = 0; n + 1 < m_nodeUvStart.size(); ++n) {
+        m_nodeUvStart[n + 1] += m_nodeUvStart[n];
+    }
+    m_nodeUv.resize(m_uv.size());
+    std::vector<std::int32_t> fill(m_nodeUvStart.begin(), m_nodeUvStart.end() - 1);
+    for (std::size_t i = 0; i < m_uv.size(); ++i) {
+        m_nodeUv[static_cast<std::size_t>(fill[static_cast<std::size_t>(m_uv[i].key.node)]++)] =
+            static_cast<std::int32_t>(i);
+    }
 }
 
 int GeometryLookup::shellFaceOf(core::ElementIndex element) const noexcept
@@ -432,11 +552,18 @@ int GeometryLookup::shellFaceOf(core::ElementIndex element) const noexcept
 
 std::optional<geom::Vec2> GeometryLookup::faceUv(int shellFace, core::NodeIndex node) const noexcept
 {
-    const UvEntry* entry = findKey(m_uv, NodeKey{shellFace, node});
-    if (entry == nullptr || !entry->valid) {
+    if (node < 0 || static_cast<std::size_t>(node) + 1 >= m_nodeUvStart.size()) {
         return std::nullopt;
     }
-    return entry->uv;
+    const auto n = static_cast<std::size_t>(node);
+    for (auto i = static_cast<std::size_t>(m_nodeUvStart[n]);
+         i < static_cast<std::size_t>(m_nodeUvStart[n + 1]); ++i) {
+        const UvEntry& entry = m_uv[static_cast<std::size_t>(m_nodeUv[i])];
+        if (entry.key.source == shellFace) {
+            return entry.valid ? std::optional<Vec2>(entry.uv) : std::nullopt;
+        }
+    }
+    return std::nullopt;
 }
 
 std::span<const CurveParameter> GeometryLookup::shellEdgeParameters(int shellFace,
@@ -458,11 +585,16 @@ void GeometryLookup::buildSweeps(const geom::Drawing& drawing, const core::Mesh&
     const auto elementCount = static_cast<std::size_t>(mesh.elementCount());
     m_elementSweep.assign(elementCount, -1);
     // The (entity, segment) of the 3D elements of the swept items, in order.
+    // (Consecutive elements mostly share one: those dropped before sorting.)
     std::vector<std::pair<geom::EntityId, int>> keys;
     for (std::size_t e = 0; e < elementCount; ++e) {
         if (core::elementTypeInfo(mesh.elementType(static_cast<core::ElementIndex>(e))).dimension ==
             3) {
-            keys.emplace_back(map.elements[e].entity, map.elements[e].segment);
+            const std::pair<geom::EntityId, int> key(map.elements[e].entity,
+                                                     map.elements[e].segment);
+            if (keys.empty() || keys.back() != key) {
+                keys.push_back(key);
+            }
         }
     }
     std::ranges::sort(keys);
@@ -502,15 +634,26 @@ void GeometryLookup::buildSweeps(const geom::Drawing& drawing, const core::Mesh&
         source.shape = std::move(*shape);
         source.section = curvesOf(source.shape.section);
     }
+    // The (sweep, corner) pairs; a node met again in the sweep it was last
+    // met in is dropped before sorting.
     std::vector<NodeKey> cornerKeys;
+    std::vector<std::int32_t> lastSweep(static_cast<std::size_t>(mesh.nodeCount()), -1);
+    std::pair<geom::EntityId, int> lastKey{};
+    std::int32_t lastSource = -1;
+    bool haveLast = false;
     for (std::size_t e = 0; e < elementCount; ++e) {
         const auto element = static_cast<core::ElementIndex>(e);
         if (core::elementTypeInfo(mesh.elementType(element)).dimension != 3) {
             continue;
         }
         const auto key = std::make_pair(map.elements[e].entity, map.elements[e].segment);
-        const auto it = std::ranges::lower_bound(keys, key);
-        const std::int32_t s = sourceOfKey[static_cast<std::size_t>(it - keys.begin())];
+        if (!haveLast || key != lastKey) {
+            const auto it = std::ranges::lower_bound(keys, key);
+            lastSource = sourceOfKey[static_cast<std::size_t>(it - keys.begin())];
+            lastKey = key;
+            haveLast = true;
+        }
+        const std::int32_t s = lastSource;
         m_elementSweep[e] = s;
         if (s < 0) {
             continue;
@@ -518,13 +661,35 @@ void GeometryLookup::buildSweeps(const geom::Drawing& drawing, const core::Mesh&
         const auto nodes = mesh.elementNodes(element);
         const int corners = cornerCount(mesh.elementType(element));
         for (int k = 0; k < corners; ++k) {
-            cornerKeys.push_back({s, nodes[static_cast<std::size_t>(k)]});
+            const NodeIndex n = nodes[static_cast<std::size_t>(k)];
+            std::int32_t& seen = lastSweep[static_cast<std::size_t>(n)];
+            if (seen != s) {
+                seen = s;
+                cornerKeys.push_back({s, n});
+            }
         }
     }
-    std::ranges::sort(cornerKeys);
+    tbb::parallel_sort(cornerKeys.begin(), cornerKeys.end()); // values: the same order
     {
         const auto [from, to] = std::ranges::unique(cornerKeys);
         cornerKeys.erase(from, to);
+    }
+    // Per node, its entries (one per sweep it is in), in sweep order.
+    m_nodeCornerStart.assign(static_cast<std::size_t>(mesh.nodeCount()) + 1, 0);
+    for (const NodeKey& key : cornerKeys) {
+        ++m_nodeCornerStart[static_cast<std::size_t>(key.node) + 1];
+    }
+    for (std::size_t n = 0; n + 1 < m_nodeCornerStart.size(); ++n) {
+        m_nodeCornerStart[n + 1] += m_nodeCornerStart[n];
+    }
+    m_nodeCorners.resize(cornerKeys.size());
+    {
+        std::vector<std::int32_t> fill(m_nodeCornerStart.begin(), m_nodeCornerStart.end() - 1);
+        for (std::size_t i = 0; i < cornerKeys.size(); ++i) {
+            m_nodeCorners[static_cast<std::size_t>(
+                fill[static_cast<std::size_t>(cornerKeys[i].node)]++)] =
+                static_cast<std::int32_t>(i);
+        }
     }
     m_sweepCorners.resize(cornerKeys.size());
     tbb::task_arena arena = arenaFor(m_threads);
@@ -643,11 +808,18 @@ int GeometryLookup::sweepOf(core::ElementIndex element) const noexcept
 std::optional<SweepCorner> GeometryLookup::sweepCorner(int sweep,
                                                        core::NodeIndex node) const noexcept
 {
-    const CornerEntry* entry = findKey(m_sweepCorners, NodeKey{sweep, node});
-    if (entry == nullptr || !entry->valid) {
+    if (node < 0 || static_cast<std::size_t>(node) + 1 >= m_nodeCornerStart.size()) {
         return std::nullopt;
     }
-    return entry->corner;
+    const auto n = static_cast<std::size_t>(node);
+    for (auto i = static_cast<std::size_t>(m_nodeCornerStart[n]);
+         i < static_cast<std::size_t>(m_nodeCornerStart[n + 1]); ++i) {
+        const CornerEntry& entry = m_sweepCorners[static_cast<std::size_t>(m_nodeCorners[i])];
+        if (entry.key.source == sweep) {
+            return entry.valid ? std::optional<SweepCorner>(entry.corner) : std::nullopt;
+        }
+    }
+    return std::nullopt;
 }
 
 std::optional<int> GeometryLookup::wallCurve(int sweep, core::NodeIndex a,

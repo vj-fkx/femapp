@@ -14,10 +14,14 @@
 #include <tbb/task_arena.h>
 
 #include <algorithm>
+#include <array>
+#include <atomic>
 #include <cmath>
 #include <cstddef>
+#include <cstdint>
 #include <tuple>
 #include <utility>
+#include <vector>
 
 namespace fem::mesher::detail {
 
@@ -64,22 +68,14 @@ struct Jobs
     std::vector<ElementIndex> elements; // of both
 };
 
-Jobs jobsOf(const core::Mesh& mesh)
+// fe(mid, element, k) for the k-th mid-edge node of every 2D and 3D
+// quadratic element, fc(node, element, k) for its k-th face node (3D) or
+// its centre (Quad9, k = 0); the elements in [begin, end).
+template <typename FE, typename FC>
+void forEachUse(const core::Mesh& mesh, ElementIndex begin, ElementIndex end, const FE& fe,
+                const FC& fc)
 {
-    struct EdgeUse
-    {
-        NodeIndex mid, a, b;
-        ElementIndex element;
-    };
-    struct CentreUse
-    {
-        NodeIndex node;
-        std::array<NodeIndex, 4> corners;
-        ElementIndex element;
-    };
-    std::vector<EdgeUse> edgeUses;
-    std::vector<CentreUse> centreUses;
-    for (ElementIndex e = 0; e < mesh.elementCount(); ++e) {
+    for (ElementIndex e = begin; e < end; ++e) {
         const core::ElementType type = mesh.elementType(e);
         const core::ElementTypeInfo& info = core::elementTypeInfo(type);
         const auto linear = linearTypeOf(type);
@@ -93,49 +89,129 @@ Jobs jobsOf(const core::Mesh& mesh)
             continue;
         }
         for (std::size_t k = 0; k < edges.size(); ++k) {
-            edgeUses.push_back({nodes[vertices + k], nodes[edges[k][0]], nodes[edges[k][1]], e});
+            fe(nodes[vertices + k], e, k);
         }
         const std::size_t afterEdges = vertices + edges.size();
         if (info.dimension == 2 && info.family == core::ElementFamily::Quadrilateral &&
             nodes.size() > afterEdges) {
-            centreUses.push_back({nodes[afterEdges], {nodes[0], nodes[1], nodes[2], nodes[3]}, e});
+            fc(nodes[afterEdges], e, std::size_t{0});
         } else if (info.dimension == 3) {
             const auto faces = elevationFaces(*linear);
             if (nodes.size() >= afterEdges + faces.size() && nodes.size() > afterEdges) {
                 for (std::size_t k = 0; k < faces.size(); ++k) {
-                    const auto& f = faces[k];
-                    centreUses.push_back({nodes[afterEdges + k],
-                                          {nodes[f[0]], nodes[f[1]], nodes[f[2]], nodes[f[3]]},
-                                          e});
+                    fc(nodes[afterEdges + k], e, k);
                 }
             }
         }
     }
-    std::ranges::sort(edgeUses, {}, [](const EdgeUse& u) { return std::tie(u.mid, u.element); });
-    std::ranges::sort(centreUses, {},
-                      [](const CentreUse& u) { return std::tie(u.node, u.element); });
+}
+
+// The corners of the k-th mid-edge node of e, and of its k-th face node.
+std::pair<NodeIndex, NodeIndex> edgeCorners(const core::Mesh& mesh, ElementIndex e, std::size_t k)
+{
+    const auto nodes = mesh.elementNodes(e);
+    const auto edges = elevationEdges(*linearTypeOf(mesh.elementType(e)));
+    return {nodes[edges[k][0]], nodes[edges[k][1]]};
+}
+
+std::array<NodeIndex, 4> faceCorners(const core::Mesh& mesh, ElementIndex e, std::size_t k)
+{
+    const auto nodes = mesh.elementNodes(e);
+    const core::ElementType type = mesh.elementType(e);
+    if (core::elementTypeInfo(type).dimension == 2) {
+        return {nodes[0], nodes[1], nodes[2], nodes[3]};
+    }
+    const auto& f = elevationFaces(*linearTypeOf(type))[k];
+    return {nodes[f[0]], nodes[f[1]], nodes[f[2]], nodes[f[3]]};
+}
+
+// The jobs in node order, the elements of each in element order, the
+// corners of a node from its first element (a counting sort in parallel:
+// the uses counted per node, written, then each node's sorted).
+Jobs jobsOf(const core::Mesh& mesh, tbb::task_arena& arena)
+{
+    const auto nodeCount = static_cast<std::size_t>(mesh.nodeCount());
+    const ElementIndex elementCount = mesh.elementCount();
+    const auto inParallel = [&](const auto& fe, const auto& fc) {
+        arena.execute([&] {
+            tbb::parallel_for(tbb::blocked_range<ElementIndex>(0, elementCount, kGrain),
+                              [&](const tbb::blocked_range<ElementIndex>& range) {
+                                  forEachUse(mesh, range.begin(), range.end(), fe, fc);
+                              });
+        });
+    };
+    // Per node: its edge uses, its face uses.
+    std::vector<std::atomic<std::int32_t>> edgeUses(nodeCount);
+    std::vector<std::atomic<std::int32_t>> faceUses(nodeCount);
+    inParallel(
+        [&](NodeIndex n, ElementIndex, std::size_t) {
+            edgeUses[static_cast<std::size_t>(n)].fetch_add(1, std::memory_order_relaxed);
+        },
+        [&](NodeIndex n, ElementIndex, std::size_t) {
+            faceUses[static_cast<std::size_t>(n)].fetch_add(1, std::memory_order_relaxed);
+        });
     Jobs jobs;
-    for (std::size_t i = 0; i < edgeUses.size();) {
-        EdgeJob job{.mid = edgeUses[i].mid,
-                    .a = edgeUses[i].a,
-                    .b = edgeUses[i].b,
-                    .first = jobs.elements.size()};
-        for (; i < edgeUses.size() && edgeUses[i].mid == job.mid; ++i) {
-            jobs.elements.push_back(edgeUses[i].element);
+    std::size_t edgeTotal = 0;
+    std::size_t faceTotal = 0;
+    for (std::size_t n = 0; n < nodeCount; ++n) {
+        const auto ec = static_cast<std::size_t>(edgeUses[n].load(std::memory_order_relaxed));
+        const auto fc = static_cast<std::size_t>(faceUses[n].load(std::memory_order_relaxed));
+        if (ec > 0) {
+            jobs.edges.push_back(
+                {.mid = static_cast<NodeIndex>(n), .first = edgeTotal, .count = ec});
+            edgeTotal += ec;
+        } else if (fc > 0) {
+            jobs.centres.push_back({.node = static_cast<NodeIndex>(n), .count = fc});
+            faceTotal += fc;
         }
-        job.count = jobs.elements.size() - job.first;
-        jobs.edges.push_back(job);
     }
-    for (std::size_t i = 0; i < centreUses.size();) {
-        CentreJob job{.node = centreUses[i].node,
-                      .corners = centreUses[i].corners,
-                      .first = jobs.elements.size()};
-        for (; i < centreUses.size() && centreUses[i].node == job.node; ++i) {
-            jobs.elements.push_back(centreUses[i].element);
+    // Where each node writes next (the face uses after all the edge uses).
+    std::vector<std::atomic<std::size_t>> next(nodeCount);
+    for (const EdgeJob& job : jobs.edges) {
+        next[static_cast<std::size_t>(job.mid)].store(job.first, std::memory_order_relaxed);
+    }
+    std::size_t at = edgeTotal;
+    for (CentreJob& job : jobs.centres) {
+        job.first = at;
+        next[static_cast<std::size_t>(job.node)].store(at, std::memory_order_relaxed);
+        at += job.count;
+    }
+    // (element, k) of every use, written in any order, then sorted per node.
+    std::vector<std::uint64_t> uses(edgeTotal + faceTotal);
+    const auto write = [&](NodeIndex n, ElementIndex e, std::size_t k) {
+        const std::size_t to =
+            next[static_cast<std::size_t>(n)].fetch_add(1, std::memory_order_relaxed);
+        uses[to] = (static_cast<std::uint64_t>(e) << 8U) | static_cast<std::uint64_t>(k);
+    };
+    inParallel(write, write);
+    jobs.elements.resize(uses.size());
+    const auto finish = [&](std::size_t first, std::size_t count) {
+        const auto begin = uses.begin() + static_cast<std::ptrdiff_t>(first);
+        std::sort(begin, begin + static_cast<std::ptrdiff_t>(count));
+        for (std::size_t i = first; i < first + count; ++i) {
+            jobs.elements[i] = static_cast<ElementIndex>(uses[i] >> 8U);
         }
-        job.count = jobs.elements.size() - job.first;
-        jobs.centres.push_back(job);
-    }
+        return std::make_pair(static_cast<ElementIndex>(uses[first] >> 8U),
+                              static_cast<std::size_t>(uses[first] & 0xFFU));
+    };
+    arena.execute([&] {
+        tbb::parallel_for(tbb::blocked_range<std::size_t>(0, jobs.edges.size(), kGrain),
+                          [&](const tbb::blocked_range<std::size_t>& range) {
+                              for (std::size_t j = range.begin(); j != range.end(); ++j) {
+                                  EdgeJob& job = jobs.edges[j];
+                                  const auto [e, k] = finish(job.first, job.count);
+                                  std::tie(job.a, job.b) = edgeCorners(mesh, e, k);
+                              }
+                          });
+        tbb::parallel_for(tbb::blocked_range<std::size_t>(0, jobs.centres.size(), kGrain),
+                          [&](const tbb::blocked_range<std::size_t>& range) {
+                              for (std::size_t j = range.begin(); j != range.end(); ++j) {
+                                  CentreJob& job = jobs.centres[j];
+                                  const auto [e, k] = finish(job.first, job.count);
+                                  job.corners = faceCorners(mesh, e, k);
+                              }
+                          });
+    });
     return jobs;
 }
 
@@ -560,11 +636,11 @@ PlacementTargets placementTargets(const GeometryLookup& lookup, const core::Mesh
     if (lookup.cancelled() || stop.stop_requested()) {
         return PlacementTargets{.cancelled = true};
     }
-    const Jobs jobs = jobsOf(mesh);
+    tbb::task_arena arena(threads > 0 ? threads : tbb::task_arena::automatic);
+    const Jobs jobs = jobsOf(mesh, arena);
     const Placer placer(lookup, mesh, map, jobs);
     std::vector<std::optional<Target>> edgeTargets(jobs.edges.size());
     std::vector<std::optional<Target>> centreTargets(jobs.centres.size());
-    tbb::task_arena arena(threads > 0 ? threads : tbb::task_arena::automatic);
     arena.execute([&] {
         tbb::parallel_for(
             tbb::blocked_range<std::size_t>(0, jobs.edges.size() + jobs.centres.size(), kGrain),
