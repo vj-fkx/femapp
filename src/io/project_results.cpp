@@ -161,19 +161,19 @@ Json writeMap(const mesher::LineMeshMap& map)
     // REQ-027-29, 30 (version 11): the elements of each face of the surfaces
     // (and of the solids meshed as surfaces); absent when empty.
     if (!map.surfaceFaces.empty()) {
-        std::vector<std::uint64_t> entity;
+        std::vector<std::uint64_t> surfaceEntity;
         std::vector<std::int32_t> face;
-        std::vector<std::uint64_t> offsets{0};
+        std::vector<std::uint64_t> surfaceOffsets{0};
         std::vector<std::int32_t> element;
         for (const mesher::SurfaceFaceOrigin& origin : map.surfaceFaces) {
-            entity.push_back(static_cast<std::uint64_t>(origin.entity));
+            surfaceEntity.push_back(static_cast<std::uint64_t>(origin.entity));
             face.push_back(origin.face);
             element.insert(element.end(), origin.elements.begin(), origin.elements.end());
-            offsets.push_back(element.size());
+            surfaceOffsets.push_back(element.size());
         }
-        object["surfaceFaces"] = {{"entity", writeBlob<std::uint64_t>(entity)},
+        object["surfaceFaces"] = {{"entity", writeBlob<std::uint64_t>(surfaceEntity)},
                                   {"face", writeBlob<std::int32_t>(face)},
-                                  {"offsets", writeBlob<std::uint64_t>(offsets)},
+                                  {"offsets", writeBlob<std::uint64_t>(surfaceOffsets)},
                                   {"element", writeBlob<std::int32_t>(element)}};
     }
     return object;
