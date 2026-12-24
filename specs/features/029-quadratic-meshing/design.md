@@ -342,23 +342,52 @@ duas mudanças são uma edição com desfazer (`DrawingEdit::meshSettings`).
 Relatório: "%n mid-edge node(s) on the geometry." e, se houver, "%n curved
 edge(s) kept straight to keep the elements valid: <itens>."
 
-### 5.10 Recuperação das tensões nos quadráticos (emenda de 2026-12-24)
+### 5.10 Tensões nos nós por recuperação em patch (emenda de 2026-12-24)
 
-O benchmark de Lamé (NFR-029-02) mostrou que o campo linear pelos pontos de
-Barlow (028, design §5.3) erra até 11,6% nos nós com 4 elementos no quarto
-de volta, embora as tensões nos pontos errem 0,4%: um campo linear em
-componentes cartesianas não acompanha a variação em 22,5° por elemento. O
-mantenedor decidiu que o limite de 1% vale para as tensões nos nós. A
-recuperação dos tipos quadráticos passa a ser um ajuste por mínimos
-quadrados de um **polinômio quadrático completo** nas coordenadas de
-referência, pelos pontos da regra completa: `Quad8`/`Quad9` 3×3 pontos e 6
-termos; `Hex20`/`Hex27` 27 pontos e 10 termos; `Wedge15`/`Wedge18` 18
-pontos e 10 termos; `Tet10` 14 pontos e 10 termos; `Tri6` os 6 pontos da
-regra de grau 4 e 6 termos (interpolação). As pirâmides seguem com o campo
-linear pelos 5 pontos. `toNodes` continua pré-calculada por tipo e
-independente da integração escolhida; o centroide é o polinômio no centro.
-Exata para campos de tensão quadráticos (teste), logo também para os
-lineares (os testes da 028 seguem).
+O benchmark de Lamé (NFR-029-02) mostrou que a média nos nós dos valores
+de cada elemento (o campo linear pelos pontos de Barlow da 028, §5.3 do
+design da 028) erra 11% com 4 elementos no quarto de volta, mesmo com 16
+através da parede, embora as tensões nos pontos errem 0,02%: um campo
+linear por elemento em componentes cartesianas não acompanha a variação
+em 22,5°. Um ajuste quadrático por elemento pelos pontos da regra completa
+passou em Lamé, mas levou a NAFEMS LE10 (`Hex20`) de 1,2% a 3,8% (o
+polinômio extrapola mal no canto da borda). O mantenedor pediu uma
+recuperação mais sofisticada: a **recuperação superconvergente em patch**
+(SPR, Zienkiewicz–Zhu, 1992).
+
+- **Onde:** só na média nos nós (`Averaging::Nodal`) dos elementos
+  quadráticos 2D e 3D (exceto as pirâmides, que seguem com a média). Os
+  valores por elemento (`Averaging::Element`, o clique, as tabelas) e a
+  recuperação por elemento da 028 não mudam; os lineares também não.
+- **Pontos de amostragem:** os pontos de recuperação de cada elemento (os de
+  Barlow, `recoveryRule`), onde as tensões são superconvergentes. Os
+  valores ali saem exatos das tabelas por nó já guardadas (o campo linear
+  da 028 interpola os pontos: `Tri6` 3, `Quad8/9` 4, `Tet10` 4, `Hex20/27`
+  8, `Wedge15/18` 6), sem mudar o formato do projeto.
+- **Patch:** para cada nó de vértice e cada grupo da média (o mesmo
+  `solidGroup`/`planeGroup` de hoje), os elementos quadráticos do grupo que
+  contêm o vértice. Cada componente do tensor (e εθ/σθ no axissimétrico) é
+  ajustada por mínimos quadrados a um polinômio **quadrático completo nas
+  coordenadas globais**, centrado no vértice e escalado pelo tamanho do
+  patch (6 termos em 2D, 10 em 3D), por QR com pivoteamento; com menos
+  pontos que 1,5 vez os termos, ou posto deficiente, o ajuste é linear; com
+  menos pontos que os termos lineares, o patch não dá ajuste.
+- **Valores nos nós:** cada nó do elemento (vértices, meios, centros de face
+  e de elemento) recebe a média das avaliações, nele, dos ajustes dos
+  patches que o contêm e que têm ajuste quadrático; se nenhum, dos lineares;
+  se nenhum, a média dos valores dos elementos (o de hoje). Assim os nós da
+  borda, cujos patches são pequenos, recebem os ajustes dos patches
+  interiores vizinhos (o tratamento usual do SPR).
+- **Quando:** calculado em paralelo no fim da análise e na abertura do
+  projeto, guardado no `StaticResult` como tensores por nó do elemento (os
+  mesmos offsets de `ElementTensors`) e lido pelos campos nodais; as
+  grandezas derivadas (von Mises, principais) saem do tensor recuperado. O
+  resultado é o mesmo com qualquer número de threads (soma em ordem fixa).
+- **Teste:** exato para um campo de tensões quadrático nas coordenadas
+  globais numa malha distorcida; Lamé 3D com `Hex20`, 4 elementos no quarto
+  de volta (e quantos forem precisos através da parede, a REQ não fixa)
+  com as tensões nos nós dentro de 1%; os benchmarks da 028 (Cook, LE1,
+  LE10, Lamé) seguem dentro dos limites.
 
 ## 6. Fluxo
 
