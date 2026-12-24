@@ -633,6 +633,7 @@ void GeometryLookup::buildSweeps(const geom::Drawing& drawing, const core::Mesh&
         source.segment = segment;
         source.shape = std::move(*shape);
         source.section = curvesOf(source.shape.section);
+        source.height = source.shape.height();
     }
     // The (sweep, corner) pairs; a node met again in the sweep it was last
     // met in is dropped before sorting.
@@ -766,17 +767,30 @@ void GeometryLookup::buildSweeps(const geom::Drawing& drawing, const core::Mesh&
             }
         }
     }
-    const auto sortUnique = [](auto& v) {
-        std::ranges::sort(v);
+    // (Values: sorted in parallel, the same order.)
+    const auto sortUnique = [&arena](auto& v) {
+        arena.execute([&] { tbb::parallel_sort(v.begin(), v.end()); });
         const auto [from, to] = std::ranges::unique(v);
         v.erase(from, to);
     };
     sortUnique(m_wallEdges);
     sortUnique(m_wallFaces);
+    // The nodes of the wall edges: an edge with a node off them is on none.
+    m_wallNode.assign(static_cast<std::size_t>(mesh.nodeCount()), 0);
+    for (const WallEdge& edge : m_wallEdges) {
+        m_wallNode[static_cast<std::size_t>(edge.nodes[0])] = 1;
+        m_wallNode[static_cast<std::size_t>(edge.nodes[1])] = 1;
+    }
     const auto sectionKey = [](const SectionEntry& x) {
         return std::make_tuple(x.sweep, x.curve, x.node);
     };
-    std::ranges::sort(m_sections, {}, sectionKey);
+    // (Entries with one key are equal: sorted in parallel, the same order.)
+    arena.execute([&] {
+        tbb::parallel_sort(m_sections.begin(), m_sections.end(),
+                           [&](const SectionEntry& x, const SectionEntry& y) {
+                               return sectionKey(x) < sectionKey(y);
+                           });
+    });
     {
         const auto [from, to] = std::ranges::unique(m_sections, {}, sectionKey);
         m_sections.erase(from, to);
@@ -825,6 +839,13 @@ std::optional<SweepCorner> GeometryLookup::sweepCorner(int sweep,
 std::optional<int> GeometryLookup::wallCurve(int sweep, core::NodeIndex a,
                                              core::NodeIndex b) const noexcept
 {
+    const auto onWalls = [&](core::NodeIndex n) {
+        return n >= 0 && static_cast<std::size_t>(n) < m_wallNode.size() &&
+               m_wallNode[static_cast<std::size_t>(n)] != 0;
+    };
+    if (!onWalls(a) || !onWalls(b)) {
+        return std::nullopt;
+    }
     const WallEdge key{.sweep = sweep, .nodes = {std::min(a, b), std::max(a, b)}, .curve = -1};
     // Every wall the edge is on (two at a corner of the section, along the
     // sweep): the first that has both corners on its curve.

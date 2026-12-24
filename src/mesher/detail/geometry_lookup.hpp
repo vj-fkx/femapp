@@ -63,6 +63,7 @@ struct SweepSource
     int segment = 0;
     geom::SweepShape shape;
     LookupCurves section; // the curves of shape.section
+    double height = 0.0;  // shape.height(), computed once
 };
 
 // A parameter of a corner node on a curve (a flat index of LookupCurves, or
@@ -222,6 +223,7 @@ private:
     std::vector<std::int32_t> m_nodeCornerStart; // per node + 1, into m_nodeCorners
     std::vector<std::int32_t> m_nodeCorners;     // into m_sweepCorners, by node
     std::vector<WallEdge> m_wallEdges;           // sorted
+    std::vector<std::uint8_t> m_wallNode;        // per node: in some wall edge
     std::vector<WallFace> m_wallFaces;           // sorted
     std::vector<SectionEntry> m_sections;        // sorted by (sweep, curve, node)
 };

@@ -33,6 +33,7 @@ using geom::Vec2;
 using geom::Vec3;
 
 constexpr std::size_t kGrain = 512;
+constexpr std::size_t kNodeChunk = std::size_t{1} << 14;
 
 struct Target
 {
@@ -151,32 +152,75 @@ Jobs jobsOf(const core::Mesh& mesh, tbb::task_arena& arena)
         [&](NodeIndex n, ElementIndex, std::size_t) {
             faceUses[static_cast<std::size_t>(n)].fetch_add(1, std::memory_order_relaxed);
         });
-    Jobs jobs;
-    std::size_t edgeTotal = 0;
-    std::size_t faceTotal = 0;
-    for (std::size_t n = 0; n < nodeCount; ++n) {
-        const auto ec = static_cast<std::size_t>(edgeUses[n].load(std::memory_order_relaxed));
-        const auto fc = static_cast<std::size_t>(faceUses[n].load(std::memory_order_relaxed));
-        if (ec > 0) {
-            jobs.edges.push_back(
-                {.mid = static_cast<NodeIndex>(n), .first = edgeTotal, .count = ec});
-            edgeTotal += ec;
-        } else if (fc > 0) {
-            jobs.centres.push_back({.node = static_cast<NodeIndex>(n), .count = fc});
-            faceTotal += fc;
+    // The jobs in node order and where each node writes next (the face uses
+    // after all the edge uses), by chunks of nodes in parallel: the jobs and
+    // the uses counted per chunk, then written from the chunk's offsets.
+    struct ChunkCounts
+    {
+        std::size_t edges = 0;
+        std::size_t centres = 0;
+        std::size_t edgeUses = 0;
+        std::size_t faceUses = 0;
+    };
+    const std::size_t chunks = (nodeCount + kNodeChunk - 1) / kNodeChunk;
+    std::vector<ChunkCounts> offsets(chunks + 1);
+    const auto forEachChunk = [&](const auto& f) {
+        arena.execute([&] {
+            tbb::parallel_for(std::size_t{0}, chunks, [&](std::size_t c) {
+                f(c, c * kNodeChunk, std::min(nodeCount, (c + 1) * kNodeChunk));
+            });
+        });
+    };
+    const auto usesOf = [&](std::size_t n) {
+        return std::make_pair(
+            static_cast<std::size_t>(edgeUses[n].load(std::memory_order_relaxed)),
+            static_cast<std::size_t>(faceUses[n].load(std::memory_order_relaxed)));
+    };
+    forEachChunk([&](std::size_t c, std::size_t begin, std::size_t end) {
+        ChunkCounts& counts = offsets[c + 1];
+        for (std::size_t n = begin; n < end; ++n) {
+            const auto [ec, fc] = usesOf(n);
+            if (ec > 0) {
+                ++counts.edges;
+                counts.edgeUses += ec;
+            } else if (fc > 0) {
+                ++counts.centres;
+                counts.faceUses += fc;
+            }
         }
+    });
+    for (std::size_t c = 0; c < chunks; ++c) {
+        offsets[c + 1].edges += offsets[c].edges;
+        offsets[c + 1].centres += offsets[c].centres;
+        offsets[c + 1].edgeUses += offsets[c].edgeUses;
+        offsets[c + 1].faceUses += offsets[c].faceUses;
     }
-    // Where each node writes next (the face uses after all the edge uses).
+    const std::size_t edgeTotal = offsets.back().edgeUses;
+    const std::size_t faceTotal = offsets.back().faceUses;
+    Jobs jobs;
+    jobs.edges.resize(offsets.back().edges);
+    jobs.centres.resize(offsets.back().centres);
     std::vector<std::atomic<std::size_t>> next(nodeCount);
-    for (const EdgeJob& job : jobs.edges) {
-        next[static_cast<std::size_t>(job.mid)].store(job.first, std::memory_order_relaxed);
-    }
-    std::size_t at = edgeTotal;
-    for (CentreJob& job : jobs.centres) {
-        job.first = at;
-        next[static_cast<std::size_t>(job.node)].store(at, std::memory_order_relaxed);
-        at += job.count;
-    }
+    forEachChunk([&](std::size_t c, std::size_t begin, std::size_t end) {
+        std::size_t edge = offsets[c].edges;
+        std::size_t centre = offsets[c].centres;
+        std::size_t edgeAt = offsets[c].edgeUses;
+        std::size_t faceAt = edgeTotal + offsets[c].faceUses;
+        for (std::size_t n = begin; n < end; ++n) {
+            const auto [ec, fc] = usesOf(n);
+            if (ec > 0) {
+                jobs.edges[edge++] = {
+                    .mid = static_cast<NodeIndex>(n), .first = edgeAt, .count = ec};
+                next[n].store(edgeAt, std::memory_order_relaxed);
+                edgeAt += ec;
+            } else if (fc > 0) {
+                jobs.centres[centre++] = {
+                    .node = static_cast<NodeIndex>(n), .first = faceAt, .count = fc};
+                next[n].store(faceAt, std::memory_order_relaxed);
+                faceAt += fc;
+            }
+        }
+    });
     // (element, k) of every use, written in any order, then sorted per node.
     std::vector<std::uint64_t> uses(edgeTotal + faceTotal);
     const auto write = [&](NodeIndex n, ElementIndex e, std::size_t k) {
@@ -269,7 +313,7 @@ class Placer
 {
 public:
     Placer(const GeometryLookup& lookup, const core::Mesh& mesh, const LineMeshMap& map,
-           const Jobs& jobs)
+           const Jobs& jobs, tbb::task_arena& arena)
         : m_lookup(lookup)
         , m_mesh(mesh)
         , m_map(map)
@@ -286,6 +330,19 @@ public:
                     ? 1
                     : 0);
         }
+        // Per element: whether an edge of it may be on a wall whose section
+        // curve is not a line (layerTouchesCurvedWall looks only at those).
+        const auto elementCount = static_cast<std::size_t>(mesh.elementCount());
+        m_mayTouchCurvedWall.assign(elementCount, 1);
+        arena.execute([&] {
+            tbb::parallel_for(tbb::blocked_range<std::size_t>(0, elementCount, kGrain),
+                              [&](const tbb::blocked_range<std::size_t>& range) {
+                                  for (std::size_t e = range.begin(); e != range.end(); ++e) {
+                                      m_mayTouchCurvedWall[e] =
+                                          curvedWallEdges(static_cast<ElementIndex>(e)) ? 1 : 0;
+                                  }
+                              });
+        });
     }
 
     [[nodiscard]] std::optional<Target> edge(const EdgeJob& job) const
@@ -440,7 +497,7 @@ private:
         const double fb = cb->coordinates.fraction;
         const Vec3& pa = ca->coordinates.section;
         const Vec3& pb = cb->coordinates.section;
-        const double height = shape.height();
+        const double height = source.height;
         const double fractionTolerance = height > 0.0 ? m_tolerance / height : 0.0;
         const auto wall = m_lookup.wallCurve(s, job.a, job.b);
         const auto wallParameters = [&]() -> std::optional<std::pair<double, double>> {
@@ -523,6 +580,9 @@ private:
             return std::abs(d) <= fractionTolerance;
         };
         for (const ElementIndex e : elements) {
+            if (m_mayTouchCurvedWall[static_cast<std::size_t>(e)] == 0) {
+                continue;
+            }
             const auto linear = linearTypeOf(m_mesh.elementType(e));
             if (!linear) {
                 return true;
@@ -543,6 +603,30 @@ private:
                 if (inLayer(u) && inLayer(v)) {
                     return true;
                 }
+            }
+        }
+        return false;
+    }
+
+    // Whether e is of no sweep, of no linear type or has an edge on a wall
+    // whose section curve is not a line (of its sweep).
+    [[nodiscard]] bool curvedWallEdges(ElementIndex e) const
+    {
+        const int s = m_lookup.sweepOf(e);
+        const auto linear = linearTypeOf(m_mesh.elementType(e));
+        if (s < 0 || !linear) {
+            return true;
+        }
+        const SweepSource& source = m_lookup.sweeps()[static_cast<std::size_t>(s)];
+        const auto nodes = m_mesh.elementNodes(e);
+        for (const auto& edge : elevationEdges(*linear)) {
+            const auto wall = m_lookup.wallCurve(s, nodes[edge[0]], nodes[edge[1]]);
+            if (!wall) {
+                continue;
+            }
+            const geom::Curve* curve = source.section.curves[static_cast<std::size_t>(*wall)].get();
+            if (curve == nullptr || curve->kind() != geom::CurveKind::Line) {
+                return true;
             }
         }
         return false;
@@ -621,7 +705,8 @@ private:
     const LineMeshMap& m_map;
     const Jobs& m_jobs;
     double m_tolerance = 0.0;
-    std::vector<std::uint8_t> m_curvedSection; // by sweep
+    std::vector<std::uint8_t> m_curvedSection;      // by sweep
+    std::vector<std::uint8_t> m_mayTouchCurvedWall; // by element
 };
 
 } // namespace
@@ -716,7 +801,7 @@ PlacementTargets placementTargets(const GeometryLookup& lookup, const core::Mesh
     }
     tbb::task_arena arena(threads > 0 ? threads : tbb::task_arena::automatic);
     const Jobs jobs = jobsOf(mesh, arena);
-    const Placer placer(lookup, mesh, map, jobs);
+    const Placer placer(lookup, mesh, map, jobs, arena);
     std::vector<std::optional<Target>> edgeTargets(jobs.edges.size());
     std::vector<std::optional<Target>> centreTargets(jobs.centres.size());
     arena.execute([&] {
@@ -739,28 +824,37 @@ PlacementTargets placementTargets(const GeometryLookup& lookup, const core::Mesh
     if (stop.stop_requested()) {
         return PlacementTargets{.cancelled = true};
     }
-    std::vector<std::pair<NodeIndex, const Target*>> found;
-    for (std::size_t i = 0; i < jobs.edges.size(); ++i) {
-        if (edgeTargets[i]) {
-            found.emplace_back(jobs.edges[i].mid, &*edgeTargets[i]);
-        }
-    }
-    for (std::size_t i = 0; i < jobs.centres.size(); ++i) {
-        if (centreTargets[i]) {
-            found.emplace_back(jobs.centres[i].node, &*centreTargets[i]);
-        }
-    }
-    std::ranges::sort(found, {}, &std::pair<NodeIndex, const Target*>::first);
+    // The targets in node order: the edge and the centre jobs are each in
+    // node order and have no node in common, so merged.
+    const auto found =
+        static_cast<std::size_t>(
+            std::ranges::count_if(edgeTargets, [](const auto& t) { return t.has_value(); })) +
+        static_cast<std::size_t>(
+            std::ranges::count_if(centreTargets, [](const auto& t) { return t.has_value(); }));
     PlacementTargets out;
-    out.node.reserve(found.size());
-    out.position.reserve(found.size());
-    out.item.reserve(found.size());
-    out.chord.reserve(found.size());
-    for (const auto& [node, target] : found) {
-        out.node.push_back(node);
-        out.position.push_back(target->position);
-        out.item.push_back(target->item);
-        out.chord.push_back(target->chord ? 1 : 0);
+    out.node.reserve(found);
+    out.position.reserve(found);
+    out.item.reserve(found);
+    out.chord.reserve(found);
+    const auto add = [&](NodeIndex node, const std::optional<Target>& target) {
+        if (target) {
+            out.node.push_back(node);
+            out.position.push_back(target->position);
+            out.item.push_back(target->item);
+            out.chord.push_back(target->chord ? 1 : 0);
+        }
+    };
+    std::size_t edge = 0;
+    std::size_t centre = 0;
+    while (edge < jobs.edges.size() || centre < jobs.centres.size()) {
+        if (centre == jobs.centres.size() ||
+            (edge < jobs.edges.size() && jobs.edges[edge].mid < jobs.centres[centre].node)) {
+            add(jobs.edges[edge].mid, edgeTargets[edge]);
+            ++edge;
+        } else {
+            add(jobs.centres[centre].node, centreTargets[centre]);
+            ++centre;
+        }
     }
     return out;
 }
