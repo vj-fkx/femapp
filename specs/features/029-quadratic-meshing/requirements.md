@@ -84,28 +84,28 @@ uma subdivisão que se adapta à curvatura.
 
 ## 5. Critérios de aceite
 
-- [ ] **AC-1** (REQ-029-01 a 04, 08, NFR-029-01) Testes de `mesher`: nós de
+- [x] **AC-1** (REQ-029-01 a 04, 08, NFR-029-01) Testes de `mesher`: nós de
   meio sobre arcos, círculos, elipses, splines e polilinhas com arcos; sobre
   superfícies e peles; sobre faces curvas e arcos de revolução dos sólidos
   varridos; nós partilhados no mesmo ponto; bordas retas e malhas
   importadas inalteradas; as taxas de área e volume.
-- [ ] **AC-2** (REQ-029-05 a 07, 09) Testes de `mesher`: um furo pequeno
+- [x] **AC-2** (REQ-029-05 a 07, 09) Testes de `mesher`: um furo pequeno
   numa malha grossa sem elementos invertidos; um caso que só passa com a
   correção; um caso que precisa devolver arestas à corda, com o relatório;
   a mesma malha com uma e várias threads; a parada.
-- [ ] **AC-3** (REQ-029-10, 11) Testes de `geom` e `mesher`: o ajuste da
+- [x] **AC-3** (REQ-029-10, 11) Testes de `geom` e `mesher`: o ajuste da
   família com desfazer; os nós de face e de centro, partilhados e sobre a
   geometria; malhas mistas com `Hex27`, `Wedge18` e `Pyramid14` conformes.
-- [ ] **AC-4** (REQ-029-12, 13) Testes de `core`, `setup`, `io` e `render`
+- [x] **AC-4** (REQ-029-12, 13) Testes de `core`, `setup`, `io` e `render`
   da `Pyramid14`: partição da unidade, delta de Kronecker, derivadas,
   compatibilidade nas faces, patch test, importação, `.vtu`.
-- [ ] **AC-5** (REQ-029-14 a 16) Testes de `render`: níveis por face
+- [x] **AC-5** (REQ-029-14 a 16) Testes de `render`: níveis por face
   conforme a curvatura, o orçamento, bordas e picking sem frestas.
-- [ ] **AC-6** (NFR-029-02) Os benchmarks de Kirsch e de Lamé com os
+- [x] **AC-6** (NFR-029-02) Os benchmarks de Kirsch e de Lamé com os
   números.
-- [ ] **AC-7** (REQ-029-17, 18) Testes de `io` (ida e volta, migração) e das
+- [x] **AC-7** (REQ-029-17, 18) Testes de `io` (ida e volta, migração) e das
   traduções.
-- [ ] **AC-8** (NFR-029-03, 04) Os benchmarks com os números em `tasks.md`.
+- [x] **AC-8** (NFR-029-03, 04) Os benchmarks com os números em `tasks.md`.
 - [ ] **AC-9** (REQ-029-14, 15) Roteiro manual: uma peça de revolução com
   furos e filetes malhada em Quadrática Serendipity e Lagrange, vista curva
   no viewport, analisada, com deformada e corte; os 30 FPS.

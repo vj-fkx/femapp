@@ -92,7 +92,7 @@ Regras:
     pontos σr 0,024% e σθ 0,066%, u_r 0,0131%; nos nós 0,63%.
   - Peles quadráticas: `Quad9` em superfície curva converge com taxa
     4,62 (a `Quad8`, ~2).
-- [ ] **T14** `bench_sweep` e `bench_surface` com bordas curvas (limite:
+- [x] **T14** `bench_sweep` e `bench_surface` com bordas curvas (limite:
   40% ou 0,6 s por milhão de elementos) e `bench_quadratic_scene`
   adaptativo × fixo (≤ 1,5×), com os números aqui. Cobre: N03, N04.
   - Limite emendado para 2,5 s por milhão (2026-12-24).
@@ -105,9 +105,19 @@ Regras:
     | Cilindro, `Quad4` | 1.036.079 | — | — | +1,608 s | 2,590 s | passa |
     | Esfera, `Tri3` | 1.007.246 | — | — | +1,074 s | 2,518 s | passa |
 
+  - Depois de acelerar a curvatura das varreduras (as posições dos nós
+    idênticas bit a bit; o custo estava em `layerTouchesCurvedWall`),
+    medido no `main`:
+
+    | Caso | Curvatura | Acréscimo | Limite | Resultado |
+    |---|---|---|---|---|
+    | Placa com furos, varrida | 1,279 s | +1,878 s | 2,676 s | passa |
+    | Toro, volta completa | 1,525 s | +1,670 s | 2,471 s | passa |
+    | Cilindro, `Quad4` | 1,347 s | +1,509 s | 2,590 s | passa |
+    | Esfera, `Tri3` | 0,862 s | +0,992 s | 2,518 s | passa |
+
   - Cena adaptativa × fixa (nível 4): razões 0,92 a 1,05, passa.
-  - Pendente: acelerar a curvatura das varreduras sem mudar o resultado.
-- [ ] **T15** `specs/architecture.md`, `README.md`, `specs/roadmap.md`.
+- [x] **T15** `specs/architecture.md`, `README.md`, `specs/roadmap.md`.
 - [ ] **T16** [M] O roteiro do AC-9 (peça de revolução com furos e
   filetes, Serendipity e Lagrange, curva no viewport, análise, deformada,
   corte, 30 FPS). Cobre: 14, 15.
@@ -129,8 +139,8 @@ Regras:
     centroides (decisão do mantenedor em 2026-12-24, design §5.10). Cobre: NFR-024-02, NFR-025-02, NFR-028-02,
   N02.
 - [ ] **T90** Build e testes verdes nas três plataformas (CI). Cobre: N05.
-- [ ] **T91** `clang-format` e `clang-tidy` sem pendências.
-- [ ] **T92** Conferir os critérios de aceite.
+- [x] **T91** `clang-format` e `clang-tidy` sem pendências.
+- [x] **T92** Conferir os critérios de aceite.
 
 ## Matriz de rastreabilidade
 
