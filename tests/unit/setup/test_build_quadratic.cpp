@@ -29,7 +29,8 @@
 // Feature 028, T10 (design §6, §8): REQ-028-10, 12, 13. The quadratic
 // elements of imported .msh files (every type the analysis accepts) and of a
 // MESH in the drawing's order, built with the integration of the
-// assignments; bars on mid-edge nodes.
+// assignments; bars on mid-edge nodes. Feature 029 (REQ-029-12): the
+// Pyramid14 too.
 
 namespace {
 
@@ -256,7 +257,7 @@ TEST_CASE("REQ-028-10: imported quadratic elements build a valid model with the 
     const ElementType type =
         GENERATE(ElementType::Tri6, ElementType::Quad8, ElementType::Quad9, ElementType::Tet10,
                  ElementType::Hex20, ElementType::Hex27, ElementType::Wedge15, ElementType::Wedge18,
-                 ElementType::Pyramid13);
+                 ElementType::Pyramid13, ElementType::Pyramid14);
     const c::Integration integration = GENERATE(c::Integration::Full, c::Integration::Reduced);
     const c::ElementTypeInfo& info = c::elementTypeInfo(type);
     INFO(info.name << (integration == c::Integration::Reduced ? " reduced" : " full"));
@@ -283,7 +284,7 @@ TEST_CASE("REQ-028-10: imported quadratic elements build a valid model with the 
         CHECK(a.integration == integration);
     }
     CHECK(built.model.inactive.ids.empty());
-    // Reduced on a type without it (Tri6, Tet10, Pyramid13) is no error:
+    // Reduced on a type without it (Tri6, Tet10, Pyramid13, Pyramid14) is no error:
     // the core takes the full rule.
     CHECK(errorFree(model.check()));
 }
