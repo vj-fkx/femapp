@@ -102,6 +102,11 @@ Regras:
   quadráticos pela recuperação superconvergente em patch (SPR); testes de
   exatidão para campo quadrático global; Lamé com as tensões nos nós dentro
   de 1%; benchmarks da 028 dentro dos limites. Cobre: N02 (e REQ-028-19).
+- [ ] **T19** (pedido de 2026-12-24, design §5.10) Todos os benchmarks de
+  tensão (024, 025, 028, 029) medidos nos nós com a média que o programa
+  mostra, nas tolerâncias de cada requisito; a SPR linear para os elementos
+  lineares se algum não passar. Cobre: NFR-024-02, NFR-025-02, NFR-028-02,
+  N02.
 - [ ] **T90** Build e testes verdes nas três plataformas (CI). Cobre: N05.
 - [ ] **T91** `clang-format` e `clang-tidy` sem pendências.
 - [ ] **T92** Conferir os critérios de aceite.

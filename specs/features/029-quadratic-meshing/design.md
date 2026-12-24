@@ -389,6 +389,18 @@ recuperação mais sofisticada: a **recuperação superconvergente em patch**
   com as tensões nos nós dentro de 1%; os benchmarks da 028 (Cook, LE1,
   LE10, Lamé) seguem dentro dos limites.
 
+**Elementos lineares (pedido do mantenedor em 2026-12-24):** todas as
+medidas de tensão dos benchmarks (024, 025, 028 e 029) passam a ser feitas
+nos nós, como o programa mostra (`Averaging::Nodal`), com as tolerâncias de
+cada requisito. Os benchmarks lineares (024: Kirsch, Lamé plano e
+axissimétrico, LE1; 025: Lamé 3D, esfera oca, LE10) são medidos primeiro
+com a média de hoje; se algum não passar nos nós, a SPR vale também para os
+lineares: pontos de amostragem superconvergentes (`Tri3` e `Tet4` o
+centroide; `Quad4`, `Hex8` e `Wedge6` os pontos de Gauss 2×2, 2×2×2 e 3×2),
+polinômio **linear** completo nas coordenadas globais (3 termos em 2D, 4 em
+3D), as mesmas regras de patch, de borda e de grupos; a `Pyramid5` segue com
+a média.
+
 ## 6. Fluxo
 
 `MESH` → `meshDrawing` (barras, regiões, varreduras com `segment` =
