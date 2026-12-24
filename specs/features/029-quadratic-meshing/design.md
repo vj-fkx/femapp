@@ -234,7 +234,8 @@ nesses pontos) é pelo menos **0,2**, ou, se o elemento de corda (a malha
 linear) já estiver abaixo de 0,2, pelo menos o dele. Os que não passam,
 em ordem de índice:
 
-1. **Correção:** busca de padrão nos nós de meio **sem alvo** do elemento
+1. **Correção:** busca de padrão nos nós de meio **sem alvo** (ou presos à corda numa
+   varredura, §5.1) do elemento
    e dos vizinhos que os partilham, nó a nó: passos de ±h/4 nas três
    direções (h a menor aresta do elemento), cortados ao meio até 5 vezes,
    aceitando o passo que melhora o pior jacobiano escalado do conjunto;
