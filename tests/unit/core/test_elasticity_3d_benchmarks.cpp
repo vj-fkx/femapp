@@ -487,10 +487,10 @@ SphereErrors sphere(int n, int m)
     // The radial displacement of the inner surface.
     const double uExact =
         c / kE * ((1.0 - 2.0 * kNu) * kInner + (1.0 + kNu) * b3 / (2.0 * kInner * kInner));
-    for (fem::core::NodeIndex n = 0; n < mesh.nodeCount(); ++n) {
-        const Eigen::Vector3d x = mesh.nodeCoordinates(n);
+    for (fem::core::NodeIndex v = 0; v < mesh.nodeCount(); ++v) {
+        const Eigen::Vector3d x = mesh.nodeCoordinates(v);
         if (std::abs(x.norm() - kInner) < 1e-9) {
-            const double ur = result.displacements[static_cast<std::size_t>(n)].dot(x.normalized());
+            const double ur = result.displacements[static_cast<std::size_t>(v)].dot(x.normalized());
             out.displacement = std::max(out.displacement, std::abs(ur - uExact) / uExact);
         }
     }

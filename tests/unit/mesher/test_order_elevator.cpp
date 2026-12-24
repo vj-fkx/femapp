@@ -738,7 +738,7 @@ int midOf(std::span<const int> nodes, ElementType linear, std::uint8_t a, std::u
                          k];
         }
     }
-    FAIL("no such edge");
+    FAIL_CHECK("no such edge");
     return -1;
 }
 

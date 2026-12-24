@@ -565,7 +565,9 @@ double lateralArea(const c::Mesh& mesh)
         if (!onSide) {
             continue;
         }
-        const int degree = info.family == c::ElementFamily::Triangle ? 8 : 11;
+        // The richest rule of the family (degree 9 on quadrilaterals, 5 on
+        // triangles): asking for more trips the assertion in quadrature().
+        const int degree = c::maxQuadratureDegree(info.family);
         for (const auto& point : c::quadrature(info.family, degree)) {
             c::evaluateShape(type, point.xi, shape);
             Vec3 du = Vec3::Zero();
