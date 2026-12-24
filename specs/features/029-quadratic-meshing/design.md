@@ -383,6 +383,16 @@ com a recuperação de hoje; se algum não passar nos nós, a recuperação dos
 lineares é revista (proposta ao mantenedor com os números), já que a SPR
 não deu bom resultado nos quadráticos.
 
+Medido (T19): Kirsch 0,15%, LE1 0,41% e LE10 1,39% passam nos nós nas
+malhas de antes; os Lamé lineares (plano, axissimétrico, 3D) erram 8 a 16%
+nos nós nas malhas de antes e caem pela metade a cada refino, e passam com
+128 elementos através da parede (1,0 a 1,3%); a esfera oca (`Hex8` e
+`Wedge6` no polo) não passa nos nós numa malha que caiba num teste unitário
+(14,9% em 12³; 1,7% nos `Hex8` e 2,7% nas cunhas do polo em 128×24×24).
+O mantenedor decidiu em 2026-12-24 manter a média dos lineares como está:
+os Lamé lineares com a malha refinada, e na esfera os erros nos nós ficam
+registrados como avisos, com as verificações nos centroides como guarda.
+
 ## 6. Fluxo
 
 `MESH` → `meshDrawing` (barras, regiões, varreduras com `segment` =

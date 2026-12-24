@@ -102,10 +102,13 @@ Regras:
   dos quadráticos por polinômio quadrático completo pelos pontos da regra
   completa; Lamé nos nós dentro de 1% (16 × 4); LE10 `Hex20` na malha
   9×18×6. Cobre: N02 (e REQ-028-18).
-- [ ] **T19** (pedido de 2026-12-24, design §5.10) Todos os benchmarks de
+- [x] **T19** (pedido de 2026-12-24, design §5.10) Todos os benchmarks de
   tensão (024, 025, 028, 029) medidos nos nós com a média que o programa
   mostra, nas tolerâncias de cada requisito; se algum linear não passar,
-  propor a revisão da recuperação dos lineares. Cobre: NFR-024-02, NFR-025-02, NFR-028-02,
+  propor a revisão da recuperação dos lineares.
+  - Feito: todos nos nós; Lamé lineares em 128 através da parede; a esfera
+    oca fica com os erros nos nós registrados (WARN) e as verificações nos
+    centroides (decisão do mantenedor em 2026-12-24, design §5.10). Cobre: NFR-024-02, NFR-025-02, NFR-028-02,
   N02.
 - [ ] **T90** Build e testes verdes nas três plataformas (CI). Cobre: N05.
 - [ ] **T91** `clang-format` e `clang-tidy` sem pendências.
