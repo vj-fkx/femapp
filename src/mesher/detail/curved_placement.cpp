@@ -38,6 +38,7 @@ struct Target
 {
     Vec3 position = Vec3::Zero();
     geom::EntityId item{};
+    bool chord = false; // held at the middle of its chord
 };
 
 // The mid-edge node of the edge (a, b), and the elements that have it
@@ -274,7 +275,18 @@ public:
         , m_map(map)
         , m_jobs(jobs)
         , m_tolerance(lookup.tolerance())
-    {}
+    {
+        // The sweeps with a section curve that is not a line.
+        for (const SweepSource& source : lookup.sweeps()) {
+            m_curvedSection.push_back(
+                std::ranges::any_of(source.section.curves,
+                                    [](const auto& c) {
+                                        return c != nullptr && c->kind() != geom::CurveKind::Line;
+                                    })
+                    ? 1
+                    : 0);
+        }
+    }
 
     [[nodiscard]] std::optional<Target> edge(const EdgeJob& job) const
     {
@@ -443,6 +455,17 @@ private:
             return std::make_pair(*ta, *tb);
         };
         if (std::abs(fa - fb) <= fractionTolerance) {
+            // In the layer off the walls: a rigid copy of an edge inside the
+            // section, exact at the chord, unless the layer touches a curved
+            // wall in an element of the edge (then smoothed, design §5.1).
+            if (!wall) {
+                if (layerTouchesCurvedWall(job, s, fa, fractionTolerance)) {
+                    return std::nullopt;
+                }
+                return Target{.position = m_mesh.nodeCoordinates(job.mid),
+                              .item = source.entity,
+                              .chord = true};
+            }
             // In the layer: on a wall, along its section curve.
             const auto t = wallParameters();
             if (!t) {
@@ -469,6 +492,60 @@ private:
         const Vec3 q = curve.point(meanArcParameter(curve, ts, c.closed, c.r0, c.r1));
         return Target{.position = geom::sweepPoint(shape, q, wrapped(shape, 0.5 * (fa + fb))),
                       .item = source.entity};
+    }
+
+    // Whether an element of the edge (all of sweep s) has an edge in the
+    // layer at `fraction` on a wall whose section curve is not a line; true
+    // when that cannot be told (another sweep, a corner off the chart, a
+    // corner on the axis).
+    [[nodiscard]] bool layerTouchesCurvedWall(const EdgeJob& job, int s, double fraction,
+                                              double fractionTolerance) const
+    {
+        const auto elements = elementsOf(job.first, job.count);
+        if (std::ranges::any_of(elements,
+                                [&](ElementIndex e) { return m_lookup.sweepOf(e) != s; })) {
+            return true;
+        }
+        if (m_curvedSection[static_cast<std::size_t>(s)] == 0) {
+            return false;
+        }
+        const SweepSource& source = m_lookup.sweeps()[static_cast<std::size_t>(s)];
+        const bool fullTurn = source.shape.fullTurn();
+        const auto inLayer = [&](NodeIndex n) {
+            const auto c = m_lookup.sweepCorner(s, n);
+            if (!c || c->onAxis) {
+                return true;
+            }
+            double d = c->coordinates.fraction - fraction;
+            if (fullTurn) {
+                d -= std::round(d);
+            }
+            return std::abs(d) <= fractionTolerance;
+        };
+        for (const ElementIndex e : elements) {
+            const auto linear = linearTypeOf(m_mesh.elementType(e));
+            if (!linear) {
+                return true;
+            }
+            const auto nodes = m_mesh.elementNodes(e);
+            for (const auto& edge : elevationEdges(*linear)) {
+                const NodeIndex u = nodes[edge[0]];
+                const NodeIndex v = nodes[edge[1]];
+                const auto wall = m_lookup.wallCurve(s, u, v);
+                if (!wall) {
+                    continue;
+                }
+                const geom::Curve* curve =
+                    source.section.curves[static_cast<std::size_t>(*wall)].get();
+                if (curve != nullptr && curve->kind() == geom::CurveKind::Line) {
+                    continue;
+                }
+                if (inLayer(u) && inLayer(v)) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     // 4. Inside a shell face.
@@ -544,6 +621,7 @@ private:
     const LineMeshMap& m_map;
     const Jobs& m_jobs;
     double m_tolerance = 0.0;
+    std::vector<std::uint8_t> m_curvedSection; // by sweep
 };
 
 } // namespace
@@ -677,10 +755,12 @@ PlacementTargets placementTargets(const GeometryLookup& lookup, const core::Mesh
     out.node.reserve(found.size());
     out.position.reserve(found.size());
     out.item.reserve(found.size());
+    out.chord.reserve(found.size());
     for (const auto& [node, target] : found) {
         out.node.push_back(node);
         out.position.push_back(target->position);
         out.item.push_back(target->item);
+        out.chord.push_back(target->chord ? 1 : 0);
     }
     return out;
 }

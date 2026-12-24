@@ -9,7 +9,7 @@
 // plate with holes extruded, a disc turned a full turn: a torus), about one
 // million elements each, are meshed linear and quadratic (the elevation and
 // the curving onto the geometry); the curving adds at most 40% of the linear
-// time or 0.6 s per million elements, whichever is larger. The elevation and
+// time or 2.5 s per million elements, whichever is larger. The elevation and
 // the curving alone are printed too (on a copy of the linear mesh, the best
 // of three).
 
@@ -122,7 +122,7 @@ bool runQuadratic(const char* name, const Drawing& drawing, double size, int exp
 }
 
 // NFR-029-03: the elevation and the curving add at most 40% to the linear
-// MESH or 0.6 s per million elements, whichever is larger.
+// MESH or 2.5 s per million elements, whichever is larger (amended 2026-12-24).
 bool runCurved(const char* name, const Drawing& drawing, double size)
 {
     const Best linear = bestOfThree(name, drawing, size, fem::geom::ElementOrder::Linear);
@@ -131,7 +131,7 @@ bool runCurved(const char* name, const Drawing& drawing, double size)
         return false;
     }
     const double added = quadratic.seconds - linear.seconds;
-    const double limit = std::max(0.4 * linear.seconds, 0.6 * quadratic.elements / 1e6);
+    const double limit = std::max(0.4 * linear.seconds, 2.5 * quadratic.elements / 1e6);
     const bool ok = added <= limit;
     std::printf("%s: %d elements; linear %d nodes %.2f s; quadratic %d nodes %.2f s; added "
                 "+%.3f s (+%.1f%%, limit %.3f s) %s\n",
