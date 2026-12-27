@@ -16,13 +16,14 @@
 #include <QUndoStack>
 #include <QVBoxLayout>
 
+#include <cstddef>
 #include <optional>
 
 namespace fem::app {
 
 namespace {
 
-QString tableName(ResultsModel::Table table)
+QString tableName(ResultsModel::Table table, bool modal)
 {
     switch (table) {
     case ResultsModel::Table::Displacements:
@@ -31,8 +32,10 @@ QString tableName(ResultsModel::Table table)
         return ResultsPanel::tr("Reactions");
     case ResultsModel::Table::BarForces:
         return ResultsPanel::tr("Bar forces");
-    case ResultsModel::Table::Buckling:
-        return ResultsPanel::tr("Buckling modes");
+    case ResultsModel::Table::ModeShape:
+        return modal ? ResultsPanel::tr("Mode displacements") : ResultsPanel::tr("Buckling modes");
+    case ResultsModel::Table::Modes:
+        return ResultsPanel::tr("Modes"); // REQ-033-12
     case ResultsModel::Table::PlaneStresses:
         return ResultsPanel::tr("Plane stresses"); // REQ-024-17
     case ResultsModel::Table::SpringForces:
@@ -81,6 +84,7 @@ ResultsPanel::ResultsPanel(ModelController* controller, QWidget* parent)
     m_stale =
         new QLabel(tr("Out of date: the model changed after this analysis. Run it again."), this);
     m_empty = new QLabel(tr("No results yet: run an analysis (Analysis > Run analysis)."), this);
+    m_totals = new QLabel(this);
     m_view = new QTableView(this);
     // NOLINTEND(cppcoreguidelines-owning-memory)
     layout->setContentsMargins(4, 4, 4, 4);
@@ -94,6 +98,9 @@ ResultsPanel::ResultsPanel(ModelController* controller, QWidget* parent)
     m_empty->setWordWrap(true);
     layout->addWidget(m_empty);
     layout->addWidget(m_stale);
+    m_totals->setWordWrap(true);
+    m_totals->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    layout->addWidget(m_totals);
     // NFR-011-04: a virtual model, rows of one height so that the view
     // need not measure them.
     m_view->setModel(m_model);
@@ -112,11 +119,13 @@ ResultsPanel::ResultsPanel(ModelController* controller, QWidget* parent)
         if (index >= 0) {
             m_model->setTable(static_cast<ResultsModel::Table>(m_tables->itemData(index).toInt()));
             fillModes();
+            selectModeRow();
         }
     });
     connect(m_modes, &QComboBox::currentIndexChanged, this, [this](int index) {
         if (index >= 0) {
             m_model->setMode(index);
+            selectModeRow();
             emitChosen();
         }
     });
@@ -170,6 +179,12 @@ void ResultsPanel::showResult()
     m_cases->setEnabled(m_cases->count() > 0);
     m_stale->setVisible(result != nullptr &&
                         !setup::ResultSet::isCurrent(*result, m_controller->state()));
+    const setup::Summary* modal = m_model->modalSummary();
+    m_totals->setVisible(modal != nullptr);
+    m_totals->setText(
+        modal != nullptr
+            ? modalTotalLines(*modal, m_controller->document().units()).join(QLatin1Char('\n'))
+            : QString());
     fillTables();
     emitChosen();
 }
@@ -190,7 +205,8 @@ void ResultsPanel::fillTables()
         const QSignalBlocker block(m_tables);
         m_tables->clear();
         for (const ResultsModel::Table table : tables) {
-            m_tables->addItem(tableName(table), static_cast<int>(table));
+            m_tables->addItem(tableName(table, m_model->modalSummary() != nullptr),
+                              static_cast<int>(table));
         }
         // The table shown before, when this result has it.
         int at = m_tables->findData(static_cast<int>(m_model->table()));
@@ -202,25 +218,49 @@ void ResultsPanel::fillTables()
     }
     m_tables->setEnabled(!tables.empty());
     fillModes();
+    selectModeRow();
 }
 
 void ResultsPanel::fillModes()
 {
     const QSignalBlocker block(m_modes);
     m_modes->clear();
-    // REQ-011-14: the factor of each mode in the list of the modes.
+    // REQ-011-14: the factor of each mode in the list of the modes;
+    // REQ-033-12: the frequency.
+    const setup::Summary* modal = m_model->modalSummary();
     for (int mode = 0; mode < m_model->modeCount(); ++mode) {
-        m_modes->addItem(tr("Mode %1: factor %2")
+        const double value = modal != nullptr
+                                 ? modal->modal[static_cast<std::size_t>(mode)].frequency
+                                 : m_model->factor(mode);
+        m_modes->addItem((modal != nullptr ? tr("Mode %1: %2 Hz") : tr("Mode %1: factor %2"))
                              .arg(mode + 1)
-                             .arg(QString::number(m_model->factor(mode), 'g', 4)));
+                             .arg(QString::number(value, 'g', 4)));
     }
     m_modes->setCurrentIndex(m_model->modeCount() > 0 ? m_model->mode() : -1);
-    m_modes->setVisible(m_model->table() == ResultsModel::Table::Buckling &&
+    m_modes->setVisible(m_model->table() == ResultsModel::Table::ModeShape &&
                         m_model->modeCount() > 0);
+}
+
+void ResultsPanel::selectModeRow()
+{
+    const bool modes = m_model->table() == ResultsModel::Table::Modes;
+    m_view->setSelectionMode(modes ? QAbstractItemView::SingleSelection
+                                   : QAbstractItemView::ExtendedSelection);
+    if (modes && m_model->mode() < m_model->rowCount()) {
+        m_view->selectRow(m_model->mode());
+    }
 }
 
 void ResultsPanel::selectionChanged()
 {
+    // REQ-033-12: a row of the modes is the mode shown.
+    if (m_model->table() == ResultsModel::Table::Modes) {
+        const QModelIndexList rows = m_view->selectionModel()->selectedRows();
+        if (!rows.isEmpty() && rows.front().row() != m_model->mode()) {
+            m_modes->setCurrentIndex(rows.front().row());
+        }
+        return;
+    }
     // REQ-011-15: shown in the viewport; the window says when the mesh shown
     // is not the model's.
     const NamedIds ids = m_model->idsOf(m_view->selectionModel()->selectedRows());

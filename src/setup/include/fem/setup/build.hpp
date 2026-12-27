@@ -30,7 +30,8 @@ struct MeshContext
     std::optional<std::uint64_t> drawingRevision;
 };
 
-// A load case or a combination (REQ-010-17).
+// A load case or a combination (REQ-010-17). REQ-033-07: none (ItemId{}) is
+// accepted when the analysis of the document is modal.
 struct LoadSelection
 {
     ItemId item{};

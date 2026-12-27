@@ -14,6 +14,7 @@
 #include <cmath>
 #include <cstddef>
 #include <limits>
+#include <map>
 #include <utility>
 #include <variant>
 
@@ -21,26 +22,187 @@ namespace fem::app {
 
 namespace {
 
-// The fields of a result: its static result, or one of its buckling modes.
+// REQ-033-12: the mode `mode` (clamped) of a modal result; nullptr for
+// another result, or without modes.
+const core::VibrationMode* vibrationMode(const setup::AnalysisResult& result, int mode)
+{
+    const auto* modal = std::get_if<core::ModalResult>(&result.data);
+    if (modal == nullptr || modal->modes.empty()) {
+        return nullptr;
+    }
+    return &modal->modes[static_cast<std::size_t>(
+        std::clamp(mode, 0, static_cast<int>(modal->modes.size()) - 1))];
+}
+
+// The fields of a result without modes.
+core::ResultFields noMode(const setup::AnalysisResult& result)
+{
+    return core::ResultFields{.mesh = result.mesh,
+                              .displacements = {},
+                              .rotations = {},
+                              .beams = {},
+                              .axialForce = {},
+                              .mode = true};
+}
+
+// The fields of a result: its static result, or one of its modes.
 core::ResultFields fieldsFor(const setup::AnalysisResult& result, int mode)
 {
     if (const auto* modes = std::get_if<core::BucklingResult>(&result.data)) {
         if (modes->modes.empty()) {
-            return core::ResultFields{.mesh = result.mesh,
-                                      .displacements = {},
-                                      .rotations = {},
-                                      .beams = {},
-                                      .axialForce = {},
-                                      .mode = true};
+            return noMode(result);
         }
         const auto index = static_cast<std::size_t>(
             std::clamp(mode, 0, static_cast<int>(modes->modes.size()) - 1));
         return core::fieldsOf(result.mesh, modes->modes[index]);
     }
+    if (const core::VibrationMode* chosen = vibrationMode(result, mode)) {
+        return core::fieldsOf(result.mesh, *chosen);
+    }
+    if (isModeShape(result)) {
+        return noMode(result);
+    }
     if (const core::StaticResult* solved = staticOf(result)) {
         return core::fieldsOf(*solved);
     }
     return {};
+}
+
+using NodePair = std::pair<core::NodeIndex, core::NodeIndex>;
+
+NodePair nodePair(core::NodeIndex a, core::NodeIndex b)
+{
+    return a < b ? NodePair{a, b} : NodePair{b, a};
+}
+
+// REQ-033-12: the dimension of the 2D or 3D elements of a modal result: 3
+// when the mesh has 3D elements (the 2D ones are then their faces), 2 in a
+// plane mesh, 0 without them. The result does not say which elements were
+// analysed: those that no mode moves (surfaces, which take no part) are not.
+int continuumDimension(const core::Mesh& mesh, const core::ModalResult& modal)
+{
+    int dimension = 0;
+    for (core::ElementIndex e = 0; e < mesh.elementCount(); ++e) {
+        dimension = std::max(dimension, core::elementTypeInfo(mesh.elementType(e)).dimension);
+    }
+    if (dimension < 2 || (dimension == 2 && !mesh.liesInXYPlane())) {
+        return 0;
+    }
+    std::vector<bool> used(static_cast<std::size_t>(mesh.nodeCount()), false);
+    for (core::ElementIndex e = 0; e < mesh.elementCount(); ++e) {
+        if (core::elementTypeInfo(mesh.elementType(e)).dimension == dimension) {
+            for (const core::NodeIndex node : mesh.elementNodes(e)) {
+                used[static_cast<std::size_t>(node)] = true;
+            }
+        }
+    }
+    for (const core::VibrationMode& mode : modal.modes) {
+        for (std::size_t n = 0; n < std::min(used.size(), mode.displacements.size()); ++n) {
+            if (used[n] && !mode.displacements[n].isZero(0.0)) {
+                return dimension;
+            }
+        }
+    }
+    return 0;
+}
+
+// The table of the elements of `dimension`: how many nodes each has, without
+// the values.
+template <class Tensors>
+void coverElements(Tensors& tensors, const core::Mesh& mesh, int dimension)
+{
+    tensors.offsets.reserve(static_cast<std::size_t>(mesh.elementCount()) + 1);
+    tensors.offsets.push_back(0U);
+    for (core::ElementIndex e = 0; e < mesh.elementCount(); ++e) {
+        const bool covered = core::elementTypeInfo(mesh.elementType(e)).dimension == dimension;
+        tensors.offsets.push_back(
+            tensors.offsets.back() +
+            (covered ? static_cast<std::uint32_t>(mesh.elementNodes(e).size()) : 0U));
+    }
+}
+
+// The bars without a beam result: 0 in axialForce for the trusses, NaN for
+// the line elements along a side of an element of `dimension` (the borders
+// of regions and solids, which are not bars).
+std::vector<double> trussesOf(const core::Mesh& mesh, const core::VibrationMode& mode,
+                              int dimension)
+{
+    std::vector<double> axial(static_cast<std::size_t>(mesh.elementCount()),
+                              std::numeric_limits<double>::quiet_NaN());
+    std::map<NodePair, std::vector<std::size_t>> lines;
+    std::vector<bool> ends(static_cast<std::size_t>(mesh.nodeCount()), false);
+    for (core::ElementIndex e = 0; e < mesh.elementCount(); ++e) {
+        const auto at = static_cast<std::size_t>(e);
+        const bool beam = at < mode.beams.size() && mode.beams[at].has_value();
+        if (beam || core::elementTypeInfo(mesh.elementType(e)).dimension != 1) {
+            continue;
+        }
+        const auto nodes = mesh.elementNodes(e);
+        axial[at] = 0.0;
+        lines[nodePair(nodes[0], nodes[1])].push_back(at);
+        ends[static_cast<std::size_t>(nodes[0])] = true;
+        ends[static_cast<std::size_t>(nodes[1])] = true;
+    }
+    if (lines.empty()) {
+        return axial;
+    }
+    for (core::ElementIndex e = 0; e < mesh.elementCount(); ++e) {
+        const core::ElementTypeInfo& info = core::elementTypeInfo(mesh.elementType(e));
+        if (info.dimension != dimension) {
+            continue;
+        }
+        const auto nodes = mesh.elementNodes(e).first(static_cast<std::size_t>(info.vertexCount));
+        for (std::size_t i = 0; i < nodes.size(); ++i) {
+            for (std::size_t j = i + 1;
+                 ends[static_cast<std::size_t>(nodes[i])] && j < nodes.size(); ++j) {
+                if (!ends[static_cast<std::size_t>(nodes[j])]) {
+                    continue;
+                }
+                if (const auto found = lines.find(nodePair(nodes[i], nodes[j]));
+                    found != lines.end()) {
+                    for (const std::size_t line : found->second) {
+                        axial[line] = std::numeric_limits<double>::quiet_NaN();
+                    }
+                }
+            }
+        }
+    }
+    return axial;
+}
+
+// REQ-033-12: PreparedResult::modeShape, and the fields without the line
+// elements that are not bars.
+void makeModeShape(PreparedResult& out)
+{
+    const auto* modal = std::get_if<core::ModalResult>(&out.result->data);
+    const core::VibrationMode* mode = vibrationMode(*out.result, out.mode);
+    if (modal == nullptr || mode == nullptr || !out.result->mesh) {
+        return;
+    }
+    const core::Mesh& mesh = *out.result->mesh;
+    const int dimension = continuumDimension(mesh, *modal);
+    if (dimension == 0) {
+        return;
+    }
+    auto shape = std::make_shared<core::StaticResult>();
+    shape->mesh = out.result->mesh;
+    shape->displacements = mode->displacements;
+    if (dimension == 3) {
+        coverElements(shape->solids, mesh, dimension);
+    } else {
+        coverElements(shape->planes, mesh, dimension);
+    }
+    shape->axialForce = trussesOf(mesh, *mode, dimension);
+    // The trusses by axialForce, as in a static result; no force is offered.
+    out.fields.axialForce = shape->axialForce;
+    out.fields.mode = false;
+    out.modeShape = std::move(shape);
+}
+
+// What the scenes of the 2D and 3D elements are made from.
+const core::StaticResult* continuumOf(const PreparedResult& prepared)
+{
+    return prepared.modeShape ? prepared.modeShape.get() : staticOf(*prepared.result);
 }
 
 // REQ-013-01, 04, 05: the diagram of `force` (none: no diagram).
@@ -104,7 +266,7 @@ void makeSections(PreparedResult& out, const SectionSource* source)
 // REQ-024-17, 18: the field of `quantity` on the 2D elements, if any.
 void makePlaneValues(PreparedResult& out, core::ResultQuantity quantity, core::Averaging averaging)
 {
-    const core::StaticResult* solved = staticOf(*out.result);
+    const core::StaticResult* solved = continuumOf(out);
     if (!out.planeScene || solved == nullptr) {
         out.planeField = {};
         out.planeValues.reset();
@@ -117,7 +279,7 @@ void makePlaneValues(PreparedResult& out, core::ResultQuantity quantity, core::A
 // REQ-025-21, 22: the field of `quantity` on the 3D elements, if any.
 void makeSolidValues(PreparedResult& out, core::ResultQuantity quantity, core::Averaging averaging)
 {
-    const core::StaticResult* solved = staticOf(*out.result);
+    const core::StaticResult* solved = continuumOf(out);
     if (!out.solidScene || solved == nullptr) {
         out.solidField = {};
         out.solidValues.reset();
@@ -128,20 +290,21 @@ void makeSolidValues(PreparedResult& out, core::ResultQuantity quantity, core::A
 }
 
 // REQ-024-17, 20, 025-22: the scenes of the 2D and 3D elements of a static
-// result, and the factor of the deformed shape over the bars and them
-// together.
+// result (REQ-033-12: or of a mode of a modal one), and the factor of the deformed shape over the
+// bars and them together.
 void makePlanes(PreparedResult& out, core::ResultQuantity quantity, core::Averaging averaging)
 {
     out.planeScene.reset();
     out.solidScene.reset();
-    const core::StaticResult* solved = staticOf(*out.result);
-    if (solved != nullptr && hasPlanes(*out.result)) {
+    const core::StaticResult* solved = continuumOf(out);
+    const bool mode = out.modeShape != nullptr;
+    if (solved != nullptr && (mode ? !solved->planes.empty() : solved->planes.any())) {
         std::shared_ptr<const render::PlaneScene> scene = render::buildPlaneScene(*solved);
         if (scene && !scene->empty()) {
             out.planeScene = std::move(scene);
         }
     }
-    if (solved != nullptr && hasSolids(*out.result)) {
+    if (solved != nullptr && (mode ? !solved->solids.empty() : solved->solids.any())) {
         std::shared_ptr<const render::SolidScene> scene =
             render::buildSolidScene(*solved, core::solidCorners(*solved));
         if (scene && !scene->empty()) {
@@ -200,6 +363,7 @@ prepareResult(std::shared_ptr<const setup::AnalysisResult> result, int mode,
     out->result = std::move(result);
     out->mode = mode;
     out->fields = fieldsFor(*out->result, mode);
+    makeModeShape(*out);
     // REQ-013-02, 09: the frames only for the diagram or the sections.
     const bool frames = diagram.has_value() || sections != nullptr;
     auto shape = std::make_shared<core::ShapeSamples>(
@@ -672,15 +836,16 @@ void ResultView::apply()
         return;
     }
     const setup::AnalysisResult& result = *m_prepared->result;
-    const bool buckling = isBuckling(result);
+    const bool modeShape = isModeShape(result);
     const core::PlaneField* plane = m_prepared->planeScene ? &m_prepared->planeField : nullptr;
     const core::SolidField* solid = m_prepared->solidScene ? &m_prepared->solidField : nullptr;
     const render::ResultDisplay display =
-        displayFor(m_settings, m_prepared->field, m_prepared->autoScale, buckling, plane, solid);
+        displayFor(m_settings, m_prepared->field, m_prepared->autoScale, modeShape, plane, solid);
     m_sink->setResultDisplay(display);
     AnnotationInput in;
     in.result = &result;
     in.mode = m_prepared->mode;
+    in.modeShape = m_prepared->modeShape.get();
     in.fields = &m_prepared->fields;
     in.shape = m_prepared->shape.get();
     in.field = &m_prepared->field;
@@ -763,7 +928,7 @@ std::optional<std::pair<double, double>> ResultView::cutRange() const
     // An oblique axis: over the corners, kept for this scene and axis.
     const render::SolidScene* scene = m_prepared->solidScene.get();
     if (scene != m_rangeScene || direction != m_rangeAxis) {
-        const core::StaticResult* solved = staticOf(*m_prepared->result);
+        const core::StaticResult* solved = continuumOf(*m_prepared);
         double low = std::numeric_limits<double>::infinity();
         double high = -low;
         if (solved != nullptr && solved->mesh) {
@@ -860,7 +1025,7 @@ void ResultView::startCut(const render::CutPlane& plane)
     auto out = std::make_shared<Out>();
     // ADR 0024: on the CPU, off the thread of the interface.
     QThread* thread = QThread::create([out, prepared, plane, cancel] {
-        const core::StaticResult* solved = staticOf(*prepared->result);
+        const core::StaticResult* solved = continuumOf(*prepared);
         if (solved == nullptr || !prepared->solidScene) {
             return;
         }

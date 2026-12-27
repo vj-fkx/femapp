@@ -429,7 +429,7 @@ TEST_CASE("the solver in the analysis settings", "[solid][solid_ui]")
     start.solverIterations = 500;
     const fem::app::AnalysisSettingsDialog dialog(start);
     CHECK(dialog.settings() == start);
-    auto* solver = dialog.findChildren<QComboBox*>().at(1);
+    auto* solver = dialog.findChildren<QComboBox*>().last();
     CHECK(solver->count() == 3);
     CHECK(solver->itemText(0) == QStringLiteral("Automatic"));
     solver->setCurrentIndex(static_cast<int>(s::SolverChoice::Direct));
