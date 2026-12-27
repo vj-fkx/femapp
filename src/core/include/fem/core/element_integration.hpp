@@ -33,6 +33,21 @@ enum class Integration : std::uint8_t { Full, Reduced };
 [[nodiscard]] std::span<const QuadraturePoint>
 integrationRule(ElementType type, Integration integration, bool axisymmetric = false);
 
+// REQ-032-01, 02 (design 032 §4.1): the rule of the mass: integrates N^T N
+// exactly on an affine element, and the inertia of a rigid motion on any
+// element of straight sides; `axisymmetric` adds the factor r (2D only):
+//   Tri3       3 points; axisymmetric 6
+//   Tri6       6 points; axisymmetric 7
+//   Quad4      2 x 2; axisymmetric 3 x 3
+//   Quad8/9    3 x 3; axisymmetric 4 x 4
+//   Tet4       4 points; Tet10 14
+//   Hex8, Hex20/27  3 x 3 x 3
+//   Wedge6     6 triangle points x 3; Wedge15/18 7 x 3
+//   Pyramid5   collapsed 3 x 3 x 3; Pyramid13/14 4 x 4 x 4
+// Other types: an empty span. The points live as long as the program.
+[[nodiscard]] std::span<const QuadraturePoint> massRule(ElementType type,
+                                                        bool axisymmetric = false);
+
 // REQ-028-18: where the stresses of a quadratic element are computed and
 // how they reach the nodes (design 029 §5.10, amending 028 §5.3): the points
 // of the type's full rule (Tri6 the 6-point degree 4 rule, Quad8/9 3 x 3,
