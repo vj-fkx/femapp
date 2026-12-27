@@ -17,6 +17,7 @@
 #include <limits>
 #include <memory>
 #include <numbers>
+#include <numeric>
 #include <optional>
 #include <string>
 #include <utility>
@@ -45,6 +46,8 @@ constexpr double kNoStiffness = 1e-14;
 constexpr int kMaxMassless = 100;
 // phi^T K phi of a rigid motion against |phi|^T |K| |phi|: rounding.
 constexpr double kRigidEnergy = 1000.0 * std::numeric_limits<double>::epsilon();
+// The same against the shift: 1e-15 of the stiffness over the mass at most.
+constexpr double kRigidShift = 1e-6;
 // The error of omega^2 goes with the square of the residual of the mode:
 // the residual asked for is the root of the tolerance times this, 1e-7 by
 // default (NFR-033-02 wants 1e-6), and that of the conjugate gradients
@@ -159,8 +162,8 @@ double residualTolerance(const ModalOptions& options)
     return kResidual * std::sqrt(options.tolerance);
 }
 
-Expected<void> factorizeIterative(const detail::StaticProblem& problem,
-                                  const ModalOptions& options, Vibration& v)
+Expected<void> factorizeIterative(const detail::StaticProblem& problem, const ModalOptions& options,
+                                  Vibration& v)
 {
     // Whether K is singular shows only in the solutions; the shift is far
     // below the frequencies of a solid and costs nothing where K is not.
@@ -287,20 +290,49 @@ Expected<detail::EigenPairs> solveModes(const Vibration& v, const ModalOptions& 
     }
 }
 
-// REQ-033-03: whether the energy of a mode is only rounding.
-bool rigid(const SparseMatrix& k, const Eigen::VectorXd& x)
+// REQ-033-03: with a shift, omega^2 = 1 / theta - alpha loses digits where
+// alpha is far below it (theta is as exact as the largest, 1 / alpha), and the
+// Rayleigh quotient where the energy of the mode is a small difference: the
+// better of both. A rigid motion has only rounding for energy: 0. The pairs
+// end in increasing order; returns how many are rigid.
+int refine(const Vibration& v, detail::EigenPairs& pairs)
 {
-    double energy = 0.0;
-    double scale = 0.0;
-    for (Eigen::Index j = 0; j < k.outerSize(); ++j) {
-        for (SparseMatrix::InnerIterator it(k, j); it; ++it) {
-            const double part =
-                (it.row() == j ? 1.0 : 2.0) * it.value() * x[it.row()] * x[j];
-            energy += part;
-            scale += std::abs(part);
-        }
+    if (v.shift == 0.0) {
+        return 0;
     }
-    return std::abs(energy) <= kRigidEnergy * scale;
+    const Eigen::Index count = pairs.values.size();
+    int rigid = 0;
+    for (Eigen::Index i = 0; i < count; ++i) {
+        const Eigen::VectorXd x = pairs.vectors.col(i);
+        double energy = 0.0;
+        double scale = 0.0;
+        for (Eigen::Index j = 0; j < v.stiffness.outerSize(); ++j) {
+            for (SparseMatrix::InnerIterator it(v.stiffness, j); it; ++it) {
+                const double part = (it.row() == j ? 1.0 : 2.0) * it.value() * x[it.row()] * x[j];
+                energy += part;
+                scale += std::abs(part);
+            }
+        }
+        double& value = pairs.values[i];
+        if (energy <= kRigidEnergy * scale || energy <= kRigidShift * -v.shift) {
+            value = 0.0;
+            ++rigid;
+        } else if (scale / energy < value / -v.shift) {
+            value = energy;
+        }
+        value = std::max(0.0, value);
+    }
+    std::vector<Eigen::Index> order(static_cast<std::size_t>(count));
+    std::iota(order.begin(), order.end(), Eigen::Index{0});
+    std::ranges::stable_sort(order, {}, [&](Eigen::Index i) { return pairs.values[i]; });
+    detail::EigenPairs sorted = pairs;
+    for (Eigen::Index i = 0; i < count; ++i) {
+        const Eigen::Index from = order[static_cast<std::size_t>(i)];
+        sorted.values[i] = pairs.values[from];
+        sorted.vectors.col(i) = pairs.vectors.col(from);
+    }
+    pairs = std::move(sorted);
+    return rigid;
 }
 
 // REQ-033-07: the model without what does not change its frequencies.
@@ -422,6 +454,7 @@ Expected<ModalResult> modal(const Model& model, const ModalOptions& options)
         }
         pairs = std::move(*solved);
         v.solver.reset();
+        out.rigidModes = refine(v, pairs);
     }
 
     const auto inertia = problem.massTimes(options.mass, translations(problem.dofs()));
@@ -440,18 +473,14 @@ Expected<ModalResult> modal(const Model& model, const ModalOptions& options)
         moves = {false, true, false};
     }
 
-    bool stillRigid = v.shift != 0.0;
     for (Eigen::Index i = 0; i < pairs.values.size(); ++i) {
-        const Eigen::VectorXd x = pairs.vectors.col(i);
-        stillRigid = stillRigid && rigid(v.stiffness, x);
-        out.rigidModes += stillRigid ? 1 : 0;
-        const Eigen::VectorXd values = problem.valuesOf(x, false);
+        const Eigen::VectorXd values = problem.valuesOf(pairs.vectors.col(i), false);
         const double scale = scaleOf(problem, values);
         auto shape = problem.recover(values / scale, false, true);
         if (!shape) {
             return tl::unexpected(shape.error());
         }
-        VibrationMode mode{.frequency = stillRigid ? 0.0 : frequencyOf(pairs.values[i]),
+        VibrationMode mode{.frequency = frequencyOf(pairs.values[i]),
                            .displacements = std::move(shape->displacements),
                            .rotations = std::move(shape->rotations),
                            .warping = std::move(shape->warping),
@@ -465,19 +494,19 @@ Expected<ModalResult> modal(const Model& model, const ModalOptions& options)
             mode.effectiveMass[axis] = gamma * gamma;
         }
         out.modes.push_back(std::move(mode));
-        control.report({.stage = RunStage::Recovery,
-                        .fraction = static_cast<double>(i + 1) /
-                                    static_cast<double>(pairs.values.size())});
+        control.report(
+            {.stage = RunStage::Recovery,
+             .fraction = static_cast<double>(i + 1) / static_cast<double>(pairs.values.size())});
     }
     if (const auto count = static_cast<int>(out.modes.size()); count < options.count) {
         addNote(out.note, "The model has only " + std::to_string(count) + " of the " +
                               std::to_string(options.count) + " natural frequencies asked.");
     }
     if (v.massless > 0) {
-        addNote(out.note, "The model has " + std::to_string(v.massless) +
-                              (v.massless == 1 ? " mechanism that moves"
-                                               : " mechanisms that move") +
-                              " no mass, without a frequency: left out.");
+        addNote(out.note,
+                "The model has " + std::to_string(v.massless) +
+                    (v.massless == 1 ? " mechanism that moves" : " mechanisms that move") +
+                    " no mass, without a frequency: left out.");
     }
     return out;
 }

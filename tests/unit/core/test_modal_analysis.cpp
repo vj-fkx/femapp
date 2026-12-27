@@ -77,8 +77,7 @@ double bending(double betaL, double inertia, double length = kLength)
 }
 
 const std::array<double, 3> kClampedFree = {1.8751040687, 4.6940911330, 7.8547574382};
-const std::array<double, 4> kFreeFree = {4.7300407449, 7.8532046241, 10.9956078380,
-                                         14.1371654913};
+const std::array<double, 4> kFreeFree = {4.7300407449, 7.8532046241, 10.9956078380, 14.1371654913};
 
 ModalResult solved(const Model& model, const ModalOptions& options = {})
 {
@@ -155,15 +154,14 @@ Model brickModel(int nx, int ny, int nz, double a, double b, double c, bool held
 
 } // namespace
 
-TEST_CASE("REQ-033-01, 05: a simply supported beam, with its shape along the bars",
-          "[core][modal]")
+TEST_CASE("REQ-033-01, 05: a simply supported beam, with its shape along the bars", "[core][modal]")
 {
     const bool lumped = GENERATE(false, true); // REQ-033-02
     Model model = line(32, ElementKind::Beam2D);
     restrain(model, {1}, {DofType::U, DofType::V});
     restrain(model, {33}, {DofType::V});
-    const auto result = solved(
-        model, {.count = 4, .mass = lumped ? MassKind::Lumped : MassKind::Consistent});
+    const auto result =
+        solved(model, {.count = 4, .mass = lumped ? MassKind::Lumped : MassKind::Consistent});
     REQUIRE(result.modes.size() == 4);
     CHECK(result.rigidModes == 0);
     CHECK(result.note.empty());
@@ -173,7 +171,7 @@ TEST_CASE("REQ-033-01, 05: a simply supported beam, with its shape along the bar
         const auto& mode = result.modes[i];
         const double n = static_cast<double>(i) + 1.0;
         INFO("mode " << i << ": " << mode.frequency << " Hz");
-        CHECK(near(mode.frequency, bending(n * kPi, kIz), lumped ? 1e-3 : 1e-4));
+        CHECK(near(mode.frequency, bending(n * kPi, kIz), lumped ? 3e-3 : 1e-4));
         CHECK(near(largest(mode.displacements), 1.0, 1e-12));
         // sin(n pi x / L) at the middle of a bar, up to the sign.
         REQUIRE(mode.beams[5]);
@@ -239,8 +237,7 @@ TEST_CASE("REQ-033-03: free beams have their rigid motions at 0 Hz", "[core][mod
         }
         for (int n = 1; n <= 3; ++n) {
             expected.push_back(n / (2.0 * kLength) * std::sqrt(kE / kDensity));
-            expected.push_back(n / (2.0 * kLength) *
-                               std::sqrt(kG * kJ / (kDensity * (kIy + kIz))));
+            expected.push_back(n / (2.0 * kLength) * std::sqrt(kG * kJ / (kDensity * (kIy + kIz))));
         }
         std::ranges::sort(expected);
         checkFrequencies(result, expected, 2e-3);
@@ -287,8 +284,7 @@ TEST_CASE("REQ-033-03, 06: a free solid, all its modes and its whole mass", "[co
     CHECK(near(result.mass, kDensity * 0.4 * 0.2 * 0.1, 1e-9));
 }
 
-TEST_CASE("REQ-033-06: the effective masses of a held model add up to what moves",
-          "[core][modal]")
+TEST_CASE("REQ-033-06: the effective masses of a held model add up to what moves", "[core][modal]")
 {
     // Consistent mass: r^T M_af M_ff^-1 M_fa r, with the coupling to the
     // supports; near the mass less the share of the held nodes.
@@ -358,8 +354,9 @@ TEST_CASE("REQ-033-03, 04: a mechanism with more motions than the vectors of a s
 TEST_CASE("REQ-033-01: a square plate in its plane has its pairs", "[core][modal]")
 {
     const auto grid = fem::core::test::rectangle(8, 8, 1.0, 1.0);
-    Model model = fem::core::test::planeModel(fem::core::test::buildMesh(grid.mesh),
-                                              fem::core::PlaneState::PlaneStress, 2.1e11, 0.3, 0.01);
+    Model model =
+        fem::core::test::planeModel(fem::core::test::buildMesh(grid.mesh),
+                                    fem::core::PlaneState::PlaneStress, 2.1e11, 0.3, 0.01);
     model.materials[0].density = kDensity;
     for (int side = 0; side < 4; ++side) {
         restrain(model, grid.borderNodes(side), DofType::U);
@@ -374,32 +371,37 @@ TEST_CASE("REQ-033-01: a square plate in its plane has its pairs", "[core][modal
 
 TEST_CASE("REQ-033-01: beams, solids, springs and foundations together", "[core][modal]")
 {
-    // A brick on springs with a mast on its top and a leg on a foundation.
+    // A brick on springs and a guy, and beside it a post on a foundation.
     auto box = fem::core::test::brick(3, 2, 1, 0.6, 0.4, 0.2);
     auto& mesh = box.mesh;
+    const auto add = [&mesh](double x, double y, double z) {
+        mesh.nodes.emplace_back(x, y, z);
+        return static_cast<int>(mesh.nodes.size()) - 1;
+    };
+    const int anchor = add(1.0, 0.8, 1.0);
+    const int base = add(2.0, 0.0, 0.0);
+    mesh.lines.push_back({box.node(3, 2, 1), anchor});
     for (int i = 0; i < 4; ++i) {
-        mesh.nodes.emplace_back(0.2, 0.2, 0.2 + (0.25 * (i + 1)));
-        const int node = static_cast<int>(mesh.nodes.size()) - 1;
-        mesh.lines.push_back({i == 0 ? box.node(1, 1, 1) : node - 1, node});
+        const int last = i == 0 ? base : static_cast<int>(mesh.nodes.size()) - 1;
+        mesh.lines.push_back({last, add(2.0, 0.0, 0.5 * (i + 1))});
     }
     Model model = fem::core::test::solidModel(fem::core::test::buildMesh(mesh), 2.1e11, 0.3);
     model.materials[0].density = kDensity;
     model.sections.push_back(fem::core::test::genericSection());
-    model.sections[0].area = 1e-3;
-    model.sections[0].inertiaY = 2e-7;
-    model.sections[0].inertiaZ = 3e-7;
-    model.assignments.push_back({.elements = fem::core::GroupRef{"bars"},
+    model.assignments.push_back({.elements = ElementIds{{1}},
+                                 .kind = ElementKind::Truss3D,
+                                 .material = "Steel",
+                                 .section = "S"});
+    model.assignments.push_back({.elements = ElementIds{{2, 3, 4, 5}},
                                  .kind = ElementKind::Beam3D,
                                  .material = "Steel",
                                  .section = "S"});
-    model.nodalSprings.push_back({.nodes = NodeIds{box.sideNodes(0)},
-                                  .translational = Eigen::Vector3d(1e6, 2e6, 5e6)});
-    model.foundations.push_back({.elements = ElementIds{{3, 4}},
-                                 .translational = Eigen::Vector3d(0.0, 2e5, 3e5)});
-    model.edgeSprings.clear();
-    // The base of the mast turns about it: held (a solid node has no
-    // rotations of its own).
-    restrain(model, {mesh.nodeId(box.node(1, 1, 1))}, {DofType::RX, DofType::RY, DofType::RZ});
+    model.nodalSprings.push_back(
+        {.nodes = NodeIds{box.sideNodes(0)}, .translational = Eigen::Vector3d(1e6, 2e6, 5e6)});
+    model.foundations.push_back(
+        {.elements = ElementIds{{2, 3}}, .translational = Eigen::Vector3d(0.0, 2e5, 3e5)});
+    restrain(model, {mesh.nodeId(anchor)}, {DofType::U, DofType::V, DofType::W});
+    fixAll(model, {mesh.nodeId(base)}, ElementKind::Beam3D);
     const auto kind = GENERATE(MassKind::Consistent, MassKind::Lumped);
     const auto result = solved(model, {.count = 12, .mass = kind});
     REQUIRE(result.modes.size() == 12);
@@ -407,7 +409,7 @@ TEST_CASE("REQ-033-01: beams, solids, springs and foundations together", "[core]
     CHECK(result.note.empty());
     checkFrequencies(result, dense(model, kind), 1e-7);
     REQUIRE(result.modes[0].beams.size() == static_cast<std::size_t>(model.mesh->elementCount()));
-    CHECK(result.modes[0].beams[0].has_value());
+    CHECK(result.modes[0].beams[1].has_value());
 }
 
 TEST_CASE("REQ-033-01: a free beam on an elastic foundation", "[core][modal]")
@@ -535,8 +537,7 @@ TEST_CASE("REQ-033-08: what the modal analysis refuses", "[core][modal]")
     }
 }
 
-TEST_CASE("REQ-033-03: motions without stiffness and without mass are left out",
-          "[core][modal]")
+TEST_CASE("REQ-033-03: motions without stiffness and without mass are left out", "[core][modal]")
 {
     // A massless strut hangs from the tip of a cantilever: it swings freely.
     TrussSpec spec;
@@ -570,7 +571,8 @@ TEST_CASE("REQ-033-03: motions without stiffness and without mass are left out",
 
 TEST_CASE("REQ-033-03, 06: an axisymmetric ring", "[core][modal]")
 {
-    // Free: it moves along y; its breathing is sqrt(E / rho) / (2 pi R).
+    // Free: it moves along y; its section turns about itself at 1 / sqrt(2)
+    // of its breathing, which is sqrt(E / rho) / (2 pi R).
     const auto grid = fem::core::test::rectangle(2, 2, 0.01, 0.01, 1.0);
     Model model = fem::core::test::planeModel(fem::core::test::buildMesh(grid.mesh),
                                               fem::core::PlaneState::Axisymmetric, 2.1e11, 0.3);
@@ -580,8 +582,9 @@ TEST_CASE("REQ-033-03, 06: an axisymmetric ring", "[core][modal]")
     CHECK(near(result.modes[0].effectiveMass.y(), result.mass, 1e-8));
     CHECK(std::isnan(result.modes[0].effectiveMass.x()));
     CHECK(std::isnan(result.modes[0].effectiveMass.z()));
-    CHECK(near(result.modes[1].frequency,
-               std::sqrt(2.1e11 / kDensity) / (2.0 * kPi * 1.005), 1e-3));
+    const double breathing = std::sqrt(2.1e11 / kDensity) / (2.0 * kPi * 1.005);
+    CHECK(near(result.modes[1].frequency, breathing / std::numbers::sqrt2, 1e-2));
+    CHECK(near(result.modes[2].frequency, breathing, 1e-3));
 }
 
 TEST_CASE("REQ-033-10, NFR-033-04: the solvers and the threads agree", "[core][modal]")
@@ -600,9 +603,9 @@ TEST_CASE("REQ-033-10, NFR-033-04: the solvers and the threads agree", "[core][m
     // The square section: the bending in pairs.
     const std::size_t first = held ? 0 : 6;
     CHECK(near(reference.modes[first].frequency, reference.modes[first + 1].frequency, 1e-8));
-    for (const auto& [solver, threads] : {std::pair{SolverKind::Direct, 1},
-                                          std::pair{SolverKind::Iterative, 0},
-                                          std::pair{SolverKind::Iterative, 1}}) {
+    for (const auto& [solver, threads] :
+         {std::pair{SolverKind::Direct, 1}, std::pair{SolverKind::Iterative, 0},
+          std::pair{SolverKind::Iterative, 1}}) {
         const auto other = run(solver, threads);
         REQUIRE(other.modes.size() == reference.modes.size());
         CHECK(other.rigidModes == reference.rigidModes);

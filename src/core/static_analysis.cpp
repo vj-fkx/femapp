@@ -863,8 +863,8 @@ Expected<SparseMatrix> StaticProblem::assembleMass(MassKind kind) const
 Expected<Eigen::MatrixXd> StaticProblem::massTimes(MassKind kind,
                                                    const Eigen::MatrixXd& values) const
 {
-    auto product =
-        core::massTimes(mesh(), m_dofs, m_sets, kind, values, m_options.threads, &m_options.control);
+    auto product = core::massTimes(mesh(), m_dofs, m_sets, kind, values, m_options.threads,
+                                   &m_options.control);
     if (product) {
         for (DofIndex d = 0; d < m_dofs.size(); ++d) {
             product->row(d) += m_masses[static_cast<std::size_t>(d)] * values.row(d);

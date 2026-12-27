@@ -219,8 +219,7 @@ Expected<void> BlockLanczos::run()
         return filled;
     }
     const Eigen::Index count = m_options.count;
-    const int limit =
-        m_options.maxSteps > 0 ? m_options.maxSteps : 200 + (20 * m_options.count);
+    const int limit = m_options.maxSteps > 0 ? m_options.maxSteps : 200 + (20 * m_options.count);
     Eigen::Index nextCheck = std::min(m_size + 1, count + 1);
     for (int steps = 1;; ++steps) {
         if (m_pending > 0) {
@@ -239,16 +238,16 @@ Expected<void> BlockLanczos::run()
             return {};
         }
         const Eigen::Index converged = convergedCount();
-        m_fraction = std::max(m_fraction, static_cast<double>(converged) /
-                                              static_cast<double>(count + 1));
+        m_fraction =
+            std::max(m_fraction, static_cast<double>(converged) / static_cast<double>(count + 1));
         if (steps >= m_minSteps && converged == count && m_size > count &&
             residual(count) <= m_nextTolerance * m_theta[count]) {
             return {};
         }
         if (steps >= limit) {
-            return makeError("The search of the frequencies did not converge: " +
-                             std::to_string(converged) + " of " + std::to_string(count) +
-                             " were found.");
+            return makeError(
+                "The search of the frequencies did not converge: " + std::to_string(converged) +
+                " of " + std::to_string(count) + " were found.");
         }
         if (full) {
             const Eigen::Index spare = (m_capacity - m_options.block - count) / 3;
@@ -275,8 +274,8 @@ EigenPairs BlockLanczos::pairs() const
     // step of the inverse iteration smooths what is left of the high modes.
     out.vectors = m_basis.leftCols(m_size) * m_ritz.leftCols(count);
     if (m_pending > 0) {
-        const Eigen::MatrixXd rest = m_coupling * m_ritz.leftCols(count) *
-                                     m_theta.head(count).cwiseInverse().asDiagonal();
+        const Eigen::MatrixXd rest =
+            m_coupling * m_ritz.leftCols(count) * m_theta.head(count).cwiseInverse().asDiagonal();
         out.vectors += m_basis.middleCols(m_size, m_pending) * rest;
     }
     for (Eigen::Index i = 0; i < count; ++i) {

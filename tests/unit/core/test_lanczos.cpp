@@ -230,8 +230,7 @@ TEST_CASE("REQ-033-01: the Lanczos on the matrices of a frame", "[core][lanczos]
     for (int i = 0; i < 3 * kParts; ++i) {
         spec.bars.push_back({i, i + 1});
     }
-    fem::core::Model model =
-        fem::core::test::beamModel(spec, fem::core::ElementKind::Beam3D);
+    fem::core::Model model = fem::core::test::beamModel(spec, fem::core::ElementKind::Beam3D);
     fem::core::test::fixAll(model, {1, (3 * kParts) + 1}, fem::core::ElementKind::Beam3D);
     const auto problem = fem::core::detail::StaticProblem::prepare(model, {}, false);
     REQUIRE(problem);

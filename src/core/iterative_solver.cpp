@@ -120,6 +120,13 @@ struct IterativeSolver::Impl
     // Feature 033: kLanes systems at once, their values interleaved by row.
     static constexpr std::size_t kLanes = 4;
     using Lanes = std::array<double, kLanes>;
+    // Shorter chunks than run(): a row has kLanes times the work.
+    [[nodiscard]] std::int64_t laneChunk() const
+    {
+        return std::max<std::int64_t>(blockSize,
+                                      chunk / std::int64_t{kLanes} / blockSize * blockSize);
+    }
+    [[nodiscard]] std::int64_t laneChunks() const { return (n + laneChunk() - 1) / laneChunk(); }
     struct LaneSums
     {
         Lanes a{};
@@ -136,8 +143,7 @@ struct IterativeSolver::Impl
         return options.maxIterations > 0
                    ? options.maxIterations
                    // Design 025 §5.2: max(2000, 20 * 10 * n^(1/3)).
-                   : static_cast<int>(
-                         std::max(2000.0, 200.0 * std::cbrt(static_cast<double>(n))));
+                   : static_cast<int>(std::max(2000.0, 200.0 * std::cbrt(static_cast<double>(n))));
     }
     [[nodiscard]] tl::unexpected<Error> notConverged() const;
 };
@@ -153,13 +159,14 @@ tl::unexpected<Error> IterativeSolver::Impl::notConverged() const
 template <typename F>
 IterativeSolver::Impl::LaneSums IterativeSolver::Impl::reduceLanes(F&& f) const
 {
-    const std::int64_t count = chunkCount();
+    const std::int64_t count = laneChunks();
+    const std::int64_t length = laneChunk();
     std::vector<LaneSums> partial(static_cast<std::size_t>(count));
     tbb::parallel_for(tbb::blocked_range<std::int64_t>(0, count),
                       [&](const tbb::blocked_range<std::int64_t>& range) {
                           for (std::int64_t c = range.begin(); c != range.end(); ++c) {
-                              const std::int64_t begin = c * chunk;
-                              const std::int64_t end = std::min(n, begin + chunk);
+                              const std::int64_t begin = c * length;
+                              const std::int64_t end = std::min(n, begin + length);
                               partial[static_cast<std::size_t>(c)] = f(begin, end);
                           }
                       });
@@ -184,8 +191,8 @@ void IterativeSolver::Impl::preconditionLanes(const double* r, double* z, std::i
         for (std::int64_t i = 0; i < m; ++i) {
             Eigen::Array4d sum = Eigen::Array4d::Zero();
             for (std::int64_t j = 0; j < m; ++j) {
-                sum += inv[(i * bs) + j] *
-                       Eigen::Map<const Eigen::Array4d>(r + ((start + j) * lanes));
+                sum +=
+                    inv[(i * bs) + j] * Eigen::Map<const Eigen::Array4d>(r + ((start + j) * lanes));
             }
             Eigen::Map<Eigen::Array4d>(z + ((start + i) * lanes)) = sum;
         }
@@ -505,9 +512,10 @@ Expected<void> IterativeSolver::Impl::runLanes(const Eigen::MatrixXd& b, Eigen::
     const auto worst = [&] { return *std::ranges::max_element(relative); };
     const auto progress = [&](int iteration) {
         const double r = worst();
-        const double fraction = r > 0.0 && r < 1.0 && options.tolerance < 1.0
-                                    ? std::clamp(std::log(r) / std::log(options.tolerance), 0.0, 1.0)
-                                    : (r > 0.0 ? 0.0 : 1.0);
+        const double fraction =
+            r > 0.0 && r < 1.0 && options.tolerance < 1.0
+                ? std::clamp(std::log(r) / std::log(options.tolerance), 0.0, 1.0)
+                : (r > 0.0 ? 0.0 : 1.0);
         control.report({.stage = RunStage::Solution,
                         .fraction = fraction,
                         .iteration = iteration,
@@ -618,11 +626,12 @@ Expected<void> IterativeSolver::Impl::runLanes(const Eigen::MatrixXd& b, Eigen::
             windowBest = best;
         }
         const Array direction = Constant(beta.data());
-        const std::int64_t chunks = chunkCount();
+        const std::int64_t length = laneChunk();
+        const std::int64_t chunks = laneChunks();
         tbb::parallel_for(tbb::blocked_range<std::int64_t>(0, chunks),
                           [&](const tbb::blocked_range<std::int64_t>& range) {
-                              const std::int64_t end = std::min(n, range.end() * chunk);
-                              for (std::int64_t i = range.begin() * chunk; i < end; ++i) {
+                              const std::int64_t end = std::min(n, range.end() * length);
+                              for (std::int64_t i = range.begin() * length; i < end; ++i) {
                                   Values p(ps.data() + (i * lanes));
                                   p = Constant(zs.data() + (i * lanes)) + direction * p;
                               }
@@ -631,8 +640,8 @@ Expected<void> IterativeSolver::Impl::runLanes(const Eigen::MatrixXd& b, Eigen::
     finish(k, true);
     progress(k);
     for (Eigen::Index l = 0; l < count; ++l) {
-        x.col(first + l) = Eigen::Map<const Eigen::VectorXd, 0, Eigen::InnerStride<kLanes>>(
-            xs.data() + l, n);
+        x.col(first + l) =
+            Eigen::Map<const Eigen::VectorXd, 0, Eigen::InnerStride<kLanes>>(xs.data() + l, n);
     }
     return {};
 }

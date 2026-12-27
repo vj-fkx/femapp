@@ -89,15 +89,15 @@ private:
     Eigen::Index m_capacity;
     std::mt19937_64 m_random;
 
-    Eigen::MatrixXd m_basis;         // the vectors in the basis, then the pending block
-    Eigen::Index m_size = 0;         // in the basis
-    Eigen::Index m_pending = 0;      // orthonormal, not yet multiplied by A
-    Eigen::MatrixXd m_projected;     // V^T M A V
-    Eigen::MatrixXd m_coupling;      // pending x basis: Q^T M A V
-    Eigen::VectorXd m_theta;         // of the basis, descending
-    Eigen::MatrixXd m_ritz;          // their coordinates in the basis
-    bool m_exhausted = false;        // random vectors add nothing more
-    int m_minSteps = 0;              // before the next run() may stop
+    Eigen::MatrixXd m_basis;     // the vectors in the basis, then the pending block
+    Eigen::Index m_size = 0;     // in the basis
+    Eigen::Index m_pending = 0;  // orthonormal, not yet multiplied by A
+    Eigen::MatrixXd m_projected; // V^T M A V
+    Eigen::MatrixXd m_coupling;  // pending x basis: Q^T M A V
+    Eigen::VectorXd m_theta;     // of the basis, descending
+    Eigen::MatrixXd m_ritz;      // their coordinates in the basis
+    bool m_exhausted = false;    // random vectors add nothing more
+    int m_minSteps = 0;          // before the next run() may stop
     int m_solves = 0;
     int m_restarts = 0;
     int m_steps = 0;

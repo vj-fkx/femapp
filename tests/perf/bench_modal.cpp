@@ -86,10 +86,14 @@ fem::core::Model cube(int n)
     for (int k = 0; k < n; ++k) {
         for (int j = 0; j < n; ++j) {
             for (int i = 0; i < n; ++i) {
-                const std::array<ExternalId, 8> nodes = {
-                    id(i, j, k),         id(i + 1, j, k),         id(i + 1, j + 1, k),
-                    id(i, j + 1, k),     id(i, j, k + 1),         id(i + 1, j, k + 1),
-                    id(i + 1, j + 1, k + 1), id(i, j + 1, k + 1)};
+                const std::array<ExternalId, 8> nodes = {id(i, j, k),
+                                                         id(i + 1, j, k),
+                                                         id(i + 1, j + 1, k),
+                                                         id(i, j + 1, k),
+                                                         id(i, j, k + 1),
+                                                         id(i + 1, j, k + 1),
+                                                         id(i + 1, j + 1, k + 1),
+                                                         id(i, j + 1, k + 1)};
                 auto handle = builder.addElement(ElementType::Hex8, element++, nodes);
                 if (!handle) {
                     throw std::runtime_error(handle.error().message);
