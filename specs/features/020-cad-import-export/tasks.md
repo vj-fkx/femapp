@@ -466,13 +466,15 @@ Regras:
   e o `tests/data/cad/README.md` e o `tests/data/dxf/README.md` dizem de
   onde vem cada arquivo.
 
-- [ ] **T31** (emenda de 2026-12-26, ADR 0029) Retirar o DXF: `io`
+- [x] **T31** (emenda de 2026-12-26, ADR 0029) Retirar o DXF: `io`
   (`dxf_*`, `dxf.hpp`), os hooks em `geom` (`CadFormat::Dxf` e os campos do
   relatório e dos erros que só ele usava) e no `app` (filtros, textos,
   traduções, soltar o arquivo), os testes e os dados, o fuzzer, a auditoria,
   o CI e a parte de DXF do `bench_cad_io`. Os testes da janela passam a usar
   arquivos STEP; um DXF é recusado como formato desconhecido.
   Cobre: 01, 05, 21.
+  Feito em 2026-12-26: suíte completa no Windows (Debug), 2069/2069 e os 3 de
+  fumaça.
 
 ## Fase 7 — Fechamento
 

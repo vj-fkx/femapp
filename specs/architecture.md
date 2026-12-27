@@ -100,6 +100,12 @@ Conceitos principais:
   os GDL que usa em cada nó e calcula rigidez `K`, massa `M`, capacidade/condutividade
   e forças locais. Formulações: treliça, viga, sólido estrutural, casca MITC
   (a condução de calor está adiada).
+  *Massa, na 032:* `mass()` dá a matriz de massa de cada formulação, nos mesmos
+  GDL da rigidez, consistente ou concentrada (`MassKind`). Nos sólidos, ∫ρNᵀN
+  com uma regra própria (`massRule`) e a concentrada HRZ, diagonal. Nas vigas,
+  o campo estático exato com a condensação da rigidez, e a concentrada como um
+  corpo rígido por nó (ADR 0030). `assembleMass` monta nos GDL livres com as
+  mesmas cores da rigidez; `massSummary` dá a massa total e o centro de massa.
 - **`Material`** — propriedades (E, ν, ρ, k, c) e matriz constitutiva `D`.
 - **`Section`** — seção de barra/viga (A, I, J, orientação) e espessura de casca.
   *Feito na 008:* `section.hpp` com a seção genérica (A, Iy, Iz, Iyz, J,
