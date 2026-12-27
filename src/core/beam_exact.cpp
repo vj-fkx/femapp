@@ -2,6 +2,8 @@
 // the flexible length of the state engine, its connections and the
 // transformation to the nodes, with a warping dof per end.
 
+#include "detail/beam_mass.hpp"
+
 #include <fem/core/beam_state.hpp>
 
 #include <Eigen/Cholesky>
@@ -358,6 +360,60 @@ Expected<void> ExactBeamElement::compute(const ElementNodes& nodes, ElementIndex
     if (!m_negativePivots.empty()) {
         m_negativePivots[index] = bar.negativePivots + connections.negative();
     }
+    return {};
+}
+
+Expected<void> ExactBeamElement::mass(const ElementNodes& nodes, ElementIndex element,
+                                      MassKind kind, Eigen::Ref<Eigen::MatrixXd> matrix) const
+{
+    if (nodes.type != ElementType::Line2 && nodes.type != ElementType::Line3) {
+        return makeError("An exact beam element must be a 2- or 3-node line.");
+    }
+    const BeamData& beam = m_beams[static_cast<std::size_t>(element)];
+    const double length = exactLength(beam, nodes.x[0], nodes.x[1]);
+    if (!(length > 0.0)) {
+        return makeError("The bar has zero length.");
+    }
+    const bool planar = planarKind(m_kind);
+    const Layout layout = layoutOf(beam, m_kind);
+    if (kind == MassKind::Lumped) {
+        // The dofs of the element: those of the first node, then the second.
+        const int base = planar ? 3 : 6;
+        matrix.setZero();
+        for (std::size_t end = 0; end < 2; ++end) {
+            const detail::Matrix6 m = detail::lumpedNodeMass(
+                beam.mass, length, end == 0 ? beam.axes : beam.endAxes, beam.offsets.at(end));
+            const int first = layout.firstExternal.at(end);
+            for (int i = 0; i < base; ++i) {
+                const int fi = planar ? kPlanarComponents.at(static_cast<std::size_t>(i)) : i;
+                for (int j = 0; j < base; ++j) {
+                    const int fj = planar ? kPlanarComponents.at(static_cast<std::size_t>(j)) : j;
+                    matrix(first + i, first + j) = m(fi, fj);
+                }
+            }
+            if (beam.warpingContinuous.at(end) && layout.endExternal.at(end) > base) {
+                // The warping dof of the node: half the length, and the half
+                // of the other end when that one warps without a dof.
+                const std::size_t other = 1 - end;
+                const bool alone =
+                    !beam.warpingContinuous.at(other) && beam.warpingSprings.at(other) != kRigid;
+                matrix(first + base, first + base) =
+                    beam.mass.warping * length * (alone ? 1.0 : 0.5);
+            }
+        }
+        return {};
+    }
+    // M = S^T Mf S: S gives the dofs of the flexible length, unloaded.
+    const StateBarMass bar = stateBarMass(beam, length, planar);
+    const ExactConnections connections(layout, bar.stiffness,
+                                       StateBarVector::Zero(2 * Eigen::Index{layout.dofs}));
+    const SystemMatrix t = nodesToExternal(beam, m_kind, layout);
+    SystemMatrix s(2 * Eigen::Index{layout.dofs}, t.cols());
+    for (Eigen::Index j = 0; j < t.cols(); ++j) {
+        s.col(j) = connections.flexible(t.col(j));
+    }
+    const SystemMatrix m = s.transpose() * bar.mass * s;
+    matrix = (m + m.transpose()) / 2.0;
     return {};
 }
 

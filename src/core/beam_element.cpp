@@ -1,3 +1,5 @@
+#include "detail/beam_mass.hpp"
+
 #include <fem/core/beam_element.hpp>
 
 #include <Eigen/Cholesky>
@@ -291,6 +293,36 @@ private:
     Eigen::LDLT<InternalMatrix> m_ldlt;
 };
 
+// REQ-032-04: the displacements and rotations (u, v, w, rx, ry, rz) of the
+// centroid axis at xi, per unit dof of the flexible length: the field of
+// flexibleStiffness. The planes bend about the shear centre and the twist is
+// linear about it, so the centroid moves with both.
+Eigen::Matrix<double, 6, kBeamDofs> centroidField(const BeamData& beam, double length, double xi)
+{
+    Eigen::Matrix<double, 6, kBeamDofs> h = Eigen::Matrix<double, 6, kBeamDofs>::Zero();
+    h(0, 0) = h(3, 3) = 1.0 - xi;
+    h(0, 6) = h(3, 9) = xi;
+    const PlaneShape xy = planeShape(xi, length, shearParameter(beam, length, true));
+    const PlaneShape xz = planeShape(xi, length, shearParameter(beam, length, false));
+    for (std::size_t a = 0; a < 4; ++a) {
+        const auto i = static_cast<int>(a);
+        h(1, kPlaneXY[a]) = xy.displacement(i);
+        h(5, kPlaneXY[a]) = xy.rotation(i);
+        h(2, kPlaneXZ[a]) = kFlipXZ(i) * xz.displacement(i);
+        h(4, kPlaneXZ[a]) = -kFlipXZ(i) * xz.rotation(i);
+    }
+    // v_S = v - ez rx, w_S = w + ey rx: at the ends, then back at xi.
+    const double ey = beam.shearCentre.x();
+    const double ez = beam.shearCentre.y();
+    for (int end = 0; end < 2; ++end) {
+        const int o = end * kBeamEndDofs;
+        h.col(o + 3) += ey * h.col(o + 2) - ez * h.col(o + 1);
+    }
+    h.row(1) += ez * h.row(3);
+    h.row(2) -= ey * h.row(3);
+    return h;
+}
+
 } // namespace
 
 PlaneShape planeShape(double xi, double length, double phi)
@@ -545,6 +577,51 @@ Expected<void> BeamElement::compute(const ElementNodes& nodes, ElementIndex elem
     } else {
         matrix = kg;
         vector = fg;
+    }
+    return {};
+}
+
+Expected<void> BeamElement::mass(const ElementNodes& nodes, ElementIndex element, MassKind kind,
+                                 Eigen::Ref<Eigen::MatrixXd> matrix) const
+{
+    if (nodes.type != ElementType::Line2) {
+        return makeError("A beam element must be a 2-node line.");
+    }
+    const BeamData& beam = m_beams[static_cast<std::size_t>(element)];
+    const double length = flexibleLength(beam, nodes.x[0], nodes.x[1]);
+    if (!(length > 0.0)) {
+        return makeError("The bar has zero length.");
+    }
+    BeamMatrix m = BeamMatrix::Zero();
+    if (kind == MassKind::Lumped) {
+        m.topLeftCorner<6, 6>() =
+            detail::lumpedNodeMass(beam.mass, length, beam.axes, beam.offsets[0]);
+        m.bottomRightCorner<6, 6>() =
+            detail::lumpedNodeMass(beam.mass, length, beam.axes, beam.offsets[1]);
+    } else {
+        // M = S^T Mf S: S gives the dofs of the flexible length, unloaded.
+        const Connections connections(beam, m_kind, flexibleStiffness(beam, length),
+                                      BeamVector::Zero());
+        const BeamMatrix a = nodeToLocal(beam);
+        BeamMatrix s;
+        for (int j = 0; j < kBeamDofs; ++j) {
+            s.col(j) = connections.flexible(a.col(j));
+        }
+        const detail::Vector6 line = detail::lineMass(beam.mass);
+        for (std::size_t g = 0; g < kGaussPoints.size(); ++g) {
+            const Eigen::Matrix<double, 6, kBeamDofs> h =
+                centroidField(beam, length, kGaussPoints[g]) * s;
+            m.noalias() += h.transpose() * (kGaussWeights[g] * length * line).asDiagonal() * h;
+        }
+    }
+    if (isPlanar(m_kind)) {
+        for (std::size_t i = 0; i < kPlanar.size(); ++i) {
+            for (std::size_t j = 0; j < kPlanar.size(); ++j) {
+                matrix(static_cast<int>(i), static_cast<int>(j)) = m(kPlanar[i], kPlanar[j]);
+            }
+        }
+    } else {
+        matrix = m;
     }
     return {};
 }

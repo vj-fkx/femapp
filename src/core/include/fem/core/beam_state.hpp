@@ -66,6 +66,17 @@ struct StateBarMatrices
 [[nodiscard]] StateBarMatrices stateBarMatrices(const BeamData& beam, double length,
                                                 const SpanLoads& loads, bool planar);
 
+// REQ-032-04, 11 (design 032 §4.2): the consistent mass of the exact
+// flexible length, on the dofs of stateBarMatrices: the integral of H^T
+// diag(BeamData::mass) H with H the static field of the unloaded bar, without
+// its reference state; and the stiffness of that bar.
+struct StateBarMass
+{
+    StateBarMatrix stiffness;
+    StateBarMatrix mass;
+};
+[[nodiscard]] StateBarMass stateBarMass(const BeamData& beam, double length, bool planar);
+
 // REQ-008b-19: the state of the exact bar at s in [0, length], from the
 // displacements of its ends (the local dofs of stateBarMatrices): exact,
 // including the jumps at concentrated loads (`side`). In the principal
@@ -147,6 +158,11 @@ public:
     [[nodiscard]] Expected<void> compute(const ElementNodes& nodes, ElementIndex element,
                                          Eigen::Ref<Eigen::MatrixXd> matrix,
                                          Eigen::Ref<Eigen::VectorXd> vector) const override;
+    // REQ-032-04 to 07, 11 (design 032 §4.2): without the loads and without
+    // the reference state.
+    [[nodiscard]] Expected<void> mass(const ElementNodes& nodes, ElementIndex element,
+                                      MassKind kind,
+                                      Eigen::Ref<Eigen::MatrixXd> matrix) const override;
 
 private:
     ElementKind m_kind;
