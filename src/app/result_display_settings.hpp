@@ -21,6 +21,7 @@
 #include <cstdint>
 #include <optional>
 #include <span>
+#include <utility>
 #include <vector>
 
 namespace fem::app {
@@ -103,19 +104,20 @@ struct ResultDisplaySettings
 // user's; an empty one widened), the bands and the animation (Mode for a
 // mode shape, Static otherwise). REQ-024-17: with the field of the 2D
 // elements, the range spans the finite values of both; REQ-025-22: and of
-// the field of the 3D elements.
-[[nodiscard]] render::ResultDisplay displayFor(const ResultDisplaySettings& settings,
-                                               const core::FieldSamples& field, double autoScale,
-                                               bool modeShape,
-                                               const core::PlaneField* plane = nullptr,
-                                               const core::SolidField* solid = nullptr);
+// the field of the 3D elements. REQ-034-15: `overall`, the automatic range
+// of a transient result, over all its instants.
+[[nodiscard]] render::ResultDisplay
+displayFor(const ResultDisplaySettings& settings, const core::FieldSamples& field, double autoScale,
+           bool modeShape, const core::PlaneField* plane = nullptr,
+           const core::SolidField* solid = nullptr,
+           std::optional<std::pair<double, double>> overall = std::nullopt);
 
 // REQ-012-02, 11, 14, 16, 17, 18 (design §5.6): what the texts are made
 // from.
 struct AnnotationInput
 {
     const setup::AnalysisResult* result = nullptr;
-    int mode = 0; // of a buckling or modal result
+    int mode = 0; // of a buckling or modal result; the instant of a transient one
     // REQ-033-12: the mode as a result with 2D or 3D elements, for their
     // query and extremes (PreparedResult::modeShape).
     const core::StaticResult* modeShape = nullptr;
@@ -141,13 +143,12 @@ struct AnnotationInput
 };
 
 // The legend (with colors), the headline (the case, the factor, the mode
-// and its factor or frequency, the warning), and the labels: the query, the extremes
-// and the reactions of the supported nodes, each as the user chose;
-// REQ-024-19, 20: the query of a 2D element, the extremes among the bars
-// and the corners of the 2D elements, and the forces of the springs (with
-// the reactions). REQ-025-24: the query of a 3D element (its centroid
-// stresses and the values of the quantity at its corners) and the extremes
-// among its corners too.
+// and its factor or frequency, the instant and its time, the warning), and the labels: the query,
+// the extremes and the reactions of the supported nodes, each as the user chose; REQ-024-19, 20:
+// the query of a 2D element, the extremes among the bars and the corners of the 2D elements, and
+// the forces of the springs (with the reactions). REQ-025-24: the query of a 3D element (its
+// centroid stresses and the values of the quantity at its corners) and the extremes among its
+// corners too.
 [[nodiscard]] render::ResultAnnotations annotationsFor(const AnnotationInput& in);
 
 // REQ-013-01: the force whose diagram is drawn: the one chosen, if it is a

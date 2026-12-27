@@ -4,7 +4,10 @@
 #include "frame_document.hpp"
 #include "model_controller.hpp"
 #include "result_view.hpp"
+#include "symbol_builder.hpp"
 #include "test_application.hpp"
+#include "transient_ranges.hpp"
+#include "transient_results.hpp"
 
 #include <fem/core/element_type.hpp>
 #include <fem/core/mesh_builder.hpp>
@@ -19,6 +22,8 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <algorithm>
+#include <atomic>
+#include <cmath>
 #include <cstddef>
 #include <memory>
 #include <optional>
@@ -539,4 +544,199 @@ TEST_CASE("REQ-033-12: the 2D elements of a mode", "[app][result][view][modal]")
     const auto flat = fem::app::prepareResult(
         std::make_shared<const s::AnalysisResult>(std::move(still)), 0, ResultQuantity::Uy);
     CHECK(flat->planeScene == nullptr);
+}
+
+namespace {
+
+// The frame with a load at its top and a transient result of it, the
+// analysis of its lateral case, in the controller.
+s::AnalysisResult putTransient(const Analysed& a, fem::app::ModelController& controller,
+                               const std::vector<double>& factors)
+{
+    s::AnalysisResult result = fem::setup::test::transientOf(
+        controller.document(), a.frame.drawing, controller.mesh(), a.setup.loadCase, factors);
+    s::CaseOutcome outcome;
+    outcome.result = result;
+    controller.caseFinished(outcome);
+    return result;
+}
+
+} // namespace
+
+// REQ-034-15: the scales and the range are of all the instants, found once
+// for each quantity; what is drawn is of the instant.
+TEST_CASE("REQ-034-15: the instants of a transient result in the view",
+          "[app][result][view][transient]")
+{
+    fem::app::test::application();
+    Analysed a;
+    QUndoStack undo;
+    fem::app::ModelController controller(&undo, a.frame.drawing);
+    fill(a, controller);
+    const s::AnalysisResult result = putTransient(a, controller, {0.0, 1.0, -2.0, 0.5});
+    const int undone = undo.index();
+    // The extremes of each instant alone.
+    std::vector<std::shared_ptr<const fem::app::PreparedResult>> alone;
+    for (int k = 0; k < 4; ++k) {
+        s::AnalysisResult linear = result;
+        linear.settings.type = s::AnalysisType::Linear;
+        linear.data = *s::staticOf(result, k);
+        alone.push_back(
+            fem::app::prepareResult(std::make_shared<const s::AnalysisResult>(std::move(linear)), 0,
+                                    ResultQuantity::Mz, ResultQuantity::Vy));
+    }
+    const double low = std::min(alone[1]->field.min.value, alone[2]->field.min.value);
+    const double high = std::max(alone[1]->field.max.value, alone[2]->field.max.value);
+
+    Sink sink;
+    ResultView view(&controller, &sink);
+    fem::app::ResultDisplaySettings settings = view.settings();
+    settings.quantity = ResultQuantity::Mz;
+    settings.diagram = ResultQuantity::Vy;
+    view.setSettings(settings);
+    view.setSectionsShown(true);
+    view.showResult(a.setup.loadCase, 0);
+    view.setShown(true);
+    CHECK_FALSE(view.isSettled());
+    waitReady(view);
+    CHECK(view.isSettled());
+    for (const int instant : {0, 1, 2, 3, 1}) {
+        INFO(instant);
+        if (view.chosenMode() != instant) {
+            view.showResult(a.setup.loadCase, instant);
+            CHECK_FALSE(view.isSettled());
+            waitReady(view);
+        }
+        const auto prepared = view.prepared();
+        REQUIRE(prepared);
+        CHECK(prepared->mode == instant);
+        const auto& own = alone[static_cast<std::size_t>(instant)];
+        CHECK(prepared->field.max.value == own->field.max.value);
+        CHECK(prepared->shape->displacements == own->shape->displacements);
+        CHECK(std::abs(displayOf(sink).min - low) <= 1e-9 * std::abs(low));
+        CHECK(std::abs(displayOf(sink).max - high) <= 1e-9 * std::abs(high));
+        CHECK(displayOf(sink).animation == fem::render::Animation::Static);
+        CHECK(std::abs(displayOf(sink).scale - alone[2]->autoScale) <= 1e-9 * alone[2]->autoScale);
+        CHECK(std::abs(prepared->diagramAutoScale - alone[2]->diagramAutoScale) <=
+              1e-9 * alone[2]->diagramAutoScale);
+        REQUIRE(sink.annotations.headline.size() == 3);
+        CHECK(sink.annotations.headline[2].startsWith(
+            QStringLiteral("Instant %1 of 4").arg(instant + 1)));
+        REQUIRE(sink.sections);
+        CHECK_FALSE(sink.sections->triangles().empty());
+        // The reactions of the instant, as arrows.
+        CHECK(controller.symbolOptions().reactionForces.size() ==
+              fem::app::reactionSymbols(result, instant).forces.size());
+        CHECK(prepared->ranges->passes() == 1);
+    }
+    CHECK(controller.symbolOptions().reactionForces.size() ==
+          fem::app::reactionSymbols(result, 1).forces.size());
+    CHECK_FALSE(controller.symbolOptions().reactionForces.empty());
+
+    // Another quantity: its range, once.
+    settings.quantity = ResultQuantity::UMagnitude;
+    view.setSettings(settings);
+    waitReady(view);
+    CHECK(view.prepared()->ranges->passes() == 2);
+    CHECK(displayOf(sink).min == 0.0);
+    view.showResult(a.setup.loadCase, 0);
+    waitReady(view);
+    CHECK(view.prepared()->ranges->passes() == 2);
+    settings.quantity = ResultQuantity::Mz; // known already
+    view.setSettings(settings);
+    waitReady(view);
+    CHECK(view.prepared()->ranges->passes() == 2);
+
+    // Another case, and the result gone while hidden: nothing of it is kept.
+    CHECK(undo.index() == undone);
+    view.setShown(false);
+    CHECK_FALSE(view.isSettled());
+    controller.push(s::removeItem(controller.document(), a.setup.loadCase),
+                    QStringLiteral("remove"));
+    CHECK_FALSE(view.prepared());
+}
+
+// REQ-034-15: the point queried stays in another instant, the instants asked
+// for meanwhile lead to the last one, and a quantity changed on the way does
+// not lose the instant.
+TEST_CASE("REQ-034-15: the last instant asked for is shown", "[app][result][view][transient]")
+{
+    fem::app::test::application();
+    Analysed a;
+    QUndoStack undo;
+    fem::app::ModelController controller(&undo, a.frame.drawing);
+    fill(a, controller);
+    putTransient(a, controller, {0.0, 1.0, -2.0, 0.5, 0.25, 0.1});
+    Sink sink;
+    ResultView view(&controller, &sink);
+    view.showResult(a.setup.loadCase, 1);
+    view.setShown(true);
+    waitReady(view);
+    const c::ElementIndex bar = view.prepared()->shape->bars.front().element;
+    view.setQuery(fem::render::ResultPick{
+        .element = bar, .station = {.x = 0.5, .side = c::Side::After, .node = -1}, .node = -1});
+    const auto query = [&]() -> QString {
+        for (const fem::render::ResultLabel& label : sink.annotations.labels) {
+            if (label.kind == fem::render::ResultLabel::Kind::Query) {
+                return label.text;
+            }
+        }
+        return {};
+    };
+    const QString first = query();
+    CHECK_FALSE(first.isEmpty());
+
+    int readies = 0;
+    QObject::connect(&view, &ResultView::ready, [&readies] { ++readies; });
+    for (int k = 2; k < 6; ++k) {
+        view.showResult(a.setup.loadCase, k);
+    }
+    fem::app::ResultDisplaySettings settings = view.settings();
+    settings.quantity = ResultQuantity::Vy;
+    view.setSettings(settings);
+    waitReady(view);
+    CHECK(readies == 1);
+    CHECK(view.prepared()->mode == 5);
+    CHECK(view.prepared()->field.quantity == ResultQuantity::Vy);
+    CHECK(view.isSettled());
+    CHECK_FALSE(query().isEmpty());
+    CHECK(query() != first);
+}
+
+// REQ-034-15: the ranges stop when nobody wants them, and nothing wrong is
+// kept.
+TEST_CASE("REQ-034-15: the ranges of the instants are cancelled", "[app][result][transient]")
+{
+    Analysed a;
+    fem::setup::test::drawFrame(a.frame);
+    fem::setup::test::prepare(a.setup, a.frame);
+    const s::MeshContext mesh = fem::setup::test::meshOf(a.frame.drawing);
+    const auto result = std::make_shared<const s::AnalysisResult>(fem::setup::test::transientOf(
+        a.setup.document, a.frame.drawing, mesh, a.setup.loadCase, {0.0, 1.0, -2.0}));
+    CHECK(fem::app::instantCount(*result) == 3);
+    CHECK(fem::app::instantTime(*result, 2) == 0.2);
+    CHECK(fem::app::instantTime(*result, 7) == 0.2);
+    fem::app::TransientRanges ranges(result);
+    const std::vector<fem::app::TransientRanges::Key> keys{
+        {.quantity = ResultQuantity::Vy, .averaging = c::Averaging::Nodal},
+        {.quantity = ResultQuantity::VonMises, .averaging = c::Averaging::Element}};
+    const std::atomic<bool> cancel{true};
+    CHECK_FALSE(ranges.find(keys, &cancel));
+    CHECK(ranges.passes() == 0);
+    CHECK(ranges.largestDisplacement() == 0.0);
+    CHECK_FALSE(ranges.range(keys[0]).has_value());
+    CHECK(fem::app::prepareResult(
+              result, 1, ResultQuantity::Vy, {}, nullptr, s::UnitSystem::NewtonMetre,
+              c::Averaging::Nodal,
+              {.ranges = nullptr, .previous = nullptr, .sections = false, .cancel = &cancel}) ==
+          nullptr);
+    CHECK(ranges.find(keys));
+    CHECK(ranges.passes() == 1);
+    CHECK(ranges.largestDisplacement() > 0.0);
+    CHECK(ranges.range(keys[0]).has_value());
+    CHECK_FALSE(ranges.range(keys[1]).has_value()); // no 2D nor 3D elements
+    CHECK(ranges.find(keys));
+    CHECK(ranges.passes() == 1);
+    // Another type of result has no instants, and one state.
+    CHECK(fem::app::sampledInstants(*result, 2).size() == 2);
 }

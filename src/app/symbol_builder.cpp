@@ -582,10 +582,10 @@ render::SymbolSet withResults(const render::SymbolSet& base, const SymbolOptions
     return set;
 }
 
-ReactionSymbols reactionSymbols(const setup::AnalysisResult& result)
+ReactionSymbols reactionSymbols(const setup::AnalysisResult& result, int instant)
 {
     ReactionSymbols out;
-    const core::StaticResult* solved = staticOf(result);
+    const core::StaticResult* solved = staticOf(result, instant);
     if (solved == nullptr || !result.mesh) {
         return out;
     }

@@ -11,6 +11,7 @@
 #include <QUndoStack>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <limits>
@@ -44,7 +45,8 @@ core::ResultFields noMode(const setup::AnalysisResult& result)
                               .mode = true};
 }
 
-// The fields of a result: its static result, or one of its modes.
+// The fields of a result: its static result, or one of its modes or
+// instants.
 core::ResultFields fieldsFor(const setup::AnalysisResult& result, int mode)
 {
     if (const auto* modes = std::get_if<core::BucklingResult>(&result.data)) {
@@ -61,7 +63,7 @@ core::ResultFields fieldsFor(const setup::AnalysisResult& result, int mode)
     if (isModeShape(result)) {
         return noMode(result);
     }
-    if (const core::StaticResult* solved = staticOf(result)) {
+    if (const core::StaticResult* solved = staticOf(result, mode)) {
         return core::fieldsOf(*solved);
     }
     return {};
@@ -119,7 +121,14 @@ void makeModeShape(PreparedResult& out)
 // What the scenes of the 2D and 3D elements are made from.
 const core::StaticResult* continuumOf(const PreparedResult& prepared)
 {
-    return prepared.modeShape ? prepared.modeShape.get() : staticOf(*prepared.result);
+    return prepared.modeShape ? prepared.modeShape.get()
+                              : staticOf(*prepared.result, prepared.mode);
+}
+
+TransientRanges::Key rangeKey(core::ResultQuantity quantity,
+                              core::Averaging averaging = core::Averaging::Nodal)
+{
+    return {.quantity = quantity, .averaging = averaging};
 }
 
 // REQ-013-01, 04, 05: the diagram of `force` (none: no diagram).
@@ -139,6 +148,16 @@ void makeDiagram(PreparedResult& out, std::optional<core::ResultQuantity> force,
     out.extremes = core::barExtremes(out.fields, *out.shape, out.diagramField);
     out.diagram = render::buildDiagramScene(*out.shape, out.diagramField);
     out.diagramAutoScale = render::diagramAutoScale(*out.shape, out.diagramField);
+    if (out.ranges) {
+        // REQ-034-15: from the largest ordinate of all the instants.
+        const auto range = out.ranges->range(rangeKey(*force));
+        const double largest =
+            range ? std::max(std::abs(range->first), std::abs(range->second)) : 0.0;
+        const core::BoundingBox& bounds = out.shape->bounds;
+        const double side = bounds.empty ? 0.0 : (bounds.max - bounds.min).maxCoeff();
+        out.diagramAutoScale =
+            largest > 0.0 && side > 0.0 ? render::kDiagramScaleFraction * side / largest : 1.0;
+    }
     // NFR-013-01: the labels too, off the thread of the interface (two per
     // bar and its extremes: too many to make there).
     DiagramLabelInput in;
@@ -167,16 +186,22 @@ std::vector<render::SectionOutline> outlinesOf(const SectionSource& source,
     return barOutlines(built.model.sections, geometry->sections, shape);
 }
 
-// REQ-013-07, 09: the sections, colored by the quantity of the colors.
-void makeSections(PreparedResult& out, const SectionSource* source)
+// REQ-013-07, 09: the sections, colored by the quantity of the colors, with
+// the outlines given or those of the model.
+void makeSections(PreparedResult& out, const SectionSource* source,
+                  std::shared_ptr<const std::vector<render::SectionOutline>> outlines = nullptr)
 {
     out.sections.reset();
     out.sectionValues.reset();
-    if (source == nullptr) {
+    out.outlines = std::move(outlines);
+    if (!out.outlines && source == nullptr) {
         return;
     }
-    const std::vector<render::SectionOutline> outlines = outlinesOf(*source, *out.shape);
-    out.sections = render::buildSectionScene(*out.shape, outlines);
+    if (!out.outlines) {
+        out.outlines = std::make_shared<const std::vector<render::SectionOutline>>(
+            outlinesOf(*source, *out.shape));
+    }
+    out.sections = render::buildSectionScene(*out.shape, *out.outlines);
     out.sectionValues = render::sectionValues(*out.sections, out.field);
 }
 
@@ -206,11 +231,39 @@ void makeSolidValues(PreparedResult& out, core::ResultQuantity quantity, core::A
     out.solidValues = render::solidValues(*out.solidScene, out.solidField);
 }
 
+// REQ-034-15: the faces of another instant of the same result, moved; false
+// when they are to be made (subdivided faces, or none before).
+bool movePlanes(PreparedResult& out, const PreparedResult& previous)
+{
+    const core::StaticResult* solved = continuumOf(out);
+    if (solved == nullptr) {
+        return false;
+    }
+    if (previous.planeScene) {
+        out.planeScene = render::withDisplacements(
+            *previous.planeScene, previous.planeScene->corners().nodes, solved->displacements);
+    }
+    if (previous.solidScene) {
+        out.solidScene = render::withDisplacements(*previous.solidScene, solved->displacements);
+    }
+    out.solidMin = previous.solidMin;
+    out.solidMax = previous.solidMax;
+    out.extent = previous.extent;
+    return static_cast<bool>(out.planeScene) == static_cast<bool>(previous.planeScene) &&
+           static_cast<bool>(out.solidScene) == static_cast<bool>(previous.solidScene);
+}
+
 // REQ-024-17, 20, 025-22: the scenes of the 2D and 3D elements of a static
 // result (REQ-033-12: or of a mode of a modal one), and the factor of the deformed shape over the
 // bars and them together.
-void makePlanes(PreparedResult& out, core::ResultQuantity quantity, core::Averaging averaging)
+void makePlanes(PreparedResult& out, core::ResultQuantity quantity, core::Averaging averaging,
+                const PreparedResult* previous)
 {
+    if (previous != nullptr && movePlanes(out, *previous)) {
+        makePlaneValues(out, quantity, averaging);
+        makeSolidValues(out, quantity, averaging);
+        return;
+    }
     out.planeScene.reset();
     out.solidScene.reset();
     const core::StaticResult* solved = continuumOf(out);
@@ -266,7 +319,27 @@ void makePlanes(PreparedResult& out, core::ResultQuantity quantity, core::Averag
         out.solidMax = solidBounds.max;
     }
     const double side = bounds.empty ? 0.0 : (bounds.max - bounds.min).maxCoeff();
+    out.extent = side;
     out.autoScale = largest > 0.0 && side > 0.0 ? core::kAutoScaleFraction * side / largest : 1.0;
+}
+
+// REQ-034-15: the ranges of the quantity and of the force of the diagram
+// over all the instants; false when cancelled. Nothing without instants.
+bool findRanges(PreparedResult& out, core::ResultQuantity quantity, core::Averaging averaging,
+                std::optional<core::ResultQuantity> diagram, const std::atomic<bool>* cancel)
+{
+    if (!out.ranges) {
+        return true;
+    }
+    std::vector<TransientRanges::Key> keys{rangeKey(quantity, averaging)};
+    if (diagram) {
+        keys.push_back(rangeKey(*diagram));
+    }
+    if (!out.ranges->find(keys, cancel)) {
+        return false;
+    }
+    out.range = out.ranges->range(keys.front());
+    return true;
 }
 
 } // namespace
@@ -274,33 +347,60 @@ void makePlanes(PreparedResult& out, core::ResultQuantity quantity, core::Averag
 std::shared_ptr<const PreparedResult>
 prepareResult(std::shared_ptr<const setup::AnalysisResult> result, int mode,
               core::ResultQuantity quantity, std::optional<core::ResultQuantity> diagram,
-              const SectionSource* sections, setup::UnitSystem units, core::Averaging averaging)
+              const SectionSource* sections, setup::UnitSystem units, core::Averaging averaging,
+              const PrepareContext& context)
 {
     auto out = std::make_shared<PreparedResult>();
     out->result = std::move(result);
     out->mode = mode;
+    const PreparedResult* previous = nullptr;
+    if (instantCount(*out->result) > 0) {
+        out->ranges =
+            context.ranges ? context.ranges : std::make_shared<TransientRanges>(out->result);
+        if (!findRanges(*out, quantity, averaging, diagram, context.cancel)) {
+            return nullptr;
+        }
+        if (context.previous && context.previous->result == out->result) {
+            previous = context.previous.get();
+        }
+    }
+    const bool redrawn = context.sections && previous != nullptr && previous->outlines;
     out->fields = fieldsFor(*out->result, mode);
     makeModeShape(*out);
     // REQ-013-02, 09: the frames only for the diagram or the sections.
-    const bool frames = diagram.has_value() || sections != nullptr;
+    const bool frames = diagram.has_value() || sections != nullptr || redrawn;
     auto shape = std::make_shared<core::ShapeSamples>(
         core::sampleShape(out->fields, {.perBeam = 0, .threads = 0, .frames = frames}));
     out->field = core::sampleField(out->fields, *shape, quantity);
     out->autoScale = core::autoScale(*shape);
     out->scene = render::buildResultScene(*shape, out->result->mesh);
     out->values = render::segmentValues(*out->scene, out->field);
+    if (!shape->bounds.empty) {
+        out->extent = (shape->bounds.max - shape->bounds.min).maxCoeff();
+    }
     out->shape = std::move(shape);
     makeDiagram(*out, diagram, units);
-    makeSections(*out, sections);
-    makePlanes(*out, quantity, averaging);
+    makeSections(*out, sections, redrawn ? previous->outlines : nullptr);
+    makePlanes(*out, quantity, averaging, previous);
+    if (out->ranges) {
+        // REQ-034-15: one factor for all the instants.
+        const double largest = out->ranges->largestDisplacement();
+        out->autoScale = largest > 0.0 && out->extent > 0.0
+                             ? core::kAutoScaleFraction * out->extent / largest
+                             : 1.0;
+    }
     return out;
 }
 
 std::shared_ptr<const PreparedResult> revalueResult(const PreparedResult& prepared,
                                                     core::ResultQuantity quantity,
-                                                    core::Averaging averaging)
+                                                    core::Averaging averaging,
+                                                    const std::atomic<bool>* cancel)
 {
     auto out = std::make_shared<PreparedResult>(prepared);
+    if (!findRanges(*out, quantity, averaging, std::nullopt, cancel)) {
+        return nullptr;
+    }
     out->field = core::sampleField(out->fields, *out->shape, quantity);
     out->values = render::segmentValues(*out->scene, out->field);
     // REQ-024-18, 025-22: the same scenes of the 2D and 3D elements, other
@@ -316,9 +416,13 @@ std::shared_ptr<const PreparedResult> revalueResult(const PreparedResult& prepar
 
 std::shared_ptr<const PreparedResult> rediagramResult(const PreparedResult& prepared,
                                                       std::optional<core::ResultQuantity> diagram,
-                                                      setup::UnitSystem units)
+                                                      setup::UnitSystem units,
+                                                      const std::atomic<bool>* cancel)
 {
     auto out = std::make_shared<PreparedResult>(prepared);
+    if (diagram && out->ranges && !out->ranges->find(std::array{rangeKey(*diagram)}, cancel)) {
+        return nullptr;
+    }
     makeDiagram(*out, diagram, units);
     return out;
 }
@@ -351,6 +455,25 @@ ResultView::ResultView(ModelController* controller, ResultSink* sink, QObject* p
 ResultView::~ResultView()
 {
     cancelCut(); // a section still being made stops early
+    cancelRanges();
+}
+
+void ResultView::cancelRanges()
+{
+    if (m_rangesCancel) {
+        *m_rangesCancel = true;
+    }
+}
+
+bool ResultView::isPrepared(const setup::AnalysisResult& result) const
+{
+    if (!m_prepared || m_prepared->result->item != result.item ||
+        m_prepared->result->state != result.state ||
+        m_prepared->result->settings != result.settings) {
+        return false;
+    }
+    // REQ-034-15: a transient one by itself: it is large, and not kept twice.
+    return instantCount(result) == 0 || m_prepared->result.get() == &result;
 }
 
 const setup::AnalysisResult* ResultView::chosen() const
@@ -490,12 +613,12 @@ void ResultView::setShown(bool shown)
     updateSymbols();
     emit shownChanged(shown);
     updateCut(); // REQ-025-23: off while hidden
+    if (!shown) {
+        cancelRanges();
+    }
     if (shown) {
         const setup::AnalysisResult* result = chosen();
-        const bool same = m_prepared && result != nullptr && m_prepared->mode == m_mode &&
-                          m_prepared->result->item == result->item &&
-                          m_prepared->result->state == result->state &&
-                          m_prepared->result->settings == result->settings;
+        const bool same = result != nullptr && isPrepared(*result) && m_prepared->mode == m_mode;
         if (!same) {
             request(kWhole);
         } else if (const Job job = missing(); job != kNone) {
@@ -516,11 +639,17 @@ void ResultView::showResult(setup::ItemId item, int mode)
     if (m_item == item && m_mode == mode) {
         return;
     }
+    // REQ-034-15: another instant of the same result keeps the point
+    // queried.
+    const setup::AnalysisResult* result = m_controller->results().find(item);
+    const bool instant = m_item == item && result != nullptr && instantCount(*result) > 0;
     m_item = item;
     m_mode = mode;
-    m_query.reset();
-    m_planeQuery.reset();
-    m_solidQuery.reset();
+    if (!instant) {
+        m_query.reset();
+        m_planeQuery.reset();
+        m_solidQuery.reset();
+    }
     updateAvailability();
     if (m_shown) {
         request(kWhole);
@@ -581,14 +710,18 @@ void ResultView::resultsChanged()
 {
     updateAvailability();
     if (!m_shown) {
+        // Feature 034: up to gigabytes: not kept once replaced or gone.
+        if (m_prepared && instantCount(*m_prepared->result) > 0 &&
+            m_controller->results().find(m_prepared->result->item) != m_prepared->result.get()) {
+            m_prepared.reset();
+            m_ranges.reset();
+            m_wanted = {};
+        }
         return;
     }
     const setup::AnalysisResult* result = chosen();
     // Another item analysed, or the same result: nothing to make again.
-    const bool same = m_prepared && result != nullptr && m_prepared->result->item == result->item &&
-                      m_prepared->result->state == result->state &&
-                      m_prepared->result->settings == result->settings;
-    if (!same) {
+    if (result == nullptr || !isPrepared(*result)) {
         m_query.reset();
         m_planeQuery.reset();
         m_solidQuery.reset();
@@ -615,7 +748,14 @@ void ResultView::request(Job job)
     }
     ++m_requestId;
     if (m_running) {
-        m_pending |= job;
+        // A whole result being made is dropped: made again with this.
+        m_pending |= job | (m_runningJob & kWhole);
+        const setup::AnalysisResult* result = chosen();
+        if (result == nullptr || m_wanted.result.get() != result ||
+            m_wanted.quantity != quantityFor(*result) ||
+            m_wanted.averaging != m_settings.averaging || m_wanted.diagram != diagramFor(*result)) {
+            cancelRanges(); // no longer of use
+        }
         return;
     }
     start(job);
@@ -634,9 +774,22 @@ void ResultView::start(Job job)
     if (!m_prepared || ((job & (kDiagram | kSections)) != 0 && !hasFrames(*m_prepared))) {
         job = kWhole;
     }
+    // Shared: the analysis may replace it here while this runs.
+    const std::shared_ptr<const setup::AnalysisResult> copy =
+        m_controller->results().share(result->item);
+    // REQ-034-15: another instant takes what it can from the one before.
+    const bool transient = instantCount(*result) > 0;
+    const bool instant = transient && m_prepared && m_prepared->result == copy;
+    if (!transient) {
+        m_ranges.reset();
+    } else if (!m_ranges || m_ranges->result() != copy) {
+        m_ranges = std::make_shared<TransientRanges>(copy);
+    }
+    const bool redrawn =
+        instant && (job & kWhole) != 0 && wantsSections(*result) && m_prepared->outlines;
     // REQ-013-07: the model as it is now, for the outlines.
     std::shared_ptr<const SectionSource> sections;
-    if (wantsSections(*result) && ((job & kWhole) != 0 || (job & kSections) != 0)) {
+    if (!redrawn && wantsSections(*result) && ((job & kWhole) != 0 || (job & kSections) != 0)) {
         auto source = std::make_shared<SectionSource>();
         source->document = m_controller->document();
         source->drawing = m_controller->drawing();
@@ -645,17 +798,23 @@ void ResultView::start(Job job)
     }
     const setup::UnitSystem units = m_controller->document().units();
     const core::Averaging averaging = m_settings.averaging;
+    const auto cancel = std::make_shared<std::atomic<bool>>(false);
+    m_rangesCancel = cancel;
+    m_wanted = {.result = copy, .quantity = quantity, .averaging = averaging, .diagram = diagram};
     QThread* thread = nullptr;
     if ((job & kWhole) != 0) {
         ++m_sceneBuilds;
         job = kWhole;
-        // Shared: the analysis may replace it here while this runs.
-        const std::shared_ptr<const setup::AnalysisResult> copy =
-            m_controller->results().share(result->item);
         const int mode = m_mode;
-        thread = QThread::create([out, copy, mode, quantity, diagram, sections, units, averaging] {
-            *out = prepareResult(copy, mode, quantity, diagram, sections.get(), units, averaging);
-        });
+        const PrepareContext context{.ranges = m_ranges,
+                                     .previous = instant ? m_prepared : nullptr,
+                                     .sections = redrawn,
+                                     .cancel = cancel.get()};
+        thread = QThread::create(
+            [out, copy, mode, quantity, diagram, sections, units, averaging, context, cancel] {
+                *out = prepareResult(copy, mode, quantity, diagram, sections.get(), units,
+                                     averaging, context);
+            });
     } else {
         const bool values = (job & kValues) != 0;
         const bool newDiagram = (job & kDiagram) != 0;
@@ -663,22 +822,23 @@ void ResultView::start(Job job)
         m_diagramBuilds += newDiagram ? 1 : 0;
         m_sectionBuilds += sections ? 1 : 0;
         const std::shared_ptr<const PreparedResult> prepared = m_prepared;
-        thread = QThread::create(
-            [out, prepared, quantity, diagram, sections, values, newDiagram, units, averaging] {
-                std::shared_ptr<const PreparedResult> next = prepared;
-                if (values) {
-                    next = revalueResult(*next, quantity, averaging);
-                }
-                if (newDiagram) {
-                    next = rediagramResult(*next, diagram, units);
-                }
-                if (sections) {
-                    next = resectionResult(*next, *sections);
-                }
-                *out = std::move(next);
-            });
+        thread = QThread::create([out, prepared, quantity, diagram, sections, values, newDiagram,
+                                  units, averaging, cancel] {
+            std::shared_ptr<const PreparedResult> next = prepared;
+            if (values) {
+                next = revalueResult(*next, quantity, averaging, cancel.get());
+            }
+            if (next && newDiagram) {
+                next = rediagramResult(*next, diagram, units, cancel.get());
+            }
+            if (next && sections) {
+                next = resectionResult(*next, *sections);
+            }
+            *out = std::move(next);
+        });
     }
     m_running = true;
+    m_runningJob = job;
     // Queued: QThread::finished is emitted on the worker thread.
     connect(
         thread, &QThread::finished, this, [this, id, job, out] { finished(id, job, *out); },
@@ -690,9 +850,15 @@ void ResultView::start(Job job)
 void ResultView::finished(std::uint64_t id, Job job, std::shared_ptr<const PreparedResult> prepared)
 {
     m_running = false;
+    m_runningJob = kNone;
     const Job pending = std::exchange(m_pending, kNone);
+    // REQ-034-15: an instant older than the last one asked for is shown on
+    // the way to it, so that the view follows the slider.
+    const setup::AnalysisResult* now = chosen();
+    const bool passing = id != m_requestId && pending != kNone && job == kWhole && prepared &&
+                         now != nullptr && instantCount(*now) > 0 && prepared->result.get() == now;
     // Older than the last request, or hidden meanwhile: dropped.
-    if (id == m_requestId && prepared && m_shown) {
+    if ((id == m_requestId || passing) && prepared && m_shown) {
         const std::shared_ptr<const PreparedResult> before =
             std::exchange(m_prepared, std::move(prepared));
         if (job == kWhole) {
@@ -704,10 +870,14 @@ void ResultView::finished(std::uint64_t id, Job job, std::shared_ptr<const Prepa
             // ones goes (made again by updateCut below).
             m_sink->setSolidScene(m_prepared->solidScene,
                                   m_prepared->solidScene ? m_prepared->solidValues : nullptr);
-            if (m_cutScene) {
+            // REQ-034-15: but that of another instant stays until the new one.
+            const bool instant = before && before->result == m_prepared->result &&
+                                 m_prepared->ranges && m_prepared->solidScene;
+            if (m_cutScene && !instant) {
                 m_cutScene.reset();
                 m_sink->setCutScene(nullptr, nullptr);
             }
+            m_cutStale = m_cutScene != nullptr;
             cancelCut();
             m_sectionsSent = nullptr;
             updateSymbols();
@@ -734,6 +904,10 @@ void ResultView::finished(std::uint64_t id, Job job, std::shared_ptr<const Prepa
         sendSections();
         apply();
         updateCut();
+        if (passing) {
+            start(pending);
+            return;
+        }
         // A change of the settings meanwhile: what is still missing.
         if (const Job more = missing(); more != kNone && pending == kNone) {
             ++m_requestId;
@@ -757,7 +931,8 @@ void ResultView::apply()
     const core::PlaneField* plane = m_prepared->planeScene ? &m_prepared->planeField : nullptr;
     const core::SolidField* solid = m_prepared->solidScene ? &m_prepared->solidField : nullptr;
     const render::ResultDisplay display =
-        displayFor(m_settings, m_prepared->field, m_prepared->autoScale, modeShape, plane, solid);
+        displayFor(m_settings, m_prepared->field, m_prepared->autoScale, modeShape, plane, solid,
+                   m_prepared->range);
     m_sink->setResultDisplay(display);
     AnnotationInput in;
     in.result = &result;
@@ -883,6 +1058,7 @@ void ResultView::clearCut()
     if (m_cutScene || m_clipSent) {
         m_cutScene.reset();
         m_clipSent.reset();
+        m_cutStale = false;
         m_sink->setCutScene(nullptr, nullptr);
         m_sink->setClipPlane(std::nullopt);
         emit cutReady();
@@ -910,7 +1086,7 @@ void ResultView::updateCut()
         }
         return;
     }
-    if (!m_cutScene || m_cutScene->plane() != *wanted) {
+    if (!m_cutScene || m_cutStale || m_cutScene->plane() != *wanted) {
         startCut(*wanted);
     }
 }
@@ -979,6 +1155,7 @@ void ResultView::cutFinished(std::uint64_t id,
         values = render::cutValues(*scene, m_prepared->solidField);
     }
     m_cutScene = std::move(scene);
+    m_cutStale = false;
     m_clipSent = m_cutScene->plane();
     m_sink->setCutScene(m_cutScene, std::move(values));
     m_sink->setClipPlane(m_clipSent);
@@ -998,12 +1175,12 @@ void ResultView::updateSymbols()
     options.reactionForces.clear();
     options.reactionMoments.clear();
     if (m_shown && m_prepared && m_settings.reactions) {
-        ReactionSymbols reactions = reactionSymbols(*m_prepared->result);
+        ReactionSymbols reactions = reactionSymbols(*m_prepared->result, m_prepared->mode);
         options.reactionForces = std::move(reactions.forces);
         options.reactionMoments = std::move(reactions.moments);
         // REQ-024-20: the forces of the springs, as arrows like the
         // reactions.
-        if (const core::StaticResult* solved = staticOf(*m_prepared->result);
+        if (const core::StaticResult* solved = staticOf(*m_prepared->result, m_prepared->mode);
             solved != nullptr && m_prepared->result->mesh) {
             const core::Mesh& mesh = *m_prepared->result->mesh;
             double largest = 0.0;

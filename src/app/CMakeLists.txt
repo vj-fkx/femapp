@@ -34,6 +34,8 @@ set(FEMAPP_APP_SOURCES
     field_editor.hpp
     fields.cpp
     fields.hpp
+    instant_bar.cpp
+    instant_bar.hpp
     layer_model.cpp
     layer_model.hpp
     layer_panel.cpp
@@ -101,6 +103,14 @@ set(FEMAPP_APP_SOURCES
     time_function_editor.hpp
     time_function_text.cpp
     time_function_text.hpp
+    time_history.cpp
+    time_history.hpp
+    time_history_panel.cpp
+    time_history_panel.hpp
+    time_plot.cpp
+    time_plot.hpp
+    transient_ranges.cpp
+    transient_ranges.hpp
     ucs_model.cpp
     ucs_model.hpp
     ucs_panel.cpp

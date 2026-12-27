@@ -87,6 +87,25 @@ std::shared_ptr<const PlaneScene> PlaneScene::fromParts(const Eigen::Vector3d& o
     return scene;
 }
 
+std::shared_ptr<const PlaneScene> withDisplacements(const PlaneScene& scene,
+                                                    std::span<const core::NodeIndex> cornerNodes,
+                                                    std::span<const Eigen::Vector3d> displacements)
+{
+    if (!scene.m_quadraticFaces.empty()) {
+        return nullptr;
+    }
+    auto moved = std::make_shared<PlaneScene>(scene);
+    for (std::size_t v = 0; v < moved->m_vertices.size(); ++v) {
+        const std::size_t corner = scene.m_vertexCorners.empty() ? v : scene.m_vertexCorners[v];
+        const auto node = corner < cornerNodes.size()
+                              ? static_cast<std::size_t>(cornerNodes[corner])
+                              : displacements.size();
+        moved->m_vertices[v].displacement =
+            toFloats(node < displacements.size() ? displacements[node] : Eigen::Vector3d::Zero());
+    }
+    return moved;
+}
+
 std::shared_ptr<const PlaneScene> buildPlaneScene(const core::StaticResult& result, int level)
 {
     auto scene = std::make_shared<PlaneScene>();

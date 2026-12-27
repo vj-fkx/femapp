@@ -60,10 +60,13 @@ public:
     [[nodiscard]] std::vector<Table> tables() const;
     void setTable(Table table);
     [[nodiscard]] Table table() const noexcept { return m_table; }
-    // The mode of a buckling or modal result, from 0.
+    // The mode of a buckling or modal result, or the instant of a transient
+    // one (REQ-034-15), from 0. Another instant has the same rows and
+    // columns: only the values change.
     void setMode(int mode);
     [[nodiscard]] int mode() const noexcept { return m_mode; }
-    [[nodiscard]] int modeCount() const;
+    [[nodiscard]] int modeCount() const; // or of instants
+    [[nodiscard]] bool isTransient() const;
     // The factor of a buckling mode.
     [[nodiscard]] double factor(int mode) const;
     // REQ-033-12: the frequencies and the masses of a modal result, or
@@ -82,6 +85,9 @@ public:
 
 private:
     [[nodiscard]] const core::StaticResult* staticResult() const;
+    // REQ-034-15: what the rows and the columns are made from: the static
+    // result, or some instants of a transient one.
+    [[nodiscard]] std::vector<const core::StaticResult*> samples() const;
     // The rows of the table are elements (not nodes).
     [[nodiscard]] bool byElement() const noexcept;
     // The shape of the chosen mode of a buckling or modal result.

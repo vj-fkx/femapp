@@ -1,5 +1,7 @@
 #include "results_model.hpp"
 
+#include "transient_ranges.hpp"
+
 #include <fem/core/plane.hpp>
 #include <fem/core/solid.hpp>
 #include <fem/core/stability_analysis.hpp>
@@ -85,6 +87,8 @@ void ResultsModel::setResult(const setup::AnalysisResult* result, setup::UnitSys
     m_solidRows = {0};
     m_springs.clear();
     m_modal = modalSummary() != nullptr ? setup::summarize(*result) : setup::Summary{};
+    // Before the rows, which are those of any instant.
+    m_mode = std::clamp(m_mode, 0, std::max(0, modeCount() - 1));
     if (const core::StaticResult* r = staticResult()) {
         for (std::size_t e = 0; e < r->planes.elementCount(); ++e) {
             if (r->planes.count(static_cast<core::ElementIndex>(e)) > 0) {
@@ -99,10 +103,13 @@ void ResultsModel::setResult(const setup::AnalysisResult* result, setup::UnitSys
         m_planeRows = rowsOf(r->planes, m_planes);
         m_solidRows = rowsOf(r->solids, m_solids);
         const std::size_t nodes = std::max(r->springForces.size(), r->springMoments.size());
+        const std::vector<const core::StaticResult*> states = samples();
         for (std::size_t n = 0; n < nodes; ++n) {
-            const bool force = n < r->springForces.size() && !r->springForces[n].isZero();
-            const bool moment = n < r->springMoments.size() && !r->springMoments[n].isZero();
-            if (force || moment) {
+            const auto loaded = [n](const core::StaticResult* s) {
+                return (n < s->springForces.size() && !s->springForces[n].isZero()) ||
+                       (n < s->springMoments.size() && !s->springMoments[n].isZero());
+            };
+            if (std::ranges::any_of(states, loaded)) {
                 m_springs.push_back(static_cast<core::NodeIndex>(n));
             }
         }
@@ -117,9 +124,19 @@ void ResultsModel::setResult(const setup::AnalysisResult* result, setup::UnitSys
             }
         }
     }
-    m_mode = std::clamp(m_mode, 0, std::max(0, modeCount() - 1));
     updateColumns();
     endResetModel();
+}
+
+std::vector<const core::StaticResult*> ResultsModel::samples() const
+{
+    return m_result != nullptr ? sampledInstants(*m_result)
+                               : std::vector<const core::StaticResult*>();
+}
+
+bool ResultsModel::isTransient() const
+{
+    return m_result != nullptr && std::holds_alternative<core::TransientResult>(m_result->data);
 }
 
 std::vector<ResultsModel::Table> ResultsModel::tables() const
@@ -163,6 +180,13 @@ void ResultsModel::setMode(int mode)
         m_mode = mode; // the table does not depend on it
         return;
     }
+    if (mode != m_mode && isTransient()) {
+        m_mode = mode;
+        if (rowCount() > 0 && columnCount() > 0) {
+            emit dataChanged(index(0, 0), index(rowCount() - 1, columnCount() - 1));
+        }
+        return;
+    }
     if (mode != m_mode) {
         beginResetModel();
         m_mode = mode;
@@ -178,6 +202,9 @@ int ResultsModel::modeCount() const
     }
     if (const auto* modal = std::get_if<core::ModalResult>(&m_result->data)) {
         return static_cast<int>(modal->modes.size());
+    }
+    if (isTransient()) {
+        return instantCount(*m_result);
     }
     const auto* buckling = std::get_if<core::BucklingResult>(&m_result->data);
     return buckling != nullptr ? static_cast<int>(buckling->modes.size()) : 0;
@@ -208,21 +235,12 @@ bool ResultsModel::byElement() const noexcept
 
 const core::StaticResult* ResultsModel::staticResult() const
 {
-    if (m_result == nullptr) {
-        return nullptr;
-    }
-    if (const auto* r = std::get_if<core::StaticResult>(&m_result->data)) {
-        return r;
-    }
-    if (const auto* r = std::get_if<core::SecondOrderResult>(&m_result->data)) {
-        return &r->result;
-    }
-    return nullptr;
+    return m_result != nullptr ? setup::staticOf(*m_result, m_mode) : nullptr;
 }
 
 std::optional<ResultsModel::Shape> ResultsModel::shape() const
 {
-    if (m_mode >= modeCount()) {
+    if (m_mode >= modeCount() || isTransient()) {
         return std::nullopt;
     }
     const auto at = static_cast<std::size_t>(m_mode);
@@ -254,14 +272,14 @@ bool ResultsModel::hasWarping() const
         const std::optional<Shape> mode = shape();
         return mode && anyNonZero(*mode->warping);
     }
-    const core::StaticResult* r = staticResult();
-    return r != nullptr && anyNonZero(r->warping);
+    return std::ranges::any_of(samples(),
+                               [](const core::StaticResult* r) { return anyNonZero(r->warping); });
 }
 
 bool ResultsModel::hasBimoments() const
 {
-    const core::StaticResult* r = staticResult();
-    return r != nullptr && anyNonZero(r->reactionBimoments);
+    return std::ranges::any_of(
+        samples(), [](const core::StaticResult* r) { return anyNonZero(r->reactionBimoments); });
 }
 
 int ResultsModel::rowCount(const QModelIndex& parent) const

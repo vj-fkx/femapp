@@ -58,6 +58,7 @@ class ResultsPanel;
 class ResultDisplayBar;
 class ResultSink;
 class ResultView;
+class TimeHistoryPanel;
 class ModelSectionView;
 class SectionSink;
 class CommandLineWidget;
@@ -318,6 +319,8 @@ private:
     // the core names shown in the mesh.
     void checkModel();
     void highlightIds(const NamedIds& ids);
+    // REQ-034-15, 16: the playback of the instants and the Time History dock.
+    void createTimeHistory();
     // REQ-010-17: a new combination, or the terms of `id` edited.
     void editCombination(std::optional<setup::ItemId> id);
     // The new item selected in the tree, for its properties.
@@ -474,6 +477,10 @@ private:
     ResultDisplayBar* m_resultBar = nullptr;
     std::unique_ptr<ResultSink> m_resultSink;
     ResultView* m_resultView = nullptr;
+    // Feature 034 (REQ-034-16): the plot of a node in time.
+    TimeHistoryPanel* m_timeHistory = nullptr;
+    QDockWidget* m_timeHistoryDock = nullptr;
+    QAction* m_timeHistoryAction = nullptr;
     QAction* m_showResultsAction = nullptr;
     // Feature 013: the extruded sections, of the model or of the result.
     SectionSink* m_sectionSink = nullptr; // the same object as m_resultSink

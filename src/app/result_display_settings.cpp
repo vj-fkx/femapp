@@ -1,5 +1,7 @@
 #include "result_display_settings.hpp"
 
+#include "transient_ranges.hpp"
+
 #include <fem/core/element_type.hpp>
 #include <fem/core/solid.hpp>
 
@@ -14,6 +16,7 @@
 #include <iterator>
 #include <optional>
 #include <span>
+#include <tuple>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -552,7 +555,8 @@ QString cellText(const QVariant& value)
 
 render::ResultDisplay displayFor(const ResultDisplaySettings& settings,
                                  const core::FieldSamples& field, double autoScale, bool modeShape,
-                                 const core::PlaneField* plane, const core::SolidField* solid)
+                                 const core::PlaneField* plane, const core::SolidField* solid,
+                                 std::optional<std::pair<double, double>> overall)
 {
     render::ResultDisplay display;
     switch (settings.scaleMode) {
@@ -573,7 +577,9 @@ render::ResultDisplay displayFor(const ResultDisplaySettings& settings,
     double max = settings.rangeFixed ? settings.rangeMax : field.max.value;
     // REQ-024-17, 025-22: the union of the finite values of the bars and of
     // the 2D and 3D elements.
-    if (!settings.rangeFixed) {
+    if (!settings.rangeFixed && overall) {
+        std::tie(min, max) = *overall; // REQ-034-15
+    } else if (!settings.rangeFixed) {
         bool any = std::ranges::any_of(field.values, [](double v) { return std::isfinite(v); });
         const auto join = [&](ResultQuantity quantity, const std::vector<float>& values,
                               const core::PlaneExtreme& low, const core::PlaneExtreme& high) {
@@ -708,7 +714,7 @@ render::ResultAnnotations annotationsFor(const AnnotationInput& in)
     const QString unit = unitText(quantity, in.units, modeShape);
     const bool axisymmetric = isAxisymmetric(result);
     const QString name = quantityName(quantity, axisymmetric);
-    const core::StaticResult* solved = modeShape ? in.modeShape : staticOf(result);
+    const core::StaticResult* solved = modeShape ? in.modeShape : staticOf(result, in.mode);
     // REQ-024-17: the field of the 2D elements, when it is of the quantity.
     const core::PlaneField* plane = in.planeField != nullptr && in.planeCorners != nullptr &&
                                             solved != nullptr &&
@@ -760,6 +766,19 @@ render::ResultAnnotations annotationsFor(const AnnotationInput& in)
             out.headline.append(tr("Mode %1: %2 Hz")
                                     .arg(in.mode + 1)
                                     .arg(formatResult(modal->modes[index].frequency)));
+        }
+    }
+    // REQ-034-06, 15: the instant and its time.
+    if (const auto* transient = std::get_if<core::TransientResult>(&result.data);
+        transient != nullptr && !transient->frames.empty()) {
+        const int count = instantCount(result);
+        const int instant = std::clamp(in.mode, 0, count - 1);
+        out.headline.append(tr("Instant %1 of %2: t = %3 s")
+                                .arg(instant + 1)
+                                .arg(count)
+                                .arg(formatResult(instantTime(result, instant).value_or(0.0))));
+        if (transient->groundMotion) {
+            out.headline.append(tr("Displacements relative to the base"));
         }
     }
     if (!in.current) {
