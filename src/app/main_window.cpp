@@ -13,6 +13,7 @@
 #include "drafting_controller.hpp"
 #include "drafting_settings_dialog.hpp"
 #include "drawing_undo_command.hpp"
+#include "instant_bar.hpp"
 #include "layer_model.hpp"
 #include "layer_panel.hpp"
 #include "line_mesh_text.hpp"
@@ -35,6 +36,8 @@
 #include "results_panel.hpp"
 #include "section_geometry.hpp"
 #include "solid_text.hpp"
+#include "time_history_panel.hpp"
+#include "transient_ranges.hpp"
 #include "ucs_model.hpp"
 #include "ucs_panel.hpp"
 
@@ -732,6 +735,7 @@ void MainWindow::createModelUi()
     properties->raise();
     connect(m_results, &ResultsPanel::idsRequested, this, &MainWindow::highlightIds);
     createResultDisplay();
+    createTimeHistory();
     // REQ-010-02: the unit system always in sight.
     statusBar()->addPermanentWidget(m_units);
     connect(m_model, &ModelController::documentChanged, this, &MainWindow::showUnits);
@@ -984,6 +988,12 @@ void MainWindow::createAnalysisMenu()
         m_resultsDock->show();
         m_resultsDock->raise();
     });
+    // REQ-034-16: for a transient result only.
+    m_timeHistoryAction = menu->addAction(tr("Show Time &History"), this, [this] {
+        m_timeHistoryDock->show();
+        m_timeHistoryDock->raise();
+    });
+    m_timeHistoryAction->setEnabled(false);
     m_drafting->setEscapeHandler([this] {
         // The faces of the item selected go with the selection.
         if (!m_itemFaces.empty()) {
@@ -1357,14 +1367,20 @@ void MainWindow::createResultDisplay()
         }
     });
     // REQ-012-04: the result chosen in the dock, and the quantities it offers.
-    connect(m_results, &ResultsPanel::resultChosen, this, [this](quint64 id, int mode) {
-        const auto item = static_cast<setup::ItemId>(id);
-        if (const setup::AnalysisResult* result = m_model->results().find(item)) {
-            m_resultBar->setQuantities(quantitiesOf(*result), isAxisymmetric(*result));
-            m_resultBar->setDiagramAvailable(!isModeShape(*result)); // REQ-013-01
-        }
-        m_resultView->showResult(item, mode);
-    });
+    // Another instant of the same one offers the same (REQ-034-15).
+    connect(
+        m_results, &ResultsPanel::resultChosen, this,
+        [this, last = std::weak_ptr<const setup::AnalysisResult>()](quint64 id, int mode) mutable {
+            const auto item = static_cast<setup::ItemId>(id);
+            const std::shared_ptr<const setup::AnalysisResult> result =
+                m_model->results().share(item);
+            if (result && last.lock() != result) {
+                last = result;
+                m_resultBar->setQuantities(quantitiesOf(*result), isAxisymmetric(*result));
+                m_resultBar->setDiagramAvailable(!isModeShape(*result)); // REQ-013-01
+            }
+            m_resultView->showResult(item, mode);
+        });
     // REQ-012-18: the point clicked on the result.
     connect(m_viewport, &render::Viewport::resultPicked, this,
             [this](const render::ResultPick& pick) { m_resultView->setQuery(pick); });
@@ -1400,12 +1416,94 @@ void MainWindow::createResultDisplay()
                 solid = m_viewport->pickSolidAt(tracker->last);
             }
         }
+        // REQ-034-16: the node clicked, for the plot in time.
+        const core::NodeIndex node = plane ? plane->node : (solid ? solid->node : -1);
+        if (m_timeHistory != nullptr && m_model->mesh().mesh && node >= 0 &&
+            node < m_model->mesh().mesh->nodeCount()) {
+            m_timeHistory->setNode(m_model->mesh().mesh->nodeId(node));
+        }
         if (plane) {
             m_resultView->setPlaneQuery(plane);
         } else if (solid) {
             m_resultView->setSolidQuery(solid);
         } else {
             m_resultView->setQuery(std::nullopt);
+        }
+    });
+}
+
+void MainWindow::createTimeHistory()
+{
+    // REQ-034-15: the next instant is asked for once the one before is on
+    // the screen, the section of the cut plane too; the playback shows the
+    // result, and stops when it is hidden.
+    InstantBar* instants = m_results->instants();
+    const auto shown = [this, instants] {
+        if (m_resultView->isSettled()) {
+            instants->shown();
+        }
+    };
+    connect(m_resultView, &ResultView::ready, this, shown);
+    connect(m_resultView, &ResultView::cutReady, this, shown);
+    connect(m_resultView, &ResultView::shownChanged, instants, [instants](bool visible) {
+        if (!visible) {
+            instants->setPlaying(false);
+        }
+    });
+    connect(instants, &InstantBar::playingChanged, this, [this, instants, shown](bool playing) {
+        if (!playing) {
+            return;
+        }
+        m_resultView->setShown(true);
+        if (m_resultView->isShown()) {
+            shown(); // or once it is ready
+        } else {
+            instants->setPlaying(false);
+        }
+    });
+
+    // REQ-034-16.
+    // NOLINTBEGIN(cppcoreguidelines-owning-memory): owned by their Qt parents.
+    m_timeHistory = new TimeHistoryPanel(m_model, this);
+    m_timeHistoryDock = new QDockWidget(tr("Time History"), this);
+    // NOLINTEND(cppcoreguidelines-owning-memory)
+    m_timeHistoryDock->setObjectName(QStringLiteral("timeHistory"));
+    m_timeHistoryDock->setWidget(m_timeHistory);
+    addDockWidget(Qt::BottomDockWidgetArea, m_timeHistoryDock);
+    tabifyDockWidget(m_checkDock, m_timeHistoryDock);
+    m_timeHistoryDock->hide();
+    const auto offer = [this] {
+        const std::optional<setup::ItemId> item = m_resultView->chosenItem();
+        const setup::AnalysisResult* result = item ? m_model->results().find(*item) : nullptr;
+        if (m_timeHistoryAction != nullptr) {
+            m_timeHistoryAction->setEnabled(result != nullptr && instantCount(*result) > 0);
+        }
+    };
+    connect(m_results, &ResultsPanel::resultChosen, this, [this, offer](quint64 id, int instant) {
+        m_timeHistory->showResult(static_cast<setup::ItemId>(id), instant);
+        offer();
+    });
+    connect(m_model, &ModelController::resultsChanged, this, offer);
+    connect(m_timeHistory, &TimeHistoryPanel::instantChosen, m_results, &ResultsPanel::showInstant);
+    // The node: a row of the tables, a node selected or a result clicked.
+    const auto takeNode = [this](core::NodeIndex node) {
+        const std::shared_ptr<const core::Mesh>& mesh = m_model->mesh().mesh;
+        if (mesh && node >= 0 && node < mesh->nodeCount()) {
+            m_timeHistory->setNode(mesh->nodeId(node));
+        }
+    };
+    connect(m_results, &ResultsPanel::idsRequested, this, [this](const NamedIds& ids) {
+        if (ids.nodes.size() == 1) {
+            m_timeHistory->setNode(ids.nodes.front());
+        }
+    });
+    connect(m_viewport, &render::Viewport::resultPicked, this,
+            [takeNode](const render::ResultPick& pick) { takeNode(pick.node); });
+    connect(m_viewport, &render::Viewport::selectionChanged, this, [this, takeNode] {
+        // On the mesh of the model, which the numbers are of.
+        if (m_viewport->scene() && m_viewport->scene()->sharedMesh() == m_model->mesh().mesh &&
+            m_viewport->selection().count(render::SelectionKind::Node) == 1) {
+            takeNode(m_viewport->selection().items(render::SelectionKind::Node).front());
         }
     });
 }

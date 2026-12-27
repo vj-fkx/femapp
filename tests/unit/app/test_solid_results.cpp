@@ -526,3 +526,90 @@ TEST_CASE("REQ-033-12: the 3D elements of a mode", "[solid][solid_results][modal
     CHECK_FALSE(queries[0].contains(QString::fromUtf8("σ")));
     CHECK(queries[0].endsWith(QLatin1Char(')')));
 }
+
+// REQ-034-15: another instant moves the same faces, and the section of the
+// cut plane stays until the new one is made.
+TEST_CASE("REQ-034-15: the 3D elements of the instants", "[solid][solid_results][transient]")
+{
+    fem::app::test::application();
+    fem::geom::Drawing const drawing;
+    QUndoStack undo;
+    fem::app::ModelController controller(&undo, drawing);
+    s::Document d = controller.document();
+    s::EditResult edit =
+        s::addItem(d, s::LoadCase{.id = {}, .name = "case", .standard = {}, .category = {}});
+    REQUIRE(edit.has_value());
+    const s::ItemId item = s::idOf(edit->added.back());
+    controller.push(std::move(edit).value(), QStringLiteral("case"));
+
+    const c::StaticResult solved = solidResult();
+    c::TransientResult transient;
+    for (const double factor : {0.0, 1.0, -2.0}) {
+        c::TransientFrame frame;
+        frame.time = 0.1 * static_cast<double>(transient.frames.size());
+        frame.state = solved;
+        for (Eigen::Vector3d& u : frame.state.displacements) {
+            u *= factor;
+        }
+        for (c::SolidTensor& stress : frame.state.solids.stress) {
+            stress.xx *= factor;
+        }
+        transient.frames.push_back(std::move(frame));
+    }
+    s::AnalysisResult result;
+    result.item = item;
+    result.settings.type = s::AnalysisType::Transient;
+    result.mesh = solved.mesh;
+    result.data = std::move(transient);
+    s::CaseOutcome outcome;
+    outcome.result = std::move(result);
+    controller.caseFinished(outcome);
+
+    Sink sink;
+    fem::app::ResultView view(&controller, &sink);
+    fem::app::ResultDisplaySettings settings = view.settings();
+    settings.quantity = ResultQuantity::Sxx;
+    settings.cutAxis = fem::app::CutAxis::X;
+    view.setSettings(settings);
+    view.showResult(item, 1);
+    view.setShown(true);
+    waitFor(view, &fem::app::ResultView::cutReady);
+    REQUIRE(view.isSettled());
+    const auto first = sink.solidScene;
+    const auto cut = sink.cutScene;
+    REQUIRE(first);
+    REQUIRE(cut);
+    CHECK(view.prepared()->range == std::optional(std::pair{-6.0, 3.0}));
+
+    view.showResult(item, 2);
+    waitFor(view, &fem::app::ResultView::ready);
+    CHECK_FALSE(view.isSettled()); // the section is being made
+    CHECK(sink.cutScene == cut);
+    waitFor(view, &fem::app::ResultView::cutReady);
+    CHECK(view.isSettled());
+    CHECK(sink.cutScene != cut);
+    REQUIRE(sink.solidScene);
+    CHECK(sink.solidScene != first);
+    // The faces as if made again.
+    const c::StaticResult* state = s::staticOf(*view.prepared()->result, 2);
+    REQUIRE(state != nullptr);
+    const auto made = fem::render::buildSolidScene(*state, c::solidCorners(*state));
+    const auto moved = sink.solidScene->surface().vertices();
+    REQUIRE(moved.size() == made->surface().vertices().size());
+    for (std::size_t v = 0; v < moved.size(); ++v) {
+        CHECK(moved[v].position == made->surface().vertices()[v].position);
+        CHECK(moved[v].displacement == made->surface().vertices()[v].displacement);
+    }
+    CHECK(view.prepared()->solidField.min.value == -6.0);
+    CHECK(view.prepared()->range == std::optional(std::pair{-6.0, 3.0}));
+    // The scale of the largest instant: 2 x 0.11, on 2 m.
+    CHECK(std::abs(view.prepared()->autoScale - 0.1 * 2.0 / 0.22) < 1e-9);
+    CHECK(view.cutRange() == std::optional(std::pair{0.0, 2.0}));
+
+    fem::app::ResultsModel model;
+    model.setResult(view.prepared()->result.get(), s::UnitSystem::NewtonMetre);
+    model.setTable(fem::app::ResultsModel::Table::SolidStresses);
+    CHECK(model.rowCount() == 18);
+    model.setMode(2);
+    CHECK(model.data(model.index(17, 2), Qt::DisplayRole).toDouble() == -6.0);
+}

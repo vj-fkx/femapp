@@ -228,6 +228,21 @@ std::shared_ptr<const SolidScene> buildSolidScene(const core::StaticResult& resu
     return scene;
 }
 
+std::shared_ptr<const SolidScene> withDisplacements(const SolidScene& scene,
+                                                    std::span<const Eigen::Vector3d> displacements)
+{
+    std::shared_ptr<const PlaneScene> surface =
+        scene.m_surface ? withDisplacements(*scene.m_surface, scene.m_corners.nodes, displacements)
+                        : nullptr;
+    if (!surface) {
+        return nullptr;
+    }
+    auto moved = std::make_shared<SolidScene>();
+    moved->m_surface = std::move(surface);
+    moved->m_corners = scene.m_corners;
+    return moved;
+}
+
 std::shared_ptr<const std::vector<float>> solidValues(const SolidScene& scene,
                                                       const core::SolidField& field)
 {

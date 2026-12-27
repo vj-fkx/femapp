@@ -49,12 +49,12 @@ struct SymbolOptions
 // supported nodes: one arrow per force component and one arc per moment
 // component that is not negligible (1e-9 of the largest of its kind), in
 // the sense of the reaction, the arrow ending at the node. Nothing for a
-// buckling result.
+// buckling result. REQ-034-15: of a transient result, those of `instant`.
 struct ReactionSymbols
 {
     std::vector<render::ArrowSymbol> forces;
     std::vector<render::MomentSymbol> moments;
 };
-[[nodiscard]] ReactionSymbols reactionSymbols(const setup::AnalysisResult& result);
+[[nodiscard]] ReactionSymbols reactionSymbols(const setup::AnalysisResult& result, int instant = 0);
 
 } // namespace fem::app

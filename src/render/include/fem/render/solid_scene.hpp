@@ -52,6 +52,8 @@ public:
 private:
     friend std::shared_ptr<const SolidScene>
     buildSolidScene(const core::StaticResult& result, const core::SolidCorners& corners, int level);
+    friend std::shared_ptr<const SolidScene>
+    withDisplacements(const SolidScene& scene, std::span<const Eigen::Vector3d> displacements);
 
     std::shared_ptr<const PlaneScene> m_surface;
     core::SolidCorners m_corners;
@@ -64,6 +66,11 @@ private:
 // In parallel.
 [[nodiscard]] std::shared_ptr<const SolidScene>
 buildSolidScene(const core::StaticResult& result, const core::SolidCorners& corners, int level = 0);
+
+// Feature 034: the same faces moved by other `displacements` (per node);
+// nullptr with quadratic faces (see the PlaneScene one).
+[[nodiscard]] std::shared_ptr<const SolidScene>
+withDisplacements(const SolidScene& scene, std::span<const Eigen::Vector3d> displacements);
 
 // REQ-025-22: the values of a field (core::solidField) per vertex of the
 // surface, as the GPU takes them.

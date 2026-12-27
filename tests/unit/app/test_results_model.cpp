@@ -1,6 +1,7 @@
 #include "frame_document.hpp"
 #include "result_display_settings.hpp"
 #include "results_model.hpp"
+#include "transient_results.hpp"
 
 #include <fem/core/stability_analysis.hpp>
 #include <fem/setup/editing.hpp>
@@ -340,4 +341,62 @@ TEST_CASE("the text of the cells of the result tables", "[app][results]")
     // The id column is not a double: its own text.
     const QVariant id = model.data(model.index(0, 0), Qt::DisplayRole);
     CHECK(fem::app::cellText(id) == id.toString());
+}
+
+// REQ-034-15: the tables of the instant chosen; the same rows and columns in
+// all of them, also in the first, where everything is zero.
+TEST_CASE("REQ-034-15: the tables of an instant of a transient result", "[app][results][transient]")
+{
+    Analysed a;
+    analyse(a);
+    s::AnalysisResult result = fem::setup::test::transientOf(
+        a.setup.document, a.frame.drawing, a.mesh, a.setup.loadCase, {0.0, 1.0, -0.5});
+    // Spring forces, but for the first instant.
+    auto& frames = std::get<c::TransientResult>(result.data).frames;
+    for (std::size_t k = 0; k < frames.size(); ++k) {
+        std::vector<Eigen::Vector3d>& forces = frames[k].state.springForces;
+        forces.assign(frames[k].state.displacements.size(), Eigen::Vector3d::Zero());
+        forces[2] = Eigen::Vector3d(4.0 * static_cast<double>(k), 0.0, 0.0);
+    }
+    ResultsModel model;
+    model.setResult(&result, a.setup.document.units());
+    CHECK(model.isTransient());
+    CHECK(model.modeCount() == 3);
+    CHECK(model.mode() == 0);
+    CHECK(model.tables() == std::vector<Table>{Table::Displacements, Table::Reactions,
+                                               Table::BarForces, Table::SpringForces});
+    int resets = 0;
+    int changes = 0;
+    QObject::connect(&model, &ResultsModel::modelReset, [&] { ++resets; });
+    QObject::connect(&model, &ResultsModel::dataChanged, [&] { ++changes; });
+    for (const int instant : {1, 2, 0}) {
+        model.setMode(instant);
+        CHECK(model.mode() == instant);
+        const c::StaticResult& state = frames[static_cast<std::size_t>(instant)].state;
+        model.setTable(Table::Displacements);
+        REQUIRE(model.rowCount() == static_cast<int>(state.displacements.size()));
+        for (int row = 0; row < model.rowCount(); ++row) {
+            CHECK(at(model, row, 1) == state.displacements[static_cast<std::size_t>(row)].x());
+        }
+        model.setTable(Table::Reactions);
+        REQUIRE(model.rowCount() == static_cast<int>(result.supported.size()));
+        CHECK(at(model, 0, 2) ==
+              state.reactions[static_cast<std::size_t>(result.supported.front())].y());
+        model.setTable(Table::BarForces);
+        REQUIRE(model.rowCount() == 2 * static_cast<int>(barsOf(state).size()));
+        CHECK(at(model, 0, 2) ==
+              state.beams[static_cast<std::size_t>(barsOf(state).front())]->start().n);
+        model.setTable(Table::SpringForces);
+        REQUIRE(model.rowCount() == 1);
+        CHECK(at(model, 0, 1) == 4.0 * instant);
+    }
+    // Another instant in the same table keeps the rows (and what is selected).
+    CHECK(changes == 3);
+    const int before = resets;
+    model.setMode(2);
+    CHECK(resets == before);
+    CHECK(changes == 4);
+    // Past the last one: the last.
+    model.setMode(99);
+    CHECK(model.mode() == 2);
 }

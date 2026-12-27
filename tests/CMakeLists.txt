@@ -383,7 +383,8 @@ add_executable(bench_project_file perf/bench_project_file.cpp
     "${PROJECT_SOURCE_DIR}/src/app/result_display_settings.cpp"
     "${PROJECT_SOURCE_DIR}/src/app/section_geometry.cpp"
     "${PROJECT_SOURCE_DIR}/src/app/section_outlines.cpp"
-    "${PROJECT_SOURCE_DIR}/src/app/symbol_builder.cpp")
+    "${PROJECT_SOURCE_DIR}/src/app/symbol_builder.cpp"
+    "${PROJECT_SOURCE_DIR}/src/app/transient_ranges.cpp")
 set_target_properties(bench_project_file PROPERTIES AUTOMOC ON)
 target_include_directories(bench_project_file PRIVATE "${PROJECT_SOURCE_DIR}/src/app")
 target_link_libraries(bench_project_file PRIVATE fem::io fem::mesher fem::render fem::setup Qt6::Gui)
@@ -532,11 +533,33 @@ add_executable(bench_result_view perf/bench_result_view.cpp
     "${PROJECT_SOURCE_DIR}/src/app/result_view.hpp"
     "${PROJECT_SOURCE_DIR}/src/app/section_geometry.cpp"
     "${PROJECT_SOURCE_DIR}/src/app/section_outlines.cpp"
-    "${PROJECT_SOURCE_DIR}/src/app/symbol_builder.cpp")
+    "${PROJECT_SOURCE_DIR}/src/app/symbol_builder.cpp"
+    "${PROJECT_SOURCE_DIR}/src/app/transient_ranges.cpp")
 set_target_properties(bench_result_view PROPERTIES AUTOMOC ON)
 target_include_directories(bench_result_view PRIVATE "${PROJECT_SOURCE_DIR}/src/app")
 target_link_libraries(bench_result_view PRIVATE fem::io fem::mesher fem::render fem::setup Qt6::Gui)
 femapp_set_warnings(bench_result_view)
+
+# REQ-034-15: the display of the instants of a transient result, run by hand
+# on a Release build.
+add_executable(bench_instants perf/bench_instants.cpp
+    "${PROJECT_SOURCE_DIR}/src/app/analysis_text.cpp"
+    "${PROJECT_SOURCE_DIR}/src/app/check_issues.cpp"
+    "${PROJECT_SOURCE_DIR}/src/app/plane_text.cpp"
+    "${PROJECT_SOURCE_DIR}/src/app/solid_text.cpp"
+    "${PROJECT_SOURCE_DIR}/src/app/model_controller.cpp"
+    "${PROJECT_SOURCE_DIR}/src/app/model_controller.hpp"
+    "${PROJECT_SOURCE_DIR}/src/app/result_display_settings.cpp"
+    "${PROJECT_SOURCE_DIR}/src/app/result_view.cpp"
+    "${PROJECT_SOURCE_DIR}/src/app/result_view.hpp"
+    "${PROJECT_SOURCE_DIR}/src/app/section_geometry.cpp"
+    "${PROJECT_SOURCE_DIR}/src/app/section_outlines.cpp"
+    "${PROJECT_SOURCE_DIR}/src/app/symbol_builder.cpp"
+    "${PROJECT_SOURCE_DIR}/src/app/transient_ranges.cpp")
+set_target_properties(bench_instants PROPERTIES AUTOMOC ON)
+target_include_directories(bench_instants PRIVATE "${PROJECT_SOURCE_DIR}/src/app")
+target_link_libraries(bench_instants PRIVATE fem::io fem::mesher fem::render fem::setup Qt6::Gui)
+femapp_set_warnings(bench_instants)
 
 # NFR-013-01, 02: the force diagrams and the extruded sections against the
 # interface, run by hand on a Release build.
@@ -554,7 +577,8 @@ add_executable(bench_diagrams perf/bench_diagrams.cpp
     "${PROJECT_SOURCE_DIR}/src/app/result_view.hpp"
     "${PROJECT_SOURCE_DIR}/src/app/section_geometry.cpp"
     "${PROJECT_SOURCE_DIR}/src/app/section_outlines.cpp"
-    "${PROJECT_SOURCE_DIR}/src/app/symbol_builder.cpp")
+    "${PROJECT_SOURCE_DIR}/src/app/symbol_builder.cpp"
+    "${PROJECT_SOURCE_DIR}/src/app/transient_ranges.cpp")
 set_target_properties(bench_diagrams PROPERTIES AUTOMOC ON)
 target_include_directories(bench_diagrams PRIVATE "${PROJECT_SOURCE_DIR}/src/app")
 target_link_libraries(bench_diagrams PRIVATE fem::io fem::mesher fem::render fem::setup Qt6::Gui)
@@ -632,7 +656,8 @@ add_executable(test_app
     "${PROJECT_SOURCE_DIR}/src/app/results_model.hpp"
     "${PROJECT_SOURCE_DIR}/src/app/section_geometry.cpp"
     "${PROJECT_SOURCE_DIR}/src/app/section_outlines.cpp"
-    "${PROJECT_SOURCE_DIR}/src/app/symbol_builder.cpp")
+    "${PROJECT_SOURCE_DIR}/src/app/symbol_builder.cpp"
+    "${PROJECT_SOURCE_DIR}/src/app/transient_ranges.cpp")
 set_target_properties(test_app PROPERTIES AUTOMOC ON)
 target_include_directories(test_app PRIVATE "${PROJECT_SOURCE_DIR}/src/app"
                                             "${PROJECT_SOURCE_DIR}/tests/unit/setup")
@@ -649,6 +674,7 @@ add_executable(test_app_widgets
     unit/app_widgets/test_plane_ui.cpp
     unit/app_widgets/test_quadratic_ui.cpp
     unit/app_widgets/test_modal_ui.cpp
+    unit/app_widgets/test_time_history.cpp
     unit/app_widgets/test_nodal_mass_ui.cpp
     unit/app_widgets/test_solid_ui.cpp
     unit/app_widgets/test_sweep_ui.cpp

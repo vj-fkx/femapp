@@ -931,6 +931,14 @@
         <source>assign nodal masses</source>
         <translation>atribuir massas nodais</translation>
     </message>
+    <message>
+        <source>Show Time &amp;History</source>
+        <translation>Mostrar &amp;histórico no tempo</translation>
+    </message>
+    <message>
+        <source>Time History</source>
+        <translation>Histórico no tempo</translation>
+    </message>
 </context>
 <context>
     <name>fem::render::Viewport</name>
@@ -2797,6 +2805,14 @@ Ruins: %4, invertidos: %5</translation>
         <source>Mode %1: %2 Hz</source>
         <translation>Modo %1: %2 Hz</translation>
     </message>
+    <message>
+        <source>Instant %1 of %2: t = %3 s</source>
+        <translation>Instante %1 de %2: t = %3 s</translation>
+    </message>
+    <message>
+        <source>Displacements relative to the base</source>
+        <translation>Deslocamentos relativos à base</translation>
+    </message>
 </context>
 <context>
     <name>fem::app::ModelTree</name>
@@ -3596,6 +3612,146 @@ Ruins: %4, invertidos: %5</translation>
     <message>
         <source>The surface %1 takes no assignment: shell elements are not available yet.</source>
         <translation>A superfície %1 não recebe atribuições: os elementos de casca ainda não estão disponíveis.</translation>
+    </message>
+</context>
+<context>
+    <name>fem::app::InstantBar</name>
+    <message>
+        <source>Instant</source>
+        <translation>Instante</translation>
+    </message>
+    <message>
+        <source>Play in</source>
+        <translation>Tocar em</translation>
+    </message>
+    <message>
+        <source>First instant</source>
+        <translation>Primeiro instante</translation>
+    </message>
+    <message>
+        <source>Previous instant</source>
+        <translation>Instante anterior</translation>
+    </message>
+    <message>
+        <source>Play</source>
+        <translation>Tocar</translation>
+    </message>
+    <message>
+        <source>Pause</source>
+        <translation>Pausar</translation>
+    </message>
+    <message>
+        <source>Next instant</source>
+        <translation>Próximo instante</translation>
+    </message>
+    <message>
+        <source>Last instant</source>
+        <translation>Último instante</translation>
+    </message>
+    <message>
+        <source>Loop</source>
+        <translation>Repetir</translation>
+    </message>
+    <message>
+        <source>Start again after the last instant</source>
+        <translation>Recomeçar depois do último instante</translation>
+    </message>
+    <message>
+        <source>The seconds from the first instant to the last while playing; instants are skipped when they do not fit</source>
+        <translation>Os segundos do primeiro ao último instante ao tocar; os instantes que não couberem são pulados</translation>
+    </message>
+    <message>
+        <source> of %1</source>
+        <translation> de %1</translation>
+    </message>
+</context>
+<context>
+    <name>fem::app::TimeHistory</name>
+    <message>
+        <source>Displacement</source>
+        <translation>Deslocamento</translation>
+    </message>
+    <message>
+        <source>Velocity</source>
+        <translation>Velocidade</translation>
+    </message>
+    <message>
+        <source>Acceleration</source>
+        <translation>Aceleração</translation>
+    </message>
+    <message>
+        <source>Reaction</source>
+        <translation>Reação</translation>
+    </message>
+    <message>
+        <source>magnitude</source>
+        <translation>módulo</translation>
+    </message>
+    <message>
+        <source>Time [s]</source>
+        <translation>Tempo [s]</translation>
+    </message>
+    <message>
+        <source>%1 %2 of node %3 [%4]</source>
+        <translation>%1 %2 do nó %3 [%4]</translation>
+    </message>
+</context>
+<context>
+    <name>fem::app::TimePlot</name>
+    <message>
+        <source>max %1 %2 at %3 s</source>
+        <translation>máx. %1 %2 em %3 s</translation>
+    </message>
+</context>
+<context>
+    <name>fem::app::TimeHistoryPanel</name>
+    <message>
+        <source>The time history needs the result of a transient analysis.</source>
+        <translation>O histórico no tempo precisa do resultado de uma análise transiente.</translation>
+    </message>
+    <message>
+        <source>&amp;Node</source>
+        <translation>&amp;Nó</translation>
+    </message>
+    <message>
+        <source>&amp;Export CSV...</source>
+        <translation>&amp;Exportar CSV...</translation>
+    </message>
+    <message>
+        <source>The number of the node; a node selected in the viewport or in the tables is taken too</source>
+        <translation>O número do nó; um nó selecionado na vista ou nas tabelas também é usado</translation>
+    </message>
+    <message>
+        <source>The mesh of this result has no node %1.</source>
+        <translation>A malha deste resultado não tem o nó %1.</translation>
+    </message>
+    <message>
+        <source>%1 %2 of node %3 [%4]</source>
+        <translation>%1 %2 do nó %3 [%4]</translation>
+    </message>
+    <message>
+        <source>The node has no support: no reaction.</source>
+        <translation>O nó não tem apoio: sem reação.</translation>
+    </message>
+    <message>
+        <source>Relative to the base.</source>
+        <translation>Relativo à base.</translation>
+    </message>
+    <message>
+        <source>t = %1 s: %2 %3</source>
+        <translation>t = %1 s: %2 %3</translation>
+    </message>
+    <message>
+        <source>Export time history</source>
+        <translation>Exportar histórico no tempo</translation>
+    </message>
+    <message>
+        <source>CSV files (*.csv)</source>
+        <translation>Arquivos CSV (*.csv)</translation>
+    </message>
+    <message>
+        <source>%1 could not be written: %2</source>
+        <translation>Não foi possível gravar %1: %2</translation>
     </message>
 </context>
 </TS>

@@ -105,6 +105,9 @@ public:
 private:
     friend std::shared_ptr<const PlaneScene> buildPlaneScene(const core::StaticResult& result,
                                                              int level);
+    friend std::shared_ptr<const PlaneScene>
+    withDisplacements(const PlaneScene& scene, std::span<const core::NodeIndex> cornerNodes,
+                      std::span<const Eigen::Vector3d> displacements);
 
     Eigen::Vector3d m_origin = Eigen::Vector3d::Zero();
     core::PlaneCorners m_corners;
@@ -123,6 +126,14 @@ private:
 // (REQ-029-14, 15; at least 2, so that every node shows its value).
 [[nodiscard]] std::shared_ptr<const PlaneScene> buildPlaneScene(const core::StaticResult& result,
                                                                 int level = 0);
+
+// Feature 034: the same faces moved by other `displacements` (per node), as
+// those of another instant: nothing else of the scene depends on them. The
+// nodes are per corner. nullptr with quadratic faces, whose subdivision
+// follows the deformed shape: build the scene again.
+[[nodiscard]] std::shared_ptr<const PlaneScene>
+withDisplacements(const PlaneScene& scene, std::span<const core::NodeIndex> cornerNodes,
+                  std::span<const Eigen::Vector3d> displacements);
 
 // REQ-024-17: the values of a field (core::planeField, same corner order)
 // per vertex of `scene`, as the GPU takes them (REQ-028-20: interpolated on

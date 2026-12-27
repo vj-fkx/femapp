@@ -7,9 +7,12 @@
 
 #include "check_issues.hpp"
 
+#include <fem/setup/analysis.hpp>
 #include <fem/setup/document.hpp>
 
 #include <QWidget>
+
+#include <memory>
 
 class QComboBox;
 class QLabel;
@@ -17,6 +20,7 @@ class QTableView;
 
 namespace fem::app {
 
+class InstantBar;
 class ModelController;
 class ResultsModel;
 
@@ -29,15 +33,21 @@ public:
 
     // Shows the result of an item, if it has one, and its mode `mode` when
     // it has that mode (-1: the mode stays); tells resultChosen either way
-    // (REQ-014-12).
+    // (REQ-014-12). REQ-034-15: of a transient result, the instant.
     void showItem(setup::ItemId item, int mode = -1);
+    // REQ-034-15: another instant of the result shown.
+    void showInstant(int instant);
+    // The choice of the instant and the playback; hidden for the other
+    // results.
+    [[nodiscard]] InstantBar* instants() const noexcept { return m_instants; }
 
 signals:
     // REQ-011-15: the nodes or elements of the rows selected.
     void idsRequested(const fem::app::NamedIds& ids);
     // REQ-012-04: the result shown changed: its item (a setup::ItemId; a
     // plain integer for the meta-type system on every platform) and, for
-    // buckling and the modal analysis, the mode (0 otherwise).
+    // buckling and the modal analysis, the mode, for a transient one, the
+    // instant (0 otherwise).
     void resultChosen(quint64 item, int mode);
 
 private:
@@ -49,6 +59,7 @@ private:
     void showResult();
     void fillTables();
     void fillModes();
+    void fillInstants();
     // REQ-033-12: the row of the mode shown, in the table of the modes.
     void selectModeRow();
     void selectionChanged();
@@ -63,6 +74,9 @@ private:
     QLabel* m_empty = nullptr;
     QLabel* m_totals = nullptr; // REQ-033-12: the mass and its centre
     QTableView* m_view = nullptr;
+    // REQ-034-15; and the result it has the times of.
+    InstantBar* m_instants = nullptr;
+    std::weak_ptr<const setup::AnalysisResult> m_timed;
 };
 
 } // namespace fem::app

@@ -1,9 +1,11 @@
 #include "results_panel.hpp"
 
 #include "analysis_text.hpp"
+#include "instant_bar.hpp"
 #include "model_controller.hpp"
 #include "result_display_settings.hpp"
 #include "results_model.hpp"
+#include "transient_ranges.hpp"
 
 #include <QComboBox>
 #include <QHBoxLayout>
@@ -17,7 +19,10 @@
 #include <QVBoxLayout>
 
 #include <cstddef>
+#include <memory>
 #include <optional>
+#include <utility>
+#include <vector>
 
 namespace fem::app {
 
@@ -85,6 +90,7 @@ ResultsPanel::ResultsPanel(ModelController* controller, QWidget* parent)
         new QLabel(tr("Out of date: the model changed after this analysis. Run it again."), this);
     m_empty = new QLabel(tr("No results yet: run an analysis (Analysis > Run analysis)."), this);
     m_totals = new QLabel(this);
+    m_instants = new InstantBar(this);
     m_view = new QTableView(this);
     // NOLINTEND(cppcoreguidelines-owning-memory)
     layout->setContentsMargins(4, 4, 4, 4);
@@ -101,6 +107,8 @@ ResultsPanel::ResultsPanel(ModelController* controller, QWidget* parent)
     m_totals->setWordWrap(true);
     m_totals->setTextInteractionFlags(Qt::TextSelectableByMouse);
     layout->addWidget(m_totals);
+    m_instants->hide();
+    layout->addWidget(m_instants);
     // NFR-011-04: a virtual model, rows of one height so that the view
     // need not measure them.
     m_view->setModel(m_model);
@@ -129,6 +137,7 @@ ResultsPanel::ResultsPanel(ModelController* controller, QWidget* parent)
             emitChosen();
         }
     });
+    connect(m_instants, &InstantBar::indexChosen, this, &ResultsPanel::showInstant);
     connect(m_view->selectionModel(), &QItemSelectionModel::selectionChanged, this,
             &ResultsPanel::selectionChanged);
     // REQ-011-16: the warning follows every change of what was analysed.
@@ -146,10 +155,52 @@ void ResultsPanel::showItem(setup::ItemId item, int mode)
         return;
     }
     m_cases->setCurrentIndex(at);
-    if (mode >= 0 && mode < m_modes->count()) {
+    if (m_model->isTransient()) {
+        if (mode >= 0) {
+            m_model->setMode(mode);
+            m_instants->setIndex(m_model->mode());
+        }
+    } else if (mode >= 0 && mode < m_modes->count()) {
         m_modes->setCurrentIndex(mode);
     }
     emitChosen();
+}
+
+void ResultsPanel::showInstant(int instant)
+{
+    if (!m_model->isTransient()) {
+        return;
+    }
+    m_model->setMode(instant);
+    m_instants->setIndex(m_model->mode());
+    emitChosen();
+}
+
+// REQ-034-15: the times of the result shown. The playback stops when it is
+// another result, not when the document around it changes.
+void ResultsPanel::fillInstants()
+{
+    const std::optional<setup::ItemId> item = currentItem(m_cases);
+    const std::shared_ptr<const setup::AnalysisResult> result =
+        item ? m_controller->results().share(*item) : nullptr;
+    const int count = result ? instantCount(*result) : 0;
+    m_instants->setVisible(count > 0);
+    if (count == 0) {
+        m_timed.reset();
+        m_instants->setTimes({}, 0);
+        return;
+    }
+    if (m_timed.lock() != result) {
+        m_timed = result;
+        std::vector<double> times;
+        times.reserve(static_cast<std::size_t>(count));
+        for (int k = 0; k < count; ++k) {
+            times.push_back(instantTime(*result, k).value_or(0.0));
+        }
+        m_instants->setTimes(std::move(times), m_model->mode());
+    } else {
+        m_instants->setIndex(m_model->mode());
+    }
 }
 
 void ResultsPanel::refresh()
@@ -186,6 +237,7 @@ void ResultsPanel::showResult()
             ? modalTotalLines(*modal, m_controller->document().units()).join(QLatin1Char('\n'))
             : QString());
     fillTables();
+    fillInstants();
     emitChosen();
 }
 
@@ -225,6 +277,10 @@ void ResultsPanel::fillModes()
 {
     const QSignalBlocker block(m_modes);
     m_modes->clear();
+    if (m_model->isTransient()) {
+        m_modes->hide(); // the InstantBar instead: there may be thousands
+        return;
+    }
     // REQ-011-14: the factor of each mode in the list of the modes;
     // REQ-033-12: the frequency.
     const setup::Summary* modal = m_model->modalSummary();

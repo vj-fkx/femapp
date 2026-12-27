@@ -8,6 +8,7 @@
 // window.
 
 #include "result_display_settings.hpp"
+#include "transient_ranges.hpp"
 
 #include <fem/core/plane_fields.hpp>
 #include <fem/core/result_sampling.hpp>
@@ -102,7 +103,7 @@ struct SectionSource
 struct PreparedResult
 {
     std::shared_ptr<const setup::AnalysisResult> result;
-    int mode = 0;
+    int mode = 0;              // or the instant of a transient result
     core::ResultFields fields; // views into *result (or *modeShape)
     // REQ-033-12: a mode of a modal analysis as the scenes of the 2D and 3D
     // elements take it: the displacements, and which elements are of each
@@ -113,6 +114,12 @@ struct PreparedResult
     std::shared_ptr<const render::ResultScene> scene;
     std::shared_ptr<const std::vector<float>> values;
     double autoScale = 1.0;
+    // The largest side of what is drawn (undeformed).
+    double extent = 0.0;
+    // REQ-034-15: of a transient result: what is the same in every instant,
+    // and the range of the quantity over all of them (none: no value).
+    std::shared_ptr<TransientRanges> ranges;
+    std::optional<std::pair<double, double>> range;
     // Feature 013: the diagram of a force (REQ-013-01, 04, 05) and the
     // sections (REQ-013-07, 09), when asked for; the samples then have their
     // frames.
@@ -125,6 +132,8 @@ struct PreparedResult
     setup::UnitSystem diagramUnits = setup::UnitSystem::NewtonMetre;
     std::shared_ptr<const render::SectionScene> sections;
     std::shared_ptr<const std::vector<float>> sectionValues;
+    // The outline of each bar of `sections`, for another instant.
+    std::shared_ptr<const std::vector<render::SectionOutline>> outlines;
     // Feature 024 (REQ-024-17, 18): the 2D elements (a static result with
     // them; nullptr otherwise) and the field of the quantity on them, with
     // the averaging chosen; the scene made only with the whole result.
@@ -142,24 +151,40 @@ struct PreparedResult
     Eigen::Vector3d solidMax = Eigen::Vector3d::Zero();
 };
 
+// Feature 034 (REQ-034-15): what a new instant of a transient result takes
+// from the one before, and how the work is given up.
+struct PrepareContext
+{
+    // Of the result; made when missing.
+    std::shared_ptr<TransientRanges> ranges = nullptr;
+    // Another instant of the same result: its faces are moved rather than
+    // made again, and with `sections` its outlines drawn again.
+    std::shared_ptr<const PreparedResult> previous = nullptr;
+    bool sections = false;
+    const std::atomic<bool>* cancel = nullptr;
+};
+
 // The work of the worker thread, without Qt: the whole result (with the
 // diagram of `diagram`, its labels in `units`, and the sections of
 // `sections`, if given), the values of another quantity (or averaging, on
 // the 2D elements) on the samples and the 2D elements already made,
 // another diagram, or the sections. The last two need the frames of the
-// samples (hasFrames).
-[[nodiscard]] std::shared_ptr<const PreparedResult>
-prepareResult(std::shared_ptr<const setup::AnalysisResult> result, int mode,
-              core::ResultQuantity quantity, std::optional<core::ResultQuantity> diagram = {},
-              const SectionSource* sections = nullptr,
-              setup::UnitSystem units = setup::UnitSystem::NewtonMetre,
-              core::Averaging averaging = core::Averaging::Nodal);
+// samples (hasFrames). REQ-034-15: for a transient result the scales and the
+// range are those of all its instants; cancelled while it looks for them,
+// nullptr.
+[[nodiscard]] std::shared_ptr<const PreparedResult> prepareResult(
+    std::shared_ptr<const setup::AnalysisResult> result, int mode, core::ResultQuantity quantity,
+    std::optional<core::ResultQuantity> diagram = {}, const SectionSource* sections = nullptr,
+    setup::UnitSystem units = setup::UnitSystem::NewtonMetre,
+    core::Averaging averaging = core::Averaging::Nodal, const PrepareContext& context = {});
 [[nodiscard]] std::shared_ptr<const PreparedResult>
 revalueResult(const PreparedResult& prepared, core::ResultQuantity quantity,
-              core::Averaging averaging = core::Averaging::Nodal);
+              core::Averaging averaging = core::Averaging::Nodal,
+              const std::atomic<bool>* cancel = nullptr);
 [[nodiscard]] std::shared_ptr<const PreparedResult>
 rediagramResult(const PreparedResult& prepared, std::optional<core::ResultQuantity> diagram,
-                setup::UnitSystem units = setup::UnitSystem::NewtonMetre);
+                setup::UnitSystem units = setup::UnitSystem::NewtonMetre,
+                const std::atomic<bool>* cancel = nullptr);
 [[nodiscard]] std::shared_ptr<const PreparedResult> resectionResult(const PreparedResult& prepared,
                                                                     const SectionSource& sections);
 [[nodiscard]] bool hasFrames(const PreparedResult& prepared) noexcept;
@@ -182,11 +207,18 @@ public:
     [[nodiscard]] bool isShown() const noexcept { return m_shown; }
     [[nodiscard]] bool isAvailable() const noexcept { return m_available; }
 
-    // REQ-012-04: the result chosen in the Results dock (and its mode).
+    // REQ-012-04: the result chosen in the Results dock (and its mode, or
+    // the instant of a transient result).
     void showResult(setup::ItemId item, int mode);
     // REQ-014-12: the result chosen and its mode, for the view saved.
     [[nodiscard]] std::optional<setup::ItemId> chosenItem() const noexcept { return m_item; }
     [[nodiscard]] int chosenMode() const noexcept { return m_mode; }
+    // REQ-034-15: what was chosen last is with the viewport, the section of
+    // the cut plane too: the next instant may be asked for.
+    [[nodiscard]] bool isSettled() const noexcept
+    {
+        return m_shown && !m_running && !m_cutPending && m_prepared && m_prepared->mode == m_mode;
+    }
 
     void setSettings(const ResultDisplaySettings& settings);
     [[nodiscard]] const ResultDisplaySettings& settings() const noexcept { return m_settings; }
@@ -279,6 +311,10 @@ private:
                      std::shared_ptr<const render::CutScene> scene,
                      std::shared_ptr<const std::vector<float>> values);
     void clearCut();
+    // The prepared result is of this one, as it is now.
+    [[nodiscard]] bool isPrepared(const setup::AnalysisResult& result) const;
+    // REQ-034-15: gives up the ranges of all the instants, if being found.
+    void cancelRanges();
     [[nodiscard]] std::optional<std::pair<Eigen::Vector3d, double>> cutAxis() const;
 
     ModelController* m_controller = nullptr;
@@ -303,6 +339,22 @@ private:
     mutable const render::SolidScene* m_rangeScene = nullptr;
     mutable Eigen::Vector3d m_rangeAxis = Eigen::Vector3d::Zero();
     mutable std::pair<double, double> m_range{0.0, 0.0};
+    // The section with the sink is of the instant before.
+    bool m_cutStale = false;
+    // REQ-034-15: the ranges of the transient result shown, kept over its
+    // jobs, also those dropped; what the job running looks for, and its flag
+    // of cancellation.
+    std::shared_ptr<TransientRanges> m_ranges;
+    struct Wanted
+    {
+        std::shared_ptr<const setup::AnalysisResult> result;
+        core::ResultQuantity quantity = core::ResultQuantity::UMagnitude;
+        core::Averaging averaging = core::Averaging::Nodal;
+        std::optional<core::ResultQuantity> diagram;
+    };
+    Wanted m_wanted;
+    std::shared_ptr<std::atomic<bool>> m_rangesCancel;
+    Job m_runningJob = kNone;
     std::uint64_t m_requestId = 0; // the last request: older jobs are dropped
     Job m_pending = kNone;
     int m_sceneBuilds = 0;

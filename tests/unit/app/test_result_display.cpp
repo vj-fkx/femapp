@@ -2,6 +2,7 @@
 
 #include "frame_document.hpp"
 #include "result_display_settings.hpp"
+#include "transient_results.hpp"
 
 #include <fem/setup/editing.hpp>
 #include <fem/setup/units.hpp>
@@ -515,4 +516,58 @@ TEST_CASE("the labels of a force diagram", "[app][result][display][diagram]")
     off = in;
     off.result = &buckling;
     CHECK(fem::app::diagramAnnotations(off).empty());
+}
+
+// REQ-034-06, 15: the instant and its time in the headline; the range of all
+// the instants; the values of the instant, with their units.
+TEST_CASE("REQ-034-15: an instant of a transient result, in the viewport",
+          "[app][result][display][transient]")
+{
+    Shown a;
+    show(a, s::AnalysisType::Linear, ResultQuantity::Mz);
+    s::AnalysisResult result = fem::setup::test::transientOf(
+        a.setup.document, a.frame.drawing, a.mesh, a.setup.loadCase, {0.0, 1.0, -0.5}, 0.25);
+    CHECK_FALSE(fem::app::isModeShape(result));
+    CHECK(fem::app::quantitiesOf(result) == fem::app::quantitiesOf(got(a)));
+    CHECK(fem::app::shownQuantity(result, ResultQuantity::Mz) == ResultQuantity::Mz);
+
+    fem::app::AnnotationInput in = inputOf(a);
+    in.result = &result;
+    in.mode = 2;
+    const fem::core::StaticResult* state = fem::setup::staticOf(result, 2);
+    REQUIRE(state != nullptr);
+    const fem::core::ResultFields fields = fem::core::fieldsOf(*state);
+    const fem::core::ShapeSamples shape =
+        fem::core::sampleShape(fields, {.perBeam = 5, .threads = 0, .frames = false});
+    const fem::core::FieldSamples field = fem::core::sampleField(fields, shape, ResultQuantity::Mz);
+    in.fields = &fields;
+    in.shape = &shape;
+    in.field = &field;
+    in.display = fem::app::displayFor(in.settings, field, 25.0, false, nullptr, nullptr,
+                                      std::pair{-70.0, 90.0});
+    CHECK(in.display.min == -70.0);
+    CHECK(in.display.max == 90.0);
+    CHECK(in.display.animation == fem::render::Animation::Static);
+    fem::render::ResultAnnotations out = fem::app::annotationsFor(in);
+    REQUIRE(out.headline.size() == 3);
+    CHECK(out.headline[2] ==
+          QStringLiteral("Instant 3 of 3: t = %1 s").arg(fem::app::formatResult(0.5)));
+    CHECK(legendOf(out).title.contains(unitOf(a, s::quantity::kMoment)));
+    // The reactions of the instant.
+    const auto reactions = labelsOf(out, fem::render::ResultLabel::Kind::Reaction);
+    REQUIRE(reactions.size() == result.supported.size());
+    const auto first = static_cast<std::size_t>(result.supported.front());
+    CHECK(reactions[0].text.contains(fem::app::formatResult(state->reactions[first].y())));
+    // The user's range wins.
+    in.settings.rangeFixed = true;
+    in.settings.rangeMin = 1.0;
+    in.settings.rangeMax = 2.0;
+    CHECK(fem::app::displayFor(in.settings, field, 25.0, false, nullptr, nullptr,
+                               std::pair{-70.0, 90.0})
+              .max == 2.0);
+
+    std::get<fem::core::TransientResult>(result.data).groundMotion = true;
+    out = fem::app::annotationsFor(in);
+    REQUIRE(out.headline.size() == 4);
+    CHECK(out.headline[3] == QStringLiteral("Displacements relative to the base"));
 }
