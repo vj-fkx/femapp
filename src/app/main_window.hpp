@@ -345,10 +345,12 @@ private:
     void createAnalysisMenu();
     void chooseAnalysis();
     void runAnalysis(std::vector<setup::ItemId> items);
-    // REQ-033-07, 11: the item a modal analysis runs on, once, whatever the
-    // loads: the active case or combination, else the first one, else a new
-    // empty load case (which holds the result).
-    [[nodiscard]] std::optional<setup::ItemId> modalCase();
+    // Whether the analysis chosen runs without a load case: the modal one
+    // (REQ-033-07), and the transient one of a moving base (REQ-034-06).
+    [[nodiscard]] bool runsWithoutLoads() const;
+    // The item to run then: the active case or combination, else the first
+    // one, else a new empty load case (which holds the result).
+    [[nodiscard]] std::optional<setup::ItemId> caseWithoutLoads();
     // A first load case, empty.
     std::optional<setup::ItemId> addFirstCase();
     void cancelAnalysis();
@@ -478,6 +480,7 @@ private:
     ModelSectionView* m_modelSections = nullptr;
     QAction* m_showSectionsAction = nullptr;
     std::vector<setup::ItemId> m_runItems;
+    setup::AnalysisType m_runType = setup::AnalysisType::Linear; // the one running
     std::size_t m_runIndex = 0;
     int m_runAnalysed = 0;
     QStringList m_runNotAnalysed;

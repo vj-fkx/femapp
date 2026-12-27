@@ -931,6 +931,10 @@
         <source>assign nodal masses</source>
         <translation>atribuir massas nodais</translation>
     </message>
+    <message>
+        <source>Function of time...</source>
+        <translation>Função do tempo...</translation>
+    </message>
 </context>
 <context>
     <name>fem::render::Viewport</name>
@@ -2532,6 +2536,10 @@
         <source>Inertia about z</source>
         <translation>Inércia em torno de z</translation>
     </message>
+    <message>
+        <source>Function of time</source>
+        <translation>Função do tempo</translation>
+    </message>
 </context>
 <context>
     <name>fem::app::QualityText</name>
@@ -2647,12 +2655,24 @@ Ruins: %4, invertidos: %5</translation>
         <source>Type:</source>
         <translation>Tipo:</translation>
     </message>
+    <message>
+        <source>Function of Time...</source>
+        <translation>Função do Tempo...</translation>
+    </message>
 </context>
 <context>
     <name>ModelDialogs</name>
     <message>
         <source>%1 chosen</source>
         <translation>%1 escolhida(s)</translation>
+    </message>
+    <message>
+        <source>Function of Time - %1</source>
+        <translation>Função do Tempo - %1</translation>
+    </message>
+    <message>
+        <source>edit the function of time</source>
+        <translation>editar a função do tempo</translation>
     </message>
 </context>
 <context>
@@ -3355,6 +3375,336 @@ Ruins: %4, invertidos: %5</translation>
         <source>Lumped</source>
         <translation>Concentrada</translation>
     </message>
+    <message>
+        <source>Transient</source>
+        <translation>Transiente</translation>
+    </message>
+    <message>
+        <source>&amp;Mass:</source>
+        <translation>&amp;Massa:</translation>
+    </message>
+    <message>
+        <source>Met&amp;hod:</source>
+        <translation>Méto&amp;do:</translation>
+    </message>
+    <message>
+        <source>Direct integration (Newmark)</source>
+        <translation>Integração direta (Newmark)</translation>
+    </message>
+    <message>
+        <source>Modal superposition</source>
+        <translation>Superposição modal</translation>
+    </message>
+    <message>
+        <source>D&amp;uration (s):</source>
+        <translation>D&amp;uração (s):</translation>
+    </message>
+    <message>
+        <source>Time ste&amp;p (s):</source>
+        <translation>&amp;Passo de tempo (s):</translation>
+    </message>
+    <message>
+        <source>&amp;Keep an instant every (steps):</source>
+        <translation>&amp;Guardar um instante a cada (passos):</translation>
+    </message>
+    <message>
+        <source>I&amp;nitial state:</source>
+        <translation>Estado i&amp;nicial:</translation>
+    </message>
+    <message>
+        <source>At rest</source>
+        <translation>Em repouso</translation>
+    </message>
+    <message>
+        <source>In static equilibrium</source>
+        <translation>Em equilíbrio estático</translation>
+    </message>
+    <message>
+        <source>With the loads of before the time zero, as the constant ones and the first value of a table.</source>
+        <translation>Com as cargas de antes do instante zero, como as constantes e o primeiro valor de uma tabela.</translation>
+    </message>
+    <message>
+        <source>Newmark β:</source>
+        <translation>β de Newmark:</translation>
+    </message>
+    <message>
+        <source>Newmark γ:</source>
+        <translation>γ de Newmark:</translation>
+    </message>
+    <message>
+        <source>Modes used:</source>
+        <translation>Modos usados:</translation>
+    </message>
+    <message>
+        <source>Dampin&amp;g:</source>
+        <translation>Amorte&amp;cimento:</translation>
+    </message>
+    <message>
+        <source>None</source>
+        <translation>Nenhum</translation>
+    </message>
+    <message>
+        <source>Rayleigh, by its coefficients</source>
+        <translation>Rayleigh, pelos coeficientes</translation>
+    </message>
+    <message>
+        <source>Rayleigh, by two damping ratios</source>
+        <translation>Rayleigh, por duas razões de amortecimento</translation>
+    </message>
+    <message>
+        <source>The same ratio in every mode</source>
+        <translation>A mesma razão em todos os modos</translation>
+    </message>
+    <message>
+        <source>α, times the mass (1/s):</source>
+        <translation>α, vezes a massa (1/s):</translation>
+    </message>
+    <message>
+        <source>β, times the stiffness (s):</source>
+        <translation>β, vezes a rigidez (s):</translation>
+    </message>
+    <message>
+        <source>First frequency:</source>
+        <translation>Primeira frequência:</translation>
+    </message>
+    <message>
+        <source>Second frequency:</source>
+        <translation>Segunda frequência:</translation>
+    </message>
+    <message>
+        <source>Hz, ratio</source>
+        <translation>Hz, razão</translation>
+    </message>
+    <message>
+        <source>Damping ratio:</source>
+        <translation>Razão de amortecimento:</translation>
+    </message>
+    <message>
+        <source>Ground motion:</source>
+        <translation>Movimento da base:</translation>
+    </message>
+    <message>
+        <source>The base moves with an acceleration</source>
+        <translation>A base se move com uma aceleração</translation>
+    </message>
+    <message>
+        <source>Acceleration (x, y, z):</source>
+        <translation>Aceleração (x, y, z):</translation>
+    </message>
+    <message>
+        <source>Times the function:</source>
+        <translation>Vezes a função:</translation>
+    </message>
+    <message>
+        <source>Edit how the acceleration varies in time</source>
+        <translation>Editar como a aceleração varia no tempo</translation>
+    </message>
+    <message>
+        <source>Ground Motion</source>
+        <translation>Movimento da Base</translation>
+    </message>
+    <message>
+        <source>The tolerance must be from %1 to %2.</source>
+        <translation>A tolerância deve ficar entre %1 e %2.</translation>
+    </message>
+    <message>
+        <source>The time step must be a number above zero, with a point for the decimals.</source>
+        <translation>O passo de tempo deve ser um número acima de zero, com ponto nos decimais.</translation>
+    </message>
+    <message>
+        <source>The duration must be a number, at least a time step.</source>
+        <translation>A duração deve ser um número, de pelo menos um passo de tempo.</translation>
+    </message>
+    <message>
+        <source>More than %1 steps: make the time step longer or the duration shorter.</source>
+        <translation>Mais de %1 passos: aumente o passo de tempo ou reduza a duração.</translation>
+    </message>
+    <message>
+        <source>Newmark needs 2β ≥ γ ≥ 1/2 to be stable with any time step.</source>
+        <translation>O Newmark precisa de 2β ≥ γ ≥ 1/2 para ser estável com qualquer passo de tempo.</translation>
+    </message>
+    <message>
+        <source>The coefficients α and β of the damping must be numbers, zero or above.</source>
+        <translation>Os coeficientes α e β do amortecimento devem ser números, zero ou mais.</translation>
+    </message>
+    <message>
+        <source>The two frequencies of the damping must be above zero and different.</source>
+        <translation>As duas frequências do amortecimento devem ser maiores que zero e diferentes.</translation>
+    </message>
+    <message>
+        <source>A damping ratio must be a number from 0 to less than 1 (0.05 is 5%).</source>
+        <translation>Uma razão de amortecimento deve ser um número de 0 a menos de 1 (0.05 é 5%).</translation>
+    </message>
+    <message>
+        <source>These two damping ratios are too different for these frequencies: they need a negative coefficient (α = %1, β = %2).</source>
+        <translation>Estas duas razões de amortecimento são diferentes demais para estas frequências: pedem um coeficiente negativo (α = %1, β = %2).</translation>
+    </message>
+    <message>
+        <source>The same damping ratio in every mode needs the modal superposition.</source>
+        <translation>A mesma razão de amortecimento em todos os modos precisa da superposição modal.</translation>
+    </message>
+    <message>
+        <source>The three components of the acceleration of the base must be numbers.</source>
+        <translation>As três componentes da aceleração da base devem ser números.</translation>
+    </message>
+    <message>
+        <source>The acceleration of the base is zero: give its direction and value.</source>
+        <translation>A aceleração da base é zero: dê a sua direção e o seu valor.</translation>
+    </message>
+    <message>
+        <source>The function of the ground motion: %1</source>
+        <translation>A função do movimento da base: %1</translation>
+    </message>
+    <message>
+        <source>%1 steps, %2 instants kept.</source>
+        <translation>%1 passos, %2 instantes guardados.</translation>
+    </message>
+    <message>
+        <source>Damping: α = %1 1/s, β = %2 s.</source>
+        <translation>Amortecimento: α = %1 1/s, β = %2 s.</translation>
+    </message>
+    <message>
+        <source>The results are relative to the base.</source>
+        <translation>Os resultados são relativos à base.</translation>
+    </message>
+</context>
+<context>
+    <name>TimeFunctionText</name>
+    <message>
+        <source>Constant</source>
+        <translation>Constante</translation>
+    </message>
+    <message>
+        <source>Step</source>
+        <translation>Degrau</translation>
+    </message>
+    <message>
+        <source>Ramp</source>
+        <translation>Rampa</translation>
+    </message>
+    <message>
+        <source>Rectangular pulse</source>
+        <translation>Pulso retangular</translation>
+    </message>
+    <message>
+        <source>Triangular pulse</source>
+        <translation>Pulso triangular</translation>
+    </message>
+    <message>
+        <source>Half-sine pulse</source>
+        <translation>Pulso de meio seno</translation>
+    </message>
+    <message>
+        <source>Harmonic</source>
+        <translation>Harmônica</translation>
+    </message>
+    <message>
+        <source>Table</source>
+        <translation>Tabela</translation>
+    </message>
+    <message>
+        <source>%1 at %2 s</source>
+        <translation>%1 em %2 s</translation>
+    </message>
+    <message>
+        <source>%1 from %2 s to %3 s</source>
+        <translation>%1 de %2 s a %3 s</translation>
+    </message>
+    <message>
+        <source>%1 of %2 Hz</source>
+        <translation>%1 de %2 Hz</translation>
+    </message>
+    <message>
+        <source>%1 of %2 points</source>
+        <translation>%1 de %2 pontos</translation>
+    </message>
+    <message>
+        <source>The table has no points.</source>
+        <translation>A tabela não tem pontos.</translation>
+    </message>
+    <message>
+        <source>The start must be zero or later.</source>
+        <translation>O início deve ser zero ou depois.</translation>
+    </message>
+    <message>
+        <source>The frequency must be above zero.</source>
+        <translation>A frequência deve ser maior que zero.</translation>
+    </message>
+    <message>
+        <source>The phase must be a finite number.</source>
+        <translation>A fase deve ser um número finito.</translation>
+    </message>
+    <message>
+        <source>The duration must be above zero.</source>
+        <translation>A duração deve ser maior que zero.</translation>
+    </message>
+    <message>
+        <source>Line %1: two columns were expected, the time and the value.</source>
+        <translation>Linha %1: eram esperadas duas colunas, o tempo e o valor.</translation>
+    </message>
+    <message>
+        <source>Line %1: &quot;%2&quot; is not a number.</source>
+        <translation>Linha %1: &quot;%2&quot; não é um número.</translation>
+    </message>
+    <message>
+        <source>Line %1: the time is before the one of the line above.</source>
+        <translation>Linha %1: o tempo é menor que o da linha de cima.</translation>
+    </message>
+</context>
+<context>
+    <name>fem::app::TimeFunctionEditor</name>
+    <message>
+        <source>&amp;Function:</source>
+        <translation>&amp;Função:</translation>
+    </message>
+    <message>
+        <source>&amp;Start (s):</source>
+        <translation>&amp;Início (s):</translation>
+    </message>
+    <message>
+        <source>&amp;Duration (s):</source>
+        <translation>&amp;Duração (s):</translation>
+    </message>
+    <message>
+        <source>F&amp;requency (Hz):</source>
+        <translation>F&amp;requência (Hz):</translation>
+    </message>
+    <message>
+        <source>&amp;Phase (rad):</source>
+        <translation>F&amp;ase (rad):</translation>
+    </message>
+    <message>
+        <source>Time (s) and value, a point on each line: type them or paste two columns. Two equal times are a jump.</source>
+        <translation>Tempo (s) e valor, um ponto em cada linha: digite ou cole duas colunas. Dois tempos iguais são um salto.</translation>
+    </message>
+    <message>
+        <source>%1: a number was expected, with a point for the decimals.</source>
+        <translation>%1: era esperado um número, com ponto nos decimais.</translation>
+    </message>
+    <message>
+        <source>Start</source>
+        <translation>Início</translation>
+    </message>
+    <message>
+        <source>Duration</source>
+        <translation>Duração</translation>
+    </message>
+    <message>
+        <source>Frequency</source>
+        <translation>Frequência</translation>
+    </message>
+    <message>
+        <source>Phase</source>
+        <translation>Fase</translation>
+    </message>
+    <message>
+        <source>%1 points, from %2 s to %3 s; the last value stays after them.</source>
+        <translation>%1 pontos, de %2 s a %3 s; o último valor continua depois deles.</translation>
+    </message>
+    <message>
+        <source>The loads, or the motion of the base, times this value.</source>
+        <translation>As cargas, ou o movimento da base, vezes este valor.</translation>
+    </message>
 </context>
 <context>
     <name>AnalysisText</name>
@@ -3521,6 +3871,58 @@ Ruins: %4, invertidos: %5</translation>
     <message>
         <source>Centre of mass: %1 %2</source>
         <translation>Centro de massa: %1 %2</translation>
+    </message>
+    <message>
+        <source>transient</source>
+        <translation>transiente</translation>
+    </message>
+    <message>
+        <source>step %1</source>
+        <translation>passo %1</translation>
+    </message>
+    <message>
+        <source>step %1, %2</source>
+        <translation>passo %1, %2</translation>
+    </message>
+    <message>
+        <source>step %1 (%2%)</source>
+        <translation>passo %1 (%2%)</translation>
+    </message>
+    <message>
+        <source>Method: modal superposition, with %1 modes</source>
+        <translation>Método: superposição modal, com %1 modos</translation>
+    </message>
+    <message>
+        <source>Method: direct integration (Newmark)</source>
+        <translation>Método: integração direta (Newmark)</translation>
+    </message>
+    <message>
+        <source>Time: %1 s in %2 steps of %3 s</source>
+        <translation>Tempo: %1 s em %2 passos de %3 s</translation>
+    </message>
+    <message>
+        <source>Instants kept: %1</source>
+        <translation>Instantes guardados: %1</translation>
+    </message>
+    <message>
+        <source>Damping: %1 in every mode</source>
+        <translation>Amortecimento: %1 em todos os modos</translation>
+    </message>
+    <message>
+        <source>Damping: Rayleigh, α = %1 1/s, β = %2 s</source>
+        <translation>Amortecimento: Rayleigh, α = %1 1/s, β = %2 s</translation>
+    </message>
+    <message>
+        <source>Damping: none</source>
+        <translation>Amortecimento: nenhum</translation>
+    </message>
+    <message>
+        <source>Largest displacement: %1 %2 at the node %3 in %4, at %5 s</source>
+        <translation>Maior deslocamento: %1 %2 no nó %3 em %4, em %5 s</translation>
+    </message>
+    <message>
+        <source>Displacements, velocities and accelerations are relative to the base, which moves.</source>
+        <translation>Os deslocamentos, as velocidades e as acelerações são relativos à base, que se move.</translation>
     </message>
 </context>
 <context>

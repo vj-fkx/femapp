@@ -168,4 +168,14 @@ TEST_CASE("the state of the results in the model tree", "[app][model][tree][anal
           "ULS = 1.35 G (buckling · out of date)");
     undo.undo();
     CHECK(textOf(tree.index(0, 0, groupIndex(tree, Group::LoadCases))) == "G (linear · current)");
+    // REQ-034-05: the function of time, when it is not constant.
+    controller.push(
+        s::addItem(ids, s::LoadCase{.id = {},
+                                    .name = "Gust",
+                                    .standard = "EN 1990",
+                                    .category = "Q-B",
+                                    .time = {.kind = fem::core::TimeFunction::Kind::Ramp}}),
+        QStringLiteral("case"));
+    CHECK(textOf(tree.index(1, 0, groupIndex(tree, Group::LoadCases))) ==
+          "Gust [EN 1990 Q-B] - Ramp from 0 s to 1 s");
 }

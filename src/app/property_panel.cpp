@@ -3,6 +3,7 @@
 #include "drawing_undo_command.hpp"
 #include "field_editor.hpp"
 #include "model_controller.hpp"
+#include "model_dialogs.hpp"
 #include "plane_text.hpp"
 #include "quality_text.hpp"
 #include "section_view.hpp"
@@ -124,6 +125,14 @@ void PropertyPanel::rebuild()
     }
     if (const auto* section = std::get_if<setup::SectionItem>(item)) {
         addSection(form, *section);
+    }
+    // REQ-034-14: the function of time of a load case, in its dialog.
+    if (std::holds_alternative<setup::LoadCase>(*item)) {
+        // NOLINTNEXTLINE(cppcoreguidelines-owning-memory): owned by the body.
+        auto* function = new QPushButton(tr("Function of Time..."), m_body);
+        connect(function, &QPushButton::clicked, this,
+                [this, id = setup::idOf(*item)] { editTimeFunction(this, m_controller, id); });
+        form->addRow(function);
     }
 }
 

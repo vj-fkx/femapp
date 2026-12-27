@@ -633,7 +633,8 @@ add_executable(test_app
     "${PROJECT_SOURCE_DIR}/src/app/results_model.hpp"
     "${PROJECT_SOURCE_DIR}/src/app/section_geometry.cpp"
     "${PROJECT_SOURCE_DIR}/src/app/section_outlines.cpp"
-    "${PROJECT_SOURCE_DIR}/src/app/symbol_builder.cpp")
+    "${PROJECT_SOURCE_DIR}/src/app/symbol_builder.cpp"
+    "${PROJECT_SOURCE_DIR}/src/app/time_function_text.cpp")
 set_target_properties(test_app PROPERTIES AUTOMOC ON)
 target_include_directories(test_app PRIVATE "${PROJECT_SOURCE_DIR}/src/app"
                                             "${PROJECT_SOURCE_DIR}/tests/unit/setup")
@@ -650,6 +651,7 @@ add_executable(test_app_widgets
     unit/app_widgets/test_plane_ui.cpp
     unit/app_widgets/test_quadratic_ui.cpp
     unit/app_widgets/test_modal_ui.cpp
+    unit/app_widgets/test_transient_ui.cpp
     unit/app_widgets/test_nodal_mass_ui.cpp
     unit/app_widgets/test_solid_ui.cpp
     unit/app_widgets/test_sweep_ui.cpp
