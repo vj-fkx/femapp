@@ -112,6 +112,17 @@ struct ReferenceProfile
     [[nodiscard]] ReferenceProfile scaled(double factor) const;
 };
 
+// REQ-032-04, 05: the mass of a beam per length, about the centroid in the
+// principal axes.
+struct BeamMass
+{
+    double line = 0.0;    // rho A
+    double polar = 0.0;   // rho (Iy + Iz): the twist
+    double rotaryY = 0.0; // rho Iy, with the rotation about y; 0 in Euler-Bernoulli
+    double rotaryZ = 0.0; // rho Iz, with the rotation about z; 0 in Euler-Bernoulli
+    double warping = 0.0; // rho Iw, with the rate of twist; 0 without warping
+};
+
 // What a beam needs, resolved from the model (design 008 §5.3, 5.4). All in
 // the principal local axes of the flexible length.
 struct BeamData
@@ -155,6 +166,7 @@ struct BeamData
     double polarRadius2 = 0.0;
     double monosymmetryY = 0.0;
     double monosymmetryZ = 0.0;
+    BeamMass mass; // Feature 032
     // Features 008c, 008d: the reference state, for the second order and the
     // buckling (design 008c §5.1, 5.2, 008d §5.4); null: first order. Shared:
     // the copies of the data (results, modes) do not repeat it.

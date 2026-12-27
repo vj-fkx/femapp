@@ -17,6 +17,7 @@ struct BarData
     // Feature 008c: the axial force of the reference state (tension
     // positive), for the geometric stiffness (design 008c §5.3).
     double axialForce = 0.0;
+    double massPerLength = 0.0; // REQ-032-03: rho A
 };
 
 // REQ-007-08, 11: the 2-node truss bar (Line2), in 3D with u, v, w per node
@@ -33,6 +34,11 @@ public:
     [[nodiscard]] Expected<void> compute(const ElementNodes& nodes, ElementIndex element,
                                          Eigen::Ref<Eigen::MatrixXd> matrix,
                                          Eigen::Ref<Eigen::VectorXd> vector) const override;
+    // REQ-032-03: in every direction, rho A L / 6 [2, 1; 1, 2]; lumped, half
+    // at each node.
+    [[nodiscard]] Expected<void> mass(const ElementNodes& nodes, ElementIndex element,
+                                      MassKind kind,
+                                      Eigen::Ref<Eigen::MatrixXd> matrix) const override;
 
 private:
     ElementKind m_kind;

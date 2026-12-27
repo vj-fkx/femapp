@@ -1867,6 +1867,17 @@ Expected<BeamSetup> beamSetup(const Model& model, ElementIndex element,
     if (assignment.warping && assignment.kind == ElementKind::Beam3D) {
         beam.warpingStiffness = e0 * section.warpingConstant;
     }
+    // REQ-032-04, 05: the flexural rotary inertia only in Timoshenko's theory.
+    const double rho = material.density.value_or(0.0);
+    beam.mass.line = rho * section.area;
+    beam.mass.polar = rho * (section.inertiaY + section.inertiaZ);
+    if (assignment.theory == BeamTheory::Timoshenko) {
+        beam.mass.rotaryY = rho * section.inertiaY;
+        beam.mass.rotaryZ = rho * section.inertiaZ;
+    }
+    if (beam.warpingStiffness > 0.0) {
+        beam.mass.warping = rho * section.warpingConstant;
+    }
     for (int end = 0; end < 2; ++end) {
         const int item = tables.connectionOf[e][static_cast<std::size_t>(end)];
         if (item == kNoItem) {

@@ -43,6 +43,11 @@ femapp_add_test(core SOURCES
     test_id_ranges.cpp
     test_isoparametric.cpp
     test_linear_solver.cpp
+    test_mass_assembly.cpp
+    test_mass_beam.cpp
+    test_mass_beam_curved.cpp
+    test_mass_continuum.cpp
+    test_mass_frequencies.cpp
     test_instability.cpp
     test_mesh.cpp
     test_mesh_measure.cpp

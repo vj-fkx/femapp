@@ -68,6 +68,7 @@ std::vector<BarData> barData(const Model& model, const detail::ValidationTables&
         const Material& material = *model.findMaterial(assignment.material);
         const double area = detail::sectionArea(*model.findSection(assignment.section));
         bars[e].axialStiffness = material.youngsModulus.value_or(0.0) * area;
+        bars[e].massPerLength = material.density.value_or(0.0) * area;
         if (model.gravity) {
             bars[e].weight = material.density.value_or(0.0) * area * *model.gravity;
         }
@@ -144,6 +145,7 @@ std::vector<PlaneData> planeData(const Model& model, const detail::ValidationTab
         data.poissonsRatio = material->poissonsRatio.value_or(0.0);
         data.thickness = plane.state == PlaneState::PlaneStress ? plane.thickness : 1.0;
         data.integration = plane.integration; // REQ-028-10
+        data.density = material->density.value_or(0.0);
         if (model.gravity) {
             data.bodyForce = material->density.value_or(0.0) * model.gravity->head<2>();
         }
@@ -254,6 +256,7 @@ std::vector<SolidData> solidData(const Model& model, const detail::ValidationTab
         data.integration = solid.integration; // REQ-028-10
         data.youngsModulus = material->youngsModulus.value_or(0.0);
         data.poissonsRatio = material->poissonsRatio.value_or(0.0);
+        data.density = material->density.value_or(0.0);
         if (model.gravity) {
             data.bodyForce = material->density.value_or(0.0) * *model.gravity;
         }
@@ -772,6 +775,64 @@ Expected<AssembledSystem> StaticProblem::assemble() const
         }
     }
     return system;
+}
+
+Expected<void> StaticProblem::checkMass() const
+{
+    const ValidationTables& tables = m_validation.tables;
+    std::set<std::string> missing;
+    bool any = false;
+    const auto look = [&](const std::string& name) {
+        const Material* material = m_model.findMaterial(name);
+        if (material == nullptr || !material->density) {
+            missing.insert(name);
+        } else {
+            any = any || *material->density > 0.0;
+        }
+    };
+    std::vector<bool> bars(m_model.assignments.size(), false);
+    std::vector<bool> planes(m_model.planeAssignments.size(), false);
+    std::vector<bool> solids(m_model.solidAssignments.size(), false);
+    const auto mark = [](std::vector<bool>& used, const std::vector<int>& owners) {
+        for (const int owner : owners) {
+            if (owner != kNoAssignment) {
+                used[static_cast<std::size_t>(owner)] = true;
+            }
+        }
+    };
+    mark(bars, tables.owner);
+    mark(planes, tables.planeOwner);
+    mark(solids, tables.solidOwner);
+    const auto lookAll = [&look](const std::vector<bool>& used, const auto& assignments) {
+        for (std::size_t i = 0; i < used.size(); ++i) {
+            if (used[i]) {
+                look(assignments[i].material);
+            }
+        }
+    };
+    lookAll(bars, m_model.assignments);
+    lookAll(planes, m_model.planeAssignments);
+    lookAll(solids, m_model.solidAssignments);
+    std::string message;
+    for (const std::string& name : missing) {
+        message += (message.empty() ? "" : "\n") + ("Material " + detail::quoted(name)) +
+                   ": the density must be given for the mass.";
+    }
+    if (!message.empty()) {
+        return makeError(message);
+    }
+    if (!any) {
+        return makeError("The model has no mass: every density is zero.");
+    }
+    return {};
+}
+
+Expected<SparseMatrix> StaticProblem::assembleMass(MassKind kind) const
+{
+    if (auto checked = checkMass(); !checked) {
+        return tl::unexpected(checked.error());
+    }
+    return core::assembleMass(mesh(), m_dofs, m_sets, kind, m_options.threads, &m_options.control);
 }
 
 Expected<void> StaticProblem::checkDiagonal(const SparseMatrix& matrix) const

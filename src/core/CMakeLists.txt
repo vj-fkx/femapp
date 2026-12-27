@@ -26,6 +26,7 @@ femapp_add_module(core
         isoparametric.cpp
         linear_solver.cpp
         linear_static.cpp
+        mass_matrix.cpp
         mesh.cpp
         mesh_builder.cpp
         mesh_measure.cpp

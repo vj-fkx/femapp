@@ -52,6 +52,27 @@ Expected<void> TrussElement::compute(const ElementNodes& nodes, ElementIndex ele
     return {};
 }
 
+Expected<void> TrussElement::mass(const ElementNodes& nodes, ElementIndex element, MassKind kind,
+                                  Eigen::Ref<Eigen::MatrixXd> matrix) const
+{
+    if (nodes.type != ElementType::Line2) {
+        return makeError("A truss element must be a 2-node line.");
+    }
+    const int dims = m_kind == ElementKind::Truss2D ? 2 : 3;
+    const double total =
+        m_bars[static_cast<std::size_t>(element)].massPerLength * (nodes.x[1] - nodes.x[0]).norm();
+    const bool lumped = kind == MassKind::Lumped;
+    for (int i = 0; i < dims; ++i) {
+        matrix(i, i) = lumped ? total / 2.0 : total / 3.0;
+        matrix(dims + i, dims + i) = matrix(i, i);
+        if (!lumped) {
+            matrix(i, dims + i) = total / 6.0;
+            matrix(dims + i, i) = total / 6.0;
+        }
+    }
+    return {};
+}
+
 double axialForce(const BarData& bar, const Eigen::Vector3d& x1, const Eigen::Vector3d& x2,
                   const Eigen::Vector3d& u1, const Eigen::Vector3d& u2)
 {

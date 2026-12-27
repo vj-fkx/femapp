@@ -41,6 +41,26 @@ struct AssembledSystem
                                                  std::span<const NodalLoad> loads, int threads = 0,
                                                  const RunControl* control = nullptr);
 
+// REQ-032-08: the mass matrix of `sets` on the free dofs of `dofs` (lower
+// triangle), in parallel as assemble(), with the same `control`. A lumped
+// mass only stores entries of one node (ADR 0030); the diagonal is always
+// stored, also where it is zero.
+[[nodiscard]] Expected<SparseMatrix> assembleMass(const Mesh& mesh, const DofMap& dofs,
+                                                  std::span<const ElementSet> sets, MassKind kind,
+                                                  int threads = 0,
+                                                  const RunControl* control = nullptr);
+
+// REQ-032-10: the mass of the elements and its first moment (the integral of
+// rho x), from their rigid motions in the consistent mass; prescribed dofs
+// count too.
+struct MassMoments
+{
+    double mass = 0.0;
+    Eigen::Vector3d first = Eigen::Vector3d::Zero();
+};
+[[nodiscard]] Expected<MassMoments> massMoments(const Mesh& mesh, const DofMap& dofs,
+                                                std::span<const ElementSet> sets, int threads = 0);
+
 // REQ-006-17: K_e u_e - f_e summed over the elements at the prescribed dofs,
 // minus the loads there: the reactions, per DofIndex (zero at free dofs).
 // REQ-011-09: `control` as in assemble(), with the Recovery stage.

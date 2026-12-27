@@ -224,9 +224,25 @@ Expected<int> computeLocal(const Mesh& mesh, const DofMap& dofs, const ElementSe
     return size;
 }
 
+// The same for the mass matrix (REQ-032-08).
+Expected<int> computeMass(const Mesh& mesh, const DofMap& dofs, const ElementSet& set,
+                          ElementIndex element, MassKind kind, Workspace& ws)
+{
+    const int size = elementDofs(mesh, dofs, *set.formulation, element, ws.dofs);
+    fillNodes(mesh, element, ws.nodes);
+    auto matrix = ws.matrix.topLeftCorner(size, size);
+    matrix.setZero();
+    auto computed = set.formulation->mass(ws.nodes, element, kind, matrix);
+    if (!computed) {
+        return tl::unexpected(computed.error());
+    }
+    return size;
+}
+
 // Lower triangle pattern: (column, row) pairs of every element, sorted and
-// unique.
-SparseMatrix pattern(const Mesh& mesh, const DofMap& dofs, std::span<const ElementSet> sets)
+// unique; with `nodeBlocks`, only between dofs of one node.
+SparseMatrix pattern(const Mesh& mesh, const DofMap& dofs, std::span<const ElementSet> sets,
+                     bool nodeBlocks = false)
 {
     std::vector<std::uint64_t> pairs;
     std::array<DofIndex, kMaxElementDofs> local{};
@@ -242,7 +258,8 @@ SparseMatrix pattern(const Mesh& mesh, const DofMap& dofs, std::span<const Eleme
                 for (int b = 0; b < size; ++b) {
                     const DofIndex db = local.at(static_cast<std::size_t>(b));
                     const std::int32_t column = db < 0 ? -1 : dofs.equation(db);
-                    if (column >= 0 && row >= column) {
+                    if (column >= 0 && row >= column &&
+                        (!nodeBlocks || dofs.nodeOf(da) == dofs.nodeOf(db))) {
                         pairs.push_back((static_cast<std::uint64_t>(column) << 32U) |
                                         static_cast<std::uint32_t>(row));
                     }
@@ -339,6 +356,107 @@ Expected<AssembledSystem> assemble(const Mesh& mesh, const DofMap& dofs,
         }
     }
     return system;
+}
+
+Expected<SparseMatrix> assembleMass(const Mesh& mesh, const DofMap& dofs,
+                                    std::span<const ElementSet> sets, MassKind kind, int threads,
+                                    const RunControl* control)
+{
+    (void)dofs.freeCount(); // numbers the equations before going parallel
+    const bool lumped = kind == MassKind::Lumped;
+    SparseMatrix matrix = pattern(mesh, dofs, sets, lumped);
+    auto done = forEachElement(
+        mesh, sets, threads, control, RunStage::Assembly,
+        [&](const ElementSet& set, ElementIndex element, Workspace& ws) -> Expected<void> {
+            const auto size = computeMass(mesh, dofs, set, element, kind, ws);
+            if (!size) {
+                return tl::unexpected(size.error());
+            }
+            for (int a = 0; a < *size; ++a) {
+                const DofIndex da = ws.dofs.at(static_cast<std::size_t>(a));
+                const std::int32_t row = dofs.equation(da);
+                if (row < 0) {
+                    continue;
+                }
+                for (int b = 0; b < *size; ++b) {
+                    const double value = ws.matrix(a, b);
+                    const std::int32_t column =
+                        dofs.equation(ws.dofs.at(static_cast<std::size_t>(b)));
+                    if (value != 0.0 && column >= 0 && row >= column) {
+                        entry(matrix, row, column) += value;
+                    }
+                }
+            }
+            return {};
+        });
+    if (!done) {
+        return tl::unexpected(done.error());
+    }
+    // The components of a node are seldom coupled: only what is there stays.
+    matrix.prune([](const auto& row, const auto& column, double value) {
+        return row == column || value != 0.0;
+    });
+    return matrix;
+}
+
+Expected<MassMoments> massMoments(const Mesh& mesh, const DofMap& dofs,
+                                  std::span<const ElementSet> sets, int threads)
+{
+    // By element, summed in order: the same with any number of threads.
+    std::vector<Eigen::Vector4d> parts(static_cast<std::size_t>(mesh.elementCount()),
+                                       Eigen::Vector4d::Zero());
+    auto done = forEachElement(
+        mesh, sets, threads, nullptr, RunStage::Assembly,
+        [&](const ElementSet& set, ElementIndex element, Workspace& ws) -> Expected<void> {
+            const auto size = computeMass(mesh, dofs, set, element, MassKind::Consistent, ws);
+            if (!size) {
+                return tl::unexpected(size.error());
+            }
+            // The rigid motions, about the first node: the translations along
+            // x and y and the rotations about x and z.
+            const Eigen::Vector3d origin = ws.nodes.x[0];
+            using Motions = Eigen::Matrix<double, Eigen::Dynamic, 4, 0, kMaxElementDofs, 4>;
+            Motions r = Motions::Zero(*size, 4);
+            bool spatial = false;
+            for (int a = 0; a < *size; ++a) {
+                const DofIndex da = ws.dofs.at(static_cast<std::size_t>(a));
+                const Eigen::Vector3d d = mesh.nodeCoordinates(dofs.nodeOf(da)) - origin;
+                switch (dofs.typeOf(da)) {
+                case DofType::U:
+                    r.row(a) << 1.0, 0.0, 0.0, -d.y();
+                    break;
+                case DofType::V:
+                    r.row(a) << 0.0, 1.0, -d.z(), d.x();
+                    break;
+                case DofType::W:
+                    r(a, 2) = d.y();
+                    spatial = true;
+                    break;
+                case DofType::RX:
+                    r(a, 2) = 1.0;
+                    break;
+                case DofType::RZ:
+                    r(a, 3) = 1.0;
+                    break;
+                default:
+                    break;
+                }
+            }
+            const Eigen::Matrix4d m = r.transpose() * ws.matrix.topLeftCorner(*size, *size) * r;
+            const double mass = m(1, 1);
+            const Eigen::Vector3d moment(m(1, 3), -m(0, 3), spatial ? -m(1, 2) : 0.0);
+            parts[static_cast<std::size_t>(element)] << mass, moment + mass * origin;
+            return {};
+        });
+    if (!done) {
+        return tl::unexpected(done.error());
+    }
+    MassMoments total;
+    for (const Eigen::Vector4d& part : parts) {
+        total.mass += part(0);
+        total.first += part.tail<3>();
+    }
+    return total;
 }
 
 Expected<Eigen::VectorXd> reactions(const Mesh& mesh, const DofMap& dofs,
