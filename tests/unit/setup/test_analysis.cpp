@@ -15,6 +15,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -660,4 +661,84 @@ TEST_CASE("the summary of a buckling analysis", "[setup][analysis][summary]")
     const s::Summary noted = s::summarize(fewer);
     CHECK(noted.factors == std::vector<double>{2.5});
     CHECK(noted.note == "Only 1 factor was found.");
+}
+
+// Feature 033 (T05).
+TEST_CASE("REQ-033-05, 06: the summary of a modal analysis", "[setup][analysis][summary][modal]")
+{
+    const double none = std::numeric_limits<double>::quiet_NaN();
+    const auto mode = [](double frequency, const Vec3& mass) {
+        c::VibrationMode m;
+        m.frequency = frequency;
+        m.effectiveMass = mass;
+        return m;
+    };
+    // A rigid motion, then two modes, in a plane model (no z).
+    c::ModalResult data;
+    data.modes = {mode(0.0, Vec3(1.0, 0.0, none)), mode(2.0, Vec3(2.0, 0.5, none)),
+                  mode(8.0, Vec3(0.0, 1.5, none))};
+    data.rigidModes = 1;
+    data.mass = 4.0;
+    data.centre = Vec3(1.0, 2.0, 0.0);
+    data.note = "Only 3 frequencies were found.";
+    s::AnalysisResult result;
+    result.settings.type = s::AnalysisType::Modal;
+    result.data = std::move(data);
+
+    const s::Summary summary = s::summarize(result);
+    REQUIRE(summary.modal.size() == 3);
+    CHECK(summary.modal[0].frequency == 0.0);
+    CHECK(std::isnan(summary.modal[0].period));
+    CHECK(summary.modal[0].omega == 0.0);
+    CHECK(summary.modal[1].period == 0.5);
+    CHECK(std::abs(summary.modal[1].omega - 12.566370614359172) < 1e-12);
+    CHECK(summary.modal[1].massFraction.x() == 0.5);
+    CHECK(summary.modal[1].massFraction.y() == 0.125);
+    CHECK(std::isnan(summary.modal[1].massFraction.z()));
+    CHECK(summary.modal[2].accumulated.x() == 0.75);
+    CHECK(summary.modal[2].accumulated.y() == 0.5);
+    CHECK(std::isnan(summary.modal[2].accumulated.z()));
+    CHECK(summary.rigidModes == 1);
+    CHECK(summary.mass == 4.0);
+    CHECK(summary.centre == Vec3(1.0, 2.0, 0.0));
+    CHECK(summary.note == "Only 3 frequencies were found.");
+    CHECK(summary.factors.empty());
+    CHECK_FALSE(summary.displacement.has_value());
+
+    // Without a mass there is no fraction.
+    std::get<c::ModalResult>(result.data).mass = 0.0;
+    CHECK(std::isnan(s::summarize(result).modal[1].massFraction.x()));
+}
+
+TEST_CASE("REQ-033-07: the modal analysis needs no load case", "[setup][analysis][modal]")
+{
+    Prepared p;
+    prepared(p);
+    const auto unknownLoad = [](const std::vector<s::BuildIssue>& issues) {
+        return std::ranges::any_of(
+            issues, [](const s::BuildIssue& i) { return i.kind == s::IssueKind::UnknownLoad; });
+    };
+    const auto check = [&](s::ItemId item) {
+        return s::checkModel(p.setup.document, p.frame.drawing, p.mesh, {.item = item});
+    };
+    // The other analyses do.
+    CHECK(unknownLoad(check({})));
+    CHECK(unknownLoad(run(p, {}).issues));
+
+    auto steel = itemOfKind<s::MaterialItem>(p.setup.document);
+    steel.data.density = 7.85;
+    change(p.setup.document, steel);
+    choose(p.setup.document, {.type = s::AnalysisType::Modal, .frequencies = 2});
+    CHECK(check({}).empty());
+    CHECK(run(p, {}).issues.empty());
+    // An item that is not a load is still refused.
+    CHECK(unknownLoad(check(steel.id)));
+    CHECK(unknownLoad(check(s::ItemId{999})));
+
+    // An empty load case is accepted.
+    const s::ItemId empty =
+        added(p.setup.document,
+              s::addItem(p.setup.document,
+                         s::LoadCase{.id = {}, .name = "empty", .standard = {}, .category = {}}));
+    CHECK(run(p, empty).issues.empty());
 }

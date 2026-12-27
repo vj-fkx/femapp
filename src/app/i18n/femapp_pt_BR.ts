@@ -2793,6 +2793,10 @@ Ruins: %4, invertidos: %5</translation>
         <source>%1 at the nodes: %2%3</source>
         <translation>%1 nos nós: %2%3</translation>
     </message>
+    <message>
+        <source>Mode %1: %2 Hz</source>
+        <translation>Modo %1: %2 Hz</translation>
+    </message>
 </context>
 <context>
     <name>fem::app::ModelTree</name>
@@ -3076,6 +3080,22 @@ Ruins: %4, invertidos: %5</translation>
         <source>Point</source>
         <translation>Ponto</translation>
     </message>
+    <message>
+        <source>Mode</source>
+        <translation>Modo</translation>
+    </message>
+    <message>
+        <source>Period [s]</source>
+        <translation>Período [s]</translation>
+    </message>
+    <message>
+        <source>Mass %1 [%]</source>
+        <translation>Massa %1 [%]</translation>
+    </message>
+    <message>
+        <source>Sum %1 [%]</source>
+        <translation>Soma %1 [%]</translation>
+    </message>
 </context>
 <context>
     <name>fem::app::ResultsPanel</name>
@@ -3090,6 +3110,18 @@ Ruins: %4, invertidos: %5</translation>
     <message>
         <source>Solid stresses</source>
         <translation>Tensões nos sólidos</translation>
+    </message>
+    <message>
+        <source>Modes</source>
+        <translation>Modos</translation>
+    </message>
+    <message>
+        <source>Mode displacements</source>
+        <translation>Deslocamentos do modo</translation>
+    </message>
+    <message>
+        <source>Mode %1: %2 Hz</source>
+        <translation>Modo %1: %2 Hz</translation>
     </message>
 </context>
 <context>
@@ -3303,6 +3335,26 @@ Ruins: %4, invertidos: %5</translation>
         <source>Maximum solver ite&amp;rations (iterative):</source>
         <translation>Máximo de ite&amp;rações do solver (iterativo):</translation>
     </message>
+    <message>
+        <source>Modal</source>
+        <translation>Modal</translation>
+    </message>
+    <message>
+        <source>&amp;Frequencies (modal):</source>
+        <translation>&amp;Frequências (modal):</translation>
+    </message>
+    <message>
+        <source>Mass (mo&amp;dal):</source>
+        <translation>Massa (mo&amp;dal):</translation>
+    </message>
+    <message>
+        <source>Consistent</source>
+        <translation>Consistente</translation>
+    </message>
+    <message>
+        <source>Lumped</source>
+        <translation>Concentrada</translation>
+    </message>
 </context>
 <context>
     <name>AnalysisText</name>
@@ -3437,6 +3489,38 @@ Ruins: %4, invertidos: %5</translation>
     <message>
         <source> (cancelled)</source>
         <translation> (cancelada)</translation>
+    </message>
+    <message>
+        <source>modal</source>
+        <translation>modal</translation>
+    </message>
+    <message>
+        <source>Modes: %1</source>
+        <translation>Modos: %1</translation>
+    </message>
+    <message>
+        <source>Mode %1: %2 Hz, period %3 s, effective mass %4</source>
+        <translation>Modo %1: %2 Hz, período %3 s, massa efetiva %4</translation>
+    </message>
+    <message>
+        <source>Mode %1: 0 Hz (rigid motion), effective mass %2</source>
+        <translation>Modo %1: 0 Hz (movimento de corpo rígido), massa efetiva %2</translation>
+    </message>
+    <message>
+        <source>Sum of the effective masses: %1</source>
+        <translation>Soma das massas efetivas: %1</translation>
+    </message>
+    <message>
+        <source>Rigid motions (0 Hz): %1</source>
+        <translation>Movimentos de corpo rígido (0 Hz): %1</translation>
+    </message>
+    <message>
+        <source>Total mass: %1 %2</source>
+        <translation>Massa total: %1 %2</translation>
+    </message>
+    <message>
+        <source>Centre of mass: %1 %2</source>
+        <translation>Centro de massa: %1 %2</translation>
     </message>
 </context>
 <context>

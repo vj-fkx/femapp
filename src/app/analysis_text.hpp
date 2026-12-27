@@ -18,7 +18,7 @@ namespace fem::app {
 // The name of a load case or combination; "#id" when it is not in the
 // document.
 [[nodiscard]] QString caseName(const setup::Document& document, setup::ItemId item);
-// "linear", "second order", "buckling".
+// "linear", "second order", "buckling", "modal".
 [[nodiscard]] QString analysisTypeName(setup::AnalysisType type);
 
 // REQ-011-07: "Analysing ULS (2 of 5): iteration 3, assembly 40%"; without
@@ -32,6 +32,11 @@ namespace fem::app {
 // iterations and final residual when iterative), the dofs and the time of
 // each stage. Empty when the report is empty (no dofs).
 [[nodiscard]] QStringList solverReportLines(const core::StaticResult::SolverReport& report);
+
+// REQ-033-06, 12: the totals of a modal analysis: its rigid motions (when it
+// has any), the total mass, the centre of mass and the note (when there is
+// one).
+[[nodiscard]] QStringList modalTotalLines(const setup::Summary& summary, setup::UnitSystem units);
 
 // REQ-011-13: the summary of a result, in the units of the document, with
 // the external ids; its first line names the case and the analysis.
