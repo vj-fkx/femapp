@@ -3,6 +3,7 @@
 // and the centre of mass of a model.
 
 #include "bar_meshes.hpp"
+#include "beam_models.hpp"
 #include "detail/static_stages.hpp"
 
 #include <fem/core/mass_matrix.hpp>
@@ -13,7 +14,9 @@
 
 #include <Eigen/Core>
 #include <atomic>
+#include <cmath>
 #include <cstddef>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -195,4 +198,33 @@ TEST_CASE("REQ-032-10: the mass and the centre of mass of a model", "[core][mass
     const auto plane = fem::core::massSummary(barsModel(flat, ElementKind::Truss2D));
     REQUIRE(plane.has_value());
     CHECK(plane->centre.isApprox(Eigen::Vector3d(42.0 / 10.0, 38.0 / 10.0, 0.0), 1e-12));
+}
+
+TEST_CASE("REQ-032-10: the mass of beams on a foundation", "[core][mass]")
+{
+    // The field of a beam with warping bends on its foundation (beta L = 3);
+    // the mass of the model does not depend on it, nor on a release that
+    // only the foundation holds.
+    namespace t = fem::core::test;
+    const TrussSpec spec{.nodes = {{1, 0, 0}, {5, 0, 0}, {9, 3, 0}}, .bars = {{0, 1}, {1, 2}}};
+    Model model = t::beamModel(spec, ElementKind::Beam3D);
+    model.sections.front().warpingConstant = 1e-7;
+    model.assignments.front().warping = true;
+    const auto reference = fem::core::massSummary(model);
+    REQUIRE(reference.has_value());
+    CHECK(reference->mass == Approx(7850.0 * t::kArea * 9.0).epsilon(1e-10));
+    const double k = 4.0 * t::kE * t::kIy * std::pow(3.0 / 4.0, 4);
+    model.foundations.push_back({.elements = model.assignments.front().elements,
+                                 .translational = Eigen::Vector3d(0.0, k, k),
+                                 .torsional = 1e4});
+    fem::core::EndConnection twist{.elements = ElementIds{{1}}, .end = fem::core::BarEnd::Both};
+    twist.stiffness[3] = 0.0;
+    model.endConnections.push_back(twist);
+    const auto summary = fem::core::massSummary(model);
+    if (!summary) {
+        INFO(summary.error().message);
+        REQUIRE(summary.has_value());
+    }
+    CHECK(summary->mass == Approx(reference->mass).epsilon(1e-10));
+    CHECK(summary->centre.isApprox(reference->centre, 1e-10));
 }

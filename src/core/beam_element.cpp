@@ -595,9 +595,9 @@ Expected<void> BeamElement::mass(const ElementNodes& nodes, ElementIndex element
     BeamMatrix m = BeamMatrix::Zero();
     if (kind == MassKind::Lumped) {
         m.topLeftCorner<6, 6>() =
-            detail::lumpedNodeMass(beam.mass, length, beam.axes, beam.offsets[0]);
+            detail::lumpedEndMass(beam.mass, length, beam.axes, beam.offsets[0]);
         m.bottomRightCorner<6, 6>() =
-            detail::lumpedNodeMass(beam.mass, length, beam.axes, beam.offsets[1]);
+            detail::lumpedEndMass(beam.mass, length, beam.axes, beam.offsets[1]);
     } else {
         // M = S^T Mf S: S gives the dofs of the flexible length, unloaded.
         const Connections connections(beam, m_kind, flexibleStiffness(beam, length),

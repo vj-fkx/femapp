@@ -88,7 +88,10 @@ pares do mesmo nó.
 
 ### 4.4 Massa total e centro (REQ-032-10)
 
-Dos movimentos rígidos na massa consistente dos elementos, com todos os GDL. No
+Dos movimentos rígidos na massa consistente dos elementos, com todos os GDL e
+sem as fundações elásticas nem as ligações de extremidade: não têm massa, e a
+fundação encurva o campo das vigas exatas (com βL = 3, uma translação só
+mobiliza 56% da massa; as frequências continuam certas). No
 axissimétrico o centro fica no eixo.
 
 ## 5. Erros
@@ -114,5 +117,10 @@ axissimétrico o centro fica no eixo.
 
 - Massa consistente com liberações: a condensação estática (Guyan) é exata no
   limite do refino e tem o erro do próprio elemento numa barra só.
+- A viga reta de Timoshenko e a de arco têm a distorção constante no elemento:
+  ordem 2 em ω² (medido na T03). A isoparamétrica é de ordem 4.
+- Na concentrada, se todas as pontas com empenamento forem livres, não há GDL
+  para o ρIw: na seção do teste, ω² fica 2,2% alto e o refino não corrige. A
+  consistente está certa.
 - GDL com rigidez e sem massa (rotações em Euler-Bernoulli com ρ = 0): a 033
   resolve com deslocamento e inversão, que aceita M semidefinida.

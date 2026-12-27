@@ -42,8 +42,8 @@ e quadráticos. Não há mudança na interface: ela aparece para o usuário na 0
 
 | ID | Requisito | Como medir |
 |----|-----------|------------|
-| NFR-032-01 | Movimento rígido: para uma translação unitária t, tᵀMt = massa total, a 1e-12 relativo, nas duas massas; para uma rotação rígida, a consistente dá o momento de inércia exato em elementos de lados retos, a 1e-10. | Testes por elemento |
-| NFR-032-02 | Frequências contra as soluções exatas: barra axial, eixo em torção, viga biapoiada e em balanço (Euler-Bernoulli e Timoshenko). A massa consistente DEVE convergir por cima, na ordem 2p dos elementos (4 em ω² na viga cúbica); a concentrada DEVE convergir. | Testes com autovalores densos |
+| NFR-032-01 | Movimento rígido: para uma translação unitária t, tᵀMt = massa total, a 1e-12 relativo, nas duas massas (menos a consistente das vigas sobre fundação elástica, cujo campo não é rígido); para uma rotação rígida, a consistente dá o momento de inércia exato em elementos de lados retos, a 1e-10. | Testes por elemento |
+| NFR-032-02 | Frequências contra as soluções exatas: barra axial, eixo em torção, viga biapoiada e em balanço (Euler-Bernoulli e Timoshenko). A massa consistente DEVE convergir por cima, na ordem do elemento em ω²: 2 nos lineares e na viga de Timoshenko reta ou em arco, 4 nos quadráticos, na viga cúbica de Euler-Bernoulli e na isoparamétrica (corrigido em 2026-12-26 pelo que foi medido); a concentrada DEVE convergir. | Testes com autovalores densos |
 | NFR-032-03 | Montar M de um modelo de ~1 milhão de GDL em `Hex8` DEVE levar no máximo o tempo da montagem de K. | `bench_mass` em Release |
 | NFR-032-04 | O resultado DEVE ser o mesmo com 1 ou várias threads. | Teste |
 

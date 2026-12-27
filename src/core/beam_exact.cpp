@@ -381,7 +381,7 @@ Expected<void> ExactBeamElement::mass(const ElementNodes& nodes, ElementIndex el
         const int base = planar ? 3 : 6;
         matrix.setZero();
         for (std::size_t end = 0; end < 2; ++end) {
-            const detail::Matrix6 m = detail::lumpedNodeMass(
+            const detail::Matrix6 m = detail::lumpedEndMass(
                 beam.mass, length, end == 0 ? beam.axes : beam.endAxes, beam.offsets.at(end));
             const int first = layout.firstExternal.at(end);
             for (int i = 0; i < base; ++i) {

@@ -4,6 +4,7 @@
 #include <fem/core/mass_matrix.hpp>
 
 #include <algorithm>
+#include <memory>
 
 namespace fem::core {
 
@@ -24,8 +25,23 @@ Expected<MassSummary> massSummary(const Model& model, int threads)
     if (auto checked = (*problem)->checkMass(); !checked) {
         return tl::unexpected(checked.error());
     }
-    const auto moments =
-        massMoments((*problem)->mesh(), (*problem)->dofs(), (*problem)->sets(), threads);
+    // A foundation bends the field of the beams, so that a translation is no
+    // rigid motion of the matrix. The mass depends on neither the foundations
+    // nor the releases (which may need them to be stable): without both.
+    Model bare;
+    auto plain = problem->get();
+    Expected<std::unique_ptr<detail::StaticProblem>> bareProblem;
+    if (!model.foundations.empty()) {
+        bare = model;
+        bare.foundations.clear();
+        bare.endConnections.clear();
+        bareProblem = detail::StaticProblem::prepare(bare, options, false);
+        if (!bareProblem) {
+            return tl::unexpected(bareProblem.error());
+        }
+        plain = bareProblem->get();
+    }
+    const auto moments = massMoments(plain->mesh(), plain->dofs(), plain->sets(), threads);
     if (!moments) {
         return tl::unexpected(moments.error());
     }

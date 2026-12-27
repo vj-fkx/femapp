@@ -13,6 +13,8 @@
 // (flexible dofs 18 to 20), E Iw psi'^2 integrated with 3 points and
 // Vlasov's psi = kappa_x by a penalty k_psi = 1e6 E Iw / l^2 with 2.
 
+#include "detail/beam_mass.hpp"
+
 #include <fem/core/beam_iso.hpp>
 #include <fem/core/shape_functions.hpp>
 
@@ -775,9 +777,6 @@ Expected<Mat18> lumpedMass(const IsoBeamData& data, ElementKind kind, const IsoN
         }
     }
     const double length = lengths[0] + lengths[1] + lengths[2];
-    const double bending = mass.line * length * length / 78.0;
-    const Eigen::Vector3d inertia(mass.polar, mass.rotaryY > 0.0 ? mass.rotaryY : bending,
-                                  mass.rotaryZ > 0.0 ? mass.rotaryZ : bending);
     constexpr std::array<double, 3> kNodes = {-1.0, 1.0, 0.0};
     Mat18 m = Mat18::Zero(size, size);
     for (int i = 0; i < 3; ++i) {
@@ -788,15 +787,10 @@ Expected<Mat18> lumpedMass(const IsoBeamData& data, ElementKind kind, const IsoN
         }
         const double l = lengths.at(k);
         const Eigen::Index o = at(i);
-        m.block<3, 3>(o, o).diagonal().setConstant(mass.line * l);
-        m.block<3, 3>(o + 3, o + 3) = l * p->axes * inertia.asDiagonal() * p->axes.transpose();
-        if (i < 2) {
-            // u of the end = u + theta x offset = u - [offset]x theta.
-            const Eigen::Matrix3d arm = -cross(data.beam.offsets.at(k));
-            m.block<3, 3>(o, o + 3) = mass.line * l * arm;
-            m.block<3, 3>(o + 3, o) = mass.line * l * arm.transpose();
-            m.block<3, 3>(o + 3, o + 3) += mass.line * l * arm.transpose() * arm;
-        }
+        const Eigen::Vector3d offset =
+            i < 2 ? data.beam.offsets.at(k) : Eigen::Vector3d(Eigen::Vector3d::Zero());
+        m.block<6, 6>(o, o) = detail::lumpedNodeMass(
+            mass, l, mass.line * length * length * l / 78.0, p->axes, offset);
         // The warping of an end without its dof goes with the middle node,
         // which always has one: left out, the error at a free end would only
         // fall with h. A restrained end does not warp.

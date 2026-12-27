@@ -27,6 +27,8 @@ inércia de torção tem direção.
 
 ## Alternativas
 
+- Uma inércia de flexão artificial (ρA L³/78) em todas as vigas: só fica em
+  Euler-Bernoulli, que sem ela teria zeros; em Timoshenko, piorava o erro.
 - Descartar os termos fora da diagonal: a torção de um eixo inclinado não
   converge para a solução exata.
 - Matriz de rigidez dinâmica exata K(ω): exige outro método de autovalores.

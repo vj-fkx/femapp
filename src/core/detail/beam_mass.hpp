@@ -1,7 +1,6 @@
 #pragma once
 
-// Feature 032 (design 032 §4.2, ADR 0030): what the masses of the straight
-// and of the exact beams share.
+// Feature 032 (design 032 §4.2, ADR 0030): what the masses of the beams share.
 
 #include <fem/core/beam_element.hpp>
 
@@ -25,17 +24,16 @@ inline Vector6 lineMass(const BeamMass& mass)
     return d;
 }
 
-// The rigid body that one end puts on its node, on the global (u, v, w, rx,
-// ry, rz): half of the flexible length, turned from the principal axes of
-// the end (columns of `axes`) and moved by the rigid offset from the node.
-// A plane without rotary inertia (Euler-Bernoulli) takes the rho A L^3 / 78
-// of the lumped (HRZ) cubic beam, to keep the mass definite; the others do
-// without it, which is more accurate.
-inline Matrix6 lumpedNodeMass(const BeamMass& mass, double length, const Eigen::Matrix3d& axes,
-                              const Eigen::Vector3d& offset)
+// The rigid body of a `part` of the flexible length on its node, on the
+// global (u, v, w, rx, ry, rz): turned from the principal axes there (columns
+// of `axes`) and moved by the rigid offset from the node. A plane without
+// rotary inertia (Euler-Bernoulli) takes `bending` instead, a share of the
+// rho A L^3 / 78 of the lumped (HRZ) cubic beam, to keep the mass definite;
+// the others do without it, which is more accurate.
+inline Matrix6 lumpedNodeMass(const BeamMass& mass, double part, double bending,
+                              const Eigen::Matrix3d& axes, const Eigen::Vector3d& offset)
 {
-    Vector6 d = lineMass(mass) * (length / 2.0);
-    const double bending = mass.line * length * length * length / 78.0;
+    Vector6 d = lineMass(mass) * part;
     for (const int rotation : {4, 5}) {
         if (!(d(rotation) > 0.0)) {
             d(rotation) = bending;
@@ -55,6 +53,14 @@ inline Matrix6 lumpedNodeMass(const BeamMass& mass, double length, const Eigen::
     // Symmetric to the last bit.
     m.bottomRightCorner<3, 3>() += (inertia + inertia.transpose()) / 2.0;
     return m;
+}
+
+// The same for an end of a beam with two nodes: half of the flexible length.
+inline Matrix6 lumpedEndMass(const BeamMass& mass, double length, const Eigen::Matrix3d& axes,
+                             const Eigen::Vector3d& offset)
+{
+    return lumpedNodeMass(mass, length / 2.0, mass.line * length * length * length / 78.0, axes,
+                          offset);
 }
 
 // Gauss-Legendre on [0, 1], up to kMaxMassPoints points (exact to the degree
