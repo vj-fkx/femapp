@@ -390,3 +390,35 @@ TEST_CASE("a large assignment is one edit", "[setup][editing]")
     CHECK(all<s::BarAssignment>(document).size() == 2);
     (void)first;
 }
+
+TEST_CASE("REQ-033-09: nodal masses are assigned as supports", "[setup][editing][nodal_mass]")
+{
+    Document document;
+    applied(document,
+            s::assign(document, s::SupportItem{.id = {}, .targets = entities({1, 2}), .held = {}}));
+    applied(document, s::assign(document, s::NodalMassItem{.id = {},
+                                                           .targets = entities({1, 2}),
+                                                           .data = {.nodes = {}, .mass = 1.0}}));
+    const auto second = applied(
+        document, s::assign(document, s::NodalMassItem{.id = {},
+                                                       .targets = entities({2}),
+                                                       .data = {.nodes = {}, .mass = 5.0}}));
+    auto masses = all<s::NodalMassItem>(document);
+    REQUIRE(masses.size() == 2);
+    CHECK(ids(masses[0]->targets) == std::vector<std::uint64_t>{1});
+    CHECK(masses[1]->data.mass == 5.0);
+    CHECK(ids(all<s::SupportItem>(document).front()->targets) == std::vector<std::uint64_t>{1, 2});
+    document.revert(second);
+    masses = all<s::NodalMassItem>(document);
+    REQUIRE(masses.size() == 1);
+    CHECK(ids(masses[0]->targets) == std::vector<std::uint64_t>{1, 2});
+
+    // Changed, converted with the units, and removed.
+    s::NodalMassItem heavier = *masses[0];
+    heavier.data.mass = 3.0;
+    applied(document, s::changeItem(document, heavier));
+    applied(document, s::changeUnits(document, s::UnitSystem::NewtonMetre));
+    CHECK(std::abs(all<s::NodalMassItem>(document).front()->data.mass - 3000.0) <= 1e-9);
+    applied(document, s::removeItem(document, heavier.id));
+    CHECK(all<s::NodalMassItem>(document).empty());
+}

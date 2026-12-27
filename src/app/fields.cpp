@@ -87,7 +87,7 @@ T& part(setup::Item& item)
                   std::is_same_v<T, setup::SupportItem> || std::is_same_v<T, setup::LoadCase> ||
                   std::is_same_v<T, setup::Combination> ||
                   std::is_same_v<T, setup::PlaneAssignmentItem> ||
-                  std::is_same_v<T, setup::SpringItem> ||
+                  std::is_same_v<T, setup::SpringItem> || std::is_same_v<T, setup::NodalMassItem> ||
                   std::is_same_v<T, setup::SolidAssignmentItem>) {
         return std::get<T>(item);
     } else {
@@ -1013,6 +1013,20 @@ void springFields(std::vector<Field>& out, const setup::SpringItem& item, bool f
              [](auto& s) -> Eigen::Vector3d& { return s.rotational; });
 }
 
+// REQ-033-09: the mass and its moments of inertia about x, y and z.
+void nodalMassFields(std::vector<Field>& out)
+{
+    Fields<setup::NodalMassItem> f(out);
+    f.number(FieldText::tr("Mass"), q::kMass, Range::NonNegative,
+             [](auto& m) -> double& { return m.data.mass; });
+    f.number(FieldText::tr("Inertia about x"), q::kMassInertia, Range::NonNegative,
+             [](auto& m) -> double& { return m.data.inertia.x(); });
+    f.number(FieldText::tr("Inertia about y"), q::kMassInertia, Range::NonNegative,
+             [](auto& m) -> double& { return m.data.inertia.y(); });
+    f.number(FieldText::tr("Inertia about z"), q::kMassInertia, Range::NonNegative,
+             [](auto& m) -> double& { return m.data.inertia.z(); });
+}
+
 } // namespace
 
 std::vector<Field> fieldsOf(const setup::Item& item, const setup::Document& document,
@@ -1038,6 +1052,8 @@ std::vector<Field> fieldsOf(const setup::Item& item, const setup::Document& docu
                 planeFields(out, i, document);
             } else if constexpr (std::is_same_v<T, setup::SpringItem>) {
                 springFields(out, i, faceSpring);
+            } else if constexpr (std::is_same_v<T, setup::NodalMassItem>) {
+                nodalMassFields(out);
             } else if constexpr (std::is_same_v<T, setup::SolidAssignmentItem>) {
                 solidFields(out, i, document);
             } else if constexpr (std::is_same_v<T, setup::Combination>) {

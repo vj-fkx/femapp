@@ -76,7 +76,8 @@ public:
     // The matrix and the load vector on the free dofs; the negative pivots
     // of the elements' internal condensations go to negativePivots().
     [[nodiscard]] Expected<AssembledSystem> assemble() const;
-    // REQ-032-09: every material in use has its density, and some mass.
+    // REQ-032-09: every material in use has its density (zero is one), and
+    // there is some mass, of the elements or of the nodes (REQ-033-09).
     [[nodiscard]] Expected<void> checkMass() const;
     // REQ-032-08: the mass on the free dofs, after checkMass().
     [[nodiscard]] Expected<SparseMatrix> assembleMass(MassKind kind) const;

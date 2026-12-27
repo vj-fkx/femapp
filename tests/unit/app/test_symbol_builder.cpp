@@ -243,3 +243,37 @@ TEST_CASE("the symbols while a result is shown", "[app][symbols]")
     CHECK(model.forces.size() == 1);
     CHECK(model.reactionForces.empty());
 }
+
+TEST_CASE("REQ-033-09: a ball at each nodal mass, before and after MESH",
+          "[app][symbols][nodal_mass]")
+{
+    Portal p;
+    build(p);
+    CHECK(fem::app::buildSymbols(p.document, p.drawing, {}, {}).masses.empty());
+    added(p.document, s::addItem(p.document, s::NodalMassItem{.id = {},
+                                                              .targets = on({p.top}),
+                                                              .data = {.nodes = {}, .mass = 2.0}}));
+    // Two items on the same node: one ball.
+    added(p.document, s::addItem(p.document, s::NodalMassItem{.id = {},
+                                                              .targets = on({p.top}),
+                                                              .data = {.nodes = {}, .mass = 1.0}}));
+    const auto drawn = fem::app::buildSymbols(p.document, p.drawing, {}, {});
+    CHECK(drawn.masses == std::vector<Vec3>{Vec3(0, 3, 0)});
+    CHECK_FALSE(drawn.empty());
+
+    auto meshed = fem::mesher::meshLines(p.drawing);
+    REQUIRE(meshed.has_value());
+    s::MeshContext mesh;
+    mesh.mesh = std::make_shared<const c::Mesh>(std::move(meshed->mesh));
+    mesh.map = std::make_shared<const fem::mesher::LineMeshMap>(std::move(meshed->map));
+    mesh.generation = 1;
+    mesh.drawingRevision = p.drawing.revision();
+    const auto set = fem::app::buildSymbols(p.document, p.drawing, mesh, {});
+    REQUIRE(set.masses.size() == 1);
+    CHECK(set.masses.front().isApprox(Vec3(0, 3, 0), 1e-12));
+
+    // They stay when a result is shown, as the supports.
+    fem::app::SymbolOptions shown;
+    shown.loadsShown = false;
+    CHECK(fem::app::withResults(set, shown).masses.size() == 1);
+}

@@ -22,10 +22,10 @@ namespace {
 
 using Group = ModelTree::Group;
 
-constexpr std::array<Group, 12> kGroups{Group::Units,     Group::Materials,    Group::Sections,
-                                        Group::Bars,      Group::Planes,       Group::Solids,
-                                        Group::Details,   Group::Supports,     Group::Springs,
-                                        Group::LoadCases, Group::Combinations, Group::Mesh};
+constexpr std::array<Group, 13> kGroups{
+    Group::Units,     Group::Materials,    Group::Sections, Group::Bars,    Group::Planes,
+    Group::Solids,    Group::Details,      Group::Supports, Group::Springs, Group::Masses,
+    Group::LoadCases, Group::Combinations, Group::Mesh};
 
 // The group of the tree an item goes in.
 Group groupOf(const setup::Item& item)
@@ -45,6 +45,8 @@ Group groupOf(const setup::Item& item)
                 return Group::Planes;
             } else if constexpr (std::is_same_v<T, setup::SpringItem>) {
                 return Group::Springs;
+            } else if constexpr (std::is_same_v<T, setup::NodalMassItem>) {
+                return Group::Masses;
             } else if constexpr (std::is_same_v<T, setup::SolidAssignmentItem>) {
                 return Group::Solids;
             } else if constexpr (std::is_same_v<T, setup::LoadCase> ||
@@ -250,6 +252,8 @@ QString ModelTree::groupName(Group group) const
         return solidsGroupText();
     case Group::Springs:
         return springsGroupText();
+    case Group::Masses:
+        return tr("Nodal masses");
     case Group::Details:
         return tr("Beam details");
     case Group::Supports:
@@ -359,6 +363,12 @@ QString ModelTree::label(const setup::Item& item) const
                     kind = faceSpringText(); // REQ-025-13
                 }
                 return tr("%1 (%2)").arg(kind, targets(i.targets));
+            } else if constexpr (std::is_same_v<T, setup::NodalMassItem>) {
+                // REQ-033-09: the value with its unit.
+                const setup::UnitSystem units = m_controller->document().units();
+                return tr("Nodal mass %1 %2 (%3)")
+                    .arg(QString::number(i.data.mass, 'g', 6),
+                         text(setup::unitLabel(units, setup::quantity::kMass)), targets(i.targets));
             } else if constexpr (std::is_same_v<T, setup::SolidAssignmentItem>) {
                 // REQ-025-06: the material and the formulation of the Hex8;
                 // REQ-028-10: the integration, when reduced.

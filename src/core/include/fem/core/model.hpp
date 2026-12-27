@@ -259,8 +259,12 @@ struct NodalSpring
     Eigen::Vector3d rotational = Eigen::Vector3d::Zero();    // k about x, y, z
 };
 
-// REQ-033-09: a mass at nodes, and its moments of inertia about x, y and z,
-// where the node has the rotation (a beam).
+// REQ-033-09: a mass at each of the nodes, and its moments of inertia about
+// x, y and z, which only count where the node has the rotation (a beam). It
+// enters the mass and, with the gravity, the loads, along the displacements
+// that the node has. Not scaled by the model, as a nodal force: per unit
+// thickness in plane strain, of the whole turn (a ring) in an axisymmetric
+// model.
 struct NodalMass
 {
     NodeTarget nodes;

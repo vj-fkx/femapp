@@ -11,7 +11,8 @@
 namespace fem::core {
 
 // REQ-032-10: per unit thickness in plane strain, over the whole turn in an
-// axisymmetric model (whose centre is on the axis).
+// axisymmetric model (whose centre is on the axis). With the nodal masses
+// (REQ-033-09).
 struct MassSummary
 {
     double mass = 0.0;

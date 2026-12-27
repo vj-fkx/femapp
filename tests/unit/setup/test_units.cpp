@@ -146,4 +146,10 @@ TEST_CASE("the names and labels of the units", "[setup][units]")
     CHECK(unitLabel(UnitSystem::NewtonMetre, q::kGradient) == "°C/m");
     CHECK(unitLabel(UnitSystem::KilonewtonMetre, q::kForcePerLength) == "kN/m");
     CHECK(unitLabel(UnitSystem::NewtonMetre, q::kNone).empty());
+    // REQ-033-09: a mass and its moment of inertia.
+    CHECK(unitLabel(UnitSystem::NewtonMetre, q::kMass) == "kg");
+    CHECK(unitLabel(UnitSystem::KilonewtonMetre, q::kMassInertia) == "t·m²");
+    CHECK(unitLabel(UnitSystem::NewtonMillimetre, q::kMass) == "t");
+    CHECK(unitLabel(UnitSystem::PoundInch, q::kMass) == "lbf·s²/in");
+    CHECK(unitLabel(UnitSystem::PoundInch, q::kMassInertia) == "lbf·in·s²");
 }
