@@ -1,12 +1,10 @@
 // Feature 020, T28 (NFR-020-01): reading and writing CAD files. Not part of
 // ctest: run it on a Release build.
 //
-// Usage: bench_cad_io [parts] [entities]   (default 1000 100000)
+// Usage: bench_cad_io [parts]   (default 1000)
 // Measured, the best of three:
-//   - writing `parts` bushings (a cylinder with a hole) to STEP, and reading
-//     them back (NFR-020-01: at most 5 s each for 1 thousand);
-//   - the DXF text of `entities` lines, arcs and polylines, and reading it
-//     (NFR-020-01: at most 1 s and 2 s for 100 thousand).
+// writing `parts` bushings (a cylinder with a hole) to STEP, and reading
+// them back (NFR-020-01: at most 5 s each for 1 thousand).
 
 #if defined(__GNUC__) && !defined(__clang__)
 #pragma GCC diagnostic ignored "-Wmaybe-uninitialized"
@@ -16,7 +14,6 @@
 #include <fem/geom/drawing.hpp>
 #include <fem/geom/region.hpp>
 #include <fem/geom/solid.hpp>
-#include <fem/io/dxf.hpp>
 
 #include <Eigen/Geometry>
 #include <chrono>
@@ -73,12 +70,10 @@ int main(int argc, char** argv)
 {
     try {
         const int parts = argc > 1 ? std::atoi(argv[1]) : 1000;
-        const int entities = argc > 2 ? std::atoi(argv[2]) : 100000;
         const std::filesystem::path folder =
             std::filesystem::temp_directory_path() / "femapp_bench_cad_io";
         std::filesystem::create_directories(folder);
 
-        // STEP.
         geom::Drawing solids;
         const geom::SolidEntity one = bushing();
         geom::DrawingEdit edit;
@@ -113,52 +108,6 @@ int main(int argc, char** argv)
                     "%zu solids back\n",
                     parts, writeStep, readStep, read);
 
-        // DXF.
-        geom::Drawing curves;
-        geom::DrawingEdit many;
-        for (int k = 0; k < entities; ++k) {
-            const int row = k / 300; // on a grid of 300 columns
-            const Vec3 o(static_cast<double>(k % 300), static_cast<double>(row), 0.0);
-            geom::EntityShape shape;
-            switch (k % 3) {
-            case 0:
-                shape = geom::LineEntity{.start = o, .end = o + Vec3(0.5, 0.25, 0)};
-                break;
-            case 1:
-                shape =
-                    geom::ArcEntity{.center = o, .radius = 0.4, .startAngle = 0.1, .endAngle = 2.0};
-                break;
-            default:
-                shape =
-                    geom::PolylineEntity{.vertices = {o, o + Vec3(0.3, 0, 0), o + Vec3(0.3, 0.3, 0),
-                                                      o + Vec3(0, 0.3, 0)},
-                                         .closed = true,
-                                         .bulges = {0.0, 0.2, 0.0, 0.0}};
-            }
-            many.added.push_back(geom::Entity{.id = curves.nextId(), .shape = std::move(shape)});
-        }
-        curves.apply(many);
-        const auto allCurves = geom::exportedEntities(curves, {});
-        std::string text;
-        const double writeDxf = bestOfThree([&] {
-            const auto start = Clock::now();
-            geom::CadReport report;
-            text = fem::io::dxfText(curves, allCurves, 1e-3, report);
-            return millisSince(start);
-        });
-        std::size_t back = 0;
-        const double readDxf = bestOfThree([&] {
-            const auto start = Clock::now();
-            const auto in = fem::io::parseDxf(text, 1e-3);
-            if (!in) {
-                throw std::runtime_error("parseDxf: " + in.error().detail);
-            }
-            back = in->entities.size();
-            return millisSince(start);
-        });
-        std::printf("DXF, %d entities (%.1f MB): write %.0f ms (limit 1000), read %.0f ms "
-                    "(limit 2000), %zu back\n",
-                    entities, static_cast<double>(text.size()) / 1e6, writeDxf, readDxf, back);
         std::filesystem::remove_all(folder);
         return 0;
     } catch (const std::exception& error) {

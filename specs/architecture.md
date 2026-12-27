@@ -98,8 +98,8 @@ Conceitos principais:
   superfícies em 3D.
 - **`Element`** (interface por formulação, sem alocação por elemento) — declara
   os GDL que usa em cada nó e calcula rigidez `K`, massa `M`, capacidade/condutividade
-  e forças locais. Formulações: treliça, viga, sólido estrutural, casca MITC,
-  condução de calor.
+  e forças locais. Formulações: treliça, viga, sólido estrutural, casca MITC
+  (a condução de calor está adiada).
 - **`Material`** — propriedades (E, ν, ρ, k, c) e matriz constitutiva `D`.
 - **`Section`** — seção de barra/viga (A, I, J, orientação) e espessura de casca.
   *Feito na 008:* `section.hpp` com a seção genérica (A, Iy, Iz, Iyz, J,
@@ -209,8 +209,8 @@ Conceitos principais:
 - **`EigenSolver`** — problema generalizado `K φ = λ M φ` via Spectra (shift-invert).
   *A flambagem da 008c não usa o Spectra* (ADR 0007): o problema dela é não
   linear em λ; a análise modal decide entre o Spectra e a mesma iteração.
-- **`TimeIntegrator`** — Newmark (dinâmica) e θ-method (térmica transiente).
-- **`Analysis`** (interface) — `StaticAnalysis`, `ThermalAnalysis`,
+- **`TimeIntegrator`** — Newmark (dinâmica).
+- **`Analysis`** (interface) — `StaticAnalysis`,
   `ModalAnalysis`, `TransientAnalysis`; orquestram montagem → solução →
   recuperação de resultados, reportam progresso e aceitam cancelamento por
   `std::stop_token`.
@@ -226,7 +226,7 @@ Conceitos principais:
   resultado. Sem controle, nada muda, e o custo dele é medido pelo
   `bench_run_control`.
 - **`ResultSet`** — campos nodais/elementares nomeados, por passo de tempo ou modo
-  (deslocamento, tensão, von Mises, esforços de barra, temperatura, fluxo…).
+  (deslocamento, tensão, von Mises, esforços de barra…).
 - **Onde fica cada ponto da barra** (feito na 012): o `BeamResult` guarda a
   origem do comprimento flexível, e `placementAt(x)` dá a posição e os
   eixos principais em x. Nas barras retas, é a linha a partir da origem.
@@ -1219,8 +1219,7 @@ entidade dividida vão para `endDetails`, para o aviso.
   fica em `geom` (`cad_exchange.hpp`): `CadImport` (camadas, entidades e
   `CadReport`), os erros (`CadReadError`, `CadWriteError`) e o
   `CadProgress` (o progresso e o `stop_token`). O `importEdit` faz dele um
-  `DrawingEdit` (camadas casadas pelo nome sem caixa, estilos de cota pelo
-  nome ou o atual), e o `exportedEntities` escolhe o que sai (tudo ou a
+  `DrawingEdit` (camadas casadas pelo nome sem caixa), e o `exportedEntities` escolhe o que sai (tudo ou a
   seleção).
   - **STEP e IGES** ficam em `geom` (`detail/occt_exchange.cpp`), pelo XCAF
     do OCCT (toolkits TKDE, TKXSBase, TKDESTEP, TKDEIGES, TKXCAF, TKLCAF,
@@ -1229,14 +1228,8 @@ entidade dividida vão para `endDetails`, para o aviso.
     costuradas em sólidos, as curvas soltas como curvas do desenho (as
     offset aproximadas por B-spline), os nomes, as cores e as camadas. As
     folhas são lidas em paralelo (TBB) e o leitor do OCCT fica sob um mutex.
-    O `writeStep` grava AP214 com as cores e as camadas.
-  - **DXF** fica em `io`, num leitor e num escritor próprios: o léxico
-    (`dxf_lexer`, os pares com a linha e a página de código), o OCS e as
-    transformações dos INSERT (`dxf_ocs`), as cores ACI (`dxf_colors`), o
-    `readDxf`/`parseDxf` (R12 a 2018, os blocos explodidos com limites de
-    profundidade e de tamanho, as cotas) e o `dxfText`/`writeDxf` (DXF 2013
-    com *handles*, donos e OBJECTS mínimos; regiões e sólidos como as
-    suas arestas). As duas gravações usam `.tmp` e `rename`.
+    O `writeStep` grava AP214 com as cores e as camadas, num `.tmp`
+    renomeado no fim. O DXF, que ficava em `io`, foi retirado (ADR 0029).
   - **No `app`**, o `CadJob` roda a leitura ou a escrita numa thread, um
     por vez, com o progresso e o cancelamento; a janela aplica o
     importado como um passo do desfazer e mostra o relatório.

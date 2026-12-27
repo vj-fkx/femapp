@@ -602,28 +602,21 @@ build `dev` é de depuração e chega a ser dez vezes mais lento. O
 O femapp troca geometria com outros programas de CAD (feature 020):
 
 - **Import CAD...** (ou `IMPORT` na linha de comando, ou soltar o arquivo
-  na janela) lê **STEP** (AP203, AP214, AP242), **IGES** e **DXF** ASCII
-  das versões R12 a 2018. O formato é reconhecido pelo conteúdo. Os
+  na janela) lê **STEP** (AP203, AP214, AP242) e **IGES**. O formato é reconhecido pelo conteúdo. Os
   sólidos entram como sólidos (reparados quando preciso; faces soltas que
   fecham são costuradas), as faces e cascas abertas como superfícies
-  (feature 027), as curvas como curvas e as cotas do DXF como
-  cotas, com as camadas, as cores e os nomes. Os blocos do DXF são
-  explodidos. A importação é um passo só do desfazer, e os objetos novos
+  (feature 027), as curvas como curvas, com as camadas, as cores
+  e os nomes. A importação é um passo só do desfazer, e os objetos novos
   ficam selecionados. Um relatório diz o que entrou, o que foi reparado e
-  o que ficou de fora (texto, hachura...), e a unidade do
+  o que ficou de fora, e a unidade do
   arquivo é convertida para a do projeto.
 - **Export CAD...** (ou `EXPORT`) grava o desenho, ou só a seleção, em
-  **STEP** AP214 ou **DXF** 2013. No DXF, as regiões e os sólidos vão como
-  as suas arestas, e as superfícies ficam de fora (contadas).
-- DWG e DXF binário não são lidos: salve-os como DXF ASCII no programa de
+  **STEP** AP214. As cotas ficam de fora (contadas).
+- DXF e DWG não são lidos: salve-os como STEP ou IGES no programa de
   origem.
 
-No CI, o leitor de DXF passa 5 minutos por um *fuzzer* (libFuzzer com
-AddressSanitizer, `fuzz_dxf`, ligado por `-DFEMAPP_FUZZ=ON` com clang), e
-os DXF que os testes gravam são auditados pelo
-[ezdxf](https://ezdxf.mozman.at) (`tests/tools/audit_dxf.py`). O
-`bench_cad_io` mede a leitura e a escrita de STEP e DXF grandes:
-`build/release/bin/bench_cad_io [peças] [entidades]`.
+O `bench_cad_io` mede a leitura e a escrita de um STEP grande:
+`build/release/bin/bench_cad_io [peças]`.
 
 ## Presets
 

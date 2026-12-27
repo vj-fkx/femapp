@@ -8,14 +8,6 @@ femapp_add_module(io
         binary_format.hpp
         crc32.cpp
         crc32.hpp
-        dxf_colors.cpp
-        dxf_colors.hpp
-        dxf_lexer.cpp
-        dxf_lexer.hpp
-        dxf_ocs.cpp
-        dxf_ocs.hpp
-        dxf_reader.cpp
-        dxf_writer.cpp
         gmsh_cursor.cpp
         gmsh_cursor.hpp
         gmsh_reader.cpp

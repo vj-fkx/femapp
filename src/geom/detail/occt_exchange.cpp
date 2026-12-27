@@ -220,9 +220,6 @@ tl::expected<ReadDocument, CadReadError> readDocument(const std::filesystem::pat
     if (!std::filesystem::is_regular_file(file, error)) {
         return readError(CadReadReason::CannotOpen, occtFileName(file));
     }
-    if (format == CadFormat::Dxf) {
-        return readError(CadReadReason::WrongFormat);
-    }
     const std::scoped_lock lock(exchangeMutex());
     initControllers();
     try {
@@ -775,9 +772,6 @@ tl::expected<CadImport, CadReadError> readStepIges(const std::filesystem::path& 
     const auto format = formatOfFile(file);
     if (!format) {
         return tl::unexpected(format.error());
-    }
-    if (*format == CadFormat::Dxf) {
-        return tl::unexpected(CadReadError{.reason = CadReadReason::WrongFormat, .detail = "DXF"});
     }
     constexpr double kReadShare = 0.6;
     auto document = detail::readDocument(file, *format, unit, progress, 0.0, kReadShare);

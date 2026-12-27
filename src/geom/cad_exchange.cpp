@@ -1,5 +1,4 @@
 #include <fem/geom/cad_exchange.hpp>
-#include <fem/geom/dimension.hpp>
 
 #include <algorithm>
 #include <cstddef>
@@ -11,7 +10,6 @@
 #include <string_view>
 #include <unordered_set>
 #include <utility>
-#include <variant>
 #include <vector>
 
 // Feature 020 (design §4, §5.1): the parts of the exchange without
@@ -88,26 +86,6 @@ constexpr std::string_view kBlanks = " \t\r\n\f\v";
     return false;
 }
 
-// The first pair that is not a "999" comment is "0" / "SECTION".
-[[nodiscard]] bool isDxf(std::string_view text) noexcept
-{
-    std::string_view code;
-    std::string_view value;
-    while (nextLine(text, code)) {
-        if (trimmed(code).empty()) {
-            continue;
-        }
-        if (!nextLine(text, value)) {
-            return false;
-        }
-        if (trimmed(code) == "999") {
-            continue;
-        }
-        return trimmed(code) == "0" && trimmed(value) == "SECTION";
-    }
-    return false;
-}
-
 [[nodiscard]] char lower(char c) noexcept
 {
     return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c;
@@ -171,13 +149,9 @@ void CadReport::skip(std::string_view type, CadSkip reason, std::size_t count,
 tl::expected<CadFormat, CadReadError> cadFormatOf(std::string_view head)
 {
     head = withoutBom(head);
-    if (head.starts_with("AutoCAD Binary DXF")) {
-        return tl::unexpected(CadReadError{.reason = CadReadReason::UnsupportedVersion,
-                                           .detail = std::string(kBinaryDxfFormat)});
-    }
     if (isDwg(head)) {
-        return tl::unexpected(CadReadError{.reason = CadReadReason::UnsupportedVersion,
-                                           .detail = std::string(kDwgFormat)});
+        return tl::unexpected(
+            CadReadError{.reason = CadReadReason::WrongFormat, .detail = std::string(kDwgFormat)});
     }
     const std::string_view text =
         head.substr(std::min(head.size(), head.find_first_not_of(kBlanks)));
@@ -186,9 +160,6 @@ tl::expected<CadFormat, CadReadError> cadFormatOf(std::string_view head)
     }
     if (isIges(head)) {
         return CadFormat::Iges;
-    }
-    if (isDxf(head)) {
-        return CadFormat::Dxf;
     }
     return tl::unexpected(CadReadError{.reason = CadReadReason::WrongFormat});
 }
@@ -208,15 +179,6 @@ DrawingEdit importEdit(Drawing& drawing, const CadImport& imported)
                      .color = entity.color};
         if (entity.layer && *entity.layer < layers.size() && layers[*entity.layer]) {
             added.layer = *layers[*entity.layer];
-        }
-        if (auto* dimension = std::get_if<DimensionEntity>(&added.shape)) {
-            const DimStyle* style = drawing.findDimStyle(trimmed(entity.dimStyle));
-            if (style == nullptr) {
-                style = drawing.findDimStyle(drawing.currentDimStyle());
-            }
-            dimension->style = style->id;
-            dimension->anchors.assign(dimension->origins.size(), std::nullopt);
-            refreshGraphics(*dimension, *style);
         }
         edit.added.push_back(std::move(added));
     }

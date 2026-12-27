@@ -116,9 +116,9 @@ public:
     // completed (projectPathFor); none when cancelled.
     [[nodiscard]] virtual std::optional<Target> savePath(QWidget* parent, const QString& suggested,
                                                          io::ProjectFormat format) = 0;
-    // REQ-020-01: the STEP, IGES or DXF file to import; empty when cancelled.
+    // REQ-020-01: the STEP or IGES file to import; empty when cancelled.
     [[nodiscard]] virtual QString cadImportPath(QWidget* parent) = 0;
-    // REQ-020-21: the STEP or DXF file to export to, from `suggested`;
+    // REQ-020-21: the STEP file to export to, from `suggested`;
     // empty when cancelled.
     [[nodiscard]] virtual QString cadExportPath(QWidget* parent, const QString& suggested) = 0;
     // REQ-020-21: only the `count` entities selected (true) or all of the
@@ -183,10 +183,10 @@ public slots:
     // REQ-014-15 to 17: the mesh and the results for ParaView, in the
     // background, from a snapshot (the edits go on).
     void exportVtu();
-    // REQ-020-01 to 07: a STEP, IGES or DXF file into the drawing, in the
+    // REQ-020-01 to 07: a STEP or IGES file into the drawing, in the
     // background, as one step of the undo.
     void importCad(const QString& path);
-    // REQ-020-21 to 25: the drawing, or the selection, to STEP or DXF;
+    // REQ-020-21 to 25: the drawing, or the selection, to STEP;
     // asks which when there is a selection and `selectionOnly` is none.
     void exportCad(std::optional<bool> selectionOnly = std::nullopt);
     // REQ-020-06: stops the CAD import or export running.

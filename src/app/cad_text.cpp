@@ -77,12 +77,8 @@ public:
             return tr("not supported");
         case geom::CadSkip::Invalid:
             return tr("invalid");
-        case geom::CadSkip::PaperSpace:
-            return tr("in the paper space");
         case geom::CadSkip::OpenShell:
             return tr("faces that close no solid");
-        case geom::CadSkip::Degenerate:
-            return tr("degenerate");
         }
         return {};
     }
@@ -97,29 +93,18 @@ public:
             break;
         case geom::CadReadReason::WrongFormat:
             text = detail.isEmpty()
-                       ? tr("The file is not STEP, IGES or DXF.")
-                       : tr("The file is %1, which cannot be imported: save it as STEP, IGES "
-                            "or ASCII DXF.")
+                       ? tr("The file is not STEP or IGES.")
+                       : tr("The file is %1, which cannot be imported: save it as STEP or "
+                            "IGES.")
                              .arg(detail);
             return text;
         case geom::CadReadReason::Corrupt:
             text = tr("The file is damaged.");
             break;
-        case geom::CadReadReason::Truncated:
-            text = tr("The file ends too soon.");
-            break;
-        case geom::CadReadReason::UnsupportedVersion:
-            return tr("The version %1 is not supported (DXF R12 to 2018).").arg(detail);
-        case geom::CadReadReason::TooLarge:
-            text = tr("The file has too many entities once its blocks are exploded.");
-            break;
         case geom::CadReadReason::Cancelled:
             return tr("The import was cancelled.");
         }
-        if (error.line > 0) {
-            text += QLatin1Char(' ') + tr("Line %1.").arg(error.line);
-        }
-        if (!detail.isEmpty() && error.reason != geom::CadReadReason::TooLarge) {
+        if (!detail.isEmpty()) {
             text += QLatin1Char(' ') + detail;
         }
         return text;
@@ -183,13 +168,6 @@ public:
         if (r.approximated > 0) {
             lines << tr("%n curve(s) approximated by splines.", nullptr, count(r.approximated));
         }
-        if (r.exploded > 0) {
-            lines << tr("%n block insert(s) exploded.", nullptr, count(r.exploded));
-        }
-        if (r.asEdges > 0) {
-            lines << tr("%n region(s) and solid(s) written as their edges.", nullptr,
-                        count(r.asEdges));
-        }
         for (const geom::CadSkipped& s : r.skipped) {
             QString line =
                 tr("Left out: %1 %2 (%3).").arg(s.count).arg(type(s.type), skip(s.reason));
@@ -208,9 +186,6 @@ public:
             } else if (r.fileUnit) {
                 lines << tr("Unit of the file: %1.").arg(unitName(*r.fileUnit));
             }
-            if (r.textLossy) {
-                lines << tr("Some text is in a code page that could not be read.");
-            }
         }
         return lines;
     }
@@ -218,11 +193,10 @@ public:
     static QString nothing() { return tr("The file has nothing that the drawing can take."); }
     static QString running() { return tr("A CAD import or export is already running."); }
     static QString stepFilter() { return tr("STEP (*.step *.stp)"); }
-    static QString dxfFilter() { return tr("DXF (*.dxf)"); }
     static QString importFilter()
     {
-        return tr("CAD files (*.step *.stp *.iges *.igs *.dxf);;STEP (*.step *.stp);;IGES "
-                  "(*.iges *.igs);;DXF (*.dxf);;All files (*)");
+        return tr("CAD files (*.step *.stp *.iges *.igs);;STEP (*.step *.stp);;IGES "
+                  "(*.iges *.igs);;All files (*)");
     }
 };
 
@@ -281,17 +255,7 @@ QString cadImportFilter()
 
 QString cadExportFilter()
 {
-    return CadText::stepFilter() + QStringLiteral(";;") + CadText::dxfFilter();
-}
-
-QString cadStepFilter()
-{
     return CadText::stepFilter();
-}
-
-QString cadDxfFilter()
-{
-    return CadText::dxfFilter();
 }
 
 bool isCadImportCommand(const QString& text)

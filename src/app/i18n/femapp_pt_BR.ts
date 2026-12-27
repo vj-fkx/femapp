@@ -1762,52 +1762,28 @@
         <translation>inválido</translation>
     </message>
     <message>
-        <source>in the paper space</source>
-        <translation>no espaço do papel</translation>
-    </message>
-    <message>
         <source>faces that close no solid</source>
         <translation>faces que não fecham um sólido</translation>
-    </message>
-    <message>
-        <source>degenerate</source>
-        <translation>degenerado</translation>
     </message>
     <message>
         <source>The file could not be opened.</source>
         <translation>Não foi possível abrir o arquivo.</translation>
     </message>
     <message>
-        <source>The file is not STEP, IGES or DXF.</source>
-        <translation>O arquivo não é STEP, IGES nem DXF.</translation>
+        <source>The file is not STEP or IGES.</source>
+        <translation>O arquivo não é STEP nem IGES.</translation>
     </message>
     <message>
-        <source>The file is %1, which cannot be imported: save it as STEP, IGES or ASCII DXF.</source>
-        <translation>O arquivo é %1, que não pode ser importado: salve-o como STEP, IGES ou DXF ASCII.</translation>
+        <source>The file is %1, which cannot be imported: save it as STEP or IGES.</source>
+        <translation>O arquivo é %1, que não pode ser importado: salve-o como STEP ou IGES.</translation>
     </message>
     <message>
         <source>The file is damaged.</source>
         <translation>O arquivo está danificado.</translation>
     </message>
     <message>
-        <source>The file ends too soon.</source>
-        <translation>O arquivo termina antes da hora.</translation>
-    </message>
-    <message>
-        <source>The version %1 is not supported (DXF R12 to 2018).</source>
-        <translation>A versão %1 não é suportada (DXF R12 a 2018).</translation>
-    </message>
-    <message>
-        <source>The file has too many entities once its blocks are exploded.</source>
-        <translation>O arquivo tem entidades demais depois de explodir os blocos.</translation>
-    </message>
-    <message>
         <source>The import was cancelled.</source>
         <translation>A importação foi cancelada.</translation>
-    </message>
-    <message>
-        <source>Line %1.</source>
-        <translation>Linha %1.</translation>
     </message>
     <message>
         <source>There is nothing to export.</source>
@@ -1862,20 +1838,6 @@
             <numerusform>%n curvas aproximadas por splines.</numerusform>
         </translation>
     </message>
-    <message numerus="yes">
-        <source>%n block insert(s) exploded.</source>
-        <translation>
-            <numerusform>%n inserção de bloco explodida.</numerusform>
-            <numerusform>%n inserções de bloco explodidas.</numerusform>
-        </translation>
-    </message>
-    <message numerus="yes">
-        <source>%n region(s) and solid(s) written as their edges.</source>
-        <translation>
-            <numerusform>%n região ou sólido gravado como as suas arestas.</numerusform>
-            <numerusform>%n regiões e sólidos gravados como as suas arestas.</numerusform>
-        </translation>
-    </message>
     <message>
         <source>Left out: %1 %2 (%3).</source>
         <translation>Deixado de fora: %1 %2 (%3).</translation>
@@ -1887,10 +1849,6 @@
     <message>
         <source>Unit of the file: %1.</source>
         <translation>Unidade do arquivo: %1.</translation>
-    </message>
-    <message>
-        <source>Some text is in a code page that could not be read.</source>
-        <translation>Algum texto está numa página de código que não pôde ser lida.</translation>
     </message>
     <message>
         <source>The file has nothing that the drawing can take.</source>
@@ -1905,12 +1863,8 @@
         <translation>STEP (*.step *.stp)</translation>
     </message>
     <message>
-        <source>DXF (*.dxf)</source>
-        <translation>DXF (*.dxf)</translation>
-    </message>
-    <message>
-        <source>CAD files (*.step *.stp *.iges *.igs *.dxf);;STEP (*.step *.stp);;IGES (*.iges *.igs);;DXF (*.dxf);;All files (*)</source>
-        <translation>Arquivos de CAD (*.step *.stp *.iges *.igs *.dxf);;STEP (*.step *.stp);;IGES (*.iges *.igs);;DXF (*.dxf);;Todos os arquivos (*)</translation>
+        <source>CAD files (*.step *.stp *.iges *.igs);;STEP (*.step *.stp);;IGES (*.iges *.igs);;All files (*)</source>
+        <translation>Arquivos de CAD (*.step *.stp *.iges *.igs);;STEP (*.step *.stp);;IGES (*.iges *.igs);;Todos os arquivos (*)</translation>
     </message>
     <message numerus="yes">
         <source>%n surface(s)</source>

@@ -1,6 +1,6 @@
 # ADR 0019 — Troca de arquivos CAD: STEP e IGES pelo XCAF do OpenCASCADE, DXF próprio
 
-Status: aceita · Data: 2026-12-17
+Status: aceita; a decisão 2 (DXF próprio) substituída pela [ADR 0029](0029-retirada-do-dxf.md) · Data: 2026-12-17
 
 ## Contexto
 

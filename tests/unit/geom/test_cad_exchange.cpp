@@ -1,6 +1,4 @@
 #include <fem/geom/cad_exchange.hpp>
-#include <fem/geom/dim_style.hpp>
-#include <fem/geom/dimension.hpp>
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -11,8 +9,6 @@
 #include <optional>
 #include <string>
 #include <string_view>
-#include <utility>
-#include <variant>
 #include <vector>
 
 // Feature 020, T01 (design §4, §5.1; REQ-020-01, 05): the format of a CAD
@@ -28,8 +24,6 @@ using fem::geom::cadFormatOf;
 using fem::geom::CadImport;
 using fem::geom::CadLayer;
 using fem::geom::Color;
-using fem::geom::DimensionEntity;
-using fem::geom::DimensionKind;
 using fem::geom::Drawing;
 using fem::geom::DrawingEdit;
 using fem::geom::Entity;
@@ -51,14 +45,6 @@ CadEntity line(double x, std::optional<std::size_t> layer = std::nullopt,
     return CadEntity{.shape = LineEntity{.start = Vec3(x, 0, 0), .end = Vec3(x, 1, 0)},
                      .layer = layer,
                      .color = color};
-}
-
-CadEntity aligned(std::string style)
-{
-    return CadEntity{.shape = DimensionEntity{.kind = DimensionKind::Aligned,
-                                              .origins = {Vec3(0, 0, 0), Vec3(10, 0, 0)},
-                                              .line = Vec3(5, 3, 0)},
-                     .dimStyle = std::move(style)};
 }
 
 // Adds a layer the panel's way and makes it current when asked.
@@ -111,29 +97,12 @@ TEST_CASE("an IGES file is told by the column 73 of its first line", "[cad][form
     CHECK(cadFormatOf(std::string(40, ' ') + "S\n").error().reason == CadReadReason::WrongFormat);
 }
 
-TEST_CASE("a DXF file is told by its first section", "[cad][format]")
-{
-    CHECK(cadFormatOf("0\nSECTION\n2\nHEADER\n") == CadFormat::Dxf);
-    CHECK(cadFormatOf("  0\r\nSECTION\r\n  2\r\nENTITIES\r\n") == CadFormat::Dxf);
-    CHECK(cadFormatOf("\xEF\xBB\xBF\n\n  0\nSECTION  \n") == CadFormat::Dxf);
-    CHECK(cadFormatOf("999\nmade by hand\n999\nsecond comment\n0\nSECTION\n") == CadFormat::Dxf);
-
-    CHECK(cadFormatOf("0\nEOF\n").error().reason == CadReadReason::WrongFormat);
-    CHECK(cadFormatOf("0\n").error().reason == CadReadReason::WrongFormat);
-    CHECK(cadFormatOf("999\nonly a comment\n").error().reason == CadReadReason::WrongFormat);
-}
-
-TEST_CASE("a DWG and a binary DXF are named in the refusal", "[cad][format]")
+TEST_CASE("a DWG is named in the refusal", "[cad][format]")
 {
     const auto dwg = cadFormatOf(std::string_view("AC1032\0\0\0\0\0\x0f", 12));
     REQUIRE_FALSE(dwg.has_value());
-    CHECK(dwg.error().reason == CadReadReason::UnsupportedVersion);
+    CHECK(dwg.error().reason == CadReadReason::WrongFormat);
     CHECK(dwg.error().detail == fem::geom::kDwgFormat);
-
-    const auto binary = cadFormatOf(std::string_view("AutoCAD Binary DXF\r\n\x1a\0", 22));
-    REQUIRE_FALSE(binary.has_value());
-    CHECK(binary.error().reason == CadReadReason::UnsupportedVersion);
-    CHECK(binary.error().detail == fem::geom::kBinaryDxfFormat);
 
     // "AC10" without two digits is not a DWG.
     CHECK(cadFormatOf("AC10xx").error().reason == CadReadReason::WrongFormat);
@@ -148,23 +117,25 @@ TEST_CASE("empty and unknown contents are the wrong format", "[cad][format]")
           CadReadReason::WrongFormat);
     CHECK(cadFormatOf(std::string_view("\x89PNG\r\n\x1a\n", 8)).error().reason ==
           CadReadReason::WrongFormat);
+    // DXF was dropped (ADR 0029): a file as any other unknown.
+    CHECK(cadFormatOf("0\nSECTION\n2\nHEADER\n").error().reason == CadReadReason::WrongFormat);
     CHECK(cadFormatOf("ISO-10303-2").error().reason == CadReadReason::WrongFormat);
 }
 
 TEST_CASE("the report gathers what stayed out by type and reason", "[cad][report]")
 {
     CadReport report;
-    report.skip("MTEXT", CadSkip::Unsupported, 3);
-    report.skip("MTEXT", CadSkip::Unsupported);
-    report.skip("MTEXT", CadSkip::PaperSpace);
+    report.skip("vertex", CadSkip::Unsupported, 3);
+    report.skip("vertex", CadSkip::Unsupported);
+    report.skip("vertex", CadSkip::Invalid);
     report.skip("solid", CadSkip::Invalid, 1, "bracket");
     report.skip("solid", CadSkip::Invalid, 1);
 
     REQUIRE(report.skipped.size() == 3);
-    CHECK(report.skipped[0].type == "MTEXT");
+    CHECK(report.skipped[0].type == "vertex");
     CHECK(report.skipped[0].reason == CadSkip::Unsupported);
     CHECK(report.skipped[0].count == 4);
-    CHECK(report.skipped[1].reason == CadSkip::PaperSpace);
+    CHECK(report.skipped[1].reason == CadSkip::Invalid);
     CHECK(report.skipped[1].count == 1);
     CHECK(report.skipped[2].count == 2);
     CHECK(report.skipped[2].names == std::vector<std::string>{"bracket"});
@@ -258,38 +229,6 @@ TEST_CASE("an import with nothing in it gives no edit", "[cad][import]")
     onlyLayers.layers = {CadLayer{.name = "Walls"}};
     CHECK(importEdit(drawing, onlyLayers).empty());
     CHECK(drawing.layers().size() == 1);
-}
-
-TEST_CASE("an imported dimension takes the style of its name", "[cad][import]")
-{
-    Drawing drawing;
-    DrawingEdit added = fem::geom::addDimStyle(drawing, "ISO-25").value();
-    drawing.apply(added);
-    fem::geom::DimStyle iso = added.stylesAdded.front();
-    iso.textHeight = 5.0;
-    drawing.apply(fem::geom::changeDimStyle(drawing, iso).value());
-
-    CadImport imported;
-    imported.entities = {aligned("iso-25"), aligned("Unknown"), aligned("")};
-    const DrawingEdit edit = importEdit(drawing, imported);
-    REQUIRE(edit.added.size() == 3);
-    CHECK(edit.stylesAdded.empty());
-
-    const auto& named = std::get<DimensionEntity>(edit.added[0].shape);
-    CHECK(named.style == iso.id);
-    CHECK(named.anchors.size() == 2);
-    CHECK_FALSE(named.anchors[0].has_value());
-    CHECK_FALSE(named.graphics.lines.empty());
-    CHECK(named.graphics == fem::geom::dimensionGraphics(named, *drawing.findDimStyle(iso.id)));
-
-    for (std::size_t i = 1; i < 3; ++i) {
-        const auto& other = std::get<DimensionEntity>(edit.added[i].shape);
-        CHECK(other.style == drawing.currentDimStyle());
-        CHECK(other.graphics ==
-              fem::geom::dimensionGraphics(other, *drawing.findDimStyle(other.style)));
-    }
-    // The style of the file changes the text height of the drawn text.
-    CHECK_FALSE(named.graphics == std::get<DimensionEntity>(edit.added[1].shape).graphics);
 }
 
 TEST_CASE("the entities of an export, all or the selection", "[cad][export]")

@@ -47,7 +47,7 @@ cargas, resolver e ver diagramas de esforços.
 | 018 | drafting-measure | Distância, ângulo, área (DIST, MEASUREGEOM, AREA); cotas linear, alinhada, angular, de raio e de diâmetro, associativas, com estilos de cota com nome; projeto na versão 3 | 016 | implementando |
 | 019 | ucs-regions | Planos de trabalho (UCS) com nome e PLAN; regiões com furos (REGION), booleanas de regiões, MASSPROP de regiões; projeto na versão 4 | 017, 018 | implementando |
 | 019b | solids-modeling | Extrusão, revolução, primitivas (bloco, cilindro, esfera, cone, cunha, toro), booleanas de sólidos, SLICE, concordância e chanfro de arestas, sólidos na tela | 019 | implementando |
-| 020 | cad-import-export | Importar STEP, IGES e DXF com relatório de entidades ignoradas e reparo; exportar STEP e DXF | 019b | implementando |
+| 020 | cad-import-export | Importar STEP e IGES com relatório de entidades ignoradas e reparo; exportar STEP (o DXF foi feito e retirado em 2026-12-26, ADR 0029) | 019b | implementando |
 
 ## v0.4 — Malha 2D e sólidos 2D
 
@@ -73,13 +73,6 @@ cargas, resolver e ver diagramas de esforços.
 | 028 | quadratic-solids | T6, Q8, Tet10, Hex20; testes de convergência | 025 | implementando |
 | 029 | quadratic-meshing | Elevação de ordem com nós sobre a geometria (correção e volta à corda), família Lagrange com `Pyramid14`; render adaptativo de faces curvas | 023, 027, 028 | implementando |
 
-## v0.7 — Térmica
-
-| Nº | Feature | Entrega | Depende de | Status |
-|----|---------|---------|------------|--------|
-| 030 | heat-steady | Condução estacionária 2D/3D; temperatura, fluxo, convecção | 025 | planejada |
-| 031 | heat-transient | Integração no tempo (θ-method), resultados por passo, animação | 030 | planejada |
-
 ## v0.8 — Modal e dinâmica
 
 | Nº | Feature | Entrega | Depende de | Status |
@@ -93,6 +86,16 @@ cargas, resolver e ver diagramas de esforços.
 | Nº | Feature | Entrega | Depende de | Status |
 |----|---------|---------|------------|--------|
 | 008d | beam-warping | Torção com empenamento (7º GDL, Vlasov) em vigas retas e curvas: condições por ponta, bimomento, tensões de empenamento; parte do núcleo já existe da 008b (Iw, ω e o motor exato). Também a flexo-torção (instabilidade lateral com torção) e o termo de Wagner na segunda ordem e na flambagem, vindos da 008c | 008b, 008c | concluída |
+
+## Térmica (adiada, versão a definir)
+
+Adiada pelo mantenedor em 2026-12-26: o aplicativo fica só na mecânica por
+enquanto. A próxima feature é a 032.
+
+| Nº | Feature | Entrega | Depende de | Status |
+|----|---------|---------|------------|--------|
+| 030 | heat-steady | Condução estacionária 2D/3D; temperatura, fluxo, convecção | 025 | adiada |
+| 031 | heat-transient | Integração no tempo (θ-method), resultados por passo, animação | 030 | adiada |
 
 ## v0.9 — Placas e cascas
 
@@ -127,7 +130,7 @@ tarefas da feature indicada (ou de uma nova) quando ela for especificada.
 | 016, 017, 018 | Roteiros manuais do desenho, adiados pelo mantenedor (código e testes prontos): as entidades, camadas, snaps novos, rastreamento polar e entrada dinâmica (016 T39, com o AC-9 e o NFR-016-04), a edição (017 T30, com o AC-8: os comandos novos pelo mouse, pela linha de comando e pela entrada dinâmica, TRIM e EXTEND com a cerca num pórtico 3D, os grips nos cinco modos e as atribuições que seguem as peças) e as cotas e medições (018 T30, com o AC-8 e o NFR-018-03: cotar um pórtico 3D nas vistas Front e Top com os cinco tipos, as cotas que seguem MOVE, grips, TRIM, EXPLODE e JOIN, DIST, MEASUREGEOM e AREA, a troca de estilo, salvar e reabrir, e os 30 FPS com 10 mil cotas). As três features só passam a `concluída` depois deles | Uma sessão de testes manuais, antes de fechar a v0.3 |
 | 019 | Roteiro manual dos UCS e das regiões, adiado pelo mantenedor (código e testes prontos): 019 T36, com o AC-10 e o NFR-019-04: num pórtico 3D, um UCS por três pontos numa face inclinada, desenhar e cotar nela, salvar o UCS com nome e voltar a ele, o PLAN, regiões com furos, as booleanas, o MASSPROP e o EXPLODE, salvar e reabrir, as linhas no plano visíveis sobre o preenchimento e os 30 FPS com 1 mil regiões. A feature só passa a `concluída` depois dele | Uma sessão de testes manuais, antes de fechar a v0.3 |
 | 019b | Roteiro manual dos sólidos, adiado pelo mantenedor (código e testes prontos): 019b T33, com o AC-8 e o NFR-019b-04: a base de um pilar (bloco com quatro furos por SUBTRACT, arestas concordadas), uma peça por REVOLVE de uma região, um perfil extrudado num UCS inclinado, o SLICE, o MASSPROP, os dois estilos visuais e as isolinhas, salvar e reabrir, e os 30 FPS com 1 mil sólidos. A feature só passa a `concluída` depois dele | Uma sessão de testes manuais, antes de fechar a v0.3 |
-| 020 | Roteiro manual da troca de arquivos de CAD, adiado pelo mantenedor (código e testes prontos): 020 T29, com o AC-7 e o NFR-020-04: importar um STEP de montagem real e um DXF de planta do AutoCAD, ler o relatório, malhar o importado; exportar em STEP e DXF e abrir no FreeCAD e no DWG TrueView. Também pendentes: o arquivo de referência do NIST (T10) e o `ezdxf` local, que dependem de download autorizado; o fuzzer e a auditoria do `ezdxf` rodam só no CI (T27, T90). A feature só passa a `concluída` depois deles | Uma sessão de testes manuais, antes de fechar a v0.3 |
+| 020 | Roteiro manual da troca de arquivos de CAD, adiado pelo mantenedor (código e testes prontos): 020 T29, com o AC-7 e o NFR-020-04: importar um STEP de montagem real, ler o relatório, malhar o importado; exportar em STEP e abrir no FreeCAD. Também pendentes: o arquivo de referência do NIST (T10), que depende de download autorizado, e o CI (T90). A feature só passa a `concluída` depois deles | Uma sessão de testes manuais, antes de fechar a v0.3 |
 | 021 | Roteiro manual da malha estruturada, adiado pelo mantenedor (código e testes prontos): 021 T13, com o AC-8 e o NFR-021-01: malhar uma chapa com furo dividida em quatro regiões com uma viga na borda, escolher os cantos de um disco no MESHREGION e os 30 FPS com 1 milhão de `Quad4`. O CI nas três plataformas (T90) também falta. A feature só passa a `concluída` depois deles | Uma sessão de testes manuais, antes de fechar a v0.3 |
 | 022 | Roteiro manual da malha livre, adiado pelo mantenedor (código e testes prontos): 022 T13, com o AC-9: uma chapa com furos e um enrijecedor em malha livre `Tri` e `Quad`, vizinha de uma região estruturada, o tamanho no MESHREGION e no painel. O CI nas três plataformas (T90) também falta. A feature só passa a `concluída` depois deles | Uma sessão de testes manuais, antes de fechar a v0.3 |
 | 023 | Roteiro manual da qualidade da malha, adiado pelo mantenedor (código e testes prontos): 023 T13, com o AC-9 e o NFR-023-02: uma chapa com furos em `Quad4` e um `.msh` 3D de tetraedros importado; o modo By Quality com cada métrica, o destaque, o painel, Zoom to Worst; um MESH de 1 milhão de elementos cancelado no meio; os 30 FPS. O CI nas três plataformas (T90) também falta. A feature só passa a `concluída` depois deles | Uma sessão de testes manuais, antes de fechar a v0.3 |
@@ -146,7 +149,7 @@ mantenedor. Retomam do ponto em que pararam.
 
 ## Pós-1.0 (ideias, sem ordem)
 
-- Importação de DWG
+- Troca de desenhos com o AutoCAD (DXF ou DWG)
 - Blocos, hachuras e cotas avançadas no módulo de desenho
 - Não linearidade geométrica e de material, contato
 - Flambagem de cascas e sólidos

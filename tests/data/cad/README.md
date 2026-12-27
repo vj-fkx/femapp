@@ -11,5 +11,3 @@ escreve, feitos à mão:
 - `open_solid.step` — um `MANIFOLD_SOLID_BREP` sobre um `CLOSED_SHELL` de 5
   faces (a caixa sem a tampa), o produto "lid-less": um sólido que não tem
   reparo. O leitor do OCCT já o entrega como as suas faces.
-
-Os DXF dos testes ficam em `tests/data/dxf/`, gerados pelo `make.py` de lá.

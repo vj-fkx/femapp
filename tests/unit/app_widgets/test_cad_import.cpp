@@ -12,7 +12,6 @@
 
 #include <fem/geom/cad_exchange.hpp>
 #include <fem/geom/drawing.hpp>
-#include <fem/io/dxf.hpp>
 #include <fem/io/project.hpp>
 #include <fem/render/viewport.hpp>
 #include <fem/setup/units.hpp>
@@ -98,11 +97,6 @@ private:
 QString fixture(const char* name)
 {
     return QStringLiteral(FEMAPP_CAD_FIXTURES_DIR "/") + QString::fromLatin1(name);
-}
-
-QString dxfFile(const char* name)
-{
-    return QStringLiteral(FEMAPP_TEST_DATA_DIR "/dxf/") + QString::fromLatin1(name);
 }
 
 struct Outcome
@@ -199,29 +193,27 @@ TEST_CASE("the words of the CAD import and export", "[app][cad]")
     report.entities[9] = 3;
     report.entities[1] = 1;
     report.repaired = 1;
-    report.exploded = 2;
-    report.skip("MTEXT", geom::CadSkip::Unsupported, 4);
+    report.sewn = 2;
+    report.skip("vertex", geom::CadSkip::Unsupported, 4);
     report.skip("solid", geom::CadSkip::Invalid, 1, "bracket");
     report.fileUnit = 1e-3;
     const QStringList lines = fem::app::cadReportLines(report, true);
     REQUIRE(lines.size() == 6);
     CHECK(lines[0].contains(QStringLiteral("3 solid(s)")));
     CHECK(lines[0].contains(QStringLiteral("1 line(s)")));
-    CHECK(lines[3].contains(QStringLiteral("MTEXT")));
+    CHECK(lines[3].contains(QStringLiteral("vertex")));
     CHECK(lines[4].contains(QStringLiteral("bracket")));
     CHECK(lines[5].contains(QStringLiteral("mm")));
     CHECK(fem::app::cadReportLines(geom::CadReport{.unitAssumed = true}, true)
               .last()
               .contains(QStringLiteral("unit of the project")));
     using geom::CadReadReason;
-    for (const auto reason :
-         {CadReadReason::CannotOpen, CadReadReason::WrongFormat, CadReadReason::Corrupt,
-          CadReadReason::Truncated, CadReadReason::UnsupportedVersion, CadReadReason::TooLarge,
-          CadReadReason::Cancelled}) {
+    for (const auto reason : {CadReadReason::CannotOpen, CadReadReason::WrongFormat,
+                              CadReadReason::Corrupt, CadReadReason::Cancelled}) {
         CHECK_FALSE(fem::app::cadReadErrorText({.reason = reason}).isEmpty());
     }
-    CHECK(fem::app::cadReadErrorText({.reason = CadReadReason::Corrupt, .line = 12})
-              .contains(QStringLiteral("12")));
+    CHECK(fem::app::cadReadErrorText({.reason = CadReadReason::Corrupt, .detail = "entity 12"})
+              .contains(QStringLiteral("entity 12")));
     CHECK(fem::app::cadReadErrorText(
               {.reason = CadReadReason::WrongFormat, .detail = std::string(geom::kDwgFormat)})
               .contains(QStringLiteral("DWG")));
@@ -295,26 +287,19 @@ TEST_CASE("File > Import CAD adds the file as one step of the undo", "[app][cad]
     CHECK(w.drawing().size() == before + 2);
 }
 
-TEST_CASE("IMPORT on the command line; a DXF; nothing and bad files", "[app][cad]")
+TEST_CASE("IMPORT on the command line; curves; nothing and bad files", "[app][cad]")
 {
     Window w;
-    w.answers.importPath = dxfFile("r2013.dxf");
+    w.answers.importPath = fixture("wires.step");
     w.drafting->enterText(QStringLiteral("IMPORT"));
     Outcome out = w.wait();
     REQUIRE(out.kind == "imported");
-    CHECK(out.added == 5);
-    CHECK(out.lines.join(QLatin1Char('\n')).contains(QStringLiteral("MTEXT")));
+    CHECK(out.added == 8);
+    CHECK(out.lines.join(QLatin1Char('\n')).contains(QStringLiteral("vertex")));
 
     // Nothing importable: the report, no step of the undo.
     const int steps = w.drafting->undoStack()->count();
-    const QTemporaryDir dir;
-    const QString empty = dir.filePath(QStringLiteral("empty.dxf"));
-    {
-        QFile file(empty);
-        REQUIRE(file.open(QIODevice::WriteOnly));
-        file.write("0\nSECTION\n2\nENTITIES\n0\nMTEXT\n8\n0\n0\nENDSEC\n0\nEOF\n");
-    }
-    w.window->importCad(empty);
+    w.window->importCad(fixture("vertex.step"));
     out = w.wait();
     REQUIRE(out.kind == "imported");
     CHECK(out.added == 0);
@@ -323,10 +308,10 @@ TEST_CASE("IMPORT on the command line; a DXF; nothing and bad files", "[app][cad
 
     // A bad file: the message, the drawing as it was.
     const std::size_t size = w.drawing().size();
-    w.window->importCad(dxfFile("bad_code.dxf"));
+    w.window->importCad(fixture("truncated.step"));
     out = w.wait();
     REQUIRE(out.kind == "failed");
-    CHECK(out.message.contains(QStringLiteral("9")));
+    CHECK_FALSE(out.message.isEmpty());
     CHECK(w.drawing().size() == size);
 
     // Cancelled: the drawing as it was.
@@ -337,29 +322,35 @@ TEST_CASE("IMPORT on the command line; a DXF; nothing and bad files", "[app][cad
     CHECK(w.drawing().size() == size);
 }
 
-TEST_CASE("Export CAD, all or the selection, STEP and DXF", "[app][cad]")
+TEST_CASE("Export CAD, all or the selection, to STEP", "[app][cad]")
 {
     Window w;
-    w.answers.importPath = dxfFile("r2013.dxf");
+    w.answers.importPath = fixture("wires.step");
     w.window->importCad(w.answers.importPath);
     REQUIRE(w.wait().kind == "imported");
     const std::vector<geom::EntityId> imported = w.viewport->drawingSelection();
-    REQUIRE(imported.size() == 5);
+    REQUIRE(imported.size() == 8);
 
     // With a selection, asked: all.
-    w.answers.exportPath = w.folder.filePath(QStringLiteral("all.dxf"));
+    w.answers.exportPath = w.folder.filePath(QStringLiteral("all"));
     w.answers.selection = false;
     w.action(QStringLiteral("Export C&AD..."))->trigger();
     Outcome out = w.wait();
     REQUIRE(out.kind == "exported");
     CHECK(w.answers.askedSelection == 1);
     CHECK(w.answers.exportSuggested.endsWith(QStringLiteral(".step")));
-    auto back = fem::io::readDxf(w.answers.exportPath.toStdU16String(), 1e-3, {});
+    // The extension completed.
+    const auto back = geom::readStepIges(
+        w.folder.filePath(QStringLiteral("all.step")).toStdU16String(), 1e-3, {});
     REQUIRE(back.has_value());
-    CHECK(back->entities.size() == 5);
+    CHECK(back->entities.size() == 8);
 
     // EXPORT, the selection only, to STEP: the one line.
-    w.viewport->setDrawingSelection({imported.front()});
+    const auto line = std::ranges::find_if(w.drawing().entities(), [](const geom::Entity& e) {
+        return std::holds_alternative<geom::LineEntity>(e.shape);
+    });
+    REQUIRE(line != w.drawing().entities().end());
+    w.viewport->setDrawingSelection({line->id});
     w.answers.exportPath = w.folder.filePath(QStringLiteral("one.step"));
     w.drafting->enterText(QStringLiteral("EXPORT"));
     w.drafting->enterText(QStringLiteral("S"));
@@ -380,7 +371,7 @@ TEST_CASE("Export CAD, all or the selection, STEP and DXF", "[app][cad]")
 TEST_CASE("an imported drawing is saved, reopened and meshed", "[app][cad]")
 {
     Window w;
-    w.window->importCad(dxfFile("r2013.dxf"));
+    w.window->importCad(fixture("wires.step"));
     REQUIRE(w.wait().kind == "imported");
     w.window->importCad(fixture("part_mm.step"));
     REQUIRE(w.wait().kind == "imported");

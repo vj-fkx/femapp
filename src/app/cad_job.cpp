@@ -2,8 +2,6 @@
 
 #include "cad_text.hpp"
 
-#include <fem/io/dxf.hpp>
-
 #include <QMetaObject>
 #include <QThread>
 
@@ -38,11 +36,6 @@ constexpr std::size_t kHead = 4096;
     std::array<char, kHead> buffer{};
     in.read(buffer.data(), buffer.size());
     return {buffer.data(), static_cast<std::size_t>(std::max<std::streamsize>(in.gcount(), 0))};
-}
-
-[[nodiscard]] bool isDxfPath(const QString& path)
-{
-    return path.endsWith(QStringLiteral(".dxf"), Qt::CaseInsensitive);
 }
 
 } // namespace
@@ -114,9 +107,6 @@ bool CadJob::import(const QString& path, double unit)
                 }
                 return tl::unexpected(format.error());
             }
-            if (*format == geom::CadFormat::Dxf) {
-                return io::readDxf(file, unit, progress);
-            }
             return geom::readStepIges(file, unit, progress);
         },
         [this, path](Result result, const std::optional<QString>& failure) {
@@ -138,16 +128,12 @@ bool CadJob::exportTo(std::shared_ptr<const geom::Drawing> snapshot,
         return false;
     }
     const std::filesystem::path file = pathOf(path);
-    const bool dxf = isDxfPath(path);
     using Result = tl::expected<geom::CadReport, geom::CadWriteError>;
     run(
         // NOLINTNEXTLINE(bugprone-exception-escape): run() catches what it throws.
-        [snapshot = std::move(snapshot), selection = std::move(selection), file, unit,
-         dxf](const geom::CadProgress& progress) -> Result {
+        [snapshot = std::move(snapshot), selection = std::move(selection), file,
+         unit](const geom::CadProgress& progress) -> Result {
             const auto entities = geom::exportedEntities(*snapshot, selection);
-            if (dxf) {
-                return io::writeDxf(*snapshot, entities, file, unit, progress);
-            }
             return geom::writeStep(*snapshot, entities, file, unit, progress);
         },
         [this, path](Result result, const std::optional<QString>& failure) {

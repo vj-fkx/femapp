@@ -1,6 +1,10 @@
 # Design — 020 cad-import-export
 
-Status: aprovado · Data: 2026-12-17
+Status: aprovado, emendado em 2026-12-26 · Data: 2026-12-17
+
+> **Emenda de 2026-12-26 (mantenedor, [ADR 0029](../../decisions/0029-retirada-do-dxf.md)):
+> o DXF saiu do aplicativo, para simplificar.** Ficam a importação de STEP e
+> IGES e a exportação de STEP. As partes de DXF deste design não valem mais.
 Requisitos: [requirements.md](requirements.md)
 
 ## 1. Resumo da abordagem

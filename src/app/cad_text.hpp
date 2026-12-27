@@ -19,7 +19,7 @@ namespace fem::app {
 // A type left out, as the file names it, or ours ("face", "vertex"...).
 [[nodiscard]] QString cadTypeText(std::string_view type);
 [[nodiscard]] QString cadSkipText(geom::CadSkip reason);
-// REQ-020-05: why a file could not be read, with the line of a DXF.
+// REQ-020-05: why a file could not be read.
 [[nodiscard]] QString cadReadErrorText(const geom::CadReadError& error);
 [[nodiscard]] QString cadWriteErrorText(const geom::CadWriteError& error);
 // REQ-020-04: the report, a line each: what came in or went out, what was
@@ -32,8 +32,6 @@ namespace fem::app {
 // The filters of the file dialogs.
 [[nodiscard]] QString cadImportFilter();
 [[nodiscard]] QString cadExportFilter();
-[[nodiscard]] QString cadStepFilter();
-[[nodiscard]] QString cadDxfFilter();
 
 // IMPORT and EXPORT of the command line (REQ-020-01, 21).
 [[nodiscard]] bool isCadImportCommand(const QString& text);

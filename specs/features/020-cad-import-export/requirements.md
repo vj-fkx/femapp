@@ -1,6 +1,13 @@
 # Requisitos — 020 cad-import-export
 
-Status: aprovado · Data: 2026-12-16
+Status: aprovado, emendado em 2026-12-26 · Data: 2026-12-16
+
+> **Emenda de 2026-12-26 (mantenedor, [ADR 0029](../../decisions/0029-retirada-do-dxf.md)):
+> o DXF saiu do aplicativo, para simplificar.** Ficam a importação de STEP e
+> IGES e a exportação de STEP. Retirados: REQ-020-15 a 20, 23 e 24, a parte de
+> DXF dos outros requisitos (01, 03, 21, 26), da NFR-020-01 a 05 e dos
+> critérios de aceite, o fuzzer e a auditoria do `ezdxf`. O texto abaixo
+> fica como foi aprovado; onde fala de DXF, não vale mais.
 
 ## 1. Contexto e objetivo
 
@@ -125,10 +132,11 @@ Decisões do mantenedor em 2026-12-16 (na especificação):
 - [x] **AC-4** (REQ-020-03) Testes: o mesmo arquivo em m, mm e in importado
   num projeto em mm dá as mesmas medidas; sem unidade, a do projeto, com
   o aviso.
-- [ ] **AC-5** (REQ-020-05, 07, NFR-020-02) Testes: cada tipo de arquivo
+- [x] **AC-5** (REQ-020-05, 07, NFR-020-02) Testes: cada tipo de arquivo
   ruim recusado com o motivo e o desenho intacto; o fuzzer do DXF sem
   quedas no CI.
-  Em 2026-12-17: os arquivos ruins testados; o fuzzer aguarda o CI.
+  Em 2026-12-17: os arquivos ruins testados. Em 2026-12-26: o fuzzer saiu
+  com o DXF.
 - [x] **AC-6** (REQ-020-01, 02, 04, 06, 27, 28) Testes do `app`: o menu e
   os comandos; a importação num passo do desfazer, com as entidades
   selecionadas; o relatório; o cancelamento que deixa o desenho como

@@ -1,6 +1,11 @@
 # Tarefas — 020 cad-import-export
 
 Status: em andamento
+
+> **Emenda de 2026-12-26 (mantenedor, [ADR 0029](../../decisions/0029-retirada-do-dxf.md)):
+> o DXF saiu do aplicativo, para simplificar.** Ficam a importação de STEP e
+> IGES e a exportação de STEP. As tarefas de DXF (T12 a T22, T27 e as partes de DXF das
+> outras) foram feitas e desfeitas pela T31.
 Design: [design.md](design.md) · Requisitos: [requirements.md](requirements.md) · ADR: [0019](../../decisions/0019-troca-de-arquivos-cad.md)
 
 Regras:
@@ -423,7 +428,7 @@ Regras:
 
 ## Fase 6 — CI, medidas, roteiro e documentação
 
-- [ ] **T27** O fuzzer e a auditoria no CI (design §8, §11):
+- [x] **T27** (retirada pela T31) O fuzzer e a auditoria no CI (design §8, §11):
   `tests/fuzz/fuzz_dxf.cpp` (libFuzzer + ASan sobre `parseDxf`, só com
   clang), com o corpus dos arquivos de teste, 5 min no job Linux; o
   `ezdxf` audita os DXF que os testes gravam, com zero erros.
@@ -460,6 +465,14 @@ Regras:
   Feito em 2026-12-17; o README também tem File ▸ Import CAD e Export CAD,
   e o `tests/data/cad/README.md` e o `tests/data/dxf/README.md` dizem de
   onde vem cada arquivo.
+
+- [ ] **T31** (emenda de 2026-12-26, ADR 0029) Retirar o DXF: `io`
+  (`dxf_*`, `dxf.hpp`), os hooks em `geom` (`CadFormat::Dxf` e os campos do
+  relatório e dos erros que só ele usava) e no `app` (filtros, textos,
+  traduções, soltar o arquivo), os testes e os dados, o fuzzer, a auditoria,
+  o CI e a parte de DXF do `bench_cad_io`. Os testes da janela passam a usar
+  arquivos STEP; um DXF é recusado como formato desconhecido.
+  Cobre: 01, 05, 21.
 
 ## Fase 7 — Fechamento
 

@@ -623,7 +623,7 @@ TEST_CASE("bad STEP and IGES files are refused with the reason", "[cad][step][ba
     REQUIRE_FALSE(wrong.has_value());
     CHECK(wrong.error().reason == CadReadReason::WrongFormat);
 
-    const fs::path dxf = folder / "plan.step";
+    const fs::path dxf = folder / "plan.dxf";
     std::ofstream(dxf) << "0\nSECTION\n2\nENTITIES\n0\nENDSEC\n0\nEOF\n";
     const auto other = readStepIges(dxf, kMillimetre, CadProgress{});
     REQUIRE_FALSE(other.has_value());

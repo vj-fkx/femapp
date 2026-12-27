@@ -179,7 +179,7 @@ target_link_libraries(make_cad_fixtures PRIVATE
 set(FEMAPP_CAD_FIXTURES_DIR "${CMAKE_CURRENT_BINARY_DIR}/cad_fixtures")
 set(_femapp_cad_fixtures part_mm.step part_in.step part_mm.igs part_in.igs assembly.step
     styled.step styled.igs loose_faces.step open_surface.step wires.step wires.igs
-    truncated.step)
+    truncated.step vertex.step)
 list(TRANSFORM _femapp_cad_fixtures PREPEND "${FEMAPP_CAD_FIXTURES_DIR}/")
 add_custom_command(OUTPUT ${_femapp_cad_fixtures}
     COMMAND make_cad_fixtures "${FEMAPP_CAD_FIXTURES_DIR}"
@@ -248,8 +248,6 @@ femapp_add_test(io SOURCES
     test_project_solid.cpp
     test_binary_format.cpp
     test_crc32.cpp
-    test_dxf_read.cpp
-    test_dxf_write.cpp
     test_gmsh_cursor.cpp
     test_gmsh_reader.cpp
     test_json_codec.cpp
@@ -409,10 +407,10 @@ if(WIN32)
 endif()
 femapp_set_warnings(bench_solids)
 
-# Feature 020 (T28, NFR-020-01): reading and writing STEP and DXF; run by
-# hand on a Release build.
+# Feature 020 (T28, NFR-020-01): reading and writing STEP; run by hand
+# on a Release build.
 add_executable(bench_cad_io perf/bench_cad_io.cpp)
-target_link_libraries(bench_cad_io PRIVATE fem::geom fem::io)
+target_link_libraries(bench_cad_io PRIVATE fem::geom)
 femapp_set_warnings(bench_cad_io)
 
 # Feature 021 (T07, NFR-021-01): the structured mesh of the regions; run by
@@ -432,23 +430,6 @@ femapp_set_warnings(bench_delaunay)
 add_executable(bench_quality perf/bench_quality.cpp)
 target_link_libraries(bench_quality PRIVATE fem::core fem::mesher fem::render)
 femapp_set_warnings(bench_quality)
-
-# Feature 020 (T27, NFR-020-02): libFuzzer over the DXF reader, with ASan;
-# clang only. The reader's sources are built into it, instrumented.
-option(FEMAPP_FUZZ "Build the fuzzers (clang)" OFF)
-if(FEMAPP_FUZZ AND CMAKE_CXX_COMPILER_ID MATCHES "Clang")
-    add_executable(fuzz_dxf fuzz/fuzz_dxf.cpp
-        ${PROJECT_SOURCE_DIR}/src/io/dxf_colors.cpp
-        ${PROJECT_SOURCE_DIR}/src/io/dxf_lexer.cpp
-        ${PROJECT_SOURCE_DIR}/src/io/dxf_ocs.cpp
-        ${PROJECT_SOURCE_DIR}/src/io/dxf_reader.cpp)
-    target_include_directories(fuzz_dxf PRIVATE "${PROJECT_SOURCE_DIR}/src/io"
-                                                "${PROJECT_SOURCE_DIR}/src/io/include")
-    target_compile_features(fuzz_dxf PRIVATE cxx_std_20)
-    target_compile_options(fuzz_dxf PRIVATE -fsanitize=fuzzer,address -g)
-    target_link_options(fuzz_dxf PRIVATE -fsanitize=fuzzer,address)
-    target_link_libraries(fuzz_dxf PRIVATE fem::geom)
-endif()
 
 # Feature 015 (T16): the curve algorithms on the test circles, for reference;
 # run by hand on a Release build.

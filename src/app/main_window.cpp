@@ -206,19 +206,8 @@ public:
 
     QString cadExportPath(QWidget* parent, const QString& suggested) override
     {
-        QString filter = cadStepFilter();
-        QString path = QFileDialog::getSaveFileName(parent, tr("Export CAD"), suggested,
-                                                    cadExportFilter(), &filter);
-        if (path.isEmpty()) {
-            return path;
-        }
-        const bool dxf = filter == cadDxfFilter();
-        const QString suffix = QFileInfo(path).suffix().toLower();
-        if (suffix != QStringLiteral("dxf") && suffix != QStringLiteral("step") &&
-            suffix != QStringLiteral("stp")) {
-            path += dxf ? QStringLiteral(".dxf") : QStringLiteral(".step");
-        }
-        return path;
+        // exportCad completes the extension.
+        return QFileDialog::getSaveFileName(parent, tr("Export CAD"), suggested, cadExportFilter());
     }
 
     std::optional<bool> askExportSelection(QWidget* parent, int count) override
@@ -3621,8 +3610,7 @@ void MainWindow::exportCad(std::optional<bool> selectionOnly)
         return;
     }
     const QString suffix = QFileInfo(path).suffix().toLower();
-    if (suffix != QStringLiteral("dxf") && suffix != QStringLiteral("step") &&
-        suffix != QStringLiteral("stp")) {
+    if (suffix != QStringLiteral("step") && suffix != QStringLiteral("stp")) {
         path += QStringLiteral(".step");
     }
     // Design §5.8: a copy of the drawing goes to the thread.
@@ -4009,8 +3997,7 @@ void MainWindow::dropEvent(QDropEvent* event)
         openProject(path);
     } else if (const QString suffix = QFileInfo(path).suffix().toLower();
                suffix == QStringLiteral("step") || suffix == QStringLiteral("stp") ||
-               suffix == QStringLiteral("iges") || suffix == QStringLiteral("igs") ||
-               suffix == QStringLiteral("dxf")) {
+               suffix == QStringLiteral("iges") || suffix == QStringLiteral("igs")) {
         // Feature 020: a CAD file dropped is imported.
         importCad(path);
     } else {

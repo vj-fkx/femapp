@@ -30,10 +30,13 @@ O escopo é amplo; a entrega é incremental, em versões intermediárias utiliz�
 | Análise | Detalhe |
 |---------|---------|
 | Estática linear | Elasticidade 2D (estado plano de tensão/deformação, axissimétrico) e 3D; estruturas de barras, vigas, placas e cascas |
-| Térmica | Condução de calor estacionária e transiente (2D e 3D) |
 | Modal | Frequências naturais e modos de vibração |
 | Dinâmica linear | Resposta transiente (Newmark) e por superposição modal |
 | Segunda ordem e flambagem de barras | P-Δ/P-δ iterativo e flambagem linear de pórticos e treliças (feature 008c) |
+
+A versão atual fica só na mecânica. A **condução de calor** (030 e 031) está
+adiada, sem versão definida (decidido em 2026-12-26). A variação de
+temperatura como carga mecânica (dilatação) continua no escopo.
 
 Fora da 1.0: não linearidade geométrica geral (grandes deslocamentos; a de barras
 está especificada na 008e, adiada para depois da 1.0 em 2026-11-22),
@@ -51,8 +54,6 @@ acoplamento termomecânico, fadiga.
 | Sólidos 3D quadráticos | Tet10, Hex20 |
 | Placas e cascas | Casca plana triangular e quadrilateral (formulação MITC), 6 GDL por nó |
 
-Os elementos sólidos servem tanto à análise estrutural quanto à térmica.
-
 ### 3.3 Geometria (módulo de desenho estilo AutoCAD)
 
 | Área | Capacidade |
@@ -64,8 +65,8 @@ Os elementos sólidos servem tanto à análise estrutural quanto à térmica.
 | Organização | Camadas (nome, cor, visibilidade, bloqueio), seleção por janela e por cruzamento, propriedades |
 | Medição | Distância, ângulo, área, cotas básicas |
 | 3D | Planos de trabalho (UCS), linhas e polilinhas 3D para pórticos espaciais, regiões a partir de contornos, extrusão, revolução, primitivas (bloco, cilindro, esfera), operações booleanas |
-| Importação | STEP, IGES e DXF |
-| Exportação | STEP e DXF |
+| Importação | STEP e IGES |
+| Exportação | STEP |
 
 A geometria é a base do modelo: materiais, seções, apoios e cargas são atribuídos
 às entidades geométricas e sobrevivem à regeneração da malha.
@@ -93,10 +94,10 @@ e malhas de referência para verificação), na versão 4.1 ASCII e binário
 |------|------------|
 | Materiais | Isotrópico linear (E, ν, ρ, k, c); biblioteca de materiais |
 | Seções | Seções de barra/viga (retangular, circular, perfil I, genérica) e espessura de casca |
-| Condições | Apoios, deslocamento prescrito, forças e momentos nodais, carga distribuída em linha/face, pressão, peso próprio; temperatura, fluxo e convecção |
+| Condições | Apoios, deslocamento prescrito, forças e momentos nodais, carga distribuída em linha/face, pressão, peso próprio, variação de temperatura (dilatação) |
 | Solvers | Direto esparso, iterativo (CG pré-condicionado), autovalores (Lanczos/shift-invert), integração no tempo |
-| Pós-processamento | Deslocamentos, tensões, von Mises, esforços em barras (N, V, M), temperatura e fluxo, modos animados, deformada com escala, mapa de cores, legenda, consulta de valores |
-| Arquivos | Projeto próprio (`.femapp`, JSON), CAD (STEP, IGES, DXF), exportação VTK `.vtu`, importação `.msh` |
+| Pós-processamento | Deslocamentos, tensões, von Mises, esforços em barras (N, V, M), modos animados, deformada com escala, mapa de cores, legenda, consulta de valores |
+| Arquivos | Projeto próprio (`.femapp`, JSON), CAD (STEP, IGES), exportação VTK `.vtu`, importação `.msh` |
 
 ## 4. Requisitos globais (EARS)
 
@@ -121,7 +122,7 @@ Notação: **QUANDO** <gatilho>, **O sistema DEVE** <resposta>.
 - **REQ-G-07** O sistema DEVE permitir criar e editar geometria 2D e 3D diretamente
   na interface, por mouse e por linha de comando, com snaps a objetos, no estilo
   de um aplicativo CAD.
-- **REQ-G-07a** QUANDO o usuário importar um arquivo STEP, IGES ou DXF válido, O
+- **REQ-G-07a** QUANDO o usuário importar um arquivo STEP ou IGES válido, O
   sistema DEVE convertê-lo em geometria editável e malhável; SE o arquivo for
   inválido ou contiver entidades não suportadas, ENTÃO DEVE listar o que foi
   ignorado e por quê.
@@ -144,9 +145,9 @@ Notação: **QUANDO** <gatilho>, **O sistema DEVE** <resposta>.
   barra, casca e sólido com graus de liberdade compatibilizados.
 - **REQ-G-14** QUANDO o usuário solicitar a análise de um modelo incompleto ou
   singular, O sistema DEVE recusar a execução indicando o que falta.
-- **REQ-G-15** O sistema DEVE executar análises estática linear, térmica
-  (estacionária e transiente), modal e dinâmica linear e, para barras,
-  estática de segunda ordem e flambagem linear (alterado em 2026-11-17, 008c).
+- **REQ-G-15** O sistema DEVE executar análises estática linear, modal e dinâmica
+  linear e, para barras, estática de segunda ordem e flambagem linear (alterado em
+  2026-11-17, 008c; a térmica retirada do escopo atual em 2026-12-26).
 - **REQ-G-16** O sistema DEVE reproduzir soluções analíticas e benchmarks de
   referência (NAFEMS e equivalentes) dentro das tolerâncias definidas em cada feature.
 
@@ -184,8 +185,8 @@ Notação: **QUANDO** <gatilho>, **O sistema DEVE** <resposta>.
   (decidido em 2026-11-11).
 - [ ] Malha hexaédrica não estruturada é necessária, ou varredura basta?
 - [ ] Meta de desempenho do solver (REQ-G-21).
-- [ ] Importação de DWG (formato fechado da Autodesk) é necessária? DXF cobre a
-      troca com o AutoCAD sem depender de biblioteca proprietária ou GPL.
+- [ ] A troca de desenhos com o AutoCAD (DXF ou DWG) é necessária? O DXF foi
+      feito na 020 e retirado em 2026-12-26 para simplificar (ADR 0029).
 - [ ] Titular do copyright no arquivo `LICENSE` (hoje: "femapp authors").
 
 Decididas: licença **MIT**; nome **femapp**; importação de CAD na 1.0;

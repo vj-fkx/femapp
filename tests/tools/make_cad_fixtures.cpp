@@ -18,6 +18,7 @@
 // - wires.step, wires.igs: loose edges (a line, a circle, an arc of an
 //   ellipse, a B-spline, a Bezier curve, an offset of it), a wire of three
 //   lines, and a loose vertex;
+// - vertex.step: only a loose vertex, nothing that the drawing takes;
 // - truncated.step: the first half of part_mm.step.
 
 #include <Quantity_Color.hxx>
@@ -254,6 +255,13 @@ occ::handle<TDocStd_Document> wiresDocument()
     return document;
 }
 
+occ::handle<TDocStd_Document> vertexDocument()
+{
+    occ::handle<TDocStd_Document> document = newDocument();
+    shapes(document)->AddShape(BRepBuilderAPI_MakeVertex(gp_Pnt(1, 2, 3)).Vertex(), false);
+    return document;
+}
+
 void writeHalf(const fs::path& from, const fs::path& to)
 {
     std::ifstream in(from, std::ios::binary);
@@ -288,6 +296,7 @@ int main(int argc, char** argv)
                   UnitsMethods_LengthUnit_Millimeter);
         writeStep(wiresDocument(), folder / "wires.step", UnitsMethods_LengthUnit_Millimeter);
         writeIges(wiresDocument(), folder / "wires.igs");
+        writeStep(vertexDocument(), folder / "vertex.step", UnitsMethods_LengthUnit_Millimeter);
         writeHalf(folder / "part_mm.step", folder / "truncated.step");
     } catch (const std::exception& error) { // Standard_Failure too
         std::fprintf(stderr, "make_cad_fixtures: %s\n", error.what());
