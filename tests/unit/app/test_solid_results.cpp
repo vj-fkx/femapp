@@ -461,3 +461,62 @@ TEST_CASE("the table of the 3D elements", "[solid][solid_results]")
     CHECK(model.data(model.index(0, 8), Qt::DisplayRole).toDouble() == 1.0);
     CHECK(model.idsOf({model.index(9, 0)}).elements == std::vector<c::ExternalId>{2});
 }
+
+TEST_CASE("REQ-033-12: the 3D elements of a mode", "[solid][solid_results][modal]")
+{
+    fem::app::test::application();
+    fem::geom::Drawing const drawing;
+    QUndoStack undo;
+    fem::app::ModelController controller(&undo, drawing);
+    s::Document d = controller.document();
+    s::EditResult edit =
+        s::addItem(d, s::LoadCase{.id = {}, .name = "case", .standard = {}, .category = {}});
+    REQUIRE(edit.has_value());
+    const s::ItemId item = s::idOf(edit->added.back());
+    controller.push(std::move(edit).value(), QStringLiteral("case"));
+
+    const c::StaticResult solved = solidResult();
+    c::ModalResult modal;
+    modal.modes.resize(1);
+    modal.modes[0].frequency = 7.5;
+    modal.modes[0].displacements = solved.displacements;
+    modal.modes[0].rotations = solved.rotations;
+    s::AnalysisResult result;
+    result.item = item;
+    result.settings.type = s::AnalysisType::Modal;
+    result.mesh = solved.mesh;
+    result.data = std::move(modal);
+    s::CaseOutcome outcome;
+    outcome.result = std::move(result);
+    controller.caseFinished(outcome);
+
+    Sink sink;
+    fem::app::ResultView view(&controller, &sink);
+    fem::app::ResultDisplaySettings settings = view.settings();
+    settings.quantity = ResultQuantity::VonMises; // not offered: |u|
+    settings.cutAxis = fem::app::CutAxis::X;
+    settings.cutPosition = 0.25;
+    view.setSettings(settings);
+    view.showResult(item, 0);
+    view.setShown(true);
+    waitFor(view, &fem::app::ResultView::cutReady);
+    REQUIRE(sink.solidScene);
+    REQUIRE(sink.solidValues);
+    CHECK(sink.solidScene->corners().elements.size() == 2);
+    CHECK(view.prepared()->solidField.quantity == ResultQuantity::UMagnitude);
+    CHECK(std::abs(view.prepared()->solidField.max.value - 0.11) < 1e-12);
+    // REQ-025-23: the cut plane too.
+    REQUIRE(sink.cutScene);
+    REQUIRE(sink.cutValues);
+    CHECK_FALSE(sink.cutValues->empty());
+    CHECK(sink.annotations.headline.contains(
+        QStringLiteral("Mode 1: %1 Hz").arg(fem::app::formatResult(7.5))));
+
+    fem::render::SolidPick pick;
+    pick.element = 0;
+    view.setSolidQuery(pick);
+    const auto queries = labelsOf(sink.annotations, fem::render::ResultLabel::Kind::Query);
+    REQUIRE(queries.size() == 1);
+    CHECK_FALSE(queries[0].contains(QString::fromUtf8("σ")));
+    CHECK(queries[0].endsWith(QLatin1Char(')')));
+}

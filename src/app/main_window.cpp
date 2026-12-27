@@ -936,7 +936,10 @@ void MainWindow::createAnalysisMenu()
     menu->addAction(tr("&Settings..."), this, &MainWindow::chooseAnalysis);
     menu->addSeparator();
     QAction* run = menu->addAction(tr("&Run analysis"), this, [this] {
-        const auto active = m_model->document().activeCase();
+        // REQ-033-07: the modal analysis needs no load case.
+        const auto active = m_model->document().analysis().type == setup::AnalysisType::Modal
+                                ? modalCase()
+                                : m_model->document().activeCase();
         if (!active) {
             statusBar()->showMessage(tr("No load case or combination to analyse."), 5000);
             return;
@@ -945,6 +948,13 @@ void MainWindow::createAnalysisMenu()
     });
     run->setShortcut(QKeySequence(Qt::Key_F5));
     menu->addAction(tr("Run &all"), this, [this] {
+        // REQ-033-11: the loads do not change the modes: once.
+        if (m_model->document().analysis().type == setup::AnalysisType::Modal) {
+            if (const auto item = modalCase()) {
+                runAnalysis({*item});
+            }
+            return;
+        }
         // Every load case and combination, in the order of their ids.
         std::vector<setup::ItemId> items;
         for (const setup::Item& item : m_model->document().items()) {
@@ -994,6 +1004,28 @@ void MainWindow::chooseAnalysis()
     if (dialog.exec() == QDialog::Accepted) {
         m_model->setAnalysis(dialog.settings());
     }
+}
+
+std::optional<setup::ItemId> MainWindow::modalCase()
+{
+    const setup::Document& document = m_model->document();
+    if (const auto active = document.activeCase()) {
+        return active;
+    }
+    for (const setup::Item& item : document.items()) {
+        if (std::holds_alternative<setup::LoadCase>(item) ||
+            std::holds_alternative<setup::Combination>(item)) {
+            return setup::idOf(item);
+        }
+    }
+    return addFirstCase();
+}
+
+std::optional<setup::ItemId> MainWindow::addFirstCase()
+{
+    setup::LoadCase first{.id = {}, .name = {}, .standard = {}, .category = {}};
+    first.name = setup::freeName(m_model->document(), first, "Load case");
+    return m_model->add(std::move(first), tr("new load case"));
 }
 
 void MainWindow::runAnalysis(std::vector<setup::ItemId> items)
@@ -1324,7 +1356,7 @@ void MainWindow::createResultDisplay()
         const auto item = static_cast<setup::ItemId>(id);
         if (const setup::AnalysisResult* result = m_model->results().find(item)) {
             m_resultBar->setQuantities(quantitiesOf(*result), isAxisymmetric(*result));
-            m_resultBar->setDiagramAvailable(!isBuckling(*result)); // REQ-013-01
+            m_resultBar->setDiagramAvailable(!isModeShape(*result)); // REQ-013-01
         }
         m_resultView->showResult(item, mode);
     });
@@ -1464,9 +1496,7 @@ void MainWindow::addLoad(LoadKind kind, const QString& title, std::optional<setu
     }
     std::optional<setup::ItemId> made;
     if (active == nullptr) {
-        setup::LoadCase first{.id = {}, .name = {}, .standard = {}, .category = {}};
-        first.name = setup::freeName(document, first, "Load case");
-        made = m_model->add(std::move(first), tr("new load case"));
+        made = addFirstCase();
     }
     const std::optional<setup::ItemId> chosen = active != nullptr ? activeCase : made;
     if (!chosen) {

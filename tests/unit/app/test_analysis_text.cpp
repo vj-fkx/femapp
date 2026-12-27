@@ -5,6 +5,7 @@
 
 #include <cmath>
 #include <cstddef>
+#include <limits>
 #include <optional>
 #include <stdexcept>
 #include <utility>
@@ -65,6 +66,7 @@ TEST_CASE("the names of the cases and of the analyses", "[app][analysis][text]")
     CHECK(fem::app::analysisTypeName(s::AnalysisType::SecondOrder) ==
           QStringLiteral("second order"));
     CHECK(fem::app::analysisTypeName(s::AnalysisType::Buckling) == QStringLiteral("buckling"));
+    CHECK(fem::app::analysisTypeName(s::AnalysisType::Modal) == QStringLiteral("modal"));
 }
 
 TEST_CASE("the summary in the units of the document", "[app][analysis][text]")
@@ -132,6 +134,38 @@ TEST_CASE("the summary in the units of the document", "[app][analysis][text]")
         CHECK(lines == QStringList{QStringLiteral("lateral: buckling analysis"),
                                    QStringLiteral("Buckling factor 1: 12.5"),
                                    QStringLiteral("Only 1 factor was found.")});
+    }
+    SECTION("REQ-033-05, 06: modal: the modes, the masses and the note")
+    {
+        const double none = std::numeric_limits<double>::quiet_NaN();
+        c::ModalResult modal;
+        modal.modes.resize(2);
+        modal.modes[0].effectiveMass = Vec3(1.0, 0.0, none);
+        modal.modes[1].frequency = 12.5;
+        modal.modes[1].effectiveMass = Vec3(1.0, 0.5, none);
+        modal.rigidModes = 1;
+        modal.mass = 4.0;
+        modal.centre = Vec3(1.5, 0.0, 0.0);
+        modal.note = "Only 2 frequencies were found.";
+        s::AnalysisResult result = run();
+        result.data = std::move(modal);
+        result.settings.type = s::AnalysisType::Modal;
+        const QString name = QStringLiteral("lateral");
+        CHECK(fem::app::summaryLines(name, result, s::UnitSystem::KilonewtonMetre) ==
+              QStringList{
+                  QStringLiteral("lateral: modal analysis"), QStringLiteral("Modes: 2"),
+                  QStringLiteral("Mode 1: 0 Hz (rigid motion), effective mass x 25%, y 0%, z -"),
+                  QStringLiteral(
+                      "Mode 2: 12.5 Hz, period 0.08 s, effective mass x 25%, y 12.5%, z -"),
+                  QStringLiteral("Sum of the effective masses: x 50%, y 12.5%, z -"),
+                  QStringLiteral("Rigid motions (0 Hz): 1"), QStringLiteral("Total mass: 4 t"),
+                  QStringLiteral("Centre of mass: (1.5, 0, 0) m"),
+                  QStringLiteral("Only 2 frequencies were found.")});
+        // The mass in the unit of each system.
+        CHECK(hasLine(fem::app::summaryLines(name, result, s::UnitSystem::NewtonMetre),
+                      QStringLiteral("Total mass: 4 kg")));
+        CHECK(hasLine(fem::app::summaryLines(name, result, s::UnitSystem::PoundInch),
+                      QString::fromUtf8("Total mass: 4 lbf·s²/in")));
     }
 }
 

@@ -15,6 +15,7 @@
 #include <QModelIndexList>
 
 #include <cstdint>
+#include <optional>
 #include <vector>
 
 namespace fem::app {
@@ -28,7 +29,7 @@ public:
         Displacements, // per node: u, v, w, θx, θy, θz (and the warping)
         Reactions,     // per supported node: Rx, Ry, Rz, Mx, My, Mz (and B)
         BarForces,     // per bar, two rows (start, end): N, Vy, Vz, T, My, Mz
-        Buckling,      // per node, the displacement of the chosen mode
+        ModeShape,     // per node, the displacement of the chosen mode
         // Feature 024 (REQ-024-17, 20): per 2D element, its stresses at the
         // centroid (σx, σy, τxy, σz, von Mises; axisymmetric: σr, σz, τrz,
         // σθ); per node with a spring, its forces and moments.
@@ -39,7 +40,11 @@ public:
         SpringForces,
         // Feature 025 (REQ-025-24): per 3D element, its stresses at the
         // centroid: σx, σy, σz, τxy, τyz, τzx, von Mises.
-        SolidStresses
+        SolidStresses,
+        // Feature 033 (REQ-033-12): per mode of a modal analysis, f, the
+        // period, omega, and the effective masses in x, y and z in % of the
+        // total, then their running sums.
+        Modes
     };
 
     explicit ResultsModel(QObject* parent = nullptr);
@@ -50,16 +55,20 @@ public:
     void setResult(const setup::AnalysisResult* result, setup::UnitSystem units);
     [[nodiscard]] const setup::AnalysisResult* result() const noexcept { return m_result; }
     // The tables a result has: the static ones (with the plane stresses, the
-    // solid stresses and the spring forces when it has them), or the
-    // buckling one.
+    // solid stresses and the spring forces when it has them), the shape of
+    // the modes of a buckling, or the modes and their shapes of a modal one.
     [[nodiscard]] std::vector<Table> tables() const;
     void setTable(Table table);
     [[nodiscard]] Table table() const noexcept { return m_table; }
-    // The mode of the buckling table, from 0.
+    // The mode of a buckling or modal result, from 0.
     void setMode(int mode);
     [[nodiscard]] int mode() const noexcept { return m_mode; }
     [[nodiscard]] int modeCount() const;
+    // The factor of a buckling mode.
     [[nodiscard]] double factor(int mode) const;
+    // REQ-033-12: the frequencies and the masses of a modal result, or
+    // nullptr.
+    [[nodiscard]] const setup::Summary* modalSummary() const;
 
     [[nodiscard]] int rowCount(const QModelIndex& parent = {}) const override;
     [[nodiscard]] int columnCount(const QModelIndex& parent = {}) const override;
@@ -75,7 +84,15 @@ private:
     [[nodiscard]] const core::StaticResult* staticResult() const;
     // The rows of the table are elements (not nodes).
     [[nodiscard]] bool byElement() const noexcept;
-    [[nodiscard]] const core::BucklingMode* bucklingMode() const;
+    // The shape of the chosen mode of a buckling or modal result.
+    struct Shape
+    {
+        const std::vector<Eigen::Vector3d>* displacements = nullptr;
+        const std::vector<Eigen::Vector3d>* rotations = nullptr;
+        const std::vector<double>* warping = nullptr;
+    };
+    [[nodiscard]] std::optional<Shape> shape() const;
+    [[nodiscard]] QVariant modeValue(int row, int column) const;
     [[nodiscard]] const core::Mesh* mesh() const;
     [[nodiscard]] bool hasWarping() const;
     [[nodiscard]] bool hasBimoments() const;
@@ -93,6 +110,7 @@ private:
     setup::UnitSystem m_units{};
     Table m_table = Table::Displacements;
     int m_mode = 0;
+    setup::Summary m_modal;                   // of a modal result
     std::vector<core::ElementIndex> m_bars;   // the elements with forces
     std::vector<core::ElementIndex> m_planes; // the 2D elements
     std::vector<core::ElementIndex> m_solids; // the 3D elements

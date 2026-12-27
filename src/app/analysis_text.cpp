@@ -70,7 +70,57 @@ void staticLines(QStringList& lines, const setup::Summary& s, setup::UnitSystem 
     }
 }
 
+// "80%"; "-" in a direction the model does not have.
+QString percent(double fraction)
+{
+    return std::isfinite(fraction) ? number(100.0 * fraction) + QLatin1Char('%')
+                                   : QStringLiteral("-");
+}
+
+// REQ-033-05, 06, 12: a line per mode, then the sums.
+void modalLines(QStringList& lines, const setup::Summary& s, setup::UnitSystem units)
+{
+    lines << AnalysisText::tr("Modes: %1").arg(s.modal.size());
+    const auto masses = [](const Eigen::Vector3d& m) {
+        return QStringLiteral("x %1, y %2, z %3")
+            .arg(percent(m.x()), percent(m.y()), percent(m.z()));
+    };
+    for (std::size_t m = 0; m < s.modal.size(); ++m) {
+        const setup::ModalLine& mode = s.modal[m];
+        lines << (std::isfinite(mode.period)
+                      ? AnalysisText::tr("Mode %1: %2 Hz, period %3 s, effective mass %4")
+                            .arg(m + 1)
+                            .arg(number(mode.frequency), number(mode.period),
+                                 masses(mode.massFraction))
+                      : AnalysisText::tr("Mode %1: 0 Hz (rigid motion), effective mass %2")
+                            .arg(m + 1)
+                            .arg(masses(mode.massFraction)));
+    }
+    if (!s.modal.empty()) {
+        lines << AnalysisText::tr("Sum of the effective masses: %1")
+                     .arg(masses(s.modal.back().accumulated));
+    }
+    lines << modalTotalLines(s, units);
+}
+
 } // namespace
+
+QStringList modalTotalLines(const setup::Summary& summary, setup::UnitSystem units)
+{
+    // Mass is F T^2 / L.
+    constexpr setup::Quantity kMass{.force = 1, .length = -1, .time = 2};
+    QStringList lines;
+    if (summary.rigidModes > 0) {
+        lines << AnalysisText::tr("Rigid motions (0 Hz): %1").arg(summary.rigidModes);
+    }
+    lines << AnalysisText::tr("Total mass: %1 %2").arg(number(summary.mass), unit(units, kMass));
+    lines << AnalysisText::tr("Centre of mass: %1 %2")
+                 .arg(vector(summary.centre), unit(units, setup::quantity::kLength));
+    if (!summary.note.empty()) {
+        lines << QString::fromStdString(summary.note);
+    }
+    return lines;
+}
 
 QString caseName(const setup::Document& document, setup::ItemId item)
 {
@@ -92,6 +142,8 @@ QString analysisTypeName(setup::AnalysisType type)
         return AnalysisText::tr("second order");
     case setup::AnalysisType::Buckling:
         return AnalysisText::tr("buckling");
+    case setup::AnalysisType::Modal:
+        return AnalysisText::tr("modal");
     case setup::AnalysisType::Linear:
         break;
     }
@@ -183,6 +235,10 @@ QStringList summaryLines(const QString& name, const setup::AnalysisResult& resul
         if (!s.note.empty()) {
             lines << QString::fromStdString(s.note);
         }
+        return lines;
+    }
+    if (std::holds_alternative<core::ModalResult>(result.data)) {
+        modalLines(lines, s, units);
         return lines;
     }
     staticLines(lines, s, units);

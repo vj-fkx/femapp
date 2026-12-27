@@ -56,6 +56,7 @@ struct AnalysisResult
 // REQ-011-02, 05, 10: one case or combination: build (010), check, run.
 // Errors of the check refuse it (the issues come back, nothing runs); a
 // failure or a cancellation of the core comes back as its Error.
+// REQ-033-07: the modal analysis also runs without a load case (ItemId{}).
 struct CaseOutcome
 {
     std::optional<AnalysisResult> result;
@@ -108,6 +109,17 @@ struct Extreme
     int direction = 0;       // 0..2: x, y, z (or the force: N, Vy, Vz, T, My, Mz: 0..5)
 };
 
+// REQ-033-05, 06: a vibration mode as shown. NaN: the period of a rigid
+// motion, and a direction the model does not have.
+struct ModalLine
+{
+    double frequency = 0.0;                                 // Hz
+    double period = 0.0;                                    // s
+    double omega = 0.0;                                     // rad/s
+    Eigen::Vector3d massFraction = Eigen::Vector3d::Zero(); // effective, of the total mass
+    Eigen::Vector3d accumulated = Eigen::Vector3d::Zero();  // with the modes before it
+};
+
 struct Summary
 {
     // Static and second order: per node, the largest component.
@@ -119,6 +131,11 @@ struct Summary
     int iterations = 0;                                  // second order
     double change = 0.0;
     std::vector<double> factors; // buckling
+    // REQ-033-03, 05, 06: the modal analysis.
+    std::vector<ModalLine> modal;
+    int rigidModes = 0;
+    double mass = 0.0;
+    Eigen::Vector3d centre = Eigen::Vector3d::Zero();
     std::string note;
 };
 

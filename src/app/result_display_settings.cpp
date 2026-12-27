@@ -96,10 +96,10 @@ QString unitLabelOf(ResultQuantity quantity, setup::UnitSystem units)
                                           : QString::fromStdString(setup::unitLabel(units, unit));
 }
 
-// The unit after a value: " kN·m", " rad", or nothing in a buckling mode.
-QString unitText(ResultQuantity quantity, setup::UnitSystem units, bool buckling)
+// The unit after a value: " kN·m", " rad", or nothing in a mode shape.
+QString unitText(ResultQuantity quantity, setup::UnitSystem units, bool modeShape)
 {
-    const QString label = buckling ? QString() : unitLabelOf(quantity, units);
+    const QString label = modeShape ? QString() : unitLabelOf(quantity, units);
     return label.isEmpty() ? QString() : QStringLiteral(" ") + label;
 }
 
@@ -124,6 +124,13 @@ QString vectorText(const Eigen::Vector3d& v)
 {
     return QStringLiteral("(%1, %2, %3)")
         .arg(formatResult(v.x()), formatResult(v.y()), formatResult(v.z()));
+}
+
+// "u = (1, 2, 3) m"; without the unit in a mode shape.
+QString displacementText(const Eigen::Vector3d& u, setup::UnitSystem units, bool modeShape)
+{
+    const QString text = QStringLiteral("u = %1").arg(vectorText(u));
+    return modeShape ? text : text + QStringLiteral(" ") + lengthText(units);
 }
 
 // The element of the bar that holds a sample.
@@ -235,6 +242,7 @@ struct PlaneQueryInput
     QString unit;
     bool colored = true;
     setup::UnitSystem units = setup::UnitSystem::NewtonMetre;
+    bool modeShape = false; // REQ-033-12: no stresses, no units
 };
 
 std::optional<render::ResultLabel> planeQueryLabel(const PlaneQueryInput& in,
@@ -300,7 +308,7 @@ std::optional<render::ResultLabel> planeQueryLabel(const PlaneQueryInput& in,
     }
     // REQ-028-21: of a quadratic element, the stresses at its centroid and
     // at all its nodes.
-    if (isQuadratic(mesh, pick.element)) {
+    if (!in.modeShape && isQuadratic(mesh, pick.element)) {
         const bool axisymmetric = in.solved->planeState == core::PlaneState::Axisymmetric;
         const QString stress = unitText(ResultQuantity::Sxx, in.units, false);
         const auto text = [axisymmetric](const core::PlaneTensor& t) {
@@ -311,7 +319,7 @@ std::optional<render::ResultLabel> planeQueryLabel(const PlaneQueryInput& in,
         appendNodeStresses(lines, mesh, pick.element, in.solved->planes.stressOf(pick.element),
                            stress, text);
     }
-    lines.append(QStringLiteral("u = %1 %2").arg(vectorText(displacement), lengthText(in.units)));
+    lines.append(displacementText(displacement, in.units, in.modeShape));
     return render::ResultLabel{.kind = render::ResultLabel::Kind::Query,
                                .at = position,
                                .displacement = displacement,
@@ -334,6 +342,7 @@ struct SolidQueryInput
     QString unit;
     bool colored = true;
     setup::UnitSystem units = setup::UnitSystem::NewtonMetre;
+    bool modeShape = false; // REQ-033-12: no stresses, no units
 };
 
 std::optional<render::ResultLabel> solidQueryLabel(const SolidQueryInput& in,
@@ -383,19 +392,21 @@ std::optional<render::ResultLabel> solidQueryLabel(const SolidQueryInput& in,
                              .arg(in.name, values.join(QStringLiteral("; ")), in.unit));
         }
     }
-    const core::SolidTensor t = in.solved->solids.centroidOf(pick.element);
-    const QString stress = unitText(ResultQuantity::Sxx, in.units, false);
-    lines.append(tr("Centroid: σx = %1, σy = %2, σz = %3%4")
-                     .arg(formatResult(t.xx), formatResult(t.yy), formatResult(t.zz), stress));
-    lines.append(tr("τxy = %1, τyz = %2, τzx = %3%4")
-                     .arg(formatResult(t.xy), formatResult(t.yz), formatResult(t.zx), stress));
-    lines.append(tr("von Mises = %1%2").arg(formatResult(core::vonMises(t)), stress));
-    if (quadratic) {
-        appendNodeStresses(lines, mesh, pick.element, in.solved->solids.stressOf(pick.element),
-                           stress, solidStressText);
+    if (!in.modeShape) {
+        const core::SolidTensor t = in.solved->solids.centroidOf(pick.element);
+        const QString stress = unitText(ResultQuantity::Sxx, in.units, false);
+        lines.append(tr("Centroid: σx = %1, σy = %2, σz = %3%4")
+                         .arg(formatResult(t.xx), formatResult(t.yy), formatResult(t.zz), stress));
+        lines.append(tr("τxy = %1, τyz = %2, τzx = %3%4")
+                         .arg(formatResult(t.xy), formatResult(t.yz), formatResult(t.zx), stress));
+        lines.append(tr("von Mises = %1%2").arg(formatResult(core::vonMises(t)), stress));
+        if (quadratic) {
+            appendNodeStresses(lines, mesh, pick.element, in.solved->solids.stressOf(pick.element),
+                               stress, solidStressText);
+        }
     }
     const Eigen::Vector3d displacement = displacementOf(*in.solved, node);
-    lines.append(QStringLiteral("u = %1 %2").arg(vectorText(displacement), lengthText(in.units)));
+    lines.append(displacementText(displacement, in.units, in.modeShape));
     return render::ResultLabel{.kind = render::ResultLabel::Kind::Query,
                                .at = pick.point,
                                .displacement = displacement,
@@ -405,9 +416,10 @@ std::optional<render::ResultLabel> solidQueryLabel(const SolidQueryInput& in,
 
 } // namespace
 
-bool isBuckling(const setup::AnalysisResult& result)
+bool isModeShape(const setup::AnalysisResult& result)
 {
-    return result.settings.type == setup::AnalysisType::Buckling;
+    return result.settings.type == setup::AnalysisType::Buckling ||
+           result.settings.type == setup::AnalysisType::Modal;
 }
 
 bool hasPlanes(const setup::AnalysisResult& result)
@@ -430,18 +442,18 @@ bool isAxisymmetric(const setup::AnalysisResult& result)
 
 std::vector<ResultQuantity> quantitiesOf(const setup::AnalysisResult& result)
 {
-    const bool buckling = isBuckling(result);
-    const bool solids = !buckling && hasSolids(result);
+    const bool modeShape = isModeShape(result);
+    const bool solids = !modeShape && hasSolids(result);
     // REQ-024-17, 025-21: the continuum quantities with 2D or 3D elements;
     // Syz..Gzx with 3D elements only.
-    const bool planes = solids || (!buckling && hasPlanes(result));
+    const bool planes = solids || (!modeShape && hasPlanes(result));
     std::vector<ResultQuantity> out;
     for (int q = 0; q < core::kResultQuantityCount; ++q) {
         const auto quantity = static_cast<ResultQuantity>(q);
         const bool offered = core::isSolidQuantity(quantity) ? solids
                              : core::isPlaneQuantity(quantity)
                                  ? planes
-                                 : !buckling || !core::isForce(quantity);
+                                 : !modeShape || !core::isForce(quantity);
         if (offered) {
             out.push_back(quantity);
         }
@@ -451,12 +463,12 @@ std::vector<ResultQuantity> quantitiesOf(const setup::AnalysisResult& result)
 
 ResultQuantity shownQuantity(const setup::AnalysisResult& result, ResultQuantity wanted)
 {
-    if (isBuckling(result) && core::isForce(wanted)) {
+    if (isModeShape(result) && core::isForce(wanted)) {
         return ResultQuantity::UMagnitude;
     }
     // REQ-024-17, 025-21: a stress without 2D or 3D elements; Syz..Gzx
     // without 3D elements.
-    if (core::isPlaneQuantity(wanted) && !isBuckling(result)) {
+    if (core::isPlaneQuantity(wanted) && !isModeShape(result)) {
         const bool solids = hasSolids(result);
         if (core::isSolidQuantity(wanted) ? !solids : !solids && !hasPlanes(result)) {
             return ResultQuantity::UMagnitude;
@@ -513,11 +525,11 @@ setup::Quantity quantityUnit(ResultQuantity quantity)
     }
 }
 
-QString quantityTitle(ResultQuantity quantity, setup::UnitSystem units, bool buckling,
+QString quantityTitle(ResultQuantity quantity, setup::UnitSystem units, bool modeShape,
                       bool axisymmetric)
 {
     const QString name = quantityName(quantity, axisymmetric);
-    if (buckling) {
+    if (modeShape) {
         return tr("%1 (normalized)").arg(name);
     }
     const QString label = unitLabelOf(quantity, units);
@@ -539,7 +551,7 @@ QString cellText(const QVariant& value)
 }
 
 render::ResultDisplay displayFor(const ResultDisplaySettings& settings,
-                                 const core::FieldSamples& field, double autoScale, bool buckling,
+                                 const core::FieldSamples& field, double autoScale, bool modeShape,
                                  const core::PlaneField* plane, const core::SolidField* solid)
 {
     render::ResultDisplay display;
@@ -589,7 +601,7 @@ render::ResultDisplay displayFor(const ResultDisplaySettings& settings,
     display.min = min;
     display.max = max;
     display.bands = settings.bands;
-    display.animation = buckling ? render::Animation::Mode : render::Animation::Static;
+    display.animation = modeShape ? render::Animation::Mode : render::Animation::Static;
     display.period = settings.period;
     display.playing = settings.playing;
     return display;
@@ -598,7 +610,7 @@ render::ResultDisplay displayFor(const ResultDisplaySettings& settings,
 std::optional<ResultQuantity> shownDiagram(const setup::AnalysisResult& result,
                                            const ResultDisplaySettings& settings)
 {
-    if (!settings.diagram || !core::isForce(*settings.diagram) || isBuckling(result)) {
+    if (!settings.diagram || !core::isForce(*settings.diagram) || isModeShape(result)) {
         return std::nullopt;
     }
     return settings.diagram;
@@ -702,12 +714,12 @@ render::ResultAnnotations annotationsFor(const AnnotationInput& in)
     }
     const setup::AnalysisResult& result = *in.result;
     const core::Mesh& mesh = *in.fields->mesh;
-    const bool buckling = isBuckling(result);
+    const bool modeShape = isModeShape(result);
     const ResultQuantity quantity = in.field->quantity;
-    const QString unit = unitText(quantity, in.units, buckling);
+    const QString unit = unitText(quantity, in.units, modeShape);
     const bool axisymmetric = isAxisymmetric(result);
     const QString name = quantityName(quantity, axisymmetric);
-    const core::StaticResult* solved = staticOf(result);
+    const core::StaticResult* solved = modeShape ? in.modeShape : staticOf(result);
     // REQ-024-17: the field of the 2D elements, when it is of the quantity.
     const core::PlaneField* plane = in.planeField != nullptr && in.planeCorners != nullptr &&
                                             solved != nullptr &&
@@ -726,7 +738,7 @@ render::ResultAnnotations annotationsFor(const AnnotationInput& in)
     // REQ-012-11: the legend.
     if (in.settings.colored) {
         render::ResultLegend legend;
-        legend.title = quantityTitle(quantity, in.units, buckling, axisymmetric);
+        legend.title = quantityTitle(quantity, in.units, modeShape, axisymmetric);
         legend.min = in.display.min;
         legend.max = in.display.max;
         legend.bands = in.display.bands;
@@ -752,6 +764,15 @@ render::ResultAnnotations annotationsFor(const AnnotationInput& in)
                                     .arg(formatResult(modes->modes[index].factor)));
         }
     }
+    // REQ-033-12: the mode and its frequency.
+    if (const auto* modal = std::get_if<core::ModalResult>(&result.data)) {
+        const auto index = static_cast<std::size_t>(in.mode);
+        if (index < modal->modes.size()) {
+            out.headline.append(tr("Mode %1: %2 Hz")
+                                    .arg(in.mode + 1)
+                                    .arg(formatResult(modal->modes[index].frequency)));
+        }
+    }
     if (!in.current) {
         out.headline.append(tr("Out of date: the model changed after this analysis."));
         out.warning = true;
@@ -770,9 +791,7 @@ render::ResultAnnotations annotationsFor(const AnnotationInput& in)
             }
         }
         const Eigen::Vector3d u = core::displacementAt(*in.fields, pick.element, station);
-        lines.append(QStringLiteral("u = %1%2")
-                         .arg(vectorText(u),
-                              buckling ? QString() : QStringLiteral(" ") + lengthText(in.units)));
+        lines.append(displacementText(u, in.units, modeShape));
         out.labels.push_back({.kind = render::ResultLabel::Kind::Query,
                               .at = core::positionAt(*in.fields, pick.element, station),
                               .displacement = u,
@@ -789,7 +808,8 @@ render::ResultAnnotations annotationsFor(const AnnotationInput& in)
                                     .name = name,
                                     .unit = unit,
                                     .colored = in.settings.colored,
-                                    .units = in.units};
+                                    .units = in.units,
+                                    .modeShape = modeShape};
         if (std::optional<render::ResultLabel> label = planeQueryLabel(query, *in.planeQuery)) {
             out.labels.push_back(std::move(*label));
         }
@@ -804,7 +824,8 @@ render::ResultAnnotations annotationsFor(const AnnotationInput& in)
                                     .name = name,
                                     .unit = unit,
                                     .colored = in.settings.colored,
-                                    .units = in.units};
+                                    .units = in.units,
+                                    .modeShape = modeShape};
         if (std::optional<render::ResultLabel> label = solidQueryLabel(query, *in.solidQuery)) {
             out.labels.push_back(std::move(*label));
         }

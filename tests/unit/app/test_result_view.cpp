@@ -6,6 +6,7 @@
 #include "result_view.hpp"
 #include "test_application.hpp"
 
+#include <fem/core/mesh_builder.hpp>
 #include <fem/mesher/line_mesher.hpp>
 #include <fem/render/mesh_scene.hpp>
 #include <fem/setup/editing.hpp>
@@ -17,10 +18,12 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <algorithm>
+#include <cstddef>
 #include <memory>
 #include <optional>
 #include <stdexcept>
 #include <utility>
+#include <variant>
 #include <vector>
 
 namespace {
@@ -379,4 +382,141 @@ TEST_CASE("the diagram and the sections of a result", "[app][result][view][diagr
     CHECK(sink.sectionScenes == 2);
     REQUIRE(sink.sections);
     CHECK(sink.sections != drawn);
+}
+
+namespace {
+
+// A result with two modes made by hand: mode m moves every node by m + 1
+// along y.
+s::AnalysisResult modalResult(s::ItemId item, const std::shared_ptr<const c::Mesh>& mesh)
+{
+    c::ModalResult modal;
+    for (int m = 0; m < 2; ++m) {
+        c::VibrationMode mode;
+        mode.frequency = 5.0 * (m + 1);
+        mode.displacements.assign(static_cast<std::size_t>(mesh->nodeCount()),
+                                  Eigen::Vector3d(0.0, m + 1.0, 0.0));
+        mode.rotations.assign(mode.displacements.size(), Eigen::Vector3d::Zero());
+        mode.beams.resize(static_cast<std::size_t>(mesh->elementCount()));
+        modal.modes.push_back(std::move(mode));
+    }
+    s::AnalysisResult result;
+    result.item = item;
+    result.settings.type = s::AnalysisType::Modal;
+    result.mesh = mesh;
+    result.data = std::move(modal);
+    return result;
+}
+
+// Nodes 1 to 6 on [0, 2] x [0, 1], two Quad4, the border y = 0 as Line2 and
+// a bar from (2, 1) to (3, 1).
+std::shared_ptr<const c::Mesh> plateMesh()
+{
+    c::MeshBuilder builder;
+    c::ExternalId id = 1;
+    for (int j = 0; j < 2; ++j) {
+        for (int i = 0; i < 3; ++i) {
+            REQUIRE(builder.addNode(id++, Eigen::Vector3d(i, j, 0)).has_value());
+        }
+    }
+    REQUIRE(builder.addNode(id, Eigen::Vector3d(3, 1, 0)).has_value());
+    const auto add = [&](c::ElementType type, c::ExternalId element,
+                         const std::vector<c::ExternalId>& nodes) {
+        REQUIRE(builder.addElement(type, element, nodes).has_value());
+    };
+    add(c::ElementType::Quad4, 1, {1, 2, 5, 4});
+    add(c::ElementType::Quad4, 2, {2, 3, 6, 5});
+    add(c::ElementType::Line2, 3, {1, 2});
+    add(c::ElementType::Line2, 4, {2, 3});
+    add(c::ElementType::Line2, 5, {6, 7});
+    auto mesh = builder.build();
+    REQUIRE(mesh.has_value());
+    return std::make_shared<const c::Mesh>(std::move(*mesh));
+}
+
+} // namespace
+
+TEST_CASE("REQ-033-12: the modes of a modal result in the viewport", "[app][result][view][modal]")
+{
+    fem::app::test::application();
+    Analysed a;
+    QUndoStack undo;
+    fem::app::ModelController controller(&undo, a.frame.drawing);
+    fill(a, controller);
+    Sink sink;
+    ResultView view(&controller, &sink);
+    fem::app::ResultDisplaySettings settings = view.settings();
+    settings.quantity = ResultQuantity::Uy;
+    settings.diagram = ResultQuantity::Mz;
+    view.setSettings(settings);
+    s::CaseOutcome outcome;
+    outcome.result = modalResult(a.vertical, controller.mesh().mesh);
+    controller.caseFinished(outcome);
+    view.showResult(a.vertical, 1);
+    view.setShown(true);
+    waitReady(view);
+    REQUIRE(sink.scene);
+    CHECK_FALSE(sink.scene->segmentStarts().empty());
+    CHECK(displayOf(sink).animation == fem::render::Animation::Mode);
+    CHECK(sink.annotations.headline.contains(QStringLiteral("Mode 2: 10 Hz")));
+    CHECK(sink.annotations.headline.front() == QStringLiteral("vertical (modal)"));
+    CHECK(sink.annotations.legend.value_or(fem::render::ResultLegend{}).title ==
+          QStringLiteral("v (normalized)"));
+    CHECK(sink.diagram == nullptr);
+    CHECK(sink.planeScene == nullptr);
+    CHECK(controller.symbolOptions().reactionForces.empty());
+    CHECK(view.prepared()->field.max.value == 2.0);
+
+    // Another mode, as the table of the modes asks.
+    view.showResult(a.vertical, 0);
+    waitReady(view);
+    CHECK(sink.annotations.headline.contains(QStringLiteral("Mode 1: 5 Hz")));
+    CHECK(view.prepared()->field.max.value == 1.0);
+}
+
+TEST_CASE("REQ-033-12: the 2D elements of a mode", "[app][result][view][modal]")
+{
+    fem::app::test::application();
+    const auto result =
+        std::make_shared<const s::AnalysisResult>(modalResult(s::ItemId{1}, plateMesh()));
+    const auto prepared = fem::app::prepareResult(result, 1, ResultQuantity::Uy);
+    REQUIRE(prepared->modeShape);
+    REQUIRE(prepared->planeScene);
+    CHECK(prepared->planeScene->corners().elements.size() == 2);
+    CHECK(prepared->planeField.max.value == 2.0);
+    CHECK(prepared->solidScene == nullptr);
+    CHECK(prepared->autoScale > 0.0);
+    // The borders of the plate are not bars; the line apart is a truss.
+    const c::ExternalId line = 5;
+    for (const c::SampledBar& bar : prepared->shape->bars) {
+        CHECK((bar.count > 0) == (result->mesh->elementId(bar.element) == line));
+    }
+    CHECK(prepared->shape->stations.size() == 2);
+
+    // The query of an element: normalized, without stresses.
+    fem::app::AnnotationInput in;
+    in.result = result.get();
+    in.mode = 1;
+    in.modeShape = prepared->modeShape.get();
+    in.fields = &prepared->fields;
+    in.shape = prepared->shape.get();
+    in.field = &prepared->field;
+    in.planeCorners = &prepared->planeScene->corners();
+    in.planeField = &prepared->planeField;
+    fem::render::PlanePick pick;
+    pick.element = in.planeCorners->elements.front();
+    in.planeQuery = pick;
+    const auto out = fem::app::annotationsFor(in);
+    REQUIRE_FALSE(out.labels.empty());
+    CHECK(out.labels.front().text.contains(QStringLiteral("v = 2\n")));
+    CHECK(out.labels.front().text.endsWith(QStringLiteral("u = (0, 2, 0)")));
+
+    // Elements that no mode moves took no part in the analysis.
+    s::AnalysisResult still = *result;
+    for (c::VibrationMode& mode : std::get<c::ModalResult>(still.data).modes) {
+        mode.displacements.assign(mode.displacements.size(), Eigen::Vector3d::Zero());
+    }
+    const auto flat = fem::app::prepareResult(
+        std::make_shared<const s::AnalysisResult>(std::move(still)), 0, ResultQuantity::Uy);
+    CHECK(flat->planeScene == nullptr);
 }

@@ -6,6 +6,8 @@
 #include <array>
 #include <cmath>
 #include <cstddef>
+#include <limits>
+#include <numbers>
 #include <utility>
 
 namespace fem::setup {
@@ -199,6 +201,29 @@ void staticPart(Summary& summary, const core::StaticResult& r, const core::Mesh*
     }
 }
 
+// REQ-033-05, 06: the modes, with the effective masses as fractions of the
+// total mass and their running sums (NaN stays NaN).
+void modalPart(Summary& summary, const core::ModalResult& r)
+{
+    constexpr double kNone = std::numeric_limits<double>::quiet_NaN();
+    Eigen::Vector3d sum = Eigen::Vector3d::Zero();
+    summary.modal.reserve(r.modes.size());
+    for (const core::VibrationMode& mode : r.modes) {
+        const Eigen::Vector3d fraction = r.mass > 0.0 ? Eigen::Vector3d(mode.effectiveMass / r.mass)
+                                                      : Eigen::Vector3d::Constant(kNone);
+        sum += fraction;
+        summary.modal.push_back({.frequency = mode.frequency,
+                                 .period = mode.frequency > 0.0 ? 1.0 / mode.frequency : kNone,
+                                 .omega = 2.0 * std::numbers::pi * mode.frequency,
+                                 .massFraction = fraction,
+                                 .accumulated = sum});
+    }
+    summary.rigidModes = r.rigidModes;
+    summary.mass = r.mass;
+    summary.centre = r.centre;
+    summary.note = r.note;
+}
+
 } // namespace
 
 Summary summarize(const AnalysisResult& result)
@@ -215,6 +240,8 @@ Summary summarize(const AnalysisResult& result)
             summary.factors.push_back(mode.factor);
         }
         summary.note = buckling->note;
+    } else if (const auto* modal = std::get_if<core::ModalResult>(&result.data)) {
+        modalPart(summary, *modal);
     }
     return summary;
 }
