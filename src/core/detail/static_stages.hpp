@@ -15,6 +15,7 @@
 #include <fem/core/dof_map.hpp>
 #include <fem/core/element_formulation.hpp>
 #include <fem/core/expected.hpp>
+#include <fem/core/modal_analysis.hpp>
 #include <fem/core/plane_element.hpp>
 #include <fem/core/solid_element.hpp>
 #include <fem/core/static_analysis.hpp>
@@ -68,6 +69,9 @@ public:
     [[nodiscard]] int threads() const { return m_options.threads; }
     // Feature 025: whether some 3D element takes part (REQ-025-17).
     [[nodiscard]] bool hasSolids() const { return !m_solidMembers.empty(); }
+
+    // REQ-033-12: what each element is in the analysis.
+    [[nodiscard]] std::vector<ElementRole> roles() const;
 
     // The matrix and the load vector on the free dofs; the negative pivots
     // of the elements' internal condensations go to negativePivots().

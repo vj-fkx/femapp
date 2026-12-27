@@ -10,6 +10,7 @@
 #include "json_codec.hpp"
 #include "text_format.hpp"
 
+#include <fem/core/element_type.hpp>
 #include <fem/core/mesh_builder.hpp>
 #include <fem/core/modal_analysis.hpp>
 #include <fem/core/model.hpp>
@@ -193,6 +194,16 @@ core::ModalResult modalOf(const core::StaticResult& shape)
         mode.effectiveMass = mode.participation.cwiseAbs2();
         result.modes.push_back(std::move(mode));
     }
+    result.roles.assign(static_cast<std::size_t>(shape.mesh->elementCount()),
+                        core::ElementRole::None);
+    for (core::ElementIndex e = 0; e < shape.mesh->elementCount(); ++e) {
+        const int dimension = core::elementTypeInfo(shape.mesh->elementType(e)).dimension;
+        if (dimension == 3) {
+            result.roles[static_cast<std::size_t>(e)] = core::ElementRole::Solid;
+        } else if (dimension == 1) {
+            result.roles[static_cast<std::size_t>(e)] = core::ElementRole::Beam;
+        }
+    }
     result.rigidModes = 1;
     result.mass = 7850.0 / 3.0;
     result.centre = Vector3d(0.5, -1.0 / 3.0, 1.0e-3);
@@ -253,6 +264,7 @@ void checkModal(const core::ModalResult& after, const core::ModalResult& before)
 {
     CHECK(after.note == before.note);
     CHECK(after.rigidModes == before.rigidModes);
+    CHECK(after.roles == before.roles);
     CHECK(sameBits(after.mass, before.mass));
     CHECK(same(after.centre, before.centre));
     REQUIRE(after.modes.size() == before.modes.size());
@@ -405,6 +417,11 @@ TEST_CASE("REQ-033-13: a corrupted modal result is refused where it is", "[io][p
     CHECK(refused("/modes/0/frequency", true) == Kind::WrongType);
     CHECK(refused("/rigidModes", 4) == Kind::Inconsistent); // of 3
     CHECK(refused("/rigidModes", -1) == Kind::Inconsistent);
+    // One role per element, a known one, and one that its type can have.
+    const auto elements = static_cast<std::size_t>(solved(true, true).mesh->elementCount());
+    CHECK(refused("/roles", Json(std::vector<int>(elements + 1, 0))) == Kind::Inconsistent);
+    CHECK(refused("/roles", Json(std::vector<int>(elements, 5))) == Kind::Inconsistent);
+    CHECK(refused("/roles", Json(std::vector<int>(elements, 1))) == Kind::Inconsistent);
     CHECK(refused("/centre", Json::parse(R"([0, 1])")) == Kind::InvalidBlob);
     CHECK(refused("/centre", Json::parse(R"([0, "nan", 1])")) == Kind::Inconsistent);
     CHECK(refused("/modes/1/displacements", Json::parse(R"([0, 0, 1])")) == Kind::Inconsistent);
@@ -413,7 +430,7 @@ TEST_CASE("REQ-033-13: a corrupted modal result is refused where it is", "[io][p
     CHECK(refused("/modes/1/participation", Json::parse(R"([0, 0, 1, 1])")) == Kind::InvalidBlob);
     CHECK(refused("/modes/1/effectiveMass", Json::parse(R"([0, -1, 1])")) == Kind::Inconsistent);
 
-    for (const char* key : {"note", "mass", "centre", "rigidModes", "modes"}) {
+    for (const char* key : {"note", "mass", "centre", "rigidModes", "roles", "modes"}) {
         INFO("without " << key);
         Json tree = good;
         tree.at("results").at(0).at("modal").erase(key);

@@ -11,6 +11,7 @@
 #include "results_panel.hpp"
 #include "widgets_application.hpp"
 
+#include <fem/core/element_type.hpp>
 #include <fem/core/modal_analysis.hpp>
 #include <fem/render/mesh_scene.hpp>
 #include <fem/setup/editing.hpp>
@@ -180,6 +181,11 @@ void giveModes(const Window& w, s::ItemId item)
         mode.rotations.assign(mode.displacements.size(), Eigen::Vector3d::Zero());
         mode.effectiveMass = Eigen::Vector3d(1.0, 0.5, 0.0);
         modal.modes.push_back(std::move(mode));
+    }
+    for (c::ElementIndex e = 0; e < mesh->elementCount(); ++e) {
+        modal.roles.push_back(c::elementTypeInfo(mesh->elementType(e)).dimension == 1
+                                  ? c::ElementRole::Truss
+                                  : c::ElementRole::None);
     }
     modal.rigidModes = 1;
     modal.mass = 4.0;
