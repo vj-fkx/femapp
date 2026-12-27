@@ -116,7 +116,7 @@ s::AnalysisResult analysisOf(c::StaticResult r, s::ItemId item = {})
 
 const c::StaticResult& staticOfResult(const s::AnalysisResult& result)
 {
-    const c::StaticResult* solved = fem::app::staticOf(result);
+    const c::StaticResult* solved = fem::setup::staticOf(result);
     if (solved == nullptr) {
         throw std::logic_error("no static result");
     }

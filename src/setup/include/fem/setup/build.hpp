@@ -32,9 +32,12 @@ struct MeshContext
 
 // A load case or a combination (REQ-010-17). REQ-033-07: none (ItemId{}) is
 // accepted when the analysis of the document is modal.
+// REQ-034-05: `factor` multiplies the actions of a load case (a term of a
+// combination on its own); a combination has its factors.
 struct LoadSelection
 {
     ItemId item{};
+    double factor = 1.0;
 };
 
 enum class Severity : std::uint8_t { Error, Warning };
@@ -102,6 +105,10 @@ struct BuildResult
 // of its cases times their factors, as one set of actions.
 [[nodiscard]] BuildResult buildModel(const Document& document, const geom::Drawing& drawing,
                                      const MeshContext& mesh, LoadSelection load);
+
+// REQ-034-05: the load cases of `load` with their factors: itself times
+// `factor`, the terms of a combination, or none.
+[[nodiscard]] std::vector<LoadSelection> casesOf(const Document& document, LoadSelection load);
 
 // REQ-010-21: the issues of the build, then those of core::validate on the
 // model built (kind Core, without an item; REQ-025-08: the core's warnings

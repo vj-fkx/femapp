@@ -1898,6 +1898,9 @@ Json writeResult(const setup::AnalysisResult& result, std::size_t meshIndex)
                           },
                           [&](const core::ModalResult& r) {
                               object["modal"] = writeModal(r, references, isoBeams);
+                          },
+                          [&](const core::TransientResult&) {
+                              // Written in 034 T04.
                           }},
                result.data);
     // The tables last: the beams fill them.

@@ -694,17 +694,6 @@ std::vector<render::ResultLabel> diagramAnnotations(const DiagramLabelInput& in)
     return out;
 }
 
-const core::StaticResult* staticOf(const setup::AnalysisResult& result)
-{
-    if (const auto* linear = std::get_if<core::StaticResult>(&result.data)) {
-        return linear;
-    }
-    if (const auto* second = std::get_if<core::SecondOrderResult>(&result.data)) {
-        return &second->result;
-    }
-    return nullptr;
-}
-
 render::ResultAnnotations annotationsFor(const AnnotationInput& in)
 {
     render::ResultAnnotations out;

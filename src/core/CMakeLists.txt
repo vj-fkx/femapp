@@ -53,6 +53,8 @@ femapp_add_module(core
         buckling.cpp
         second_order.cpp
         static_analysis.cpp
+        time_function.cpp
+        transient_analysis.cpp
         truss_element.cpp
         version.cpp
     PUBLIC_DEPS

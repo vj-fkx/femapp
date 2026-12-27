@@ -190,7 +190,7 @@ void show(Shown& a, s::AnalysisType type, ResultQuantity quantity, bool spanLoad
         REQUIRE_FALSE(modes->modes.empty());
         a.fields = fem::core::fieldsOf(result.mesh, modes->modes.front());
     } else {
-        const fem::core::StaticResult* solved = fem::app::staticOf(result);
+        const fem::core::StaticResult* solved = fem::setup::staticOf(result);
         REQUIRE(solved != nullptr);
         a.fields = fem::core::fieldsOf(*solved);
     }
@@ -242,7 +242,7 @@ TEST_CASE("the reactions of a result as texts", "[app][result][display]")
     using Kind = fem::render::ResultLabel::Kind;
     Shown a;
     show(a, s::AnalysisType::Linear, ResultQuantity::Mz);
-    const fem::core::StaticResult* solved = fem::app::staticOf(got(a));
+    const fem::core::StaticResult* solved = fem::setup::staticOf(got(a));
     REQUIRE(solved != nullptr);
     const fem::render::ResultAnnotations out = fem::app::annotationsFor(inputOf(a));
     const auto reactions = labelsOf(out, Kind::Reaction);

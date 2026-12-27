@@ -179,8 +179,4 @@ struct DiagramLabelInput
 // labels off.
 [[nodiscard]] std::vector<render::ResultLabel> diagramAnnotations(const DiagramLabelInput& in);
 
-// The static result of a linear or second-order result; nothing for a
-// buckling or modal one.
-[[nodiscard]] const core::StaticResult* staticOf(const setup::AnalysisResult& result);
-
 } // namespace fem::app

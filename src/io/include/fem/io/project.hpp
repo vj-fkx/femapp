@@ -40,7 +40,7 @@ namespace fem::io {
 // the elements of the drawing, the integration of the 2D and 3D assignments
 // and the 2D and 3D results at every node of the elements (REQ-028-24);
 // 13: the family of the quadratic elements of the drawing (REQ-029-17).
-inline constexpr int kProjectFormatVersion = 14;
+inline constexpr int kProjectFormatVersion = 15;
 
 // REQ-014-04, 19: the default binary file and the readable text one.
 enum class ProjectFormat : std::uint8_t { Binary, Text };

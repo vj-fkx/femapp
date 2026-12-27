@@ -52,6 +52,9 @@ femapp_add_test(core SOURCES
     test_modal_analysis.cpp
     test_modal_benchmarks.cpp
     test_nodal_mass.cpp
+    test_time_function.cpp
+    test_transient_analysis.cpp
+    test_transient_benchmarks.cpp
     test_instability.cpp
     test_mesh.cpp
     test_mesh_measure.cpp

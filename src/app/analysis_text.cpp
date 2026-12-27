@@ -144,6 +144,8 @@ QString analysisTypeName(setup::AnalysisType type)
         return AnalysisText::tr("buckling");
     case setup::AnalysisType::Modal:
         return AnalysisText::tr("modal");
+    case setup::AnalysisType::Transient:
+        return AnalysisText::tr("transient");
     case setup::AnalysisType::Linear:
         break;
     }

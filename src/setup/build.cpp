@@ -786,7 +786,7 @@ std::optional<std::vector<std::pair<ItemId, double>>> termsOf(const Document& do
         return std::nullopt;
     }
     if (std::holds_alternative<LoadCase>(*item)) {
-        return std::vector<std::pair<ItemId, double>>{{load.item, 1.0}};
+        return std::vector<std::pair<ItemId, double>>{{load.item, load.factor}};
     }
     if (const auto* combination = std::get_if<Combination>(item)) {
         return combination->terms;
@@ -805,6 +805,17 @@ core::NodeIds nodeIds(std::vector<core::ExternalId> ids)
 }
 
 } // namespace
+
+std::vector<LoadSelection> casesOf(const Document& document, LoadSelection load)
+{
+    std::vector<LoadSelection> cases;
+    if (const auto terms = termsOf(document, load)) {
+        for (const auto& [item, factor] : *terms) {
+            cases.push_back({.item = item, .factor = factor});
+        }
+    }
+    return cases;
+}
 
 BuildResult buildModel(const Document& document, const geom::Drawing& drawing,
                        const MeshContext& mesh, LoadSelection load)

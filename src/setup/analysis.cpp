@@ -14,8 +14,58 @@ namespace fem::setup {
 
 namespace {
 
-// The analysis of the settings on the model built, as a CoreResult.
-core::Expected<CoreResult> analyse(const core::Model& model, const AnalysisSettings& settings,
+// REQ-034-04: the damping of the settings.
+core::Expected<core::Damping> dampingOf(const TransientSettings& s)
+{
+    switch (s.damping) {
+    case DampingChoice::Coefficients:
+        return core::Damping{.alpha = s.alpha, .beta = s.beta};
+    case DampingChoice::TwoRatios:
+        return core::rayleighFrom(s.frequency1, s.ratio1, s.frequency2, s.ratio2);
+    case DampingChoice::ModalRatio:
+        return core::Damping{.ratio = s.ratio};
+    case DampingChoice::None:
+        break;
+    }
+    return core::Damping{};
+}
+
+// REQ-034-01 to 09: the transient analysis of the settings.
+core::Expected<CoreResult> analyseTransient(const core::Model& model,
+                                            const std::vector<core::LoadPart>& parts,
+                                            const AnalysisSettings& settings,
+                                            const core::StaticOptions& base)
+{
+    const TransientSettings& s = settings.transient;
+    const auto damping = dampingOf(s);
+    if (!damping) {
+        return tl::unexpected(damping.error());
+    }
+    core::TransientOptions options{.base = base,
+                                   .method = static_cast<core::TimeIntegration>(s.method),
+                                   .duration = s.duration,
+                                   .step = s.step,
+                                   .outputEvery = s.outputEvery,
+                                   .initial = static_cast<core::InitialState>(s.initial),
+                                   .mass = static_cast<core::MassKind>(settings.mass),
+                                   .damping = *damping,
+                                   .newmarkBeta = s.newmarkBeta,
+                                   .newmarkGamma = s.newmarkGamma,
+                                   .modes = s.modes};
+    if (s.groundMotion) {
+        options.ground =
+            core::GroundMotion{.acceleration = s.groundAcceleration, .function = s.groundFunction};
+    }
+    return core::runTransient(model, parts, options).map([](core::TransientResult r) {
+        return CoreResult{std::move(r)};
+    });
+}
+
+// The analysis of the settings on the model built, as a CoreResult; `parts`
+// for the transient one.
+core::Expected<CoreResult> analyse(const core::Model& model,
+                                   const std::vector<core::LoadPart>& parts,
+                                   const AnalysisSettings& settings,
                                    const core::RunControl& control)
 {
     // REQ-025-17: the linear solver of the settings (the same order).
@@ -38,6 +88,8 @@ core::Expected<CoreResult> analyse(const core::Model& model, const AnalysisSetti
                                       .count = settings.frequencies,
                                       .mass = static_cast<core::MassKind>(settings.mass)})
             .map([](core::ModalResult r) { return CoreResult{std::move(r)}; });
+    case AnalysisType::Transient:
+        return analyseTransient(model, parts, settings, base);
     case AnalysisType::Linear:
         break;
     }
@@ -78,7 +130,20 @@ CaseOutcome runCase(const Document& document, const geom::Drawing& drawing, cons
         return outcome;
     }
     const AnalysisSettings& settings = document.analysis();
-    auto data = analyse(built.model, settings, control);
+    // REQ-034-05: each case apart, with its function of time. The issues are
+    // those of the whole, already checked.
+    std::vector<core::LoadPart> parts;
+    if (settings.type == AnalysisType::Transient) {
+        for (const LoadSelection& load : casesOf(document, {.item = item})) {
+            const Item* found = document.find(load.item);
+            const auto* loadCase = found != nullptr ? std::get_if<LoadCase>(found) : nullptr;
+            if (loadCase != nullptr) {
+                parts.push_back({.loads = buildModel(document, drawing, mesh, load).model,
+                                 .function = loadCase->time});
+            }
+        }
+    }
+    auto data = analyse(built.model, parts, settings, control);
     if (!data) {
         outcome.error = std::move(data.error()); // REQ-011-10
         return outcome;
@@ -94,6 +159,22 @@ CaseOutcome runCase(const Document& document, const geom::Drawing& drawing, cons
                                     .supported = mesh.mesh ? supportedNodes(built.model, *mesh.mesh)
                                                            : std::vector<core::NodeIndex>{}};
     return outcome;
+}
+
+const core::StaticResult* staticOf(const AnalysisResult& result, int index)
+{
+    if (const auto* linear = std::get_if<core::StaticResult>(&result.data)) {
+        return linear;
+    }
+    if (const auto* second = std::get_if<core::SecondOrderResult>(&result.data)) {
+        return &second->result;
+    }
+    const auto* transient = std::get_if<core::TransientResult>(&result.data);
+    if (transient == nullptr || transient->frames.empty()) {
+        return nullptr;
+    }
+    const int last = static_cast<int>(transient->frames.size()) - 1;
+    return &transient->frames[static_cast<std::size_t>(std::clamp(index, 0, last))].state;
 }
 
 namespace {
@@ -224,6 +305,25 @@ void modalPart(Summary& summary, const core::ModalResult& r)
     summary.note = r.note;
 }
 
+// REQ-034-09, 10
+void transientPart(Summary& summary, const core::TransientResult& r, const core::Mesh* mesh)
+{
+    TransientSummary t{.peakTime = r.peak.time,
+                       .duration = r.step * static_cast<double>(r.steps),
+                       .step = r.step,
+                       .steps = r.steps,
+                       .instants = static_cast<int>(r.frames.size()),
+                       .modes = r.modes,
+                       .damping = r.damping,
+                       .groundMotion = r.groundMotion};
+    if (mesh != nullptr && r.peak.node >= 0 && r.peak.node < mesh->nodeCount()) {
+        t.peak = {
+            .value = r.peak.value, .id = mesh->nodeId(r.peak.node), .direction = r.peak.direction};
+    }
+    summary.transient = t;
+    summary.note = r.note;
+}
+
 } // namespace
 
 Summary summarize(const AnalysisResult& result)
@@ -242,6 +342,8 @@ Summary summarize(const AnalysisResult& result)
         summary.note = buckling->note;
     } else if (const auto* modal = std::get_if<core::ModalResult>(&result.data)) {
         modalPart(summary, *modal);
+    } else if (const auto* transient = std::get_if<core::TransientResult>(&result.data)) {
+        transientPart(summary, *transient, result.mesh.get());
     }
     return summary;
 }

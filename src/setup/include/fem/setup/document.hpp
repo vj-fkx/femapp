@@ -5,6 +5,7 @@
 #include <fem/core/dof_map.hpp>
 #include <fem/core/mesh.hpp>
 #include <fem/core/model.hpp>
+#include <fem/core/time_function.hpp>
 #include <fem/geom/drawing.hpp>
 #include <fem/setup/analysis_settings.hpp>
 #include <fem/setup/units.hpp>
@@ -273,6 +274,8 @@ struct LoadCase
     // actionCategories()); empty for none.
     std::string standard;
     std::string category;
+    // REQ-034-05: how its actions vary in time; the transient analysis only.
+    core::TimeFunction time{};
 };
 
 struct LoadItem

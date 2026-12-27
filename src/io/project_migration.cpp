@@ -233,6 +233,11 @@ void fromVersion12(Json& /*tree*/)
 void fromVersion13(Json& /*tree*/)
 {}
 
+// REQ-034-17: version 15 only adds what the transient analysis brings (its
+// options, its results and the time functions of the cases), absent before.
+void fromVersion14(Json& /*tree*/)
+{}
+
 } // namespace
 
 void migrate(Json& tree, int from)
@@ -241,7 +246,7 @@ void migrate(Json& tree, int from)
     // One step per version, in order, each changing the tree in place. A
     // new version must add its step here, and the frame_v1 to frame_v4
     // files of the tests must keep opening.
-    static_assert(kProjectFormatVersion == 14, "add the step to the new version below");
+    static_assert(kProjectFormatVersion == 15, "add the step to the new version below");
     if (from < 2) {
         fromVersion1(tree);
     }
@@ -280,6 +285,9 @@ void migrate(Json& tree, int from)
     }
     if (from < 14) {
         fromVersion13(tree);
+    }
+    if (from < 15) {
+        fromVersion14(tree);
     }
 }
 

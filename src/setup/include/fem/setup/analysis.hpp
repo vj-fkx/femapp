@@ -9,6 +9,7 @@
 #include <fem/core/run_control.hpp>
 #include <fem/core/stability_analysis.hpp>
 #include <fem/core/static_analysis.hpp>
+#include <fem/core/transient_analysis.hpp>
 #include <fem/geom/drawing.hpp>
 #include <fem/setup/analysis_settings.hpp>
 #include <fem/setup/build.hpp>
@@ -38,7 +39,7 @@ struct AnalysedState
 };
 
 using CoreResult = std::variant<core::StaticResult, core::SecondOrderResult, core::BucklingResult,
-                                core::ModalResult>;
+                                core::ModalResult, core::TransientResult>;
 
 struct AnalysisResult
 {
@@ -52,6 +53,11 @@ struct AnalysisResult
     // sorted), for the table of the reactions.
     std::vector<core::NodeIndex> supported;
 };
+
+// The static result to show: the one of a linear or second-order analysis, or
+// of the instant `index` (clamped) of a transient one (ADR 0032); nullptr for
+// the others.
+[[nodiscard]] const core::StaticResult* staticOf(const AnalysisResult& result, int index = 0);
 
 // REQ-011-02, 05, 10: one case or combination: build (010), check, run.
 // Errors of the check refuse it (the issues come back, nothing runs); a
@@ -120,6 +126,20 @@ struct ModalLine
     Eigen::Vector3d accumulated = Eigen::Vector3d::Zero();  // with the modes before it
 };
 
+// REQ-034-09, 10: a transient analysis as shown.
+struct TransientSummary
+{
+    Extreme peak; // the largest displacement of all the steps
+    double peakTime = 0.0;
+    double duration = 0.0;
+    double step = 0.0;
+    std::int64_t steps = 0;
+    int instants = 0; // kept
+    int modes = 0;    // the modal superposition's
+    core::Damping damping;
+    bool groundMotion = false; // relative to the base
+};
+
 struct Summary
 {
     // Static and second order: per node, the largest component.
@@ -137,6 +157,7 @@ struct Summary
     double mass = 0.0;
     Eigen::Vector3d centre = Eigen::Vector3d::Zero();
     std::string note;
+    std::optional<TransientSummary> transient; // Feature 034
 };
 
 [[nodiscard]] Summary summarize(const AnalysisResult& result);
