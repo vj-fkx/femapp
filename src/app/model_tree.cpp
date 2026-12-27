@@ -5,6 +5,7 @@
 #include "model_controller.hpp"
 #include "plane_text.hpp"
 #include "solid_text.hpp"
+#include "time_function_text.hpp"
 
 #include <fem/setup/build.hpp>
 #include <fem/setup/editing.hpp>
@@ -379,11 +380,15 @@ QString ModelTree::label(const setup::Item& item) const
                 return tr("%1: %2, %3 (%4)")
                     .arg(solidAssignmentText(), text(i.data.material), how, targets(i.targets));
             } else if constexpr (std::is_same_v<T, setup::LoadCase>) {
-                if (i.standard.empty()) {
-                    return text(i.name) + resultText(i.id);
+                QString named =
+                    i.standard.empty()
+                        ? text(i.name)
+                        : tr("%1 [%2 %3]").arg(text(i.name), text(i.standard), text(i.category));
+                // REQ-034-05: how it varies in time, when it does.
+                if (i.time.kind != core::TimeFunction::Kind::Constant) {
+                    named += QStringLiteral(" - ") + timeFunctionText(i.time);
                 }
-                return tr("%1 [%2 %3]").arg(text(i.name), text(i.standard), text(i.category)) +
-                       resultText(i.id);
+                return named + resultText(i.id);
             } else if constexpr (std::is_same_v<T, setup::LoadItem>) {
                 QString kind = std::visit(
                     [](const auto& a) -> QString {

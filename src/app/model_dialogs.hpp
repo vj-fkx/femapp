@@ -63,6 +63,10 @@ class ModelController;
 // pushed at once.
 void editLoadCases(QWidget* parent, ModelController* model);
 
+// REQ-034-14: the time function of the load case `item` in its dialog; a
+// change is one step of undo.
+void editTimeFunction(QWidget* parent, ModelController* model, setup::ItemId item);
+
 // REQ-010-17: the name and the factor of each load case of `combination`;
 // none when cancelled.
 [[nodiscard]] std::optional<setup::Combination>

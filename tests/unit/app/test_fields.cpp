@@ -1,4 +1,5 @@
 #include "fields.hpp"
+#include "time_function_text.hpp"
 
 #include <fem/geom/solid.hpp>
 #include <fem/geom/surface.hpp>
@@ -957,4 +958,108 @@ TEST_CASE("REQ-033-09: the fields of a nodal mass", "[app][fields][nodal_mass]")
     const auto& data = std::get<s::NodalMassItem>(item).data;
     CHECK(data.mass == 2.5);
     CHECK(data.inertia == Eigen::Vector3d(0.25, 0.0, 0.5));
+}
+
+TEST_CASE("REQ-034-05: the function of time in the fields of a load case", "[app][fields][time]")
+{
+    using Kind = c::TimeFunction::Kind;
+    const s::Document document;
+    s::Item wind = s::LoadCase{.id = s::ItemId{1}, .name = "W", .standard = {}, .category = {}};
+    const auto shown = [&] {
+        const auto fields = fem::app::fieldsOf(wind, document);
+        const Field& time = field(fields, "Function of time");
+        CHECK(time.kind == FieldKind::Info);
+        return std::get<QString>(time.get(wind));
+    };
+    auto& loadCase = std::get<s::LoadCase>(wind);
+    CHECK(shown() == QStringLiteral("Constant"));
+    loadCase.time = {.kind = Kind::Step, .start = 0.1};
+    CHECK(shown() == QStringLiteral("Step at 0.1 s"));
+    loadCase.time = {.kind = Kind::HalfSine, .start = 0.5, .duration = 0.25};
+    CHECK(shown() == QStringLiteral("Half-sine pulse from 0.5 s to 0.75 s"));
+    loadCase.time = {.kind = Kind::Harmonic, .frequency = 2.5};
+    CHECK(shown() == QStringLiteral("Harmonic of 2.5 Hz"));
+    loadCase.time = {.kind = Kind::Table, .points = {{0.0, 0.0}, {1.0, 2.0}}};
+    CHECK(shown() == QStringLiteral("Table of 2 points"));
+    // Editing the other fields keeps it.
+    const auto fields = fem::app::fieldsOf(wind, document);
+    CHECK(field(fields, "Name").set(wind, FieldValue{QStringLiteral("Gust")}));
+    CHECK(field(fields, "Standard").set(wind, FieldValue{1}));
+    CHECK(std::get<s::LoadCase>(wind).name == "Gust");
+    CHECK(std::get<s::LoadCase>(wind).time.points.size() == 2);
+}
+
+TEST_CASE("REQ-034-14: a pasted table of a function of time", "[app][fields][time]")
+{
+    using fem::app::parseTimeTable;
+    using Points = std::vector<c::TimeFunction::Point>;
+    const Points expected{{0.0, 0.5}, {0.25, -1.5}, {1.0, 2.0}};
+    for (const char* text : {
+             "0\t0.5\n0.25\t-1.5\n1\t2",                        // a spreadsheet
+             "Time\tValue\r\n0\t0,5\r\n0,25\t-1,5\r\n1\t2\r\n", // with decimal commas
+             "0;0,5\n0,25;-1,5\n1;2;\n",                        // CSV with semicolons
+             "Time (s), Value\n0, 0.5\n0.25,-1.5\n1 , 2.0\n",   // CSV with commas
+             "# a comment\n\n  0  0.5\n 0.25   -1.5\n 1 2\n",   // columns of spaces
+             "0,0 0,5\n0,25 -1,5\n1 2\n",
+         }) {
+        INFO(text);
+        const auto table = parseTimeTable(QString::fromUtf8(text));
+        CHECK(table.problem.isEmpty());
+        CHECK(table.points == expected);
+    }
+    // The first line refused, by its number.
+    const auto problemOf = [](const char* text) {
+        return parseTimeTable(QString::fromUtf8(text)).problem;
+    };
+    CHECK(problemOf("t v\n0 1\n\n1 2 3\n") ==
+          QStringLiteral("Line 4: two columns were expected, the time and the value."));
+    CHECK(problemOf("0 1\n1 x\n") == QStringLiteral("Line 2: \"x\" is not a number."));
+    CHECK(problemOf("0 1\n1 inf\n") == QStringLiteral("Line 2: \"inf\" is not a number."));
+    CHECK(problemOf("0 1\n2 1\n1 1\n") ==
+          QStringLiteral("Line 3: the time is before the one of the line above."));
+    CHECK(problemOf("0 1\n5\n").startsWith(QStringLiteral("Line 2:")));
+    CHECK(problemOf("0 1\nTime Value\n").startsWith(QStringLiteral("Line 2:")));
+    // Two equal times are a jump; the text of the points reads back the same.
+    const Points jump{{0.0, 1.0 / 3.0}, {1e-7, 1.0}, {1e-7, -2.0}};
+    CHECK(parseTimeTable(fem::app::timeTableText(jump)).points == jump);
+    CHECK(parseTimeTable({}).points.empty());
+}
+
+TEST_CASE("REQ-034-14: the preview and the problems of a function of time", "[app][fields][time]")
+{
+    using Kind = c::TimeFunction::Kind;
+    for (int k = 0; k < fem::app::timeFunctionNames().size(); ++k) {
+        c::TimeFunction function{.kind = static_cast<Kind>(k),
+                                 .start = 0.5,
+                                 .duration = 2.0,
+                                 .frequency = 3.0,
+                                 .phase = 0.25,
+                                 .points = {}};
+        if (function.kind == Kind::Table) {
+            CHECK(fem::app::timeFunctionProblem(function) ==
+                  QStringLiteral("The table has no points."));
+            function.points = {{0.5, 1.0}, {1.0, 1.0}, {1.0, 3.0}, {2.0, 0.0}};
+        }
+        CHECK(fem::app::timeFunctionProblem(function).isEmpty());
+        const auto curve = fem::app::previewCurve(function);
+        REQUIRE(curve.size() >= 2);
+        CHECK(curve.front().time == 0.0);
+        // The function itself between the corners, away from the jumps.
+        for (std::size_t p = 1; p < curve.size(); ++p) {
+            INFO(k << " " << p);
+            const double length = curve[p].time - curve[p - 1].time;
+            REQUIRE(length >= 0.0);
+            if (length > 0.0) {
+                const double middle = curve[p - 1].time + 0.5 * length;
+                CHECK(std::abs(function.valueAt(middle) -
+                               0.5 * (curve[p - 1].value + curve[p].value)) < 2e-3);
+            }
+        }
+    }
+    CHECK_FALSE(fem::app::timeFunctionProblem({.kind = Kind::Step, .start = -1.0}).isEmpty());
+    CHECK_FALSE(fem::app::timeFunctionProblem({.kind = Kind::Ramp, .duration = 0.0}).isEmpty());
+    CHECK_FALSE(
+        fem::app::timeFunctionProblem({.kind = Kind::Harmonic, .frequency = 0.0}).isEmpty());
+    CHECK(fem::app::exactNumber(fem::app::exactText(0.1 + 0.2)) == 0.1 + 0.2);
+    CHECK_FALSE(fem::app::exactNumber(QStringLiteral("0,5")).has_value());
 }

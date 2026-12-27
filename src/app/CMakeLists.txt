@@ -97,6 +97,10 @@ set(FEMAPP_APP_SOURCES
     symbol_builder.hpp
     thin_walled_table.cpp
     thin_walled_table.hpp
+    time_function_editor.cpp
+    time_function_editor.hpp
+    time_function_text.cpp
+    time_function_text.hpp
     ucs_model.cpp
     ucs_model.hpp
     ucs_panel.cpp

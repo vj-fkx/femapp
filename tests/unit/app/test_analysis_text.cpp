@@ -47,6 +47,19 @@ TEST_CASE("the progress of an analysis", "[app][analysis][text]")
     CHECK(progressText(uls, 0, 1,
                        {.stage = c::RunStage::Iteration, .fraction = 0.1, .iteration = 7},
                        false) == QStringLiteral("Analysing ULS: iteration 7"));
+    // REQ-034-13: the iterations of a transient analysis are its steps.
+    const auto transient = s::AnalysisType::Transient;
+    CHECK(progressText(uls, 0, 1,
+                       {.stage = c::RunStage::Iteration, .fraction = 0.12, .iteration = 120}, false,
+                       transient) == QStringLiteral("Analysing ULS: step 120 (12%)"));
+    CHECK(progressText(uls, 0, 1,
+                       {.stage = c::RunStage::Iteration, .fraction = -1.0, .iteration = 7}, false,
+                       transient) == QStringLiteral("Analysing ULS: step 7"));
+    CHECK(progressText(uls, 0, 1,
+                       {.stage = c::RunStage::Solution, .fraction = 0.5, .iteration = 50}, false,
+                       transient) == QStringLiteral("Analysing ULS: step 50, solution 50%"));
+    CHECK(progressText(uls, 0, 1, {.stage = c::RunStage::Assembly, .fraction = 0.5, .iteration = 0},
+                       false, transient) == QStringLiteral("Analysing ULS: assembly 50%"));
     CHECK(progressText(uls, 2, 3, {}, true) ==
           QStringLiteral("Analysing ULS (3 of 3): building the model"));
     CHECK(progressText(uls, 0, 1, {.stage = c::RunStage::Recovery, .fraction = 1.0, .iteration = 0},
@@ -67,6 +80,7 @@ TEST_CASE("the names of the cases and of the analyses", "[app][analysis][text]")
           QStringLiteral("second order"));
     CHECK(fem::app::analysisTypeName(s::AnalysisType::Buckling) == QStringLiteral("buckling"));
     CHECK(fem::app::analysisTypeName(s::AnalysisType::Modal) == QStringLiteral("modal"));
+    CHECK(fem::app::analysisTypeName(s::AnalysisType::Transient) == QStringLiteral("transient"));
 }
 
 TEST_CASE("the summary in the units of the document", "[app][analysis][text]")
@@ -166,6 +180,53 @@ TEST_CASE("the summary in the units of the document", "[app][analysis][text]")
                       QStringLiteral("Total mass: 4 kg")));
         CHECK(hasLine(fem::app::summaryLines(name, result, s::UnitSystem::PoundInch),
                       QString::fromUtf8("Total mass: 4 lbf·s²/in")));
+    }
+    SECTION("REQ-034-06, 09, 10: transient: the method, the steps, the peak and the note")
+    {
+        s::AnalysisResult result = run();
+        c::TransientResult response;
+        response.frames.resize(11);
+        response.peak = {.value = -0.0125, .node = 1, .direction = 1, .time = 0.25};
+        response.step = 0.01;
+        response.steps = 100;
+        response.groundMotion = true;
+        response.note = "The modes used have 95% of the mass in x.";
+        response.modes = 8;
+        response.damping.ratio = 0.05;
+        result.settings.type = s::AnalysisType::Transient;
+        const c::ExternalId node = result.mesh->nodeId(1);
+        const QString name = QStringLiteral("lateral");
+        const auto linesOf = [&](const c::TransientResult& r, s::UnitSystem units) {
+            result.data = r;
+            return fem::app::summaryLines(name, result, units);
+        };
+        const auto units = s::UnitSystem::KilonewtonMetre;
+        CHECK(linesOf(response, units) ==
+              QStringList{
+                  QStringLiteral("lateral: transient analysis"),
+                  QStringLiteral("Method: modal superposition, with 8 modes"),
+                  QStringLiteral("Time: 1 s in 100 steps of 0.01 s"),
+                  QStringLiteral("Instants kept: 11"), QStringLiteral("Damping: 5% in every mode"),
+                  QStringLiteral("Largest displacement: -0.0125 m at the node %1 in y, at 0.25 s")
+                      .arg(node),
+                  QStringLiteral("Displacements, velocities and accelerations are relative to the "
+                                 "base, which moves."),
+                  QStringLiteral("The modes used have 95% of the mass in x.")});
+        // Newmark, the other dampings, without motion of the base nor a note.
+        response.modes = 0;
+        response.groundMotion = false;
+        response.note.clear();
+        response.damping = {.alpha = 0.5, .beta = 0.001, .ratio = std::nullopt};
+        const QStringList newmark = linesOf(response, units);
+        CHECK(newmark.size() == 6);
+        CHECK(hasLine(newmark, QStringLiteral("Method: direct integration (Newmark)")));
+        CHECK(hasLine(newmark, QString::fromUtf8("Damping: Rayleigh, α = 0.5 1/s, β = 0.001 s")));
+        response.damping = {};
+        CHECK(hasLine(linesOf(response, units), QStringLiteral("Damping: none")));
+        CHECK(hasLine(linesOf(response, s::UnitSystem::NewtonMillimetre),
+                      QStringLiteral("Largest displacement: -0.0125 mm at the node %1 in y, at "
+                                     "0.25 s")
+                          .arg(node)));
     }
 }
 

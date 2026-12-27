@@ -18,14 +18,16 @@ namespace fem::app {
 // The name of a load case or combination; "#id" when it is not in the
 // document.
 [[nodiscard]] QString caseName(const setup::Document& document, setup::ItemId item);
-// "linear", "second order", "buckling", "modal".
+// "linear", "second order", "buckling", "modal", "transient".
 [[nodiscard]] QString analysisTypeName(setup::AnalysisType type);
 
 // REQ-011-07: "Analysing ULS (2 of 5): iteration 3, assembly 40%"; without
 // "k of n" for a single item, without the percentage when it is unknown.
-// `index` counts from 0.
+// `index` counts from 0. REQ-034-13: the iterations of a transient analysis
+// are its time steps: "step 120, solution 12%".
 [[nodiscard]] QString progressText(const QString& name, int index, int count,
-                                   const core::RunProgress& progress, bool building);
+                                   const core::RunProgress& progress, bool building,
+                                   setup::AnalysisType type = setup::AnalysisType::Linear);
 [[nodiscard]] QString analysisAlreadyRunning();
 
 // REQ-025-20: the report of the linear solver: the solver used (with its

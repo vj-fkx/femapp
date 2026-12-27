@@ -941,10 +941,9 @@ void MainWindow::createAnalysisMenu()
     menu->addAction(tr("&Settings..."), this, &MainWindow::chooseAnalysis);
     menu->addSeparator();
     QAction* run = menu->addAction(tr("&Run analysis"), this, [this] {
-        // REQ-033-07: the modal analysis needs no load case.
-        const auto active = m_model->document().analysis().type == setup::AnalysisType::Modal
-                                ? modalCase()
-                                : m_model->document().activeCase();
+        // REQ-033-07, REQ-034-06: an analysis that needs no load case.
+        const auto active =
+            runsWithoutLoads() ? caseWithoutLoads() : m_model->document().activeCase();
         if (!active) {
             statusBar()->showMessage(tr("No load case or combination to analyse."), 5000);
             return;
@@ -955,7 +954,7 @@ void MainWindow::createAnalysisMenu()
     menu->addAction(tr("Run &all"), this, [this] {
         // REQ-033-11: the loads do not change the modes: once.
         if (m_model->document().analysis().type == setup::AnalysisType::Modal) {
-            if (const auto item = modalCase()) {
+            if (const auto item = caseWithoutLoads()) {
                 runAnalysis({*item});
             }
             return;
@@ -966,6 +965,11 @@ void MainWindow::createAnalysisMenu()
             if (std::holds_alternative<setup::LoadCase>(item) ||
                 std::holds_alternative<setup::Combination>(item)) {
                 items.push_back(setup::idOf(item));
+            }
+        }
+        if (items.empty() && runsWithoutLoads()) {
+            if (const auto item = caseWithoutLoads()) {
+                items.push_back(*item);
             }
         }
         if (items.empty()) {
@@ -1005,13 +1009,21 @@ void MainWindow::createAnalysisMenu()
 
 void MainWindow::chooseAnalysis()
 {
-    AnalysisSettingsDialog dialog(m_model->document().analysis(), this);
+    const setup::Document& document = m_model->document();
+    AnalysisSettingsDialog dialog(document.analysis(), this, document.units());
     if (dialog.exec() == QDialog::Accepted) {
         m_model->setAnalysis(dialog.settings());
     }
 }
 
-std::optional<setup::ItemId> MainWindow::modalCase()
+bool MainWindow::runsWithoutLoads() const
+{
+    const setup::AnalysisSettings& analysis = m_model->document().analysis();
+    return analysis.type == setup::AnalysisType::Modal ||
+           (analysis.type == setup::AnalysisType::Transient && analysis.transient.groundMotion);
+}
+
+std::optional<setup::ItemId> MainWindow::caseWithoutLoads()
 {
     const setup::Document& document = m_model->document();
     if (const auto active = document.activeCase()) {
@@ -1041,6 +1053,7 @@ void MainWindow::runAnalysis(std::vector<setup::ItemId> items)
         return;
     }
     m_runItems = items;
+    m_runType = m_model->document().analysis().type;
     m_runIndex = 0;
     m_runAnalysed = 0;
     m_runNotAnalysed.clear();
@@ -1071,8 +1084,8 @@ void MainWindow::showAnalysisProgress()
         return;
     }
     const AnalysisJob::Progress p = m_analysis->progress();
-    statusBar()->showMessage(
-        progressText(caseName(m_model->document(), p.item), p.index, p.count, p.core, p.building));
+    statusBar()->showMessage(progressText(caseName(m_model->document(), p.item), p.index, p.count,
+                                          p.core, p.building, m_runType));
     // Determinate when the fraction of the stage is known.
     if (!p.building && p.core.fraction >= 0.0) {
         m_analysisProgress->setRange(0, kPercent);
@@ -2354,6 +2367,10 @@ void MainWindow::showModelMenu(const QPoint& position)
         if (std::holds_alternative<setup::LoadCase>(*item) ||
             std::holds_alternative<setup::Combination>(*item)) {
             menu.addAction(tr("Activate"), this, [this, index] { activateItem(index); });
+        }
+        if (std::holds_alternative<setup::LoadCase>(*item)) {
+            menu.addAction(tr("Function of time..."), this,
+                           [this, itemId] { editTimeFunction(this, m_model, itemId); });
         }
         if (std::holds_alternative<setup::Combination>(*item)) {
             menu.addAction(tr("Edit factors..."), this,

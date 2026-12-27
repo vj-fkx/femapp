@@ -2,6 +2,7 @@
 
 #include "plane_text.hpp"
 #include "solid_text.hpp"
+#include "time_function_text.hpp"
 
 #include <fem/geom/curve.hpp>
 #include <fem/geom/curve_algorithms.hpp>
@@ -678,6 +679,9 @@ void loadCaseFields(std::vector<Field>& out, const setup::LoadCase& item)
 {
     Fields<setup::LoadCase> f(out);
     f.name(FieldText::tr("Name"), [](auto& c) -> std::string& { return c.name; });
+    // REQ-034-05: edited in a dialog of its own.
+    f.info(FieldText::tr("Function of time"),
+           [](const auto& c) { return timeFunctionText(c.time); });
     // REQ-010-26: the standard and the category of its action.
     QStringList standards{FieldText::tr("(none)")};
     for (const setup::ActionCategory& c : setup::actionCategories()) {

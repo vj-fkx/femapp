@@ -103,6 +103,45 @@ void modalLines(QStringList& lines, const setup::Summary& s, setup::UnitSystem u
     lines << modalTotalLines(s, units);
 }
 
+// REQ-034-06, 09, 10: what was integrated and how, and the largest
+// displacement of all the steps.
+void transientLines(QStringList& lines, const setup::Summary& s, setup::UnitSystem units)
+{
+    if (!s.transient) {
+        return;
+    }
+    const setup::TransientSummary& t = *s.transient;
+    lines << (t.modes > 0
+                  ? AnalysisText::tr("Method: modal superposition, with %1 modes").arg(t.modes)
+                  : AnalysisText::tr("Method: direct integration (Newmark)"));
+    lines << AnalysisText::tr("Time: %1 s in %2 steps of %3 s")
+                 .arg(number(t.duration))
+                 .arg(static_cast<qlonglong>(t.steps))
+                 .arg(number(t.step));
+    lines << AnalysisText::tr("Instants kept: %1").arg(t.instants);
+    if (t.damping.ratio) {
+        lines << AnalysisText::tr("Damping: %1 in every mode").arg(percent(*t.damping.ratio));
+    } else if (t.damping.alpha != 0.0 || t.damping.beta != 0.0) {
+        lines << AnalysisText::tr("Damping: Rayleigh, α = %1 1/s, β = %2 s")
+                     .arg(number(t.damping.alpha), number(t.damping.beta));
+    } else {
+        lines << AnalysisText::tr("Damping: none");
+    }
+    if (t.peak.id > 0) {
+        lines << AnalysisText::tr("Largest displacement: %1 %2 at the node %3 in %4, at %5 s")
+                     .arg(number(t.peak.value), unit(units, setup::quantity::kLength))
+                     .arg(t.peak.id)
+                     .arg(axis(t.peak.direction), number(t.peakTime));
+    }
+    if (t.groundMotion) {
+        lines << AnalysisText::tr("Displacements, velocities and accelerations are relative to "
+                                  "the base, which moves.");
+    }
+    if (!s.note.empty()) {
+        lines << QString::fromStdString(s.note);
+    }
+}
+
 } // namespace
 
 QStringList modalTotalLines(const setup::Summary& summary, setup::UnitSystem units)
@@ -153,7 +192,7 @@ QString analysisTypeName(setup::AnalysisType type)
 }
 
 QString progressText(const QString& name, int index, int count, const core::RunProgress& progress,
-                     bool building)
+                     bool building, setup::AnalysisType type)
 {
     const QString text =
         count > 1 ? AnalysisText::tr("Analysing %1 (%2 of %3)").arg(name).arg(index + 1).arg(count)
@@ -189,7 +228,18 @@ QString progressText(const QString& name, int index, int count, const core::RunP
     if (progress.fraction >= 0.0) {
         stage += QStringLiteral(" %1%").arg(std::lround(100.0 * progress.fraction));
     }
-    if (progress.iteration > 0 && progress.stage != core::RunStage::Iteration) {
+    if (progress.iteration > 0 && type == setup::AnalysisType::Transient) {
+        // The time steps, with the fraction of the whole when it is known.
+        if (progress.stage != core::RunStage::Iteration) {
+            stage = AnalysisText::tr("step %1, %2").arg(progress.iteration).arg(stage);
+        } else if (progress.fraction >= 0.0) {
+            stage = AnalysisText::tr("step %1 (%2%)")
+                        .arg(progress.iteration)
+                        .arg(std::lround(100.0 * progress.fraction));
+        } else {
+            stage = AnalysisText::tr("step %1").arg(progress.iteration);
+        }
+    } else if (progress.iteration > 0 && progress.stage != core::RunStage::Iteration) {
         stage = AnalysisText::tr("iteration %1, %2").arg(progress.iteration).arg(stage);
     } else if (progress.iteration > 0) {
         stage = AnalysisText::tr("iteration %1").arg(progress.iteration);
@@ -241,6 +291,10 @@ QStringList summaryLines(const QString& name, const setup::AnalysisResult& resul
     }
     if (std::holds_alternative<core::ModalResult>(result.data)) {
         modalLines(lines, s, units);
+        return lines;
+    }
+    if (std::holds_alternative<core::TransientResult>(result.data)) {
+        transientLines(lines, s, units);
         return lines;
     }
     staticLines(lines, s, units);

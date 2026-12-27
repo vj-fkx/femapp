@@ -6,6 +6,8 @@
 #include "plane_text.hpp"
 #include "property_panel.hpp"
 #include "solid_text.hpp"
+#include "time_function_editor.hpp"
+#include "time_function_text.hpp"
 
 #include <fem/setup/editing.hpp>
 #include <fem/setup/library.hpp>
@@ -501,6 +503,9 @@ void editLoadCases(QWidget* parent, ModelController* model)
             if (!c->category.empty()) {
                 text += QStringLiteral(" [%1]").arg(QString::fromStdString(c->category));
             }
+            if (c->time.kind != core::TimeFunction::Kind::Constant) {
+                text += QStringLiteral(" - ") + timeFunctionText(c->time);
+            }
             auto* row = new QListWidgetItem(text, list);
             row->setData(Qt::UserRole, QVariant::fromValue(static_cast<qulonglong>(c->id)));
             if (document.activeCase() == c->id) {
@@ -546,6 +551,30 @@ void editLoadCases(QWidget* parent, ModelController* model)
     }
     panel->showItem(selected());
     dialog.exec();
+}
+
+void editTimeFunction(QWidget* parent, ModelController* model, setup::ItemId item)
+{
+    const auto caseOf = [model, item]() -> const setup::LoadCase* {
+        const setup::Item* found = model->document().find(item);
+        return found != nullptr ? std::get_if<setup::LoadCase>(found) : nullptr;
+    };
+    const setup::LoadCase* before = caseOf();
+    if (before == nullptr) {
+        return;
+    }
+    const auto chosen = chooseTimeFunction(
+        parent, Text::tr("Function of Time - %1").arg(QString::fromStdString(before->name)),
+        before->time);
+    // The case as it is now, with the other time function.
+    const setup::LoadCase* now = caseOf();
+    if (!chosen || now == nullptr || now->time == *chosen) {
+        return;
+    }
+    setup::LoadCase changed = *now;
+    changed.time = *chosen;
+    model->push(setup::changeItem(model->document(), std::move(changed)),
+                Text::tr("edit the function of time"));
 }
 
 std::optional<setup::Combination>
