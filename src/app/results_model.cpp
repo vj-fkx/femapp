@@ -21,6 +21,8 @@ constexpr int kEnds = 2;
 constexpr int kForce = 3; // the columns of a group of three
 // REQ-028-21: the second column is the point: the centroid or a node.
 constexpr int kPlaneColumns = 7; // id, point, σx, σy, τxy, σz, von Mises
+// REQ-033-12: mode, f, period, omega, three masses, three sums.
+constexpr int kModeColumns = 10;
 constexpr int kSolidColumns = 9; // id, point, σx, σy, σz, τxy, τyz, τzx, von Mises
 
 // REQ-028-21: the first row of each element (one row at its centroid, one
@@ -82,6 +84,7 @@ void ResultsModel::setResult(const setup::AnalysisResult* result, setup::UnitSys
     m_planeRows = {0};
     m_solidRows = {0};
     m_springs.clear();
+    m_modal = modalSummary() != nullptr ? setup::summarize(*result) : setup::Summary{};
     if (const core::StaticResult* r = staticResult()) {
         for (std::size_t e = 0; e < r->planes.elementCount(); ++e) {
             if (r->planes.count(static_cast<core::ElementIndex>(e)) > 0) {
@@ -125,7 +128,10 @@ std::vector<ResultsModel::Table> ResultsModel::tables() const
         return {};
     }
     if (std::holds_alternative<core::BucklingResult>(m_result->data)) {
-        return {Table::Buckling};
+        return {Table::ModeShape};
+    }
+    if (modalSummary() != nullptr) {
+        return {Table::Modes, Table::ModeShape};
     }
     std::vector<Table> out{Table::Displacements, Table::Reactions, Table::BarForces};
     if (!m_planes.empty()) {
@@ -153,6 +159,10 @@ void ResultsModel::setTable(Table table)
 void ResultsModel::setMode(int mode)
 {
     mode = std::clamp(mode, 0, std::max(0, modeCount() - 1));
+    if (m_table == Table::Modes) {
+        m_mode = mode; // the table does not depend on it
+        return;
+    }
     if (mode != m_mode) {
         beginResetModel();
         m_mode = mode;
@@ -166,18 +176,28 @@ int ResultsModel::modeCount() const
     if (m_result == nullptr) {
         return 0;
     }
+    if (const auto* modal = std::get_if<core::ModalResult>(&m_result->data)) {
+        return static_cast<int>(modal->modes.size());
+    }
     const auto* buckling = std::get_if<core::BucklingResult>(&m_result->data);
     return buckling != nullptr ? static_cast<int>(buckling->modes.size()) : 0;
 }
 
 double ResultsModel::factor(int mode) const
 {
-    if (mode < 0 || mode >= modeCount()) {
+    const auto* buckling =
+        m_result != nullptr ? std::get_if<core::BucklingResult>(&m_result->data) : nullptr;
+    if (buckling == nullptr || mode < 0 || mode >= modeCount()) {
         return 0.0;
     }
-    return std::get<core::BucklingResult>(m_result->data)
-        .modes[static_cast<std::size_t>(mode)]
-        .factor;
+    return buckling->modes[static_cast<std::size_t>(mode)].factor;
+}
+
+const setup::Summary* ResultsModel::modalSummary() const
+{
+    return m_result != nullptr && std::holds_alternative<core::ModalResult>(m_result->data)
+               ? &m_modal
+               : nullptr;
 }
 
 bool ResultsModel::byElement() const noexcept
@@ -200,12 +220,21 @@ const core::StaticResult* ResultsModel::staticResult() const
     return nullptr;
 }
 
-const core::BucklingMode* ResultsModel::bucklingMode() const
+std::optional<ResultsModel::Shape> ResultsModel::shape() const
 {
     if (m_mode >= modeCount()) {
-        return nullptr;
+        return std::nullopt;
     }
-    return &std::get<core::BucklingResult>(m_result->data).modes[static_cast<std::size_t>(m_mode)];
+    const auto at = static_cast<std::size_t>(m_mode);
+    const auto of = [](const auto& mode) {
+        return Shape{.displacements = &mode.displacements,
+                     .rotations = &mode.rotations,
+                     .warping = &mode.warping};
+    };
+    if (const auto* modal = std::get_if<core::ModalResult>(&m_result->data)) {
+        return of(modal->modes[at]);
+    }
+    return of(std::get<core::BucklingResult>(m_result->data).modes[at]);
 }
 
 const core::Mesh* ResultsModel::mesh() const
@@ -221,9 +250,9 @@ const core::Mesh* ResultsModel::mesh() const
 
 bool ResultsModel::hasWarping() const
 {
-    if (m_table == Table::Buckling) {
-        const core::BucklingMode* mode = bucklingMode();
-        return mode != nullptr && anyNonZero(mode->warping);
+    if (m_table == Table::ModeShape) {
+        const std::optional<Shape> mode = shape();
+        return mode && anyNonZero(*mode->warping);
     }
     const core::StaticResult* r = staticResult();
     return r != nullptr && anyNonZero(r->warping);
@@ -237,6 +266,9 @@ bool ResultsModel::hasBimoments() const
 
 int ResultsModel::rowCount(const QModelIndex& parent) const
 {
+    if (!parent.isValid() && m_table == Table::Modes) {
+        return static_cast<int>(m_modal.modal.size());
+    }
     if (parent.isValid() || mesh() == nullptr) {
         return 0;
     }
@@ -254,9 +286,10 @@ int ResultsModel::rowCount(const QModelIndex& parent) const
         return staticResult() != nullptr ? static_cast<int>(m_springs.size()) : 0;
     case Table::SolidStresses:
         return staticResult() != nullptr ? m_solidRows.back() : 0;
-    case Table::Buckling:
-        return bucklingMode() != nullptr ? static_cast<int>(bucklingMode()->displacements.size())
-                                         : 0;
+    case Table::ModeShape:
+        return shape() ? static_cast<int>(shape()->displacements->size()) : 0;
+    case Table::Modes:
+        break; // above
     }
     return 0;
 }
@@ -271,7 +304,7 @@ void ResultsModel::updateColumns()
     m_columns = 0;
     switch (m_table) {
     case Table::Displacements:
-    case Table::Buckling:
+    case Table::ModeShape:
         m_columns = kNodeColumns + (hasWarping() ? 1 : 0);
         break;
     case Table::Reactions:
@@ -288,6 +321,9 @@ void ResultsModel::updateColumns()
         break;
     case Table::SolidStresses:
         m_columns = kSolidColumns;
+        break;
+    case Table::Modes:
+        m_columns = kModeColumns;
         break;
     }
 }
@@ -306,7 +342,8 @@ int ResultsModel::itemOf(int row) const
     case Table::SolidStresses:
         return m_solids[elementOfRow(m_solidRows, row)];
     case Table::Displacements:
-    case Table::Buckling:
+    case Table::ModeShape:
+    case Table::Modes:
         break;
     }
     return row;
@@ -318,8 +355,35 @@ int ResultsModel::pointOf(int row) const
     return row - rows[elementOfRow(rows, row)];
 }
 
+QVariant ResultsModel::modeValue(int row, int column) const
+{
+    const setup::ModalLine& mode = m_modal.modal[static_cast<std::size_t>(row)];
+    const auto text = [](double v) {
+        return std::isfinite(v) ? QVariant(v) : QVariant(QStringLiteral("-"));
+    };
+    switch (column) {
+    case 0:
+        return row + 1;
+    case 1:
+        return mode.frequency;
+    case 2:
+        return text(mode.period);
+    case 3:
+        return mode.omega;
+    default:
+        break;
+    }
+    constexpr int kFirstMass = 4;
+    constexpr double kPercent = 100.0;
+    const int k = column - kFirstMass;
+    return text(kPercent * (k < kForce ? mode.massFraction[k] : mode.accumulated[k - kForce]));
+}
+
 QVariant ResultsModel::value(int row, int column) const
 {
+    if (m_table == Table::Modes) {
+        return modeValue(row, column);
+    }
     const int item = itemOf(row);
     const auto at = static_cast<std::size_t>(item);
     if (column == 0) {
@@ -394,17 +458,23 @@ QVariant ResultsModel::value(int row, int column) const
         }
         return at < r->springMoments.size() ? component(r->springMoments[at], column - 1 - kForce)
                                             : 0.0;
-    case Table::Buckling: {
-        const core::BucklingMode* mode = bucklingMode();
+    case Table::ModeShape: {
+        const std::optional<Shape> mode = shape();
+        if (!mode) {
+            return {};
+        }
         if (column <= kForce) {
-            return component(mode->displacements[at], column - 1);
+            return component((*mode->displacements)[at], column - 1);
         }
         if (column < kNodeColumns) {
-            return at < mode->rotations.size() ? component(mode->rotations[at], column - 1 - kForce)
-                                               : 0.0;
+            return at < mode->rotations->size()
+                       ? component((*mode->rotations)[at], column - 1 - kForce)
+                       : 0.0;
         }
-        return at < mode->warping.size() ? mode->warping[at] : 0.0;
+        return at < mode->warping->size() ? (*mode->warping)[at] : 0.0;
     }
+    case Table::Modes:
+        break; // above
     }
     return {};
 }
@@ -507,9 +577,21 @@ QVariant ResultsModel::headerData(int section, Qt::Orientation orientation, int 
         }
         return withUnit(kSolid.at(at), stress);
     }
-    case Table::Buckling:
+    case Table::ModeShape:
         // Normalized as in the core: no units.
         return section == 0 ? tr("Node") : QString::fromUtf8(kMotions.at(at));
+    case Table::Modes: {
+        // REQ-033-12: the seconds of every unit system.
+        const std::array<QString, 4> first{tr("Mode"), QStringLiteral("f [Hz]"), tr("Period [s]"),
+                                           QString::fromUtf8("ω [rad/s]")};
+        if (at < first.size()) {
+            return first.at(at);
+        }
+        static constexpr std::array<char, 3> kAxes{'x', 'y', 'z'};
+        const std::size_t k = at - first.size();
+        const QChar axis = QLatin1Char(kAxes.at(k % kAxes.size()));
+        return (k < kAxes.size() ? tr("Mass %1 [%]") : tr("Sum %1 [%]")).arg(axis);
+    }
     }
     return {};
 }
@@ -518,7 +600,7 @@ NamedIds ResultsModel::idsOf(const QModelIndexList& rows) const
 {
     NamedIds ids;
     const core::Mesh* m = mesh();
-    if (m == nullptr) {
+    if (m == nullptr || m_table == Table::Modes) {
         return ids;
     }
     const int count = rowCount();

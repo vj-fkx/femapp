@@ -10,6 +10,7 @@
 
 #include <array>
 #include <cstddef>
+#include <limits>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -178,7 +179,7 @@ TEST_CASE("the tables of a static result", "[app][results]")
     }
     SECTION("the buckling table of a static result is empty")
     {
-        model.setTable(Table::Buckling);
+        model.setTable(Table::ModeShape);
         CHECK(model.rowCount() == 0);
         CHECK(model.modeCount() == 0);
     }
@@ -207,8 +208,8 @@ TEST_CASE("the table of a buckling result, mode by mode", "[app][results]")
     const auto& r = std::get<c::BucklingResult>(result.data);
     ResultsModel model;
     model.setResult(&result, a.setup.document.units());
-    CHECK(model.tables() == std::vector<Table>{Table::Buckling});
-    model.setTable(Table::Buckling);
+    CHECK(model.tables() == std::vector<Table>{Table::ModeShape});
+    model.setTable(Table::ModeShape);
     REQUIRE(model.modeCount() == 3);
     CHECK(model.factor(1) == r.modes[1].factor);
     CHECK(header(model, 1) == "u"); // normalized: no unit
@@ -225,6 +226,73 @@ TEST_CASE("the table of a buckling result, mode by mode", "[app][results]")
     // The static tables of a buckling result are empty.
     model.setTable(Table::Displacements);
     CHECK(model.rowCount() == 0);
+}
+
+TEST_CASE("REQ-033-12: the tables of a modal result", "[app][results][modal]")
+{
+    const double none = std::numeric_limits<double>::quiet_NaN();
+    Analysed a;
+    analyse(a);
+    const c::Mesh& mesh = meshOf(a);
+    const auto nodes = static_cast<std::size_t>(mesh.nodeCount());
+    c::ModalResult modal;
+    for (int m = 0; m < 3; ++m) {
+        c::VibrationMode mode;
+        mode.frequency = 4.0 * m;
+        mode.displacements.assign(nodes, Eigen::Vector3d(0.0, 0.25 * (m + 1), 0.0));
+        mode.rotations.assign(nodes, Eigen::Vector3d(0.0, 0.0, 0.5));
+        mode.effectiveMass = Eigen::Vector3d(1.0, 0.0, none);
+        modal.modes.push_back(std::move(mode));
+    }
+    modal.rigidModes = 1;
+    modal.mass = 4.0;
+    s::AnalysisResult result = got(a);
+    result.settings.type = s::AnalysisType::Modal;
+    result.data = std::move(modal);
+
+    ResultsModel model;
+    CHECK(model.modalSummary() == nullptr);
+    model.setResult(&result, a.setup.document.units());
+    CHECK(model.tables() == std::vector<Table>{Table::Modes, Table::ModeShape});
+    CHECK(model.modeCount() == 3);
+    CHECK(model.factor(0) == 0.0);
+    REQUIRE(model.modalSummary() != nullptr);
+    CHECK(model.modalSummary()->mass == 4.0);
+
+    model.setTable(Table::Modes);
+    REQUIRE(model.rowCount() == 3);
+    REQUIRE(model.columnCount() == 10);
+    CHECK(header(model, 0) == "Mode");
+    CHECK(header(model, 1) == "f [Hz]");
+    CHECK(header(model, 2) == "Period [s]");
+    CHECK(header(model, 3) == "ω [rad/s]");
+    CHECK(header(model, 4) == "Mass x [%]");
+    CHECK(header(model, 9) == "Sum z [%]");
+    const auto text = [&](int row, int column) {
+        return model.data(model.index(row, column), Qt::DisplayRole).toString().toStdString();
+    };
+    CHECK(text(0, 0) == "1");
+    CHECK(text(0, 2) == "-"); // a rigid motion
+    CHECK(at(model, 1, 1) == 4.0);
+    CHECK(at(model, 1, 2) == 0.25);
+    CHECK(at(model, 1, 4) == 25.0);
+    CHECK(text(1, 6) == "-"); // no z in the plane
+    CHECK(at(model, 2, 7) == 75.0);
+    CHECK(text(2, 9) == "-");
+    CHECK(model.idsOf({model.index(1, 0)}).nodes.empty());
+
+    // A mode chosen keeps the table (and the selection in it).
+    int resets = 0;
+    QObject::connect(&model, &QAbstractItemModel::modelReset, [&] { ++resets; });
+    model.setMode(2);
+    CHECK(model.mode() == 2);
+    CHECK(resets == 0);
+
+    model.setTable(Table::ModeShape);
+    REQUIRE(model.rowCount() == mesh.nodeCount());
+    CHECK(header(model, 2) == "v"); // normalized: no unit
+    CHECK(at(model, 0, 2) == 0.75);
+    CHECK(at(model, 0, 6) == 0.5);
 }
 
 TEST_CASE("selected rows give the nodes or the elements", "[app][results]")

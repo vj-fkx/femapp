@@ -103,7 +103,11 @@ struct PreparedResult
 {
     std::shared_ptr<const setup::AnalysisResult> result;
     int mode = 0;
-    core::ResultFields fields; // views into *result
+    core::ResultFields fields; // views into *result (or *modeShape)
+    // REQ-033-12: a mode of a modal analysis with 2D or 3D elements, as the
+    // scenes of those take it: the displacements, and which elements are of
+    // each kind (no stresses). nullptr otherwise.
+    std::shared_ptr<const core::StaticResult> modeShape;
     std::shared_ptr<const core::ShapeSamples> shape;
     core::FieldSamples field;
     std::shared_ptr<const render::ResultScene> scene;

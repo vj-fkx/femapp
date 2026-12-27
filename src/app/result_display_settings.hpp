@@ -66,11 +66,13 @@ struct ResultDisplaySettings
     bool cutFlipped = false;
 };
 
-// REQ-012-09: the quantities a result offers (a buckling mode: the
+// REQ-012-09: the quantities a result offers (a mode shape: the
 // displacements and rotations only; REQ-024-17: the stresses and strains
 // of the 2D elements only with 2D elements), and the one shown when
 // `wanted` is not among them (|u|).
-[[nodiscard]] bool isBuckling(const setup::AnalysisResult& result);
+// REQ-012-09, 033-12: the result is a set of mode shapes (buckling or
+// modal): normalized, without units, forces, stresses nor diagrams.
+[[nodiscard]] bool isModeShape(const setup::AnalysisResult& result);
 // REQ-024-17: a static result with 2D elements, and whether they are
 // axisymmetric (the names of their quantities: r, z, theta).
 [[nodiscard]] bool hasPlanes(const setup::AnalysisResult& result);
@@ -84,12 +86,12 @@ struct ResultDisplaySettings
 // REQ-012-11, 19 (design §5.7): "u", "|u|", "θz", "Mz"...; the quantity of
 // its unit (rotations: none, in rad; REQ-024-23: stresses force/length²,
 // strains none and no unit); "Mz [kN·m]", "θz [rad]", "εx", or
-// "u (normalized)" in a buckling mode. REQ-024-17: `axisymmetric`, the
+// "u (normalized)" in a mode shape. REQ-024-17: `axisymmetric`, the
 // names σr, σz, τrz, σθ, εr, εz, γrz, εθ.
 [[nodiscard]] QString quantityName(core::ResultQuantity quantity, bool axisymmetric = false);
 [[nodiscard]] setup::Quantity quantityUnit(core::ResultQuantity quantity);
 [[nodiscard]] QString quantityTitle(core::ResultQuantity quantity, setup::UnitSystem units,
-                                    bool buckling, bool axisymmetric = false);
+                                    bool modeShape, bool axisymmetric = false);
 
 // REQ-012-19: one number format for the tables and the viewport.
 [[nodiscard]] QString formatResult(double value);
@@ -99,12 +101,12 @@ struct ResultDisplaySettings
 // REQ-012-06, 07, 09, 11, 12, 15: the options of the frames: the factor
 // (automatic, the user's or 1), the range (the extremes of `field`, or the
 // user's; an empty one widened), the bands and the animation (Mode for a
-// buckling mode, Static otherwise). REQ-024-17: with the field of the 2D
+// mode shape, Static otherwise). REQ-024-17: with the field of the 2D
 // elements, the range spans the finite values of both; REQ-025-22: and of
 // the field of the 3D elements.
 [[nodiscard]] render::ResultDisplay displayFor(const ResultDisplaySettings& settings,
                                                const core::FieldSamples& field, double autoScale,
-                                               bool buckling,
+                                               bool modeShape,
                                                const core::PlaneField* plane = nullptr,
                                                const core::SolidField* solid = nullptr);
 
@@ -113,7 +115,10 @@ struct ResultDisplaySettings
 struct AnnotationInput
 {
     const setup::AnalysisResult* result = nullptr;
-    int mode = 0; // a buckling mode
+    int mode = 0; // of a buckling or modal result
+    // REQ-033-12: the mode as a result with 2D or 3D elements, for their
+    // query and extremes (PreparedResult::modeShape).
+    const core::StaticResult* modeShape = nullptr;
     const core::ResultFields* fields = nullptr;
     const core::ShapeSamples* shape = nullptr;
     const core::FieldSamples* field = nullptr;
@@ -136,7 +141,7 @@ struct AnnotationInput
 };
 
 // The legend (with colors), the headline (the case, the factor, the mode
-// and its factor, the warning), and the labels: the query, the extremes
+// and its factor or frequency, the warning), and the labels: the query, the extremes
 // and the reactions of the supported nodes, each as the user chose;
 // REQ-024-19, 20: the query of a 2D element, the extremes among the bars
 // and the corners of the 2D elements, and the forces of the springs (with
@@ -146,7 +151,7 @@ struct AnnotationInput
 [[nodiscard]] render::ResultAnnotations annotationsFor(const AnnotationInput& in);
 
 // REQ-013-01: the force whose diagram is drawn: the one chosen, if it is a
-// force and the result is not a buckling mode.
+// force and the result is not a mode shape.
 [[nodiscard]] std::optional<core::ResultQuantity>
 shownDiagram(const setup::AnalysisResult& result, const ResultDisplaySettings& settings);
 
@@ -170,12 +175,12 @@ struct DiagramLabelInput
 
 // Diagram labels at the tips of the ordinates: the values at the two ends
 // of each bar, and the extremes inside them with "x = ..."; each with the
-// ends of its bar. None in a buckling mode, without a diagram or with its
+// ends of its bar. None in a mode shape, without a diagram or with its
 // labels off.
 [[nodiscard]] std::vector<render::ResultLabel> diagramAnnotations(const DiagramLabelInput& in);
 
 // The static result of a linear or second-order result; nothing for a
-// buckling one.
+// buckling or modal one.
 [[nodiscard]] const core::StaticResult* staticOf(const setup::AnalysisResult& result);
 
 } // namespace fem::app

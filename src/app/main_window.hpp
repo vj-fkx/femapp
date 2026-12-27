@@ -345,6 +345,12 @@ private:
     void createAnalysisMenu();
     void chooseAnalysis();
     void runAnalysis(std::vector<setup::ItemId> items);
+    // REQ-033-07, 11: the item a modal analysis runs on, once, whatever the
+    // loads: the active case or combination, else the first one, else a new
+    // empty load case (which holds the result).
+    [[nodiscard]] std::optional<setup::ItemId> modalCase();
+    // A first load case, empty.
+    std::optional<setup::ItemId> addFirstCase();
     void cancelAnalysis();
     void showAnalysisProgress();
     void analysisCaseFinished(const setup::CaseOutcome& outcome);

@@ -2,6 +2,8 @@
 
 #include "solid_text.hpp"
 
+#include <fem/core/modal_analysis.hpp>
+
 #include <QComboBox>
 #include <QDialogButtonBox>
 #include <QDoubleValidator>
@@ -47,6 +49,8 @@ AnalysisSettingsDialog::AnalysisSettingsDialog(const setup::AnalysisSettings& se
     , m_tolerance(new QLineEdit(this))
     , m_iterations(new QSpinBox(this))
     , m_modes(new QSpinBox(this))
+    , m_frequencies(new QSpinBox(this))
+    , m_mass(new QComboBox(this))
     , m_solver(new QComboBox(this))
     , m_solverTolerance(new QLineEdit(this))
     , m_solverIterations(new QSpinBox(this))
@@ -58,6 +62,7 @@ AnalysisSettingsDialog::AnalysisSettingsDialog(const setup::AnalysisSettings& se
     m_type->addItem(tr("Linear static"), static_cast<int>(setup::AnalysisType::Linear));
     m_type->addItem(tr("Second-order static"), static_cast<int>(setup::AnalysisType::SecondOrder));
     m_type->addItem(tr("Linear buckling"), static_cast<int>(setup::AnalysisType::Buckling));
+    m_type->addItem(tr("Modal"), static_cast<int>(setup::AnalysisType::Modal));
     m_type->setCurrentIndex(m_type->findData(static_cast<int>(settings.type)));
 
     setToleranceField(m_tolerance, settings.tolerance);
@@ -65,6 +70,12 @@ AnalysisSettingsDialog::AnalysisSettingsDialog(const setup::AnalysisSettings& se
     m_iterations->setValue(settings.maxIterations);
     m_modes->setRange(1, kMaxModes);
     m_modes->setValue(settings.modes);
+    // REQ-033-01, 02: the modal analysis; the mass in the order of
+    // setup::MassChoice.
+    m_frequencies->setRange(1, core::kMaxFrequencies);
+    m_frequencies->setValue(settings.frequencies);
+    m_mass->addItems({tr("Consistent"), tr("Lumped")});
+    m_mass->setCurrentIndex(static_cast<int>(settings.mass));
     // REQ-025-17: the linear solver, in the order of setup::SolverChoice.
     m_solver->addItems(solverChoiceNames());
     m_solver->setCurrentIndex(static_cast<int>(settings.solver));
@@ -79,6 +90,8 @@ AnalysisSettingsDialog::AnalysisSettingsDialog(const setup::AnalysisSettings& se
     form->addRow(tr("&Tolerance (second order):"), m_tolerance);
     form->addRow(tr("Maximum &iterations (second order):"), m_iterations);
     form->addRow(tr("&Modes (buckling):"), m_modes);
+    form->addRow(tr("&Frequencies (modal):"), m_frequencies);
+    form->addRow(tr("Mass (mo&dal):"), m_mass);
     form->addRow(tr("&Solver:"), m_solver);
     form->addRow(tr("Solver t&olerance (iterative):"), m_solverTolerance);
     form->addRow(tr("Maximum solver ite&rations (iterative):"), m_solverIterations);
@@ -105,6 +118,8 @@ void AnalysisSettingsDialog::typeChanged()
     m_tolerance->setEnabled(second);
     m_iterations->setEnabled(second);
     m_modes->setEnabled(type == setup::AnalysisType::Buckling);
+    m_frequencies->setEnabled(type == setup::AnalysisType::Modal);
+    m_mass->setEnabled(type == setup::AnalysisType::Modal);
     const bool direct =
         static_cast<setup::SolverChoice>(m_solver->currentIndex()) == setup::SolverChoice::Direct;
     m_solverTolerance->setEnabled(!direct);
@@ -122,6 +137,8 @@ setup::AnalysisSettings AnalysisSettingsDialog::settings() const
     }
     s.maxIterations = m_iterations->value();
     s.modes = m_modes->value();
+    s.frequencies = m_frequencies->value();
+    s.mass = static_cast<setup::MassChoice>(std::max(0, m_mass->currentIndex()));
     s.solver = static_cast<setup::SolverChoice>(std::max(0, m_solver->currentIndex()));
     const double solverTolerance = QLocale::c().toDouble(m_solverTolerance->text(), &ok);
     if (ok && m_solverTolerance->hasAcceptableInput()) {

@@ -54,8 +54,8 @@ TEST_CASE("the quantities of a result", "[app][result][display]")
     CHECK(fem::app::shownQuantity(buckling, ResultQuantity::Mz) == ResultQuantity::UMagnitude);
     CHECK(fem::app::shownQuantity(buckling, ResultQuantity::Uy) == ResultQuantity::Uy);
     CHECK(fem::app::shownQuantity(linear, ResultQuantity::Mz) == ResultQuantity::Mz);
-    CHECK(fem::app::isBuckling(buckling));
-    CHECK_FALSE(fem::app::isBuckling(second));
+    CHECK(fem::app::isModeShape(buckling));
+    CHECK_FALSE(fem::app::isModeShape(second));
 }
 
 // REQ-012-11, 19: names, units and titles.
@@ -214,7 +214,7 @@ fem::app::AnnotationInput inputOf(const Shown& a)
     in.shape = &a.shape;
     in.field = &a.field;
     in.units = a.setup.document.units();
-    in.display = fem::app::displayFor(in.settings, a.field, 25.0, fem::app::isBuckling(got(a)));
+    in.display = fem::app::displayFor(in.settings, a.field, 25.0, fem::app::isModeShape(got(a)));
     in.caseName = QStringLiteral("lateral (linear)");
     return in;
 }
@@ -342,6 +342,46 @@ TEST_CASE("the headline of a result", "[app][result][display]")
     out = fem::app::annotationsFor(in);
     CHECK(out.warning);
     CHECK(out.headline.back().startsWith(QStringLiteral("Out of date")));
+}
+
+TEST_CASE("REQ-033-12: a mode of a modal result, in the viewport", "[app][result][display][modal]")
+{
+    const s::AnalysisResult bare = resultOf(s::AnalysisType::Modal);
+    CHECK(fem::app::isModeShape(bare));
+    CHECK(fem::app::quantitiesOf(bare).size() == 7);
+    CHECK(fem::app::shownQuantity(bare, ResultQuantity::Mz) == ResultQuantity::UMagnitude);
+    fem::app::ResultDisplaySettings settings;
+    settings.diagram = ResultQuantity::Mz;
+    CHECK_FALSE(fem::app::shownDiagram(bare, settings).has_value());
+
+    Shown a;
+    show(a, s::AnalysisType::Linear, ResultQuantity::UMagnitude);
+    fem::app::AnnotationInput in = inputOf(a);
+    s::AnalysisResult result = got(a);
+    fem::core::ModalResult modal;
+    modal.modes.resize(2);
+    modal.modes[1].frequency = 12.34;
+    result.settings.type = s::AnalysisType::Modal;
+    result.data = std::move(modal);
+    in.result = &result;
+    in.mode = 1;
+    in.query =
+        fem::render::ResultPick{.element = a.shape.bars.front().element,
+                                .station = {.x = 0.5, .side = fem::core::Side::After, .node = -1},
+                                .node = -1};
+    in.display = fem::app::displayFor(in.settings, a.field, 25.0, fem::app::isModeShape(result));
+    CHECK(in.display.animation == fem::render::Animation::Mode);
+    fem::render::ResultAnnotations out = fem::app::annotationsFor(in);
+    REQUIRE(out.headline.size() == 3);
+    CHECK(out.headline[2] == QStringLiteral("Mode 2: %1 Hz").arg(fem::app::formatResult(12.34)));
+    CHECK(legendOf(out).title == QStringLiteral("|u| (normalized)"));
+    CHECK(labelsOf(out, fem::render::ResultLabel::Kind::Reaction).empty());
+    const auto queries = labelsOf(out, fem::render::ResultLabel::Kind::Query);
+    REQUIRE(queries.size() == 1);
+    CHECK(queries[0].text.endsWith(QLatin1Char(')'))); // u without its unit
+    in.mode = 0;
+    out = fem::app::annotationsFor(in);
+    CHECK(out.headline[2] == QStringLiteral("Mode 1: 0 Hz"));
 }
 
 // REQ-012-18, AC-6: the query: where, the value of the core there and the

@@ -37,7 +37,7 @@ signals:
     void idsRequested(const fem::app::NamedIds& ids);
     // REQ-012-04: the result shown changed: its item (a setup::ItemId; a
     // plain integer for the meta-type system on every platform) and, for
-    // buckling, the mode (0 otherwise).
+    // buckling and the modal analysis, the mode (0 otherwise).
     void resultChosen(quint64 item, int mode);
 
 private:
@@ -49,6 +49,8 @@ private:
     void showResult();
     void fillTables();
     void fillModes();
+    // REQ-033-12: the row of the mode shown, in the table of the modes.
+    void selectModeRow();
     void selectionChanged();
     void emitChosen();
 
@@ -59,6 +61,7 @@ private:
     QComboBox* m_modes = nullptr;
     QLabel* m_stale = nullptr;
     QLabel* m_empty = nullptr;
+    QLabel* m_totals = nullptr; // REQ-033-12: the mass and its centre
     QTableView* m_view = nullptr;
 };
 

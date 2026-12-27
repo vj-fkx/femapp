@@ -1011,7 +1011,12 @@ BuildResult buildModel(const Document& document, const geom::Drawing& drawing,
     // The actions of the load case or combination (step 5).
     const auto terms = termsOf(document, load);
     if (!terms) {
-        resolve.issue(IssueKind::UnknownLoad, load.item, {});
+        // REQ-033-07: the modal analysis needs no load case.
+        const bool withoutLoads =
+            load.item == ItemId{} && document.analysis().type == AnalysisType::Modal;
+        if (!withoutLoads) {
+            resolve.issue(IssueKind::UnknownLoad, load.item, {});
+        }
     } else {
         Eigen::Vector3d gravity = Eigen::Vector3d::Zero();
         bool weighted = false;
