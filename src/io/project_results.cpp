@@ -12,6 +12,7 @@
 #include <fem/core/mesh.hpp>
 #include <fem/core/mesh_builder.hpp>
 #include <fem/core/mesh_surface.hpp>
+#include <fem/core/modal_analysis.hpp>
 #include <fem/core/shape_functions.hpp>
 #include <fem/core/stability_analysis.hpp>
 #include <fem/core/static_analysis.hpp>
@@ -1703,6 +1704,131 @@ Decoded<core::StaticResult> readStatic(const JsonReader& value, const SavedMesh&
     return result;
 }
 
+// --- The modes, of the buckling and of the vibration (REQ-033-13).
+
+// The number of a mode (its factor or frequency) under `key`, and its shape.
+template <class Mode>
+Json writeMode(std::string_view key, double number, const Mode& mode, ReferenceWriter& references,
+               IsoWriter& isoBeams)
+{
+    Json object{{"displacements", writeVectors3(mode.displacements)},
+                {"rotations", writeVectors3(mode.rotations)},
+                {"warping", writeBlob<double>(mode.warping)},
+                {"beams", writeBeams(mode.beams, references, isoBeams)}};
+    object[std::string(key)] = writeNumber(number);
+    return object;
+}
+
+// The shape of a mode; its number is read apart.
+template <class Mode>
+Decoded<Mode> readModeShape(const JsonReader& value, const core::Mesh& mesh, const Tables& tables)
+{
+    const auto nodes = static_cast<std::size_t>(mesh.nodeCount());
+    const auto elements = static_cast<std::size_t>(mesh.elementCount());
+    FEM_IO_ASSIGN(displacements, vectors3At(value, "displacements", nodes));
+    FEM_IO_ASSIGN(rotations, vectors3At(value, "rotations", nodes));
+    FEM_IO_ASSIGN(warping, sizedAt(value, "warping", nodes, 1, true));
+    FEM_IO_ASSIGN(beamsValue, value.at("beams"));
+    FEM_IO_ASSIGN(hasValue, beamsValue.at("has"));
+    FEM_IO_ASSIGN(hasFlags, hasValue.blob<std::uint8_t>());
+    const std::size_t hasCount = hasFlags.size();
+    FEM_IO_ASSIGN(beams, readBeams(beamsValue, hasCount == 0 ? 0 : elements, tables));
+    Mode mode;
+    mode.displacements = std::move(displacements);
+    mode.rotations = std::move(rotations);
+    mode.warping = std::move(warping);
+    mode.beams = std::move(beams);
+    return mode;
+}
+
+Json writeModal(const core::ModalResult& result, ReferenceWriter& references, IsoWriter& isoBeams)
+{
+    Json modes = Json::array();
+    for (const core::VibrationMode& mode : result.modes) {
+        Json object = writeMode("frequency", mode.frequency, mode, references, isoBeams);
+        object["participation"] = writeVectors3({mode.participation});
+        object["effectiveMass"] = writeVectors3({mode.effectiveMass}); // NaN kept
+        modes.push_back(std::move(object));
+    }
+    return {{"note", result.note},
+            {"rigidModes", result.rigidModes},
+            {"mass", writeNumber(result.mass)},
+            {"centre", writeVectors3({result.centre})},
+            {"modes", std::move(modes)}};
+}
+
+// The vector of three numbers at `key`, each one passing `valid`.
+template <class Valid>
+Decoded<Eigen::Vector3d> checkedVectorAt(const JsonReader& object, std::string_view key,
+                                         Valid valid, std::string_view expected)
+{
+    FEM_IO_ASSIGN(values, blobAt<double>(object, key, 3));
+    if (!std::ranges::all_of(values, valid)) {
+        return tl::unexpected(object.errorAt(key, Kind::Inconsistent, std::string(expected)));
+    }
+    return Eigen::Vector3d(values[0], values[1], values[2]);
+}
+
+Decoded<core::ModalResult> readModal(const JsonReader& value, const core::Mesh& mesh,
+                                     const Tables& tables)
+{
+    core::ModalResult result;
+    FEM_IO_ASSIGN(note, value.at("note").and_then([](const JsonReader& r) { return r.string(); }));
+    result.note = std::move(note);
+    FEM_IO_ASSIGN(mass, value.at("mass").and_then([](const JsonReader& r) { return r.number(); }));
+    if (!std::isfinite(mass) || mass < 0.0) {
+        return tl::unexpected(
+            value.errorAt("mass", Kind::Inconsistent, "expected a finite non-negative mass"));
+    }
+    result.mass = mass;
+    FEM_IO_ASSIGN(centre, checkedVectorAt(
+                              value, "centre", [](double x) { return std::isfinite(x); },
+                              "expected finite coordinates"));
+    result.centre = centre;
+
+    FEM_IO_ASSIGN(modesValue, value.at("modes"));
+    FEM_IO_ASSIGN(modes, modesValue.elements());
+    result.modes.reserve(modes.size());
+    for (const JsonReader& modeValue : modes) {
+        FEM_IO_ASSIGN(frequency, modeValue.at("frequency").and_then([](const JsonReader& r) {
+            return r.number();
+        }));
+        if (!std::isfinite(frequency) || frequency < 0.0) {
+            return tl::unexpected(modeValue.errorAt("frequency", Kind::Inconsistent,
+                                                    "expected a finite non-negative frequency"));
+        }
+        if (!result.modes.empty() && frequency < result.modes.back().frequency) {
+            return tl::unexpected(modeValue.errorAt("frequency", Kind::Inconsistent,
+                                                    "the frequencies are not in order"));
+        }
+        FEM_IO_ASSIGN(mode, readModeShape<core::VibrationMode>(modeValue, mesh, tables));
+        mode.frequency = frequency;
+        // NaN: a direction that is not a translation of the model.
+        FEM_IO_ASSIGN(participation,
+                      checkedVectorAt(
+                          modeValue, "participation", [](double x) { return !std::isinf(x); },
+                          "expected finite factors or nan"));
+        FEM_IO_ASSIGN(effectiveMass, checkedVectorAt(
+                                         modeValue, "effectiveMass",
+                                         [](double x) { return !std::isinf(x) && !(x < 0.0); },
+                                         "expected finite non-negative masses or nan"));
+        mode.participation = participation;
+        mode.effectiveMass = effectiveMass;
+        result.modes.push_back(std::move(mode));
+    }
+
+    FEM_IO_ASSIGN(rigidModes, value.at("rigidModes").and_then([](const JsonReader& r) {
+        return r.integer<int>();
+    }));
+    if (rigidModes < 0 || static_cast<std::size_t>(rigidModes) > result.modes.size()) {
+        return tl::unexpected(value.errorAt("rigidModes", Kind::Inconsistent,
+                                            std::to_string(rigidModes) + " rigid modes of " +
+                                                std::to_string(result.modes.size())));
+    }
+    result.rigidModes = rigidModes;
+    return result;
+}
+
 } // namespace
 
 Json writeResult(const setup::AnalysisResult& result, std::size_t meshIndex)
@@ -1739,16 +1865,12 @@ Json writeResult(const setup::AnalysisResult& result, std::size_t meshIndex)
                               Json modes = Json::array();
                               for (const core::BucklingMode& mode : r.modes) {
                                   modes.push_back(
-                                      {{"factor", writeNumber(mode.factor)},
-                                       {"displacements", writeVectors3(mode.displacements)},
-                                       {"rotations", writeVectors3(mode.rotations)},
-                                       {"warping", writeBlob<double>(mode.warping)},
-                                       {"beams", writeBeams(mode.beams, references, isoBeams)}});
+                                      writeMode("factor", mode.factor, mode, references, isoBeams));
                               }
                               object["buckling"] = {{"note", r.note}, {"modes", std::move(modes)}};
                           },
                           [&](const core::ModalResult& r) {
-                              object["modal"] = {{"note", r.note}}; // T04 writes the rest
+                              object["modal"] = writeModal(r, references, isoBeams);
                           }},
                result.data);
     // The tables last: the beams fill them.
@@ -1821,12 +1943,13 @@ Decoded<setup::AnalysisResult> readResult(const JsonReader& value,
     FEM_IO_ASSIGN(isoBeams, readIsoBeams(isoValue, tables.references));
     tables.isoBeams = std::move(isoBeams);
 
-    const int kinds = static_cast<int>(value.has("static")) +
-                      static_cast<int>(value.has("secondOrder")) +
-                      static_cast<int>(value.has("buckling"));
+    const int kinds =
+        static_cast<int>(value.has("static")) + static_cast<int>(value.has("secondOrder")) +
+        static_cast<int>(value.has("buckling")) + static_cast<int>(value.has("modal"));
     if (kinds != 1) {
-        return tl::unexpected(value.error(CodecError::Kind::WrongType,
-                                          "expected one of static, secondOrder and buckling"));
+        return tl::unexpected(
+            value.error(CodecError::Kind::WrongType,
+                        "expected one of static, secondOrder, buckling and modal"));
     }
     if (value.has("static")) {
         FEM_IO_ASSIGN(staticValue, value.at("static"));
@@ -1843,33 +1966,23 @@ Decoded<setup::AnalysisResult> readResult(const JsonReader& value,
                                   [](const JsonReader& r) { return r.number(); }));
         result.data = core::SecondOrderResult{
             .result = std::move(data), .iterations = iterations, .change = change};
+    } else if (value.has("modal")) {
+        FEM_IO_ASSIGN(modalValue, value.at("modal"));
+        FEM_IO_ASSIGN(modal, readModal(modalValue, *mesh.mesh, tables));
+        result.data = std::move(modal);
     } else {
         FEM_IO_ASSIGN(bucklingValue, value.at("buckling"));
         core::BucklingResult buckling;
         FEM_IO_ASSIGN(note, bucklingValue.at("note").and_then(
                                 [](const JsonReader& r) { return r.string(); }));
         buckling.note = std::move(note);
-        const auto nodes = static_cast<std::size_t>(mesh.mesh->nodeCount());
-        const auto elements = static_cast<std::size_t>(mesh.mesh->elementCount());
         FEM_IO_ASSIGN(modesValue, bucklingValue.at("modes"));
         FEM_IO_ASSIGN(modes, modesValue.elements());
         for (const JsonReader& modeValue : modes) {
-            core::BucklingMode mode;
             FEM_IO_ASSIGN(factor, modeValue.at("factor").and_then(
                                       [](const JsonReader& r) { return r.number(); }));
-            FEM_IO_ASSIGN(displacements, vectors3At(modeValue, "displacements", nodes));
-            FEM_IO_ASSIGN(rotations, vectors3At(modeValue, "rotations", nodes));
-            FEM_IO_ASSIGN(warping, sizedAt(modeValue, "warping", nodes, 1, true));
-            FEM_IO_ASSIGN(beamsValue, modeValue.at("beams"));
-            FEM_IO_ASSIGN(hasValue, beamsValue.at("has"));
-            FEM_IO_ASSIGN(hasFlags, hasValue.blob<std::uint8_t>());
-            const std::size_t hasCount = hasFlags.size();
-            FEM_IO_ASSIGN(beams, readBeams(beamsValue, hasCount == 0 ? 0 : elements, tables));
+            FEM_IO_ASSIGN(mode, readModeShape<core::BucklingMode>(modeValue, *mesh.mesh, tables));
             mode.factor = factor;
-            mode.displacements = std::move(displacements);
-            mode.rotations = std::move(rotations);
-            mode.warping = std::move(warping);
-            mode.beams = std::move(beams);
             buckling.modes.push_back(std::move(mode));
         }
         result.data = std::move(buckling);

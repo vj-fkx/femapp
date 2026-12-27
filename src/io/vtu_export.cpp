@@ -2,6 +2,7 @@
 
 #include <fem/core/beam_result.hpp>
 #include <fem/core/mesh_surface.hpp>
+#include <fem/core/modal_analysis.hpp>
 #include <fem/core/plane.hpp>
 #include <fem/core/plane_element.hpp>
 #include <fem/core/solid.hpp>
@@ -266,7 +267,8 @@ struct Fields
     std::span<const Eigen::Vector3d> reactionMoments;
     std::span<const std::optional<core::BeamResult>> beams;
     std::span<const double> axialForce; // the trusses' N
-    std::optional<double> factor;
+    std::optional<double> factor;       // of a buckling mode
+    std::optional<double> frequency;    // of a vibration mode, Hz (REQ-033-14)
     bool current = true;
     std::string name;
     const core::PlaneTensors* planes = nullptr;    // REQ-024-21: per element; may be absent
@@ -463,6 +465,9 @@ std::string vtuOf(const core::Mesh& mesh, const Fields& fields, setup::UnitSyste
             fieldNumber(xml, "Int32", "current", fields.current ? 1.0 : 0.0);
             if (fields.factor) {
                 fieldNumber(xml, "Float64", "factor", *fields.factor);
+            }
+            if (fields.frequency) {
+                fieldNumber(xml, "Float64", "frequency [Hz]", *fields.frequency);
             }
         }
         if (!surfaces.empty()) {
@@ -719,14 +724,35 @@ tl::unexpected<ProjectError> cannotWrite(std::string detail)
         .kind = ProjectError::Kind::CannotWrite, .where = {}, .detail = std::move(detail)});
 }
 
-// "ULS, mode 2", with " (out of date)" when it is.
-std::string modeLabel(const std::string& name, std::size_t mode, std::string_view outOfDate)
+// "ULS, mode 2", with " (out of date)" when it is; a vibration mode with its
+// frequency, "ULS, mode 2, 12.3456 Hz".
+std::string modeLabel(const std::string& name, std::size_t mode, std::optional<double> frequency,
+                      std::string_view outOfDate)
 {
     std::string label = name;
     label += ", mode ";
     label += std::to_string(mode);
+    if (frequency) {
+        std::array<char, 32> text{};
+        const auto written = std::snprintf(text.data(), text.size(), "%.6g", *frequency);
+        label += ", ";
+        label.append(text.data(), static_cast<std::size_t>(written));
+        label += " Hz";
+    }
     label += outOfDate;
     return label;
+}
+
+// The shape of a buckling or vibration mode.
+template <class Mode>
+Fields fieldsOfMode(const Mode& mode)
+{
+    Fields fields;
+    fields.result = true;
+    fields.displacements = mode.displacements;
+    fields.rotations = mode.rotations;
+    fields.beams = mode.beams;
+    return fields;
 }
 
 Fields fieldsOf(const core::StaticResult& result)
@@ -739,6 +765,7 @@ Fields fieldsOf(const core::StaticResult& result)
             .beams = result.beams,
             .axialForce = result.axialForce,
             .factor = std::nullopt,
+            .frequency = std::nullopt,
             .current = true,
             .name = {},
             .planes = &result.planes,
@@ -813,21 +840,23 @@ tl::expected<std::vector<VtuWarning>, ProjectError> exportVtu(const VtuExport& w
             const std::string outOfDate = current ? "" : " (out of date)";
 
             std::string error;
+            const auto putMode = [&](Fields fields, std::size_t m) {
+                fields.current = current;
+                fields.name = name;
+                error = put(mesh, fields, surfacesOf(r),
+                            modeLabel(name, m + 1, fields.frequency, outOfDate));
+            };
             if (const auto* buckling = std::get_if<core::BucklingResult>(&result.data)) {
                 for (std::size_t m = 0; m < buckling->modes.size() && error.empty(); ++m) {
-                    const core::BucklingMode& mode = buckling->modes[m];
-                    error = put(mesh,
-                                {.result = true,
-                                 .displacements = mode.displacements,
-                                 .rotations = mode.rotations,
-                                 .reactions = {},
-                                 .reactionMoments = {},
-                                 .beams = mode.beams,
-                                 .axialForce = {},
-                                 .factor = mode.factor,
-                                 .current = current,
-                                 .name = name},
-                                surfacesOf(r), modeLabel(name, m + 1, outOfDate));
+                    Fields fields = fieldsOfMode(buckling->modes[m]);
+                    fields.factor = buckling->modes[m].factor;
+                    putMode(std::move(fields), m);
+                }
+            } else if (const auto* modal = std::get_if<core::ModalResult>(&result.data)) {
+                for (std::size_t m = 0; m < modal->modes.size() && error.empty(); ++m) {
+                    Fields fields = fieldsOfMode(modal->modes[m]);
+                    fields.frequency = modal->modes[m].frequency;
+                    putMode(std::move(fields), m);
                 }
             } else {
                 const core::StaticResult& data =
