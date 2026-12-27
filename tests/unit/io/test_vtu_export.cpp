@@ -8,6 +8,7 @@
 
 #include <fem/core/element_type.hpp>
 #include <fem/core/mesh_builder.hpp>
+#include <fem/core/modal_analysis.hpp>
 #include <fem/core/static_analysis.hpp>
 #include <fem/io/gmsh_reader.hpp>
 #include <fem/io/vtu_export.hpp>
@@ -1051,4 +1052,60 @@ TEST_CASE("REQ-029-13: a Pyramid14 is written as a Lagrange pyramid of 14 points
     CHECK(std::abs(xyz[39]) < 1e-12);
     CHECK(std::abs(xyz[40]) < 1e-12);
     CHECK(std::abs(xyz[41]) < 1e-12);
+}
+
+TEST_CASE("REQ-033-14: a modal result gives a file per mode, named with its frequency",
+          "[io][vtu][modal]")
+{
+    // The shapes of the buckling modes of the frame as vibration ones.
+    FrameResults frame = frameResults();
+    const auto buckling = std::get<core::BucklingResult>(frame.results[2].data);
+    core::ModalResult modal;
+    const std::array<double, 3> frequencies{0.0, 12.0 + (1.0 / 3.0), 1234567.0};
+    for (std::size_t m = 0; m < 3; ++m) {
+        core::VibrationMode mode;
+        mode.frequency = frequencies.at(m);
+        mode.displacements = buckling.modes[m].displacements;
+        mode.rotations = buckling.modes[m].rotations;
+        mode.beams = buckling.modes[m].beams;
+        modal.modes.push_back(std::move(mode));
+    }
+    modal.rigidModes = 1;
+    frame.results[2].data = std::move(modal);
+    const ScratchFolder folder;
+    const auto written = exportVtu(exportOf(frame), folder.path() / "modes.vtu");
+    REQUIRE(written.has_value());
+    CHECK(folder.files() == std::vector<std::string>{"modes.pvd", "modes_0.vtu", "modes_1.vtu",
+                                                     "modes_2.vtu", "modes_3.vtu", "modes_4.vtu"});
+
+    const XmlNode pvd = readXml(folder.path() / "modes.pvd");
+    const auto& sets = pvd.child("Collection").children;
+    REQUIRE(sets.size() == 5);
+    const std::array<const char*, 3> names{"ULS, mode 1, 0 Hz (out of date)",
+                                           "ULS, mode 2, 12.3333 Hz (out of date)",
+                                           "ULS, mode 3, 1.23457e+06 Hz (out of date)"};
+    for (std::size_t m = 0; m < 3; ++m) {
+        INFO("mode " << m + 1);
+        CHECK(sets[m + 2].attributes.at("timestep") == std::to_string(m + 2));
+        CHECK(sets[m + 2].attributes.at("name") == names.at(m));
+        const XmlNode root = readXml(folder.path() / ("modes_" + std::to_string(m + 2) + ".vtu"));
+        const XmlNode& grid = root.child("UnstructuredGrid");
+        const XmlNode& field = grid.child("FieldData");
+        CHECK(stringOf(field.array("case")) == "ULS");
+        CHECK_FALSE(field.hasArray("factor"));
+        CHECK(std::stod(trimmed(field.array("frequency [Hz]").text)) == frequencies.at(m));
+        const auto displacement =
+            valuesOf<double>(grid.child("Piece").child("PointData").array("displacement [m]"));
+        const auto& shape = buckling.modes[m].displacements;
+        REQUIRE(displacement.size() == 3 * shape.size());
+        for (std::size_t i = 0; i < shape.size(); ++i) {
+            CHECK(displacement[3 * i] == shape[i].x());
+            CHECK(displacement[3 * i + 1] == shape[i].y());
+        }
+    }
+    // The others have no frequency.
+    CHECK_FALSE(readXml(folder.path() / "modes_0.vtu")
+                    .child("UnstructuredGrid")
+                    .child("FieldData")
+                    .hasArray("frequency [Hz]"));
 }

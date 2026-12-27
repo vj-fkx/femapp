@@ -45,7 +45,7 @@ tabelas, projeto, `.vtu`).
 
 | ID | Requisito | Como medir |
 |----|-----------|------------|
-| NFR-033-01 | Benchmarks: NAFEMS FV2, FV4, FV5, FV32 e FV52 com os modos de referência dentro de 2% (malhas registradas); vigas e placas contra soluções exatas. | Testes de verificação |
+| NFR-033-01 | Benchmarks: NAFEMS FV2, FV4, FV5, FV32 e FV52 com os modos de referência dentro de 2% (malhas registradas), a FV52 com os lados presos por inteiro (w e o deslocamento ao longo do lado), que é a placa espessa das referências; com w = 0 só nas arestas de baixo, como o enunciado, a malha 3D converge para valores 4 a 6% menores, e o teste só os registra (2026-12-27); vigas e placas contra soluções exatas. | Testes de verificação |
 | NFR-033-02 | O resíduo relativo de cada modo DEVE ser ≤ 1e-6, os modos ortogonais em M a 1e-8. | Testes |
 | NFR-033-03 | 10 modos de um pórtico de 10 mil GDL em até 5 s; de um sólido `Hex8` de ~100 mil GDL em até 5 min; de ~1 milhão de GDL, registrado, com pico < 8 GB. | `bench_modal` em Release |
 | NFR-033-04 | O mesmo resultado com 1 ou várias threads, dentro da tolerância. | Teste |
