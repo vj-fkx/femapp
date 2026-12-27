@@ -2,7 +2,7 @@
 
 // Feature 014 (design §5.6): the mesh and the results as VTK XML files for
 // ParaView: one `.vtu` (UnstructuredGrid) per result, and per mode of a
-// buckling, gathered by a `.pvd`; or the mesh alone in one `.vtu`.
+// buckling or modal analysis (REQ-033-14), gathered by a `.pvd`; or the mesh alone in one `.vtu`.
 
 #include <fem/core/element_type.hpp>
 #include <fem/core/mesh.hpp>
@@ -43,8 +43,8 @@ struct VtuWarning
 
 // REQ-014-15, 17: `<stem>.vtu` with the mesh alone when there is no result;
 // otherwise `<stem>_<k>.vtu`, k from 0 over the results and the modes of
-// each buckling, and `<stem>.pvd`, where <stem> is `path` without its
-// extension. Each file is written as "<name>.tmp", and they are renamed only
+// each buckling or modal one (named with its frequency in the .pvd), and `<stem>.pvd`, where <stem>
+// is `path` without its extension. Each file is written as "<name>.tmp", and they are renamed only
 // once all are complete; on a failure no file of the chosen names is made
 // or replaced (CannotWrite).
 [[nodiscard]] tl::expected<std::vector<VtuWarning>, ProjectError>
