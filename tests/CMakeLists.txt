@@ -458,6 +458,11 @@ add_executable(bench_elasticity_3d perf/bench_elasticity_3d.cpp)
 target_link_libraries(bench_elasticity_3d PRIVATE fem::core)
 femapp_set_warnings(bench_elasticity_3d)
 
+# NFR-032-03: the assembly of the mass, run by hand on a Release build.
+add_executable(bench_mass perf/bench_mass.cpp)
+target_link_libraries(bench_mass PRIVATE fem::core)
+femapp_set_warnings(bench_mass)
+
 # NFR-026-01: the swept meshes, run by hand on a Release build.
 add_executable(bench_sweep perf/bench_sweep.cpp)
 target_link_libraries(bench_sweep PRIVATE fem::mesher)
