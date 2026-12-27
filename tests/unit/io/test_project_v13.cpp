@@ -268,14 +268,15 @@ TEST_CASE("REQ-029-17: a version 12 file opens with the Serendipity family", "[i
           fem::io::writeProject(project, "test", format));
 }
 
-TEST_CASE("REQ-029-17: version 14 is refused as too new", "[io][quadratic]")
+TEST_CASE("REQ-029-17: the version after the present one is refused as too new", "[io][quadratic]")
 {
     const ProjectFormat format = GENERATE(ProjectFormat::Binary, ProjectFormat::Text);
     const Json tree = treeOf(fem::io::writeProject(lagrangeProject(), "test", format));
-    const auto read = fem::io::readProject(fileOf(tree, format, 14));
+    const auto read =
+        fem::io::readProject(fileOf(tree, format, fem::io::kProjectFormatVersion + 1));
     REQUIRE_FALSE(read.has_value());
     CHECK(read.error().kind == ProjectError::Kind::NewerFormat);
-    CHECK(read.error().version == 14);
+    CHECK(read.error().version == fem::io::kProjectFormatVersion + 1);
 }
 
 TEST_CASE("REQ-029-17: a bad family is refused where it is", "[io][quadratic]")
