@@ -66,8 +66,12 @@ serve (dá zero ou negativo nos cantos dos quadráticos).
   isoparamétrica de Euler-Bernoulli também os deixa de fora.
 - **Concentrada:** um corpo rígido por nó. Cada ponta leva metade da massa
   (a isoparamétrica, ∫N_i ds por nó), a torção ρIp e o ρIw no mesmo
-  comprimento, e na flexão a inércia ρA L³/78 (HRZ da viga cúbica, que some
-  com o refino) mais ρI do comprimento em Timoshenko. Vai aos eixos globais e
+  comprimento. Na flexão, Timoshenko leva só ρI do comprimento (ordem 4 em
+  ω²). Euler-Bernoulli não tem inércia rotatória, e leva ρA L³/78 (HRZ da viga
+  cúbica) para a matriz ficar definida; o termo some com o refino, na ordem 2.
+  O ρIw de uma ponta livre ou com mola, sem GDL de empenamento no nó, vai para
+  outro GDL de empenamento do elemento, se houver; a ponta restringida não o
+  tem (medido na T04, 2026-12-26). Vai aos eixos globais e
   ao nó pela excentricidade: um bloco 6×6 por nó, sem termos entre nós. As
   liberações não a mudam.
 

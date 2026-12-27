@@ -486,11 +486,11 @@ void checkConsistent(const Study& s)
     }
 }
 
-// Of order 2 in the limit: the bending inertia line L^3 / 78 of the nodes
-// (ADR 0030) is an error of h^2.
-void checkLumped(const Study& s)
+// In Euler-Bernoulli of order 2 in the limit: the bending inertia line L^3 / 78
+// of the nodes (design 4.2) is an error of h^2. Without it, order 4.
+void checkLumped(const Study& s, double order = 2.0)
 {
-    CHECK(s.rate(s.errors.size() - 2) >= 1.5);
+    CHECK(s.rate(s.errors.size() - 2) >= order - 0.5);
     CHECK(std::abs(s.errors.back()) <= 3e-3);
 }
 
@@ -519,7 +519,7 @@ TEST_CASE("NFR-032-02: frequencies of straight isoparametric beams", "[core][mas
         return model;
     };
     const auto check = [&](const std::function<Model(int)>& model,
-                           const std::function<double(int)>& exact) {
+                           const std::function<double(int)>& exact, double lumpedOrder = 2.0) {
         for (const int mode : {0, 1}) {
             const double reference = exact(mode + 1);
             const Study consistent =
@@ -528,7 +528,7 @@ TEST_CASE("NFR-032-02: frequencies of straight isoparametric beams", "[core][mas
             INFO("mode " << mode + 1 << ": consistent " << consistent.text() << "; lumped "
                          << lumped.text());
             checkConsistent(consistent);
-            checkLumped(lumped);
+            checkLumped(lumped, lumpedOrder);
         }
     };
     SECTION("simply supported, Euler-Bernoulli")
@@ -566,7 +566,8 @@ TEST_CASE("NFR-032-02: frequencies of straight isoparametric beams", "[core][mas
                   const Eigen::GeneralizedSelfAdjointEigenSolver<Eigen::Matrix2d> solver(
                       stiffness, Eigen::Matrix2d(mass.asDiagonal()));
                   return solver.eigenvalues()(0);
-              });
+              },
+              4.0);
     }
 }
 

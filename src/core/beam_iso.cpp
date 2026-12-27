@@ -758,8 +758,10 @@ Expected<Mat18> flexibleMass(const IsoBeamData& data, ElementKind kind, const Is
 // along the curve. The l_i add up to the length and are positive for every
 // curve that pointAt() accepts at both ends (it does not fold: with x' = a -
 // 2 xi b, |a . b| < a^2 / 2; then the integrand of the l_i of an end, summed
-// over +-xi, is positive). The bending inertia line L^3 / 78 (HRZ of the
-// cubic beam) is shared as the l_i; it vanishes with the refinement.
+// over +-xi, is positive). The bending inertia of Euler-Bernoulli, which
+// has none of its own, is line L^3 / 78 (HRZ of the cubic beam), shared as the
+// l_i: it keeps the matrix definite and vanishes with the refinement, but at
+// order 2; Timoshenko does without it and keeps order 4.
 Expected<Mat18> lumpedMass(const IsoBeamData& data, ElementKind kind, const IsoNodes& x)
 {
     const BeamMass& mass = data.beam.mass;
@@ -774,7 +776,8 @@ Expected<Mat18> lumpedMass(const IsoBeamData& data, ElementKind kind, const IsoN
     }
     const double length = lengths[0] + lengths[1] + lengths[2];
     const double bending = mass.line * length * length / 78.0;
-    const Eigen::Vector3d inertia(mass.polar, bending + mass.rotaryY, bending + mass.rotaryZ);
+    const Eigen::Vector3d inertia(mass.polar, mass.rotaryY > 0.0 ? mass.rotaryY : bending,
+                                  mass.rotaryZ > 0.0 ? mass.rotaryZ : bending);
     constexpr std::array<double, 3> kNodes = {-1.0, 1.0, 0.0};
     Mat18 m = Mat18::Zero(size, size);
     for (int i = 0; i < 3; ++i) {
