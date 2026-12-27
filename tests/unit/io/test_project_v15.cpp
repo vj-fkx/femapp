@@ -116,8 +116,7 @@ std::string pointerOfLoadCase(const Json& tree)
             return pointer.substr(0, pointer.size() - 5);
         }
     }
-    FAIL("no load case");
-    return {};
+    throw std::logic_error("no load case");
 }
 
 std::vector<core::TimeFunction> functions()

@@ -13,12 +13,15 @@
 
 #include <fem/core/element_type.hpp>
 #include <fem/core/modal_analysis.hpp>
+#include <fem/core/transient_analysis.hpp>
 #include <fem/io/project.hpp>
+#include <fem/io/vtu_export.hpp>
 #include <fem/render/mesh_scene.hpp>
 #include <fem/setup/editing.hpp>
 
 #include <QAction>
 #include <QComboBox>
+#include <QDir>
 #include <QEventLoop>
 #include <QFile>
 #include <QItemSelectionModel>
@@ -26,10 +29,12 @@
 #include <QMenu>
 #include <QSpinBox>
 #include <QTableView>
+#include <QTemporaryDir>
 #include <QTimer>
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <cmath>
 #include <cstddef>
 #include <memory>
 #include <optional>
@@ -388,6 +393,95 @@ TEST_CASE("REQ-033-01, 13: modes computed from the menu, saved and opened", "[mo
         }
         CHECK(opened.roles == modal.roles);
     }
+}
+
+// Here for loadBeams(): the way of the case above, with a moving base.
+TEST_CASE("REQ-034-06, 17, 18: a shaken frame from the menu, saved, opened and exported",
+          "[transient][transient_ui]")
+{
+    const Window w;
+    loadBeams(w);
+    s::AnalysisSettings settings{.type = s::AnalysisType::Transient};
+    settings.transient.duration = 0.2;
+    settings.transient.step = 0.002;
+    settings.transient.outputEvery = 25;
+    settings.transient.groundMotion = true;
+    settings.transient.groundAcceleration = Eigen::Vector3d(3.0, 0.0, 0.0);
+    settings.transient.groundFunction.kind = c::TimeFunction::Kind::Harmonic;
+    settings.transient.groundFunction.frequency = 5.0;
+    w.model->setAnalysis(settings);
+    REQUIRE(runFrom(w, QStringLiteral("&Run analysis")) == 1);
+    const s::ItemId item = w.model->document().activeCase().value_or(s::ItemId{});
+    const auto result = w.model->results().share(item);
+    REQUIRE(result != nullptr);
+    REQUIRE(std::holds_alternative<c::TransientResult>(result->data));
+    const auto& transient = std::get<c::TransientResult>(result->data);
+    REQUIRE(transient.frames.size() == 5);
+    CHECK(transient.groundMotion);
+    CHECK(std::abs(transient.peak.value) > 0.0);
+
+    // The panel follows the instants.
+    auto* panel = w.window->findChild<ResultsPanel*>();
+    REQUIRE(panel != nullptr);
+    panel->showItem(item, 3);
+    auto* table = panel->findChild<ResultsModel*>();
+    REQUIRE(table != nullptr);
+    CHECK(table->mode() == 3);
+    CHECK(table->modeCount() == 5);
+    CHECK(table->rowCount() == result->mesh->nodeCount());
+
+    fem::io::Project project;
+    project.document = w.model->document();
+    project.meshes.push_back({.mesh = result->mesh, .map = nullptr});
+    project.mesh = 0;
+    project.meshGeneration = w.model->mesh().generation;
+    project.results.push_back({.result = result, .current = true});
+    for (const auto format : {fem::io::ProjectFormat::Binary, fem::io::ProjectFormat::Text}) {
+        const auto read = fem::io::readProject(fem::io::writeProject(project, "test", format));
+        REQUIRE(read.has_value());
+        CHECK(read->document.analysis() == settings);
+        REQUIRE(read->results.size() == 1);
+        REQUIRE(std::holds_alternative<c::TransientResult>(read->results[0].result->data));
+        const auto& opened = std::get<c::TransientResult>(read->results[0].result->data);
+        REQUIRE(opened.frames.size() == transient.frames.size());
+        for (std::size_t i = 0; i < opened.frames.size(); ++i) {
+            const c::TransientFrame& a = opened.frames[i];
+            const c::TransientFrame& b = transient.frames[i];
+            CHECK(a.time == b.time);
+            CHECK(a.velocities == b.velocities);
+            CHECK(a.accelerations == b.accelerations);
+            CHECK(a.state.displacements == b.state.displacements);
+            CHECK(a.state.reactions == b.state.reactions);
+            REQUIRE(a.state.beams.size() == b.state.beams.size());
+            for (std::size_t e = 0; e < a.state.beams.size(); ++e) {
+                REQUIRE(a.state.beams[e].has_value() == b.state.beams[e].has_value());
+                if (a.state.beams[e] && b.state.beams[e]) {
+                    CHECK(a.state.beams[e]->start().mz == b.state.beams[e]->start().mz);
+                    CHECK(a.state.beams[e]->at(0.4).displacement ==
+                          b.state.beams[e]->at(0.4).displacement);
+                }
+            }
+        }
+    }
+
+    // REQ-034-18: a file for each instant, at its time.
+    const QTemporaryDir folder;
+    REQUIRE(folder.isValid());
+    const fem::io::VtuExport what{.mesh = nullptr,
+                                  .results = {result.get()},
+                                  .current = {true},
+                                  .names = {"shaken"},
+                                  .units = w.model->document().units(),
+                                  .surfaces = {}};
+    const auto exported =
+        fem::io::exportVtu(what, folder.filePath(QStringLiteral("shaken")).toStdU16String());
+    REQUIRE(exported.has_value());
+    CHECK(QDir(folder.path()).entryList({QStringLiteral("*.vtu")}).size() == 5);
+    QFile pvd(folder.filePath(QStringLiteral("shaken.pvd")));
+    REQUIRE(pvd.open(QIODevice::ReadOnly));
+    const QByteArray text = pvd.readAll();
+    CHECK(text.count("<DataSet") == 5);
+    CHECK(text.contains("timestep=\"0.2"));
 }
 
 TEST_CASE("REQ-033-15: the texts of the modal analysis are translated", "[modal][modal_ui][i18n]")

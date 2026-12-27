@@ -780,3 +780,105 @@ TEST_CASE("REQ-033-01, 09: a mass at the tip of a cantilever, from the drawing",
     CHECK(std::abs(modal.modes.front().effectiveMass.y() - kMass) <= 1e-6 * kMass);
     CHECK(std::abs(modal.modes.front().effectiveMass.x()) <= 1e-6 * kMass);
 }
+
+TEST_CASE("REQ-034-01, 05, 10: a mass at the tip, each case with its function of time",
+          "[setup][analysis][transient]")
+{
+    // u = P/k (1 - cos wt) under the sudden load, twice it with the factor of
+    // the combination, on top of the second case, applied from before.
+    constexpr double kL = 3.0;
+    constexpr double kMass = 2.0; // t
+    Frame cantilever;
+    cantilever.bars = {
+        fem::setup::test::addLine(cantilever.drawing, Vec3(0, 0, 0), Vec3(kL, 0, 0))};
+    cantilever.bases = {fem::setup::test::addPoint(cantilever.drawing, Vec3(0, 0, 0))};
+    cantilever.top = fem::setup::test::addPoint(cantilever.drawing, Vec3(kL, 0, 0));
+    Setup setup;
+    prepare(setup, cantilever); // its case: (10, -20) at the tip
+    s::Document& d = setup.document;
+    auto steel = itemOfKind<s::MaterialItem>(d);
+    steel.data.density = 0.0;
+    change(d, steel);
+    added(d, s::assign(d, s::NodalMassItem{.id = {},
+                                           .targets = fem::setup::test::entities({cantilever.top}),
+                                           .data = {.nodes = {}, .mass = kMass}}));
+    auto sudden = itemOfKind<s::LoadCase>(d);
+    sudden.time.kind = c::TimeFunction::Kind::Step;
+    change(d, sudden);
+    const s::ItemId dead = added(
+        d, s::addItem(d, s::LoadCase{.id = {}, .name = "dead", .standard = {}, .category = {}}));
+    added(d, s::addItem(d, s::LoadItem{.id = {},
+                                       .loadCase = dead,
+                                       .targets = fem::setup::test::entities({cantilever.top}),
+                                       .action = c::NodalForce{.nodes = {},
+                                                               .force = Vec3(0.0, -7.0, 0.0)}}));
+    const s::ItemId both =
+        added(d, s::addItem(d, s::Combination{.id = {},
+                                              .name = "both",
+                                              .terms = {{setup.loadCase, 2.0}, {dead, 1.0}}}));
+
+    const double k = 3.0 * 2.0e8 * 0.3 * 0.5 * 0.5 * 0.5 / 12.0 / (kL * kL * kL);
+    const double omega = std::sqrt(k / kMass);
+    const double period = 2.0 * std::numbers::pi / omega;
+    s::AnalysisSettings settings{.type = s::AnalysisType::Transient};
+    settings.transient.duration = 2.0 * period;
+    settings.transient.step = period / 400.0;
+    settings.transient.outputEvery = 100;
+    settings.transient.initial = s::InitialChoice::Equilibrium;
+    choose(d, settings);
+    const s::MeshContext mesh = meshOf(cantilever.drawing);
+    const s::AnalysisResult result = resultOf(s::runCase(d, cantilever.drawing, mesh, both, {}));
+    REQUIRE(std::holds_alternative<c::TransientResult>(result.data));
+    const auto& transient = std::get<c::TransientResult>(result.data);
+    REQUIRE(transient.frames.size() == 9);
+    c::NodeIndex tip = 0;
+    for (c::NodeIndex n = 0; n < result.mesh->nodeCount(); ++n) {
+        tip = result.mesh->nodeCoordinates(n).x() > kL - 1e-9 ? n : tip;
+    }
+    const double amplitude = 40.0 / k;
+    for (std::size_t i = 0; i < transient.frames.size(); ++i) {
+        const c::TransientFrame& frame = transient.frames[i];
+        const double exact = -7.0 / k - amplitude * (1.0 - std::cos(omega * frame.time));
+        CHECK(std::abs(frame.time - 0.25 * period * static_cast<double>(i)) <= 1e-9 * period);
+        CHECK(std::abs(frame.state.displacements[static_cast<std::size_t>(tip)].y() - exact) <=
+              1e-3 * amplitude);
+        // The instant is the static result of its index.
+        CHECK(s::staticOf(result, static_cast<int>(i)) == &frame.state);
+    }
+    CHECK(s::staticOf(result, 99) == &transient.frames.back().state);
+
+    const s::Summary summary = s::summarize(result);
+    REQUIRE(summary.transient.has_value());
+    const s::TransientSummary t = summary.transient.value_or(s::TransientSummary{});
+    CHECK(t.instants == 9);
+    CHECK(t.steps == 800);
+    CHECK(t.peak.id == result.mesh->nodeId(tip));
+    CHECK(t.peak.direction == 1);
+    CHECK(std::abs(t.peak.value - (-7.0 / k - 2.0 * amplitude)) <= 1e-3 * amplitude);
+    const double half =
+        std::min(std::abs(t.peakTime - 0.5 * period), std::abs(t.peakTime - 1.5 * period));
+    CHECK(half <= 0.02 * period);
+}
+
+TEST_CASE("REQ-034-04, 11: options that are not valid come back as the error",
+          "[setup][analysis][transient]")
+{
+    Prepared p;
+    prepared(p);
+    auto steel = itemOfKind<s::MaterialItem>(p.setup.document);
+    steel.data.density = 7.85;
+    change(p.setup.document, steel);
+    s::AnalysisSettings settings{.type = s::AnalysisType::Transient};
+    settings.transient.damping = s::DampingChoice::TwoRatios;
+    settings.transient.frequency2 = settings.transient.frequency1;
+    choose(p.setup.document, settings);
+    CHECK_FALSE(errorOf(run(p, p.setup.loadCase)).message.empty());
+    // The same ratio in every mode needs the modes.
+    settings.transient.damping = s::DampingChoice::ModalRatio;
+    choose(p.setup.document, settings);
+    CHECK_FALSE(errorOf(run(p, p.setup.loadCase)).message.empty());
+    settings.transient.method = s::IntegrationChoice::Modal;
+    choose(p.setup.document, settings);
+    const s::AnalysisResult result = resultOf(run(p, p.setup.loadCase));
+    CHECK(std::get<c::TransientResult>(result.data).modes > 0);
+}
