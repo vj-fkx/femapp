@@ -468,6 +468,11 @@ add_executable(bench_mass perf/bench_mass.cpp)
 target_link_libraries(bench_mass PRIVATE fem::core)
 femapp_set_warnings(bench_mass)
 
+# NFR-033-03: the modal analysis, run by hand on a Release build.
+add_executable(bench_modal perf/bench_modal.cpp)
+target_link_libraries(bench_modal PRIVATE fem::core)
+femapp_set_warnings(bench_modal)
+
 # NFR-026-01: the swept meshes, run by hand on a Release build.
 add_executable(bench_sweep perf/bench_sweep.cpp)
 target_link_libraries(bench_sweep PRIVATE fem::mesher)

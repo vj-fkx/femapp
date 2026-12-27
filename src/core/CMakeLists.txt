@@ -17,6 +17,7 @@ femapp_add_module(core
         beam_result.cpp
         beam_state.cpp
         detail/continuum_mass.cpp
+        detail/lanczos.cpp
         detail/quadratic_continuum.cpp
         dof_map.cpp
         element_integration.cpp

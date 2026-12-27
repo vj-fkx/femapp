@@ -399,6 +399,35 @@ Expected<SparseMatrix> assembleMass(const Mesh& mesh, const DofMap& dofs,
     return matrix;
 }
 
+Expected<Eigen::MatrixXd> massTimes(const Mesh& mesh, const DofMap& dofs,
+                                    std::span<const ElementSet> sets, MassKind kind,
+                                    const Eigen::MatrixXd& values, int threads,
+                                    const RunControl* control)
+{
+    Eigen::MatrixXd result = Eigen::MatrixXd::Zero(values.rows(), values.cols());
+    auto done = forEachElement(
+        mesh, sets, threads, control, RunStage::Assembly,
+        [&](const ElementSet& set, ElementIndex element, Workspace& ws) -> Expected<void> {
+            const auto size = computeMass(mesh, dofs, set, element, kind, ws);
+            if (!size) {
+                return tl::unexpected(size.error());
+            }
+            for (int a = 0; a < *size; ++a) {
+                const DofIndex da = ws.dofs.at(static_cast<std::size_t>(a));
+                for (int b = 0; b < *size; ++b) {
+                    // Colours: no other element writes to this row now.
+                    result.row(da) +=
+                        ws.matrix(a, b) * values.row(ws.dofs.at(static_cast<std::size_t>(b)));
+                }
+            }
+            return {};
+        });
+    if (!done) {
+        return tl::unexpected(done.error());
+    }
+    return result;
+}
+
 Expected<MassMoments> massMoments(const Mesh& mesh, const DofMap& dofs,
                                   std::span<const ElementSet> sets, int threads)
 {

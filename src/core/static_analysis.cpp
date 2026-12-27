@@ -898,6 +898,19 @@ Expected<SparseMatrix> StaticProblem::assembleMass(MassKind kind) const
     return matrix;
 }
 
+Expected<Eigen::MatrixXd> StaticProblem::massTimes(MassKind kind,
+                                                   const Eigen::MatrixXd& values) const
+{
+    auto product = core::massTimes(mesh(), m_dofs, m_sets, kind, values, m_options.threads,
+                                   &m_options.control);
+    if (product) {
+        for (DofIndex d = 0; d < m_dofs.size(); ++d) {
+            product->row(d) += m_masses[static_cast<std::size_t>(d)] * values.row(d);
+        }
+    }
+    return product;
+}
+
 Expected<void> StaticProblem::checkDiagonal(const SparseMatrix& matrix) const
 {
     const Eigen::VectorXd diagonal = matrix.diagonal();
@@ -1257,7 +1270,8 @@ void StaticProblem::setReference(const std::vector<ReferenceProfile>& profiles)
     }
 }
 
-Expected<StaticResult> StaticProblem::recover(const Eigen::VectorXd& values, bool loaded) const
+Expected<StaticResult> StaticProblem::recover(const Eigen::VectorXd& values, bool loaded,
+                                              bool shapeOnly) const
 {
     const SpanLoads none;
     const std::vector<NodalLoad> noNodalLoads;
@@ -1269,8 +1283,11 @@ Expected<StaticResult> StaticProblem::recover(const Eigen::VectorXd& values, boo
     const std::vector<BarData>& bars = m_bars;
     const std::vector<ElementKind>& kindOf = m_kindOf;
     Eigen::VectorXd applied;
-    auto forces = reactions(mesh, dofs, m_sets, loaded ? m_loads : noNodalLoads, values,
-                            m_options.threads, &m_options.control, loaded ? &applied : nullptr);
+    Expected<Eigen::VectorXd> forces = Eigen::VectorXd::Zero(dofs.size());
+    if (!shapeOnly) {
+        forces = reactions(mesh, dofs, m_sets, loaded ? m_loads : noNodalLoads, values,
+                           m_options.threads, &m_options.control, loaded ? &applied : nullptr);
+    }
     if (!forces) {
         return tl::unexpected(forces.error());
     }
@@ -1347,12 +1364,14 @@ Expected<StaticResult> StaticProblem::recover(const Eigen::VectorXd& values, boo
         return true;
     };
     // Feature 024: the 2D elements and the springs.
-    tableOf(m_planeMembers, result.planes);
+    if (!shapeOnly) {
+        tableOf(m_planeMembers, result.planes);
+    }
     result.planeGroup.assign(elementCount, -1);
     result.planeState = tables.planeState;
     result.springForces.assign(nodeCount, Eigen::Vector3d::Zero());
     result.springMoments.assign(nodeCount, Eigen::Vector3d::Zero());
-    const bool sprungSides = !model.edgeSprings.empty();
+    const bool sprungSides = !shapeOnly && !model.edgeSprings.empty();
     std::vector<std::vector<Eigen::Vector2d>> sideForces(sprungSides ? elementCount : 0U);
     std::mutex failure;
     std::optional<std::string> planeError;
@@ -1397,9 +1416,11 @@ Expected<StaticResult> StaticProblem::recover(const Eigen::VectorXd& values, boo
     };
     // Feature 025: the 3D elements, and the forces of the springs on their
     // faces (REQ-025-13, 21).
-    tableOf(m_solidMembers, result.solids);
+    if (!shapeOnly) {
+        tableOf(m_solidMembers, result.solids);
+    }
     result.solidGroup.assign(elementCount, -1);
-    const bool sprungFaces = !model.faceSprings.empty() && !m_solids.empty();
+    const bool sprungFaces = !shapeOnly && !model.faceSprings.empty() && !m_solids.empty();
     std::vector<std::vector<Eigen::Vector3d>> faceForces(sprungFaces ? elementCount : 0U);
     std::optional<std::string> solidError;
     const auto solidOf = [&](std::size_t e) {
@@ -1440,6 +1461,9 @@ Expected<StaticResult> StaticProblem::recover(const Eigen::VectorXd& values, boo
     };
     // Each element writes only its own entries: in parallel, as the assembly.
     const auto resultOf = [&](std::size_t e) {
+        if (shapeOnly && tables.owner[e] == kNoAssignment) {
+            return; // feature 033: only the bars have a shape of their own
+        }
         if (tables.planeOwner[e] != kNoAssignment) {
             planeOf(e);
             return;

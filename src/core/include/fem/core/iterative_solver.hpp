@@ -44,6 +44,12 @@ public:
     [[nodiscard]] Expected<void> factorize(const SparseMatrix& lowerTriangle) override;
     [[nodiscard]] Expected<Eigen::VectorXd> solve(const Eigen::VectorXd& rhs) const override;
 
+    // Feature 033: the columns in groups of up to four, each with its own
+    // conjugate gradients but sharing the products with the matrix, which
+    // are mostly memory traffic; the results do not depend on the threads.
+    // report() then has the most iterations and the largest residual.
+    [[nodiscard]] Expected<Eigen::MatrixXd> solveMany(const Eigen::MatrixXd& rhs) const override;
+
     // The last solve.
     [[nodiscard]] const IterativeReport& report() const noexcept;
     // After an indefinite failure: the equation with the largest component

@@ -81,6 +81,10 @@ public:
     [[nodiscard]] Expected<void> checkMass() const;
     // REQ-032-08: the mass on the free dofs, after checkMass().
     [[nodiscard]] Expected<SparseMatrix> assembleMass(MassKind kind) const;
+    // REQ-033-06: M v for each column of `values`, per DofIndex, the
+    // prescribed dofs and the nodal masses too.
+    [[nodiscard]] Expected<Eigen::MatrixXd> massTimes(MassKind kind,
+                                                      const Eigen::MatrixXd& values) const;
     // REQ-007-15: free dofs without stiffness, all of them.
     [[nodiscard]] Expected<void> checkDiagonal(const SparseMatrix& matrix) const;
     // REQ-008d-18: the hint for a twist without stiffness at a node where
@@ -95,9 +99,11 @@ public:
     [[nodiscard]] Eigen::VectorXd valuesOf(const Eigen::VectorXd& free,
                                            bool prescribed = true) const;
     // Displacements, reactions and the forces of every bar; without
-    // `loaded`, without the loads (the shape of a buckling mode).
-    [[nodiscard]] Expected<StaticResult> recover(const Eigen::VectorXd& values,
-                                                 bool loaded = true) const;
+    // `loaded`, without the loads (the shape of a buckling mode). With
+    // `shapeOnly` (feature 033), without the reactions and the stresses of
+    // the 2D and 3D elements either.
+    [[nodiscard]] Expected<StaticResult> recover(const Eigen::VectorXd& values, bool loaded = true,
+                                                 bool shapeOnly = false) const;
 
     // Feature 008c: the sum of the negative pivots of the elements in the
     // last assembly, and the element with the most (-1 if none).
