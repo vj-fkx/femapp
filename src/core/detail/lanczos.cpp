@@ -3,6 +3,7 @@
 #include <Eigen/Eigenvalues>
 #include <Eigen/SparseCore>
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <string>
@@ -41,8 +42,8 @@ BlockLanczos::BlockLanczos(const SparseMatrix& mass, const LinearSolver& solver,
     m_options.block = std::max(1, m_options.block);
     // Room for the pairs wanted and a sequence long enough to converge the
     // rest before a restart; a small problem is spanned whole.
-    const Eigen::Index sequence =
-        std::max<Eigen::Index>({m_options.count, 60, Eigen::Index{10} * m_options.block});
+    const Eigen::Index sequence = std::ranges::max(std::array<Eigen::Index, 3>{
+        Eigen::Index{m_options.count}, 60, Eigen::Index{10} * m_options.block});
     m_capacity = std::min<Eigen::Index>(m_options.count + sequence, m_n) + m_options.block;
     m_basis.resize(m_n, m_capacity);
     m_projected = Eigen::MatrixXd::Zero(m_capacity, m_capacity);

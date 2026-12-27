@@ -170,6 +170,7 @@ TEST_CASE("REQ-033-04: repeated eigenvalues are found, more than the block has v
 {
     std::vector<double> values;
     const int copies = GENERATE(2, 4, 9);
+    values.reserve((2 * static_cast<std::size_t>(copies)) + 100);
     for (int i = 0; i < copies; ++i) {
         values.push_back(1.0);
     }
@@ -191,7 +192,7 @@ TEST_CASE("REQ-033-04: repeated eigenvalues are found, more than the block has v
         REQUIRE(lanczos.run());
     }
     const EigenPairs pairs = lanczos.pairs();
-    REQUIRE(pairs.values.size() == 2 * copies);
+    REQUIRE(pairs.values.size() == Eigen::Index{2} * copies);
     std::ranges::sort(values);
     for (Eigen::Index i = 0; i < pairs.values.size(); ++i) {
         CHECK(std::abs(pairs.values[i] - values[static_cast<std::size_t>(i)]) <= 1e-9);
@@ -264,13 +265,13 @@ TEST_CASE("REQ-033-10: the Lanczos stops at a cancellation and reports its progr
     std::atomic<bool> cancel{false};
     int reports = 0;
     double last = 0.0;
-    fem::core::RunControl control{.cancel = &cancel, .progress = [&](const auto& p) {
-                                      CHECK(p.stage == fem::core::RunStage::Solution);
-                                      CHECK(p.fraction >= last);
-                                      CHECK(p.fraction <= 1.0);
-                                      last = p.fraction;
-                                      cancel = ++reports == 9;
-                                  }};
+    const fem::core::RunControl control{.cancel = &cancel, .progress = [&](const auto& p) {
+                                            CHECK(p.stage == fem::core::RunStage::Solution);
+                                            CHECK(p.fraction >= last);
+                                            CHECK(p.fraction <= 1.0);
+                                            last = p.fraction;
+                                            cancel = ++reports == 9;
+                                        }};
     BlockLanczos lanczos(m, solver, 0.0, {.count = 10, .control = control});
     const auto ran = lanczos.run();
     REQUIRE_FALSE(ran);

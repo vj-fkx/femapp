@@ -52,14 +52,14 @@ tabelas, projeto, `.vtu`).
 
 ## 5. Critérios de aceite
 
-- [ ] **AC-1** (REQ-033-01 a 08, NFR-033-02, 04) Testes de `core`: o
+- [x] **AC-1** (REQ-033-01 a 08, NFR-033-02, 04) Testes de `core`: o
   autovalor contra o denso, repetidas, corpo rígido, massa concentrada, sem
   cargas, recalque, cancelamento, recusas, os dois solvers.
-- [ ] **AC-2** (NFR-033-01) Os benchmarks com os números.
-- [ ] **AC-3** (REQ-033-09) Testes de `core`, `setup`, `io` e `app` das massas.
-- [ ] **AC-4** (REQ-033-10 a 12, 15) Testes de `setup` e `app`.
-- [ ] **AC-5** (REQ-033-13, 14) Testes de `io`.
-- [ ] **AC-6** (NFR-033-03) O benchmark com os números em `tasks.md`.
+- [x] **AC-2** (NFR-033-01) Os benchmarks com os números.
+- [x] **AC-3** (REQ-033-09) Testes de `core`, `setup`, `io` e `app` das massas.
+- [x] **AC-4** (REQ-033-10 a 12, 15) Testes de `setup` e `app`.
+- [x] **AC-5** (REQ-033-13, 14) Testes de `io`.
+- [x] **AC-6** (NFR-033-03) O benchmark com os números em `tasks.md`.
 - [ ] **AC-7** [M] Roteiro manual: um pórtico com uma massa pontual e uma peça
   3D, os modos animados, salvar, reabrir e abrir o `.vtu` no ParaView.
 

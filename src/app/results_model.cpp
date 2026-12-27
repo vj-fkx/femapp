@@ -286,8 +286,10 @@ int ResultsModel::rowCount(const QModelIndex& parent) const
         return staticResult() != nullptr ? static_cast<int>(m_springs.size()) : 0;
     case Table::SolidStresses:
         return staticResult() != nullptr ? m_solidRows.back() : 0;
-    case Table::ModeShape:
-        return shape() ? static_cast<int>(shape()->displacements->size()) : 0;
+    case Table::ModeShape: {
+        const auto shown = shape();
+        return shown ? static_cast<int>(shown->displacements->size()) : 0;
+    }
     case Table::Modes:
         break; // above
     }

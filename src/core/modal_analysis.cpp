@@ -86,7 +86,7 @@ double stiffnessOverMass(const detail::StaticProblem& problem, const Vibration& 
             mass += m[eq];
         }
     }
-    if (!(stiffness > 0.0 && mass > 0.0)) {
+    if (stiffness <= 0.0 || mass <= 0.0) {
         stiffness = k.sum();
         mass = m.sum();
     }
@@ -137,7 +137,8 @@ Expected<void> factorizeDirect(const detail::StaticProblem& problem, const RunCo
             v.solver = std::move(solver);
             return {};
         }
-        for (double alpha = kFirstAlpha; alpha < 2.0 * kLastAlpha; alpha *= kRaise) {
+        double alpha = kFirstAlpha;
+        while (alpha < 2.0 * kLastAlpha) {
             if (control.cancelled()) {
                 return makeCancelled();
             }
@@ -146,6 +147,7 @@ Expected<void> factorizeDirect(const detail::StaticProblem& problem, const RunCo
                 v.solver = std::move(solver);
                 return {};
             }
+            alpha *= kRaise;
         }
         if (weakest < 0) {
             break;
@@ -521,7 +523,9 @@ Expected<ModalResult> runModal(const Model& model, const ModalOptions& options)
                          std::to_string(kMaxFrequencies) + ", not " +
                          std::to_string(options.count) + ".");
     }
-    if (!(options.tolerance > 0.0 && options.tolerance < 1.0)) {
+    // NaN too.
+    const bool sensible = options.tolerance > 0.0 && options.tolerance < 1.0;
+    if (!sensible) {
         return makeError("The tolerance of the frequencies must be between 0 and 1.");
     }
     auto result = modal(model, options);

@@ -157,8 +157,8 @@ bool measure(const std::string& name, fem::core::Model model, const Settings& se
     }
     const double peak = peakMemoryGb();
     std::printf("%s: %d nodes, %zu modes (%d rigid) in %.2f s, %d steps, peak memory %.2f GB\n",
-                name.c_str(), static_cast<int>(model.mesh->nodeCount()), result->modes.size(),
-                result->rigidModes, time, steps.load(), peak);
+                name.c_str(), model.mesh->nodeCount(), result->modes.size(), result->rigidModes,
+                time, steps.load(), peak);
     std::printf("  Hz:");
     for (const auto& mode : result->modes) {
         std::printf(" %.6g", mode.frequency);

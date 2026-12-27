@@ -116,7 +116,7 @@ Eigen::VectorXd subspaceValues(const SparseMatrix& k, const SparseMatrix& m, Eig
             return (values.array() - kShift).matrix();
         }
     }
-    FAIL("the subspace iteration did not converge");
+    FAIL_CHECK("the subspace iteration did not converge");
     return values;
 }
 
@@ -158,7 +158,7 @@ struct Benchmark
     double mass = 0.0; // kg, of the model
     double tolerance = kTolerance;
     // The references (from 0) that are not of the same problem: only shown.
-    std::vector<std::size_t> apart = {};
+    std::vector<std::size_t> apart = {}; // NOLINT(readability-redundant-member-init)
 };
 
 std::string tableOf(const Benchmark& benchmark, const Cross& cross)
@@ -194,6 +194,9 @@ void check(const Model& model, const Benchmark& benchmark, MassKind kind = MassK
     fem::core::ModalOptions options;
     options.count = static_cast<int>(count);
     options.mass = kind;
+    // On these thin plates far faster than the iterative one, and it counts
+    // the modes; test_modal_analysis.cpp compares the two.
+    options.base.solver = fem::core::SolverKind::Direct;
     const auto result = fem::core::runModal(model, options);
     INFO((result ? std::string() : result.error().message));
     REQUIRE(result.has_value());

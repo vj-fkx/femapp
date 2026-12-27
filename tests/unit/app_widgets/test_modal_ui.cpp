@@ -218,7 +218,7 @@ std::pair<QComboBox*, int> comboWith(const QWidget& parent, const QString& text)
 TEST_CASE("REQ-033-11: the modal analysis in the settings dialog", "[modal][modal_ui]")
 {
     fem::app::test::ensureWidgetsApplication();
-    fem::app::AnalysisSettingsDialog dialog({});
+    const fem::app::AnalysisSettingsDialog dialog({});
     const auto [mass, lumped] = comboWith(dialog, QStringLiteral("Lumped"));
     const auto [type, modal] = comboWith(dialog, QStringLiteral("Modal"));
     QSpinBox* frequencies = nullptr;

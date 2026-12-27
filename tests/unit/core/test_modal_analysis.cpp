@@ -503,11 +503,14 @@ TEST_CASE("REQ-033-07: the loads and the settlements change nothing", "[core][mo
         CHECK(near(result.modes[i].frequency, plain.modes[i].frequency, 1e-12));
         CHECK(result.modes[i].displacements[6].y() == 0.0);
         for (std::size_t e = 0; e < 6; ++e) {
-            REQUIRE(result.modes[i].beams[e]);
-            const double x = 0.4 * kLength / 6.0;
-            CHECK((result.modes[i].beams[e]->at(x).displacement -
-                   plain.modes[i].beams[e]->at(x).displacement)
-                      .norm() <= 1e-9);
+            const auto& a = result.modes[i].beams[e];
+            const auto& b = plain.modes[i].beams[e];
+            if (!a || !b) {
+                FAIL("a beam without its shape");
+            } else {
+                const double x = 0.4 * kLength / 6.0;
+                CHECK((a->at(x).displacement - b->at(x).displacement).norm() <= 1e-9);
+            }
         }
     }
 }

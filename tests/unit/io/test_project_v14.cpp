@@ -390,10 +390,12 @@ void checkModal(const core::ModalResult& after, const core::ModalResult& before)
         REQUIRE(a.beams.size() == b.beams.size());
         for (std::size_t e = 0; e < b.beams.size(); ++e) {
             REQUIRE(a.beams[e].has_value() == b.beams[e].has_value());
-            if (a.beams[e] && b.beams[e]) {
+            const auto& x1 = a.beams[e];
+            const auto& x2 = b.beams[e];
+            if (x1 && x2) {
                 for (const double x : {0.0, 0.7, 2.0}) {
-                    const core::BeamPoint p = a.beams[e]->at(x);
-                    const core::BeamPoint q = b.beams[e]->at(x);
+                    const core::BeamPoint p = x1->at(x);
+                    const core::BeamPoint q = x2->at(x);
                     CHECK(same(p.displacement, q.displacement));
                     CHECK(same(p.rotation, q.rotation));
                     CHECK(sameBits(p.forces.mz, q.forces.mz));

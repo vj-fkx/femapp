@@ -101,6 +101,8 @@ calcula só o caso ativo.
 - Frequências muito próximas no fim da lista: calcular alguns modos a mais.
 - O limite do iterativo é o da estática (5000 GDL com sólidos). Na modal a
   fatoração é reaproveitada em todas as soluções: um limite próprio, maior,
-  pode ser melhor em sólidos finos. Não foi medido.
+  é melhor em sólidos finos: a placa da FV52 em `Hex8` 20×20×4 (~6,6 mil GDL)
+  levou 543 s com o iterativo e 46 s com o direto (o teste inteiro, em Debug).
+  Fica para a 038, com a medida em Release.
 - Vigas sobre fundação elástica: o campo da massa segue a fundação (032), e as
   massas efetivas só somam a total com a malha refinada.

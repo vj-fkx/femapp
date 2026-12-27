@@ -98,7 +98,7 @@ core::StaticResult pyramidResult(const std::shared_ptr<const core::Mesh>& mesh)
     }
     const std::uint32_t first = result.solids.appendElement(14);
     for (std::uint32_t k = 0; k < 14; ++k) {
-        const double at = static_cast<double>(k);
+        const auto at = static_cast<double>(k);
         result.solids.stress[first + k] = solidTensor(at);
         result.solids.strain[first + k] = solidTensor(1e-4 * at);
     }

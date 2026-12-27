@@ -184,17 +184,17 @@ void IterativeSolver::Impl::preconditionLanes(const double* r, double* z, std::i
                                               std::int64_t end) const
 {
     const auto bs = static_cast<std::int64_t>(blockSize);
-    constexpr auto lanes = static_cast<std::int64_t>(kLanes);
+    constexpr auto kWidth = static_cast<std::int64_t>(kLanes);
     for (std::int64_t start = begin; start < end; start += bs) {
         const std::int64_t m = std::min(bs, n - start);
         const double* inv = blockInverse.data() + static_cast<std::size_t>((start / bs) * bs * bs);
         for (std::int64_t i = 0; i < m; ++i) {
             Eigen::Array4d sum = Eigen::Array4d::Zero();
             for (std::int64_t j = 0; j < m; ++j) {
-                sum +=
-                    inv[(i * bs) + j] * Eigen::Map<const Eigen::Array4d>(r + ((start + j) * lanes));
+                sum += inv[(i * bs) + j] *
+                       Eigen::Map<const Eigen::Array4d>(r + ((start + j) * kWidth));
             }
-            Eigen::Map<Eigen::Array4d>(z + ((start + i) * lanes)) = sum;
+            Eigen::Map<Eigen::Array4d>(z + ((start + i) * kWidth)) = sum;
         }
     }
 }
@@ -461,9 +461,9 @@ Expected<void> IterativeSolver::Impl::runLanes(const Eigen::MatrixXd& b, Eigen::
     using Array = Eigen::Array4d;
     using Values = Eigen::Map<Array>;
     using Constant = Eigen::Map<const Array>;
-    constexpr auto lanes = static_cast<std::int64_t>(kLanes);
+    constexpr auto kWidth = static_cast<std::int64_t>(kLanes);
     const RunControl& control = options.control;
-    const auto size = static_cast<Eigen::Index>(n * lanes);
+    const auto size = static_cast<Eigen::Index>(n * kWidth);
     Eigen::VectorXd xs = Eigen::VectorXd::Zero(size);
     Eigen::VectorXd rs = Eigen::VectorXd::Zero(size);
     Eigen::VectorXd zs(size);
@@ -483,9 +483,9 @@ Expected<void> IterativeSolver::Impl::runLanes(const Eigen::MatrixXd& b, Eigen::
         Array rz = Array::Zero();
         Array rr = Array::Zero();
         for (std::int64_t i = begin; i < end; ++i) {
-            const Constant r(rs.data() + (i * lanes));
-            const Constant z(zs.data() + (i * lanes));
-            Values(ps.data() + (i * lanes)) = z;
+            const Constant r(rs.data() + (i * kWidth));
+            const Constant z(zs.data() + (i * kWidth));
+            Values(ps.data() + (i * kWidth)) = z;
             rz += r * z;
             rr += r * r;
         }
@@ -553,10 +553,10 @@ Expected<void> IterativeSolver::Impl::runLanes(const Eigen::MatrixXd& b, Eigen::
                 for (std::int64_t e = rowStart[row]; e < rowStart[row + 1]; ++e) {
                     sum += values[static_cast<std::size_t>(e)] *
                            Constant(ps.data() +
-                                    (std::int64_t{columns[static_cast<std::size_t>(e)]} * lanes));
+                                    (std::int64_t{columns[static_cast<std::size_t>(e)]} * kWidth));
                 }
-                Values(qs.data() + (i * lanes)) = sum;
-                const Constant p(ps.data() + (i * lanes));
+                Values(qs.data() + (i * kWidth)) = sum;
+                const Constant p(ps.data() + (i * kWidth));
                 pq += p * sum;
                 pp += p * p;
             }
@@ -584,15 +584,15 @@ Expected<void> IterativeSolver::Impl::runLanes(const Eigen::MatrixXd& b, Eigen::
         const Array step = Constant(alpha.data());
         const LaneSums next = reduceLanes([&](std::int64_t begin, std::int64_t end) {
             for (std::int64_t i = begin; i < end; ++i) {
-                Values(xs.data() + (i * lanes)) += step * Constant(ps.data() + (i * lanes));
-                Values(rs.data() + (i * lanes)) -= step * Constant(qs.data() + (i * lanes));
+                Values(xs.data() + (i * kWidth)) += step * Constant(ps.data() + (i * kWidth));
+                Values(rs.data() + (i * kWidth)) -= step * Constant(qs.data() + (i * kWidth));
             }
             preconditionLanes(rs.data(), zs.data(), begin, end);
             Array rzNext = Array::Zero();
             Array rr = Array::Zero();
             for (std::int64_t i = begin; i < end; ++i) {
-                const Constant r(rs.data() + (i * lanes));
-                rzNext += r * Constant(zs.data() + (i * lanes));
+                const Constant r(rs.data() + (i * kWidth));
+                rzNext += r * Constant(zs.data() + (i * kWidth));
                 rr += r * r;
             }
             LaneSums s;
@@ -632,8 +632,8 @@ Expected<void> IterativeSolver::Impl::runLanes(const Eigen::MatrixXd& b, Eigen::
                           [&](const tbb::blocked_range<std::int64_t>& range) {
                               const std::int64_t end = std::min(n, range.end() * length);
                               for (std::int64_t i = range.begin() * length; i < end; ++i) {
-                                  Values p(ps.data() + (i * lanes));
-                                  p = Constant(zs.data() + (i * lanes)) + direction * p;
+                                  Values p(ps.data() + (i * kWidth));
+                                  p = Constant(zs.data() + (i * kWidth)) + direction * p;
                               }
                           });
     }
@@ -712,9 +712,9 @@ Expected<Eigen::MatrixXd> IterativeSolver::solveMany(const Eigen::MatrixXd& rhs)
     Eigen::MatrixXd solution(rhs.rows(), rhs.cols());
     const int threads = impl.options.threads;
     tbb::task_arena arena(threads > 0 ? threads : tbb::task_arena::automatic);
-    constexpr auto lanes = static_cast<Eigen::Index>(Impl::kLanes);
-    for (Eigen::Index first = 0; first < rhs.cols(); first += lanes) {
-        const Eigen::Index count = std::min(lanes, rhs.cols() - first);
+    constexpr auto kWidth = static_cast<Eigen::Index>(Impl::kLanes);
+    for (Eigen::Index first = 0; first < rhs.cols(); first += kWidth) {
+        const Eigen::Index count = std::min(kWidth, rhs.cols() - first);
         auto done = arena.execute([&] { return impl.runLanes(rhs, first, count, solution); });
         if (!done) {
             return tl::unexpected(done.error());
