@@ -141,6 +141,7 @@ private:
     std::vector<PlaneData> m_planes;
     std::vector<ElementIndex> m_planeMembers;
     std::vector<double> m_springs;
+    std::vector<double> m_masses; // per DofIndex: the nodal masses (REQ-033-09)
     // Feature 025: the data of the 3D elements (per element) and their set.
     std::vector<SolidData> m_solids;
     std::vector<ElementIndex> m_solidMembers;

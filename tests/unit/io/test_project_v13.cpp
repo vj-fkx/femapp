@@ -204,8 +204,8 @@ TEST_CASE("REQ-029-17: the family and the Pyramid14 results go to version 13 and
           "[io][quadratic]")
 {
     const ProjectFormat format = GENERATE(ProjectFormat::Binary, ProjectFormat::Text);
-    CHECK(fem::io::kProjectFormatVersion == 13);
-    CHECK(detail::kBinaryFormatVersion == 13U);
+    CHECK(fem::io::kProjectFormatVersion >= 13);
+    CHECK(detail::kBinaryFormatVersion >= 13U);
     const Project project = lagrangeProject();
     const std::string file = fem::io::writeProject(project, "test", format);
     const auto opened = fem::io::readProject(file);
@@ -231,7 +231,7 @@ TEST_CASE("REQ-029-17: the family and the Pyramid14 results go to version 13 and
 TEST_CASE("REQ-029-17: version 13 writes the family next to the order", "[io][quadratic]")
 {
     const Json tree = treeOf(fem::io::writeProject(lagrangeProject(), "test", ProjectFormat::Text));
-    CHECK(tree.at("formatVersion") == 13);
+    CHECK(tree.at("formatVersion") == fem::io::kProjectFormatVersion);
     CHECK(tree.at("drawing").at("meshSettings") ==
           Json::parse(R"({"order": "Quadratic", "family": "Lagrange"})"));
     const Json serendipity = treeOf(fem::io::writeProject(

@@ -418,6 +418,16 @@ ResultFields fieldsOf(std::shared_ptr<const Mesh> mesh, const BucklingMode& mode
                         .mode = true};
 }
 
+ResultFields fieldsOf(std::shared_ptr<const Mesh> mesh, const VibrationMode& mode)
+{
+    return ResultFields{.mesh = std::move(mesh),
+                        .displacements = mode.displacements,
+                        .rotations = mode.rotations,
+                        .beams = mode.beams,
+                        .axialForce = {},
+                        .mode = true};
+}
+
 int samplesPerBeam(std::size_t beams) noexcept
 {
     if (beams == 0) {

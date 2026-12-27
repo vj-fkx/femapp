@@ -5,6 +5,7 @@
 
 #include <fem/core/expected.hpp>
 #include <fem/core/mesh.hpp>
+#include <fem/core/modal_analysis.hpp>
 #include <fem/core/run_control.hpp>
 #include <fem/core/stability_analysis.hpp>
 #include <fem/core/static_analysis.hpp>
@@ -36,7 +37,8 @@ struct AnalysedState
     friend bool operator==(const AnalysedState&, const AnalysedState&) = default;
 };
 
-using CoreResult = std::variant<core::StaticResult, core::SecondOrderResult, core::BucklingResult>;
+using CoreResult = std::variant<core::StaticResult, core::SecondOrderResult, core::BucklingResult,
+                                core::ModalResult>;
 
 struct AnalysisResult
 {

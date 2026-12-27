@@ -28,6 +28,7 @@ femapp_add_module(core
         linear_solver.cpp
         linear_static.cpp
         mass_matrix.cpp
+        modal_analysis.cpp
         mesh.cpp
         mesh_builder.cpp
         mesh_measure.cpp

@@ -6,6 +6,7 @@
 
 #include <fem/core/beam_result.hpp>
 #include <fem/core/mesh.hpp>
+#include <fem/core/modal_analysis.hpp>
 #include <fem/core/stability_analysis.hpp>
 #include <fem/core/static_analysis.hpp>
 
@@ -90,6 +91,7 @@ struct ResultFields
 };
 [[nodiscard]] ResultFields fieldsOf(const StaticResult& result);
 [[nodiscard]] ResultFields fieldsOf(std::shared_ptr<const Mesh> mesh, const BucklingMode& mode);
+[[nodiscard]] ResultFields fieldsOf(std::shared_ptr<const Mesh> mesh, const VibrationMode& mode);
 
 // A point of a bar: x from the start of its flexible length (from the start
 // node for a truss) and the side of a concentrated load there. `node` is

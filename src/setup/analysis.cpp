@@ -31,6 +31,11 @@ core::Expected<CoreResult> analyse(const core::Model& model, const AnalysisSetti
     case AnalysisType::Buckling:
         return core::runLinearBuckling(model, {.base = base, .count = settings.modes})
             .map([](core::BucklingResult r) { return CoreResult{std::move(r)}; });
+    case AnalysisType::Modal:
+        return core::runModal(model, {.base = base,
+                                      .count = settings.frequencies,
+                                      .mass = static_cast<core::MassKind>(settings.mass)})
+            .map([](core::ModalResult r) { return CoreResult{std::move(r)}; });
     case AnalysisType::Linear:
         break;
     }

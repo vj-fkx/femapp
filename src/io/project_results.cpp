@@ -1746,6 +1746,9 @@ Json writeResult(const setup::AnalysisResult& result, std::size_t meshIndex)
                                        {"beams", writeBeams(mode.beams, references, isoBeams)}});
                               }
                               object["buckling"] = {{"note", r.note}, {"modes", std::move(modes)}};
+                          },
+                          [&](const core::ModalResult& r) {
+                              object["modal"] = {{"note", r.note}}; // T04 writes the rest
                           }},
                result.data);
     // The tables last: the beams fill them.

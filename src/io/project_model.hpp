@@ -34,7 +34,8 @@ struct EnumNames<setup::AnalysisType>
 {
     static constexpr std::array kNames{std::pair{setup::AnalysisType::Linear, "Linear"},
                                        std::pair{setup::AnalysisType::SecondOrder, "SecondOrder"},
-                                       std::pair{setup::AnalysisType::Buckling, "Buckling"}};
+                                       std::pair{setup::AnalysisType::Buckling, "Buckling"},
+                                       std::pair{setup::AnalysisType::Modal, "Modal"}};
 };
 
 template <>

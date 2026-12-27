@@ -78,7 +78,7 @@ cargas, resolver e ver diagramas de esforços.
 | Nº | Feature | Entrega | Depende de | Status |
 |----|---------|---------|------------|--------|
 | 032 | mass-matrices | Massa consistente e concentrada para todos os elementos | 008, 025 | implementando |
-| 033 | modal-analysis | Autovalores (Spectra, shift-invert), modos animados | 032 | planejada |
+| 033 | modal-analysis | Frequências naturais e modos animados de qualquer modelo (Lanczos próprio), massas efetivas, massas pontuais | 032 | implementando |
 | 034 | transient-dynamics | Newmark e superposição modal, amortecimento de Rayleigh | 033 | planejada |
 
 ## Vigas com empenamento (versão a definir)

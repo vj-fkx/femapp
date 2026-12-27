@@ -733,6 +733,20 @@ StaticProblem::prepare(const Model& model, const StaticOptions& options, bool se
             }
         }
     }
+    // REQ-033-09: the nodal masses, per dof (where the dof exists).
+    p.m_masses.assign(static_cast<std::size_t>(p.m_dofs.size()), 0.0);
+    for (const NodalMass& item : model.nodalMasses) {
+        Eigen::Matrix<double, 6, 1> masses;
+        masses << Eigen::Vector3d::Constant(item.mass), item.inertia;
+        for (const NodeIndex node : resolve(mesh, item.nodes).value_or(std::vector<NodeIndex>{})) {
+            for (std::size_t k = 0; k < kNodeDofs.size(); ++k) {
+                if (const auto dof = p.m_dofs.find(node, kNodeDofs.at(k))) {
+                    p.m_masses[static_cast<std::size_t>(*dof)] +=
+                        masses(static_cast<Eigen::Index>(k));
+                }
+            }
+        }
+    }
     for (const NodalForce& force : model.nodalForces) {
         Eigen::Matrix<double, 6, 1> values;
         values << force.force, force.moment;
@@ -832,7 +846,18 @@ Expected<SparseMatrix> StaticProblem::assembleMass(MassKind kind) const
     if (auto checked = checkMass(); !checked) {
         return tl::unexpected(checked.error());
     }
-    return core::assembleMass(mesh(), m_dofs, m_sets, kind, m_options.threads, &m_options.control);
+    auto matrix =
+        core::assembleMass(mesh(), m_dofs, m_sets, kind, m_options.threads, &m_options.control);
+    if (!matrix) {
+        return matrix;
+    }
+    for (DofIndex d = 0; d < m_dofs.size(); ++d) {
+        const double m = m_masses[static_cast<std::size_t>(d)];
+        if (const std::int32_t eq = m_dofs.equation(d); m != 0.0 && eq >= 0) {
+            matrix->coeffRef(eq, eq) += m; // the diagonal is always stored
+        }
+    }
+    return matrix;
 }
 
 Expected<void> StaticProblem::checkDiagonal(const SparseMatrix& matrix) const

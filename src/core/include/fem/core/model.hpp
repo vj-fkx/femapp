@@ -259,6 +259,15 @@ struct NodalSpring
     Eigen::Vector3d rotational = Eigen::Vector3d::Zero();    // k about x, y, z
 };
 
+// REQ-033-09: a mass at nodes, and its moments of inertia about x, y and z,
+// where the node has the rotation (a beam).
+struct NodalMass
+{
+    NodeTarget nodes;
+    double mass = 0.0;
+    Eigen::Vector3d inertia = Eigen::Vector3d::Zero();
+};
+
 // REQ-024-04: an initial strain of 2D elements (eps_x, eps_y, gamma_xy,
 // eps_theta).
 struct PlaneInitialStrain
@@ -342,6 +351,7 @@ struct Model
     std::vector<EdgeLoad> edgeLoads;
     std::vector<EdgeSpring> edgeSprings;
     std::vector<NodalSpring> nodalSprings;
+    std::vector<NodalMass> nodalMasses; // Feature 033
     std::vector<PlaneInitialStrain> planeInitialStrains;
     // Feature 025: 3D elasticity (nodalSprings and inactive are shared).
     std::vector<SolidAssignment> solidAssignments;

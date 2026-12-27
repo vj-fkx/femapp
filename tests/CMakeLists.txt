@@ -48,6 +48,10 @@ femapp_add_test(core SOURCES
     test_mass_beam_curved.cpp
     test_mass_continuum.cpp
     test_mass_frequencies.cpp
+    test_lanczos.cpp
+    test_modal_analysis.cpp
+    test_modal_benchmarks.cpp
+    test_nodal_mass.cpp
     test_instability.cpp
     test_mesh.cpp
     test_mesh_measure.cpp
@@ -268,6 +272,7 @@ femapp_add_test(io SOURCES
     test_project_v11.cpp
     test_project_v12.cpp
     test_project_v13.cpp
+    test_project_v14.cpp
     test_surface_of_samples.cpp
     test_text_format.cpp
     test_vtu_export.cpp)
@@ -635,6 +640,8 @@ get_property(FEMAPP_APP_SOURCES GLOBAL PROPERTY FEMAPP_APP_SOURCES)
 add_executable(test_app_widgets
     unit/app_widgets/test_plane_ui.cpp
     unit/app_widgets/test_quadratic_ui.cpp
+    unit/app_widgets/test_modal_ui.cpp
+    unit/app_widgets/test_nodal_mass_ui.cpp
     unit/app_widgets/test_solid_ui.cpp
     unit/app_widgets/test_sweep_ui.cpp
     unit/app_widgets/test_solid_i18n.cpp
