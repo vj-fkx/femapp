@@ -555,6 +555,25 @@ public:
         return m_local * d;
     }
 
+    // Feature 032: the matrix of flexibleGlobal() without the loads.
+    [[nodiscard]] Mat18 transformation() const
+    {
+        const auto n = m_local.rows();
+        Mat18 t = Mat18::Identity(n, n);
+        Coupling x;
+        if (m_count > 0) {
+            x = m_ldlt.solve(m_kei.transpose()).transpose();
+        }
+        for (int j = 0; j < n; ++j) {
+            if (const int i = m_internal.at(static_cast<std::size_t>(j)); i >= 0) {
+                t.row(j) = -x.col(i).transpose();
+            } else if (m_held.at(static_cast<std::size_t>(j))) {
+                t.row(j).setZero();
+            }
+        }
+        return m_local * t;
+    }
+
 private:
     Mat18 m_local;
     int m_count = 0;
@@ -695,6 +714,139 @@ Expected<void> IsoBeamElement::compute(const ElementNodes& nodes, ElementIndex e
         vector(i) = fg(fi);
         for (int j = 0; j < count; ++j) {
             matrix(i, j) = kg(fi, order.at(static_cast<std::size_t>(j)));
+        }
+    }
+    return {};
+}
+
+namespace {
+
+// Feature 032: the consistent mass of the flexible curve on its own, global
+// components: the integral of H^T diag(line, polar, rotary, warping) H along
+// the curve, with u, theta and psi quadratic. The Jacobian is not a
+// polynomial on a curve: 8 points, those of the arc length.
+Expected<Mat18> flexibleMass(const IsoBeamData& data, ElementKind kind, const IsoNodes& x)
+{
+    const BeamMass& mass = data.beam.mass;
+    const int size = flexibleDofs(data.beam, kind);
+    const Eigen::Vector3d inertia(mass.polar, mass.rotaryY, mass.rotaryZ);
+    Mat18 m = Mat18::Zero(size, size);
+    for (std::size_t g = 0; g < kGauss8.size(); ++g) {
+        auto p = pointAt(x, data, kind, kGauss8.at(g));
+        if (!p) {
+            return tl::unexpected(p.error());
+        }
+        const double w = kWeights8.at(g) * p->j;
+        const Eigen::Matrix3d rotary = p->axes * inertia.asDiagonal() * p->axes.transpose();
+        for (int i = 0; i < 3; ++i) {
+            for (int jn = 0; jn < 3; ++jn) {
+                const double nn = w * p->shape.n.at(static_cast<std::size_t>(i)) *
+                                  p->shape.n.at(static_cast<std::size_t>(jn));
+                m.block<3, 3>(at(i), at(jn)).diagonal().array() += nn * mass.line;
+                m.block<3, 3>(at(i) + 3, at(jn) + 3) += nn * rotary;
+                if (size == kMaxDofs) {
+                    m(kWarp + i, kWarp + jn) += nn * mass.warping;
+                }
+            }
+        }
+    }
+    return m;
+}
+
+// Feature 032 (ADR 0030): a rigid body per node, moved from the ends of the
+// curve to the nodes by the offsets. Node i takes l_i, the integral of N_i
+// along the curve. The l_i add up to the length and are positive for every
+// curve that pointAt() accepts at both ends (it does not fold: with x' = a -
+// 2 xi b, |a . b| < a^2 / 2; then the integrand of the l_i of an end, summed
+// over +-xi, is positive). The bending inertia line L^3 / 78 (HRZ of the
+// cubic beam) is shared as the l_i; it vanishes with the refinement.
+Expected<Mat18> lumpedMass(const IsoBeamData& data, ElementKind kind, const IsoNodes& x)
+{
+    const BeamMass& mass = data.beam.mass;
+    const int size = flexibleDofs(data.beam, kind);
+    std::array<double, 3> lengths{};
+    for (std::size_t g = 0; g < kGauss8.size(); ++g) {
+        const Shape shape = shapeAt(kGauss8.at(g));
+        const double w = kWeights8.at(g) * jacobian(x, kGauss8.at(g));
+        for (std::size_t i = 0; i < 3; ++i) {
+            lengths.at(i) += w * shape.n.at(i);
+        }
+    }
+    const double length = lengths[0] + lengths[1] + lengths[2];
+    const double bending = mass.line * length * length / 78.0;
+    const Eigen::Vector3d inertia(mass.polar, bending + mass.rotaryY, bending + mass.rotaryZ);
+    constexpr std::array<double, 3> kNodes = {-1.0, 1.0, 0.0};
+    Mat18 m = Mat18::Zero(size, size);
+    for (int i = 0; i < 3; ++i) {
+        const auto k = static_cast<std::size_t>(i);
+        auto p = pointAt(x, data, kind, kNodes.at(k));
+        if (!p) {
+            return tl::unexpected(p.error());
+        }
+        const double l = lengths.at(k);
+        const Eigen::Index o = at(i);
+        m.block<3, 3>(o, o).diagonal().setConstant(mass.line * l);
+        m.block<3, 3>(o + 3, o + 3) = l * p->axes * inertia.asDiagonal() * p->axes.transpose();
+        if (i < 2) {
+            // u of the end = u + theta x offset = u - [offset]x theta.
+            const Eigen::Matrix3d arm = -cross(data.beam.offsets.at(k));
+            m.block<3, 3>(o, o + 3) = mass.line * l * arm;
+            m.block<3, 3>(o + 3, o) = mass.line * l * arm.transpose();
+            m.block<3, 3>(o + 3, o + 3) += mass.line * l * arm.transpose() * arm;
+        }
+        // The warping of an end without its dof goes with the middle node,
+        // which always has one: left out, the error at a free end would only
+        // fall with h. A restrained end does not warp.
+        if (size == kMaxDofs) {
+            const bool own = i == 2 || data.beam.warpingContinuous.at(k);
+            if (own || data.beam.warpingSprings.at(k) != kRigid) {
+                const int to = own ? i : 2;
+                m(kWarp + to, kWarp + to) += mass.warping * l;
+            }
+        }
+    }
+    return m;
+}
+
+} // namespace
+
+Expected<void> IsoBeamElement::mass(const ElementNodes& nodes, ElementIndex element, MassKind kind,
+                                    Eigen::Ref<Eigen::MatrixXd> matrix) const
+{
+    if (nodes.type != ElementType::Line3) {
+        return makeError("An isoparametric curved beam must be a 3-node line.");
+    }
+    const IsoBeamData& data = m_beams[static_cast<std::size_t>(element)];
+    const IsoNodes x = isoNodes(data.beam, nodes);
+    Expected<Mat18> m =
+        kind == MassKind::Lumped ? lumpedMass(data, m_kind, x) : flexibleMass(data, m_kind, x);
+    if (!m) {
+        return makeError("The curve of the element is not valid.");
+    }
+    if (kind == MassKind::Consistent) {
+        // REQ-032-11: the condensation of the stiffness without the loads
+        // and without the reference state.
+        IsoBeamData unloaded{
+            .beam = data.beam, .reference = data.reference, .roll = data.roll, .loads = {}};
+        unloaded.beam.reference.reset();
+        const auto f = flexible(unloaded, m_kind, x);
+        const auto start = pointAt(x, unloaded, m_kind, -1.0);
+        const auto end = pointAt(x, unloaded, m_kind, 1.0);
+        if (!f || !start || !end) {
+            return makeError("The curve of the element is not valid.");
+        }
+        const IsoConnections connections(unloaded, m_kind, *start, *end, *f);
+        const Mat18 s = connections.transformation() *
+                        nodesToExternal(unloaded.beam, static_cast<int>(m->rows()), *start, *end);
+        const Mat18 condensed = s.transpose() * *m * s;
+        *m = condensed;
+    }
+    int count = 0;
+    const auto order = elementOrder(data.beam, m_kind, count);
+    for (int i = 0; i < count; ++i) {
+        for (int j = 0; j < count; ++j) {
+            matrix(i, j) =
+                (*m)(order.at(static_cast<std::size_t>(i)), order.at(static_cast<std::size_t>(j)));
         }
     }
     return {};

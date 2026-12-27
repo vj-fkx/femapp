@@ -85,6 +85,13 @@ public:
     [[nodiscard]] Expected<void> compute(const ElementNodes& nodes, ElementIndex element,
                                          Eigen::Ref<Eigen::MatrixXd> matrix,
                                          Eigen::Ref<Eigen::VectorXd> vector) const override;
+    // REQ-032-04 to 07, 11 (design 032 §4.2, ADR 0030). Consistent: the
+    // fields of the stiffness, condensed as the unloaded first-order
+    // stiffness. Lumped: a rigid body per node, with the length that its
+    // shape function takes along the curve.
+    [[nodiscard]] Expected<void> mass(const ElementNodes& nodes, ElementIndex element,
+                                      MassKind kind,
+                                      Eigen::Ref<Eigen::MatrixXd> matrix) const override;
 
 private:
     ElementKind m_kind;
