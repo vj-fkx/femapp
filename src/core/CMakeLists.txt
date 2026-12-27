@@ -18,7 +18,9 @@ femapp_add_module(core
         beam_state.cpp
         detail/continuum_mass.cpp
         detail/lanczos.cpp
+        detail/modal_step.cpp
         detail/quadratic_continuum.cpp
+        detail/vibration.cpp
         dof_map.cpp
         element_integration.cpp
         element_reference_coordinates.inc

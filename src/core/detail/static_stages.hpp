@@ -15,6 +15,7 @@
 #include <fem/core/dof_map.hpp>
 #include <fem/core/element_formulation.hpp>
 #include <fem/core/expected.hpp>
+#include <fem/core/linear_solver.hpp>
 #include <fem/core/modal_analysis.hpp>
 #include <fem/core/plane_element.hpp>
 #include <fem/core/solid_element.hpp>
@@ -43,6 +44,13 @@ struct Beams
     // The isoparametric curved beams (design 008b §5.5).
     std::vector<IsoBeamData> iso;
     std::vector<bool> isIso;
+};
+
+// Feature 034: the forces at every dof, per DofIndex, known beforehand.
+struct KnownForces
+{
+    Eigen::VectorXd reactions; // only read at the prescribed dofs
+    Eigen::VectorXd applied;   // the loads
 };
 
 // A validated model ready to assemble and solve. The formulations refer to
@@ -101,9 +109,24 @@ public:
     // Displacements, reactions and the forces of every bar; without
     // `loaded`, without the loads (the shape of a buckling mode). With
     // `shapeOnly` (feature 033), without the reactions and the stresses of
-    // the 2D and 3D elements either.
+    // the 2D and 3D elements either. With `known` (feature 034), its
+    // reactions and loads instead of those of the elements.
     [[nodiscard]] Expected<StaticResult> recover(const Eigen::VectorXd& values, bool loaded = true,
-                                                 bool shapeOnly = false) const;
+                                                 bool shapeOnly = false,
+                                                 const KnownForces* known = nullptr) const;
+
+    // Feature 034 (design 034 §4.1, 4.6). The load vector over every dof, the
+    // settlements apart.
+    [[nodiscard]] Expected<Eigen::VectorXd> loadVector() const;
+    // The rows of the supports of the stiffness, or of the mass with the
+    // nodal ones: see prescribedRows().
+    [[nodiscard]] Expected<RowMatrix> supportRows(std::optional<MassKind> mass) const;
+    // Replaces the loads by the sum of those of `parts`, problems of the same
+    // structure, each times its factor: the ones of an instant.
+    void combineLoads(const std::vector<std::unique_ptr<StaticProblem>>& parts,
+                      std::span<const double> factors);
+    // The memory a result of recover() takes with these loads, in bytes.
+    [[nodiscard]] std::int64_t resultBytes() const;
 
     // Feature 008c: the sum of the negative pivots of the elements in the
     // last assembly, and the element with the most (-1 if none).
@@ -158,5 +181,21 @@ private:
     std::vector<ElementIndex> m_solidMembers;
     mutable std::vector<int> m_negative; // per element, written by the exact elements
 };
+
+// REQ-025-17: whether the analysis takes the iterative solver: Auto does for
+// models with 3D elements and at least kIterativeThreshold free dofs.
+[[nodiscard]] bool useIterative(const StaticProblem& problem, const StaticOptions& options);
+
+// The solver of the static problem, ready to solve(): direct or iterative.
+// A mechanism fails with its node and direction (REQ-007-15, REQ-025-19).
+[[nodiscard]] Expected<std::unique_ptr<LinearSolver>> factorizeStatic(const Model& model,
+                                                                      const StaticProblem& problem,
+                                                                      const SparseMatrix& matrix,
+                                                                      const StaticOptions& options);
+// solve() of that solver, with its failures explained the same way.
+[[nodiscard]] Expected<Eigen::VectorXd> solveStatic(const Model& model,
+                                                    const StaticProblem& problem,
+                                                    const LinearSolver& solver,
+                                                    const Eigen::VectorXd& rhs);
 
 } // namespace fem::core::detail

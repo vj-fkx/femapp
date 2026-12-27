@@ -9,6 +9,7 @@
 #include <Eigen/Core>
 #include <Eigen/SparseCore>
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <vector>
 
@@ -79,6 +80,16 @@ struct MassMoments
 reactions(const Mesh& mesh, const DofMap& dofs, std::span<const ElementSet> sets,
           std::span<const NodalLoad> loads, const Eigen::VectorXd& values, int threads = 0,
           const RunControl* control = nullptr, Eigen::VectorXd* applied = nullptr);
+
+// Feature 034 (REQ-034-09): the rows of the prescribed dofs of the stiffness,
+// or of the mass with `mass`, against every dof (both per DofIndex; the rows
+// of the free dofs are empty): the reactions of many instants without going
+// through the elements again.
+using RowMatrix = Eigen::SparseMatrix<double, Eigen::RowMajor, std::int32_t>;
+[[nodiscard]] Expected<RowMatrix> prescribedRows(const Mesh& mesh, const DofMap& dofs,
+                                                 std::span<const ElementSet> sets,
+                                                 std::optional<MassKind> mass = std::nullopt,
+                                                 const RunControl* control = nullptr);
 
 // REQ-011-18: u_e^T K_e u_e of every element for the values of all dofs
 // (per DofIndex), by ElementIndex; zero for the elements of no set. In

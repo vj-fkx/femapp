@@ -536,6 +536,46 @@ Expected<Eigen::VectorXd> reactions(const Mesh& mesh, const DofMap& dofs,
     return result;
 }
 
+Expected<RowMatrix> prescribedRows(const Mesh& mesh, const DofMap& dofs,
+                                   std::span<const ElementSet> sets, std::optional<MassKind> mass,
+                                   const RunControl* control)
+{
+    Workspace ws;
+    std::vector<Eigen::Triplet<double, std::int32_t>> entries;
+    for (const Item& item : itemsOf(sets)) {
+        // Few elements touch a support: one after the other.
+        const ElementSet& set = sets[static_cast<std::size_t>(item.set)];
+        const int count = elementDofs(mesh, dofs, *set.formulation, item.element, ws.dofs);
+        if (std::none_of(ws.dofs.begin(), ws.dofs.begin() + count,
+                         [&dofs](DofIndex d) { return dofs.isPrescribed(d); })) {
+            continue;
+        }
+        if (control != nullptr && control->cancelled()) {
+            return makeCancelled();
+        }
+        const auto size = mass ? computeMass(mesh, dofs, set, item.element, *mass, ws)
+                               : computeLocal(mesh, dofs, set, item.element, ws);
+        if (!size) {
+            return makeError("Element " + std::to_string(mesh.elementId(item.element)) + ": " +
+                             size.error().message);
+        }
+        for (int a = 0; a < *size; ++a) {
+            const DofIndex da = ws.dofs.at(static_cast<std::size_t>(a));
+            if (!dofs.isPrescribed(da)) {
+                continue;
+            }
+            for (int b = 0; b < *size; ++b) {
+                if (const double value = ws.matrix(a, b); value != 0.0) {
+                    entries.emplace_back(da, ws.dofs.at(static_cast<std::size_t>(b)), value);
+                }
+            }
+        }
+    }
+    RowMatrix rows(dofs.size(), dofs.size());
+    rows.setFromTriplets(entries.begin(), entries.end());
+    return rows;
+}
+
 Expected<std::vector<double>> elementEnergies(const Mesh& mesh, const DofMap& dofs,
                                               std::span<const ElementSet> sets,
                                               const Eigen::VectorXd& values, int threads)
