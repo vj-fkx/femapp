@@ -1,10 +1,5 @@
 // Feature 033: version 14 of the project (T03, T04).
 
-// --- T04 (REQ-033-13): the modal options and results ------------------------------
-//
-// The modes are made by hand from static solutions of small models: the file
-// keeps what it is given.
-
 #include "binary_format.hpp"
 #include "crc32.hpp"
 #include "json_codec.hpp"
@@ -145,7 +140,10 @@ TEST_CASE("REQ-033-13: a bad nodal mass is refused where it is", "[io][nodal_mas
     CHECK(refused("inertia", Json::array({0.0, 1.0})) == ProjectError::Kind::WrongType);
 }
 
-// ---- End of the nodal masses (T03). ----
+// --- T04 (REQ-033-13): the modal options and results ------------------------------
+//
+// The modes are made by hand from static solutions of small models: the file
+// keeps what it is given.
 
 namespace modal_results {
 namespace {

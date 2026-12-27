@@ -191,6 +191,7 @@ TEST_CASE("the symbol pass draws with the Null backend", "[render][symbols]")
                         .to = Vector3d(2, 1, 0),
                         .startValue = Vector3d(0, -1, 0),
                         .endValue = Vector3d(0, -1, 0)}};
+    set.masses = {Vector3d(2, 1, 0)};
     // Shown, hidden, changed and none: each frame records.
     std::uint64_t version = 0;
     for (const bool visible : {true, false, true}) {
