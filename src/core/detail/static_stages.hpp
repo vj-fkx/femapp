@@ -125,7 +125,12 @@ public:
     // structure, each times its factor: the ones of an instant.
     void combineLoads(const std::vector<std::unique_ptr<StaticProblem>>& parts,
                       std::span<const double> factors);
-    // The memory a result of recover() takes with these loads, in bytes.
+    // Whether some truss or beam takes part. Without any, an instant of a
+    // transient analysis goes without the empty places of the beams, which
+    // take more than the stresses of a solid.
+    [[nodiscard]] bool hasBars() const;
+    // The memory a result of recover() takes with these loads, in bytes;
+    // without bars, without the places of the beams.
     [[nodiscard]] std::int64_t resultBytes() const;
 
     // Feature 008c: the sum of the negative pivots of the elements in the

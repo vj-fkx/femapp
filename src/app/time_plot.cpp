@@ -55,8 +55,10 @@ std::vector<double> roundTicks(double min, double max, int wanted)
     const double first = std::floor(min / step + 1e-9);
     const double last = std::ceil(max / step - 1e-9);
     std::vector<double> ticks;
-    for (double k = first; k <= last; k += 1.0) {
-        ticks.push_back(k * step);
+    const auto count = static_cast<int>(last - first) + 1;
+    ticks.reserve(static_cast<std::size_t>(std::max(count, 0)));
+    for (int k = 0; k < count; ++k) {
+        ticks.push_back((first + k) * step);
     }
     return ticks;
 }

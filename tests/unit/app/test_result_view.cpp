@@ -593,6 +593,7 @@ TEST_CASE("REQ-034-15: the instants of a transient result in the view",
     fem::app::ResultDisplaySettings settings = view.settings();
     settings.quantity = ResultQuantity::Mz;
     settings.diagram = ResultQuantity::Vy;
+    settings.playing = true; // the swing of another result: not of an instant
     view.setSettings(settings);
     view.setSectionsShown(true);
     view.showResult(a.setup.loadCase, 0);
@@ -616,6 +617,7 @@ TEST_CASE("REQ-034-15: the instants of a transient result in the view",
         CHECK(std::abs(displayOf(sink).min - low) <= 1e-9 * std::abs(low));
         CHECK(std::abs(displayOf(sink).max - high) <= 1e-9 * std::abs(high));
         CHECK(displayOf(sink).animation == fem::render::Animation::Static);
+        CHECK_FALSE(displayOf(sink).playing);
         CHECK(std::abs(displayOf(sink).scale - alone[2]->autoScale) <= 1e-9 * alone[2]->autoScale);
         CHECK(std::abs(prepared->diagramAutoScale - alone[2]->diagramAutoScale) <=
               1e-9 * alone[2]->diagramAutoScale);

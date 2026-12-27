@@ -1391,6 +1391,7 @@ void MainWindow::createResultDisplay()
                 last = result;
                 m_resultBar->setQuantities(quantitiesOf(*result), isAxisymmetric(*result));
                 m_resultBar->setDiagramAvailable(!isModeShape(*result)); // REQ-013-01
+                m_resultBar->setSwingAvailable(instantCount(*result) == 0);
             }
             m_resultView->showResult(item, mode);
         });

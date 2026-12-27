@@ -122,8 +122,10 @@ TEST_CASE("NFR-034-01: a beam on two supports under a sudden uniform load", "[co
     const auto r = solved(model, {uniform(model, q, {.kind = TimeFunction::Kind::Step})},
                           {.method = method,
                            .duration = 2.0 * period,
-                           .step = period / 400.0,
-                           .outputEvery = 4,
+                           // Mode 5, 1/125 of the moment, is 25 times as fast
+                           // as the first: a coarse step gets it out of phase.
+                           .step = period / 2000.0,
+                           .outputEvery = 20,
                            .modes = 6});
     const auto series = [q](double t, int power, double scale) {
         double sum = 0.0;
@@ -147,7 +149,7 @@ TEST_CASE("NFR-034-01: a beam on two supports under a sudden uniform load", "[co
             return t == 0.0 ? 0.0 : -series(t, 3, 4.0 * kLength * kLength / std::pow(kPi, 3));
         });
     INFO("moment: " << momentError / moment);
-    CHECK(momentError <= 0.03 * moment);
+    CHECK(momentError <= 0.01 * moment);
     CHECK(std::abs(r.peak.value + top) <= 0.01 * top);
     CHECK(r.peak.node == kParts / 2);
 }

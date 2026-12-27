@@ -41,7 +41,7 @@ amortecimento, cargas que variam no tempo e aceleração da base.
 | REQ-034-15 | A interface DEVE deixar escolher o instante e percorrê-los em animação (tocar e parar); a escala da deformada e a faixa automática de cores DEVEM ser as mesmas em todos os instantes. As tabelas, os diagramas e a consulta mostram o instante escolhido. | US-3 |
 | REQ-034-16 | A interface DEVE mostrar o gráfico no tempo do deslocamento, da velocidade, da aceleração ou da reação de um nó escolhido, marcar o instante mostrado e o maior valor, e exportá-lo em CSV. | US-3 |
 | REQ-034-17 | O projeto DEVE guardar as funções do tempo, as opções e os resultados (versão 15); um projeto da versão 14 DEVE abrir igual. | US-4 |
-| REQ-034-18 | A exportação `.vtu` DEVE gravar um arquivo por instante, com o tempo em segundos no `.pvd`, as velocidades e as acelerações. | US-4 |
+| REQ-034-18 | A exportação `.vtu` DEVE gravar um arquivo por instante, com o tempo em segundos no `.pvd` (um `.pvd` por resultado transiente), as velocidades e as acelerações. | US-4 |
 | REQ-034-19 | Os textos novos DEVEM passar por `tr()`, com o pt_BR. | US-1 |
 
 ## 4. Requisitos não funcionais
@@ -55,11 +55,11 @@ amortecimento, cargas que variam no tempo e aceleração da base.
 
 ## 5. Critérios de aceite
 
-- [ ] **AC-1** (REQ-034-01 a 13, NFR-034-02, 04) Testes de `core` e `setup`.
-- [ ] **AC-2** (NFR-034-01) As verificações com os números.
-- [ ] **AC-3** (REQ-034-13 a 16, 19) Testes de `app`.
-- [ ] **AC-4** (REQ-034-17, 18) Testes de `io`.
-- [ ] **AC-5** (NFR-034-03) O benchmark com os números em `tasks.md`.
+- [x] **AC-1** (REQ-034-01 a 13, NFR-034-02, 04) Testes de `core` e `setup`.
+- [x] **AC-2** (NFR-034-01) As verificações com os números.
+- [x] **AC-3** (REQ-034-13 a 16, 19) Testes de `app`.
+- [x] **AC-4** (REQ-034-17, 18) Testes de `io`.
+- [x] **AC-5** (NFR-034-03) O benchmark com os números em `tasks.md`.
 - [ ] **AC-6** [M] Roteiro manual: um pórtico com carga súbita e outro sacudido
   pela base, a animação, o gráfico de um nó, salvar, reabrir e o ParaView.
 

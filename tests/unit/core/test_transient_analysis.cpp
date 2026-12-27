@@ -99,7 +99,7 @@ TimeFunction table(const std::vector<std::pair<double, double>>& points)
 {
     TimeFunction function{.kind = Kind::Table};
     for (const auto& [time, value] : points) {
-        function.points.push_back({.time = time, .value = value});
+        function.points.emplace_back(time, value);
     }
     return function;
 }
@@ -207,7 +207,9 @@ void checkState(const StaticResult& a, const StaticResult& b, double tolerance)
     };
     REQUIRE(a.reactionBimoments.size() == b.reactionBimoments.size());
     CHECK((bimoment(a) - bimoment(b)).norm() <= tolerance * bimoment(b).norm());
-    REQUIRE(a.beams.size() == b.beams.size());
+    // An instant of a model without bars leaves out the places of the beams.
+    const bool bars = std::ranges::any_of(b.axialForce, [](double n) { return !std::isnan(n); });
+    REQUIRE(a.beams.size() == (bars ? b.beams.size() : 0U));
     REQUIRE(a.axialForce.size() == b.axialForce.size());
     double forces = 0.0;
     double scale = 0.0;
@@ -218,6 +220,10 @@ void checkState(const StaticResult& a, const StaticResult& b, double tolerance)
         if (!std::isnan(b.axialForce[e])) {
             forces = std::max(forces, std::abs(a.axialForce[e] - b.axialForce[e]));
             scale = std::max(scale, std::abs(b.axialForce[e]));
+        }
+        if (!bars) {
+            CHECK_FALSE(b.beams[e].has_value());
+            continue;
         }
         REQUIRE(a.beams[e].has_value() == b.beams[e].has_value());
         if (!a.beams[e] || !b.beams[e]) {
@@ -874,7 +880,6 @@ TEST_CASE("REQ-034-05, 07 to 09: an equilibrium is the static result, and stays"
     for (const auto& frame : r.frames) {
         INFO("t = " << frame.time);
         checkState(frame.state, reference, 1e-6);
-        CHECK(frame.state.beams.size() == reference.beams.size());
     }
     // Compared with a motion of the size of the model.
     CHECK(largest(r.frames.back().velocities) <= 1e-7);
@@ -1271,6 +1276,21 @@ TEST_CASE("REQ-034-11: what would not fit in memory is refused before it runs", 
     const auto result = runTransient(model, {}, options);
     REQUIRE_FALSE(result);
     CHECK(result.error().cancelled);
+}
+
+TEST_CASE("REQ-034-09, 11: the instants without bars leave out the places of the beams",
+          "[core][transient]")
+{
+    const TransientOptions options{.duration = 2e-4, .step = 1e-4};
+    const auto solid = solved(brickModel(2, 2, 2, Vec(1, 1, 1), true), {}, options);
+    REQUIRE(solid.frames.size() == 3);
+    for (const auto& frame : solid.frames) {
+        CHECK(frame.state.beams.empty());
+        CHECK(frame.state.solids.any());
+        CHECK(frame.state.axialForce.size() == 8);
+    }
+    const auto bars = solved(line(2, ElementKind::Beam2D, 1.0), {}, options);
+    CHECK(bars.frames.back().state.beams.size() == bars.frames.back().state.axialForce.size());
 }
 
 TEST_CASE("REQ-034-04: Rayleigh damping from two ratios", "[core][transient]")

@@ -1469,6 +1469,13 @@ void StaticProblem::combineLoads(const std::vector<std::unique_ptr<StaticProblem
     }
 }
 
+bool StaticProblem::hasBars() const
+{
+    const auto some = [](const std::vector<ElementIndex>& members) { return !members.empty(); };
+    return std::ranges::any_of(m_members, some) || std::ranges::any_of(m_exactMembers, some) ||
+           std::ranges::any_of(m_isoMembers, some);
+}
+
 std::int64_t StaticProblem::resultBytes() const
 {
     const auto nodes = static_cast<std::size_t>(mesh().nodeCount());
@@ -1478,8 +1485,8 @@ std::int64_t StaticProblem::resultBytes() const
     std::size_t bytes =
         sizeof(StaticResult) + (nodes * (6 * sizeof(Eigen::Vector3d) + 2 * sizeof(double)));
     // Per element: N, the strain, the stress, the beam and the groups.
-    bytes += elements *
-             (3 * sizeof(double) + sizeof(std::optional<BeamResult>) + 2 * sizeof(std::int32_t));
+    bytes += elements * (3 * sizeof(double) + (hasBars() ? sizeof(std::optional<BeamResult>) : 0U) +
+                         2 * sizeof(std::int32_t));
     const auto tables = [&](const std::vector<ElementIndex>& members, std::size_t tensor) {
         if (members.empty()) {
             return;

@@ -26,6 +26,12 @@ struct TimeFunction
     {
         double time = 0.0;
         double value = 0.0;
+        // Not an aggregate, so that a table reads {{0.0, 1.0}, {0.5, 0.0}}.
+        Point() = default;
+        constexpr Point(double when, double factor) noexcept
+            : time(when)
+            , value(factor)
+        {}
         friend bool operator==(const Point&, const Point&) = default;
     };
 

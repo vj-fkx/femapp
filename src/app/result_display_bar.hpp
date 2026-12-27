@@ -44,6 +44,9 @@ public:
     void setAvailable(bool available);
     // REQ-013-01: no diagram in a buckling mode.
     void setDiagramAvailable(bool available);
+    // REQ-034-15: the swing of the deformed shape, not offered for the
+    // instants of a transient result, which have their own playback.
+    void setSwingAvailable(bool available);
     // REQ-025-23: whether the result shown has 3D elements to cut, and their
     // extent along the axis of the cut, which the position spans.
     void setCutRange(bool available, double min, double max);
@@ -80,6 +83,7 @@ private:
     // REQ-024-18: nodal averages or per element, for the 2D quantities.
     QComboBox* m_averaging = nullptr;
     bool m_diagramAvailable = true;
+    bool m_swingAvailable = true;
     // REQ-025-23: the cut plane: its axis, its position (by dragging or by
     // value) and its side.
     QComboBox* m_cutAxis = nullptr;

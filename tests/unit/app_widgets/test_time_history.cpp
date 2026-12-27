@@ -184,6 +184,7 @@ TEST_CASE("REQ-034-16: the values of a node in time and their CSV", "[time_histo
     const Eigen::Vector3d u = transient.frames[2].state.displacements[n];
     const auto history = fem::app::historyOf(result, node, HistoryQuantity::Displacement);
     REQUIRE(history.has_value());
+    // NOLINTBEGIN(bugprone-unchecked-optional-access): checked by a REQUIRE.
     CHECK(history->node == result.mesh->nodeId(node));
     CHECK(history->times == std::vector<double>{0.0, 0.1, 0.2});
     CHECK(history->component(HistoryComponent::X)[2] == u.x());
@@ -200,6 +201,7 @@ TEST_CASE("REQ-034-16: the values of a node in time and their CSV", "[time_histo
     REQUIRE(reaction.has_value());
     CHECK(reaction->values[1] ==
           transient.frames[1].state.reactions[static_cast<std::size_t>(held)]);
+    // NOLINTEND(bugprone-unchecked-optional-access)
     CHECK_FALSE(fem::app::historyOf(result, result.mesh->nodeCount(), HistoryQuantity::Reaction)
                     .has_value());
 
@@ -347,7 +349,9 @@ TEST_CASE("REQ-034-15, 16: the instants in the results panel and the dock",
     };
     type(QString::number(held));
     REQUIRE(panel->history().has_value());
+    // NOLINTBEGIN(bugprone-unchecked-optional-access): checked by a REQUIRE.
     CHECK(panel->history()->node == held);
+    // NOLINTEND(bugprone-unchecked-optional-access)
     auto* quantity = child<QComboBox>(*panel, "historyQuantity");
     quantity->setCurrentIndex(static_cast<int>(HistoryQuantity::Reaction));
     const auto* note = child<QLabel>(*panel, "historyNote");

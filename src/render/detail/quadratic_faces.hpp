@@ -155,10 +155,10 @@ void placeSides(const FaceSubdivision& sub, std::span<const Point> nodes, unsign
         const auto b = static_cast<std::size_t>((s + 1) % sides);
         const Point& lo = nodes[back ? b : a];
         const Point& hi = nodes[back ? a : b];
-        const Point& mid = nodes[static_cast<std::size_t>(sides + s)];
+        const Point& mid = nodes[static_cast<std::size_t>(sides) + a];
         const int edgeLevel = std::min(edgeLevels.at(a), n);
         for (int k = 1; k < n; ++k) {
-            store(sub.outline[static_cast<std::size_t>((s * n) + k)],
+            store(sub.outline[(a * static_cast<std::size_t>(n)) + static_cast<std::size_t>(k)],
                   sidePoint(lo, mid, hi, back ? n - k : k, n, edgeLevel));
         }
     }

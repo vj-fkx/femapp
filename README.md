@@ -489,8 +489,8 @@ Com o modelo pronto, o menu **Analysis** roda a análise (feature 011):
 
 - **Settings…** escolhe o tipo, para todos os casos: linear, segunda
   ordem (com a tolerância e o máximo de iterações), flambagem linear
-  (com o número de modos) ou **modal** (feature 033: o número de frequências e
-  a massa consistente ou concentrada).
+  (com o número de modos), **modal** (feature 033: o número de frequências e
+  a massa consistente ou concentrada) ou **transiente** (feature 034, abaixo).
 - **Run analysis** (F5) analisa o caso ou a combinação ativa. **Run all**
   analisa todos, em ordem.
 - **Durante a análise:** a barra de status mostra a etapa e o progresso, e
@@ -520,6 +520,30 @@ preciso ter um caso de carga, e **Run all** calcula uma vez só. Um modelo sem
 apoios é aceito, com os movimentos de corpo rígido a 0 Hz. Model ▸ **Nodal
 Mass…** põe massas pontuais (equipamentos) em pontos; elas também pesam quando
 há peso próprio.
+
+#### A análise transiente
+
+A resposta no tempo (feature 034), por integração direta (Newmark) ou por
+superposição dos primeiros modos. Também precisa da massa específica.
+
+- **A função do tempo** de cada caso (**Function of Time…** nas propriedades do
+  caso ou no menu dele na árvore) diz como as suas cargas variam: constante,
+  degrau, rampa, pulsos, harmônica ou uma tabela colada de uma planilha. Numa
+  combinação, cada caso segue a sua.
+- **Settings…** tem a duração, o passo, de quantos em quantos passos guardar um
+  instante, o início (em repouso, ou em equilíbrio com as cargas constantes), o
+  amortecimento (Rayleigh por α e β ou por duas razões; ou uma razão igual em
+  todos os modos) e a aceleração da base. Com a base em movimento, tudo é
+  relativo a ela.
+- **O passo:** use no máximo 1/10 do menor período que importa.
+- **Os instantes:** cada um guarda o resultado completo. Se fossem ocupar mais
+  de 4 GB, a análise não começa e diz de quantos em quantos passos guardar.
+- **No dock Results**, o controle dos instantes escolhe e toca a resposta; a
+  escala e as cores são as mesmas em todos. **Show Time History** abre o gráfico
+  de um nó no tempo, com exportação em CSV.
+- **No ParaView**, a exportação `.vtu` grava um arquivo por instante, com o tempo.
+
+O `bench_transient` mede a análise e o `bench_instants`, a troca de instantes.
 
 ### Os resultados no viewport
 

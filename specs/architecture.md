@@ -217,7 +217,13 @@ Conceitos principais:
   `LinearSolver` (direto ou iterativo), com a contagem de Sturm no direto.
   *A flambagem da 008c não usa o Spectra* (ADR 0007): o problema dela é não
   linear em λ.
-- **`TimeIntegrator`** — Newmark (dinâmica).
+- **`runTransient`** (feita na 034, ADR 0032) — M ü + C u̇ + K u = F(t) por
+  Newmark, com uma só fatoração, ou por superposição modal (`detail/modal_step`,
+  exata para cargas lineares no passo). Cada caso de carga tem a sua
+  `TimeFunction`, e cada instante guardado é um `StaticResult` completo, que a
+  interface, o projeto e o `.vtu` tratam como o da estática
+  (`setup::staticOf(result, instante)`). `detail/vibration` tem o que ela divide
+  com a modal.
 - **`Analysis`** (interface) — `StaticAnalysis`,
   `ModalAnalysis`, `TransientAnalysis`; orquestram montagem → solução →
   recuperação de resultados, reportam progresso e aceitam cancelamento por

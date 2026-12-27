@@ -930,9 +930,10 @@ void ResultView::apply()
     const bool modeShape = isModeShape(result);
     const core::PlaneField* plane = m_prepared->planeScene ? &m_prepared->planeField : nullptr;
     const core::SolidField* solid = m_prepared->solidScene ? &m_prepared->solidField : nullptr;
-    const render::ResultDisplay display =
-        displayFor(m_settings, m_prepared->field, m_prepared->autoScale, modeShape, plane, solid,
-                   m_prepared->range);
+    render::ResultDisplay display = displayFor(m_settings, m_prepared->field, m_prepared->autoScale,
+                                               modeShape, plane, solid, m_prepared->range);
+    // REQ-034-15: an instant is not swung, whatever was playing before.
+    display.playing = display.playing && instantCount(result) == 0;
     m_sink->setResultDisplay(display);
     AnnotationInput in;
     in.result = &result;

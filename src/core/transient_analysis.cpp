@@ -953,6 +953,9 @@ private:
         m_report.recovery = secondsSince(began);
         m_report.solution = secondsSince(m_clock);
         state->solver = m_report;
+        if (!problem.hasBars()) {
+            state->beams = {}; // all without a value
+        }
         const DofMap& dofs = problem.dofs();
         const NodeIndex nodes = m_structure.mesh->nodeCount();
         m_out.frames.push_back({.time = time,

@@ -49,8 +49,10 @@ Deslocamentos, velocidades e acelerações são relativos. As reações somam M 
 
 Forma em deslocamentos, passo constante, uma só fatoração de
 K + γ/(βΔt) C + 1/(βΔt²) M. A aceleração inicial vem de M a₀ = F(0) − C v₀ − K u₀;
-onde M não tem massa (semidefinida), a₀ = 0 na direção sem massa: a carga
-súbita é acompanhada sem inércia. Com o iterativo, a tolerância é a menor entre a
+onde M não tem massa (semidefinida), a direção sem massa acompanha a carga
+súbita sem inércia, e sem βK as suas velocidades e acelerações vêm de diferenças
+finitas (T02). Resolve-se a variação contra a previsão, com a mesma matriz: as
+acelerações não perdem dígitos com passos curtos. Com o iterativo, a tolerância é a menor entre a
 pedida e 1e-10, para o erro não se acumular nos passos.
 
 ### 4.4 Superposição modal (REQ-034-03)
@@ -104,7 +106,8 @@ diferentes do padrão. Cada instante usa o mesmo formato do resultado estático.
 
 ## 6. Riscos
 
-- Memória: um instante de um sólido de 100 mil GDL ocupa ~20 MB. O limite e a
+- Memória: um instante de um sólido de 100 mil GDL ocupa ~80 MB (estimativa da
+  T02), a maior parte no lugar vazio do `BeamResult` de cada elemento. O limite e a
   mensagem resolvem o caso extremo; guardar só deslocamentos fica para depois.
 - Um pico entre dois instantes guardados não aparece no gráfico: o maior
   deslocamento de todos os passos (REQ-034-10) o revela.

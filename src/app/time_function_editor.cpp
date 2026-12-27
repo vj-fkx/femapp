@@ -85,8 +85,8 @@ void TimeFunctionPreview::paintEvent(QPaintEvent* /*event*/)
     const int labels = std::max({metrics.horizontalAdvance(top), metrics.horizontalAdvance(bottom),
                                  metrics.horizontalAdvance(QStringLiteral("0"))});
     const QRectF plot =
-        QRectF(rect()).adjusted(labels + 2 * kMargin, kMargin + metrics.ascent() / 2, -2 * kMargin,
-                                -kMargin - metrics.height());
+        QRectF(rect()).adjusted(labels + 2 * kMargin, kMargin + (metrics.ascent() / 2.0),
+                                -2 * kMargin, -kMargin - metrics.height());
     if (plot.width() <= 0.0 || plot.height() <= 0.0) {
         return;
     }

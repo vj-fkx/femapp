@@ -287,8 +287,8 @@ std::shared_ptr<const PlaneScene> buildPlaneScene(const core::StaticResult& resu
                 std::array<int, 4> sideLevels{};
                 for (int s = 0; s < sides; ++s) {
                     sideLevels.at(static_cast<std::size_t>(s)) = std::min(
-                        faceLevel,
-                        levels.edgeLevel(nodes.nodes.at(static_cast<std::size_t>(sides + s))));
+                        faceLevel, levels.edgeLevel(nodes.nodes.at(static_cast<std::size_t>(sides) +
+                                                                   static_cast<std::size_t>(s))));
                     face.sideLevels.at(static_cast<std::size_t>(s)) =
                         static_cast<std::uint8_t>(sideLevels.at(static_cast<std::size_t>(s)));
                 }

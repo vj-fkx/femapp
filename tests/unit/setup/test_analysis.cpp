@@ -163,7 +163,7 @@ void change(s::Document& document, const s::Item& item)
 TEST_CASE("the options of the analysis start at the defaults of the core", "[setup][analysis]")
 {
     const s::Document document;
-    const s::AnalysisSettings settings = document.analysis();
+    const s::AnalysisSettings& settings = document.analysis();
     CHECK(settings.type == s::AnalysisType::Linear);
     const fem::core::SecondOrderOptions secondOrder;
     CHECK(settings.tolerance == secondOrder.tolerance);

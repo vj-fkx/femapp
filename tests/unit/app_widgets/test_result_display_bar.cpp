@@ -193,6 +193,16 @@ TEST_CASE("the diagram options of the result display", "[app][widgets][result][d
     CHECK(bar.settings().diagram == std::optional(ResultQuantity::Vz));
     bar.setDiagramAvailable(true);
     CHECK(diagram->isEnabled());
+
+    // REQ-034-15: the instants have their own playback; the choice is kept.
+    auto* play = child<QToolButton>(bar, "play");
+    settings.playing = true;
+    bar.setSettings(settings);
+    bar.setSwingAvailable(false);
+    CHECK_FALSE(play->isEnabled());
+    CHECK(bar.settings().playing);
+    bar.setSwingAvailable(true);
+    CHECK(play->isEnabled());
 }
 
 // REQ-024-17, 18: the 2D quantities named by state, and the averaging,

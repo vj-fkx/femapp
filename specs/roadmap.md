@@ -79,7 +79,7 @@ cargas, resolver e ver diagramas de esforços.
 |----|---------|---------|------------|--------|
 | 032 | mass-matrices | Massa consistente e concentrada para todos os elementos | 008, 025 | implementando |
 | 033 | modal-analysis | Frequências naturais e modos animados de qualquer modelo (Lanczos próprio), massas efetivas, massas pontuais | 032 | implementando |
-| 034 | transient-dynamics | Newmark e superposição modal, amortecimento de Rayleigh | 033 | implementando |
+| 034 | transient-dynamics | Resposta no tempo de qualquer modelo (Newmark e superposição modal), amortecimento de Rayleigh, funções do tempo por caso, aceleração da base, animação e gráfico no tempo | 033 | implementando |
 
 ## Vigas com empenamento (versão a definir)
 
@@ -140,6 +140,8 @@ tarefas da feature indicada (ou de uma nova) quando ela for especificada.
 | 032 | O CI nas três plataformas (032 T90). A feature só passa a `concluída` depois dele; não tem roteiro manual (nada na interface) | O próximo push |
 | 033 | Um limite próprio do solver iterativo na análise modal (o direto reaproveita a fatoração e ganha em sólidos finos bem acima de 5000 GDL) e um pré-condicionador melhor para os modelos grandes (~1 milhão de GDL: 19 min para 10 modos) | 038 |
 | 033 | Roteiro manual da análise modal (033 T08, AC-7): um pórtico com uma massa pontual e uma peça 3D, os modos animados, salvar, reabrir e abrir os `.vtu` no ParaView. O CI (T90) também falta. A feature só passa a `concluída` depois deles | Uma sessão de testes manuais, antes de fechar a v0.8 |
+| 034 | Roteiro manual da análise transiente (034 T08, AC-6): um pórtico com carga súbita e outro sacudido pela base, a animação, o gráfico de um nó, salvar, reabrir e o ParaView. O CI (T90) também falta. A feature só passa a `concluída` depois deles | Uma sessão de testes manuais, antes de fechar a v0.8 |
+| 034 | Salvar monta o arquivo inteiro na memória: um resultado transiente perto do limite de 4 GB pediria duas a três vezes isso | 038 |
 
 ## Pós-1.0
 

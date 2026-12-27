@@ -82,7 +82,7 @@ QStringList timeFunctionNames()
 
 QString timeFunctionText(const core::TimeFunction& function)
 {
-    const QString name = timeFunctionNames().at(static_cast<qsizetype>(function.kind));
+    QString name = timeFunctionNames().at(static_cast<qsizetype>(function.kind));
     switch (function.kind) {
     case Kind::Constant:
         break;
@@ -189,7 +189,7 @@ TimeTable parseTimeTable(const QString& text)
                     .arg(number);
             return table;
         }
-        table.points.push_back({.time = *time, .value = *value});
+        table.points.emplace_back(*time, *value);
     }
     return table;
 }
@@ -209,9 +209,7 @@ std::vector<Point> previewCurve(const core::TimeFunction& function)
     constexpr int kSamples = 64; // of a period of a harmonic, and of a pulse
     constexpr int kPeriods = 4;
     std::vector<Point> curve;
-    const auto add = [&curve](double time, double value) {
-        curve.push_back({.time = time, .value = value});
-    };
+    const auto add = [&curve](double time, double value) { curve.emplace_back(time, value); };
     // Samples of the function itself, from its start on.
     const auto sample = [&](double length, int count) {
         for (int k = 0; k <= count; ++k) {

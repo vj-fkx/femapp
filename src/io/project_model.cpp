@@ -1922,7 +1922,7 @@ Decoded<core::TimeFunction> readTimeFunction(const JsonReader& value)
             if (!std::isfinite(numbers[k]) || !std::isfinite(numbers[k + 1])) {
                 return tl::unexpected(pointsValue.error(Kind::Inconsistent, "finite numbers"));
             }
-            function.points.push_back({.time = numbers[k], .value = numbers[k + 1]});
+            function.points.emplace_back(numbers[k], numbers[k + 1]);
         }
     }
     if (std::string issue = core::checkTimeFunction(function); !issue.empty()) {

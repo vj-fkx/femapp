@@ -456,9 +456,11 @@ TEST_CASE("REQ-034-06, 17, 18: a shaken frame from the menu, saved, opened and e
             for (std::size_t e = 0; e < a.state.beams.size(); ++e) {
                 REQUIRE(a.state.beams[e].has_value() == b.state.beams[e].has_value());
                 if (a.state.beams[e] && b.state.beams[e]) {
+                    // NOLINTBEGIN(bugprone-unchecked-optional-access): checked by a REQUIRE.
                     CHECK(a.state.beams[e]->start().mz == b.state.beams[e]->start().mz);
                     CHECK(a.state.beams[e]->at(0.4).displacement ==
                           b.state.beams[e]->at(0.4).displacement);
+                    // NOLINTEND(bugprone-unchecked-optional-access)
                 }
             }
         }

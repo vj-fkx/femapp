@@ -1908,7 +1908,10 @@ void leaveOutSame(Json& frame, const Json& first)
                 const auto partNow = now->find(part);
                 if (partNow != now->end() && *partNow == partBefore) {
                     now->erase(partNow);
-                    same.push_back(field + "/" + part);
+                    std::string path = field;
+                    path += '/';
+                    path += part;
+                    same.push_back(std::move(path));
                 }
             }
         }

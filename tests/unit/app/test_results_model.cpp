@@ -385,7 +385,9 @@ TEST_CASE("REQ-034-15: the tables of an instant of a transient result", "[app][r
         model.setTable(Table::BarForces);
         REQUIRE(model.rowCount() == 2 * static_cast<int>(barsOf(state).size()));
         CHECK(at(model, 0, 2) ==
+              // NOLINTBEGIN(bugprone-unchecked-optional-access): of a bar, so with a value.
               state.beams[static_cast<std::size_t>(barsOf(state).front())]->start().n);
+        // NOLINTEND(bugprone-unchecked-optional-access)
         model.setTable(Table::SpringForces);
         REQUIRE(model.rowCount() == 1);
         CHECK(at(model, 0, 1) == 4.0 * instant);

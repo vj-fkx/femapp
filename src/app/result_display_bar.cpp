@@ -274,6 +274,12 @@ void ResultDisplayBar::setDiagramAvailable(bool available)
     showSettings();
 }
 
+void ResultDisplayBar::setSwingAvailable(bool available)
+{
+    m_swingAvailable = available;
+    showSettings();
+}
+
 void ResultDisplayBar::showSettings()
 {
     // No signals while the controls take the settings.
@@ -310,6 +316,8 @@ void ResultDisplayBar::showSettings()
     m_play->setChecked(s.playing);
     m_play->setText(s.playing ? tr("Pause") : tr("Play"));
     m_period->setValue(s.period);
+    m_play->setEnabled(m_swingAvailable);
+    m_period->setEnabled(m_swingAvailable);
     // REQ-013-01, 04, 05: the diagram, unavailable in a buckling mode.
     const int diagram = s.diagram ? static_cast<int>(*s.diagram) : kNoQuantity;
     const int diagramAt = m_diagram->findData(diagram);
