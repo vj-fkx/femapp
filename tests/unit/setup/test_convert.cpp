@@ -144,6 +144,9 @@ Fields fieldsOf(const s::Item& item)
                 add(out, "kt", i.data.torsional);
             } else if constexpr (std::is_same_v<T, s::WarpingEndItem>) {
                 add(out, "kw", i.data.stiffness);
+            } else if constexpr (std::is_same_v<T, s::NodalMassItem>) {
+                add(out, "m", i.data.mass);
+                add(out, "I", i.data.inertia);
             } else if constexpr (std::is_same_v<T, s::LoadItem>) {
                 std::visit(
                     [&](const auto& a) {
@@ -260,6 +263,10 @@ std::vector<s::Item> everything()
                                                   .torsional = 5e2}});
     items.emplace_back(
         s::WarpingEndItem{.id = next(), .targets = {}, .data = {.elements = {}, .stiffness = 7.5}});
+    items.emplace_back(s::NodalMassItem{
+        .id = next(),
+        .targets = {},
+        .data = {.nodes = {}, .mass = 12.0, .inertia = Eigen::Vector3d(1.0, 2.0, 3.0)}});
     const s::ItemId loadCase = next();
     items.emplace_back(s::LoadCase{.id = loadCase, .name = "G", .standard = {}, .category = {}});
     const std::vector<s::Action> actions{
@@ -397,4 +404,22 @@ TEST_CASE("the units of a document are changed in one edit", "[setup][units][con
     }
     // The same system: nothing to do.
     CHECK(s::changeUnits(document, UnitSystem::KilonewtonMetre).empty());
+}
+
+TEST_CASE("REQ-033-09: a nodal mass converted is the same mass", "[setup][units][nodal_mass]")
+{
+    s::Item item = s::NodalMassItem{
+        .id = s::ItemId{1},
+        .targets = {},
+        .data = {.nodes = {}, .mass = 2500.0, .inertia = Eigen::Vector3d(1.0, 0.0, 4.0)}};
+    const auto& mass = std::get<s::NodalMassItem>(item).data;
+    // kg and kg m^2 to t and t mm^2.
+    s::convertItem(item, UnitSystem::NewtonMetre, UnitSystem::NewtonMillimetre);
+    CHECK(close(mass.mass, 2.5));
+    CHECK(close(mass.inertia.x(), 1e3));
+    CHECK(close(mass.inertia.z(), 4e3));
+    // t mm^2 to t m^2.
+    s::convertItem(item, UnitSystem::NewtonMillimetre, UnitSystem::KilonewtonMetre);
+    CHECK(close(mass.mass, 2.5));
+    CHECK(close(mass.inertia.z(), 4e-3));
 }

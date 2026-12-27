@@ -763,6 +763,22 @@ StaticProblem::prepare(const Model& model, const StaticOptions& options, bool se
             }
         }
     }
+    // REQ-033-09: the weight of the nodal masses, as nodal forces.
+    if (model.gravity) {
+        for (const NodalMass& item : model.nodalMasses) {
+            const Eigen::Vector3d weight = item.mass * *model.gravity;
+            for (const NodeIndex node :
+                 resolve(mesh, item.nodes).value_or(std::vector<NodeIndex>{})) {
+                for (std::size_t k = 0; k < 3; ++k) {
+                    const double value = weight(static_cast<Eigen::Index>(k));
+                    if (value != 0.0 && p.m_dofs.find(node, kNodeDofs.at(k))) {
+                        p.m_loads.push_back(
+                            {.node = node, .type = kNodeDofs.at(k), .value = value});
+                    }
+                }
+            }
+        }
+    }
     p.m_dofOfEquation.assign(static_cast<std::size_t>(p.m_dofs.freeCount()), 0);
     for (DofIndex d = 0; d < p.m_dofs.size(); ++d) {
         if (const std::int32_t eq = p.m_dofs.equation(d); eq >= 0) {
@@ -852,6 +868,11 @@ Expected<void> StaticProblem::checkMass() const
     if (!message.empty()) {
         return makeError(message);
     }
+    // REQ-033-09: the nodal masses may be the only ones.
+    any = any || std::ranges::any_of(m_model.nodalMasses, [this](const NodalMass& item) {
+              const auto nodes = resolve(mesh(), item.nodes);
+              return item.mass > 0.0 && nodes && !nodes->empty();
+          });
     if (!any) {
         return makeError("The model has no mass: every density is zero.");
     }

@@ -154,6 +154,7 @@ public:
         checkEdgeLoads();
         checkEdgeSprings();
         checkNodalSprings();
+        checkNodalMasses();
         checkFaceLoads();
         checkFaceSprings();
         return std::move(m_tables);
@@ -206,6 +207,14 @@ private:
                                       : &m_model.assignments[static_cast<std::size_t>(owner)];
     }
 
+    // The density of a self-weight. REQ-033-09: with nodal masses it may be
+    // zero (a structure without mass that carries them).
+    [[nodiscard]] bool hasWeight(const Material& material) const
+    {
+        const double density = material.density.value_or(-1.0);
+        return density > 0.0 || (density == 0.0 && !m_model.nodalMasses.empty());
+    }
+
     // Material problems; true when it can be used by the assignment.
     bool checkMaterial(const Material& material, const Assignment& assignment)
     {
@@ -215,7 +224,7 @@ private:
             addOnce(name + ": the Young's modulus must be given and positive.");
             valid = false;
         }
-        if (m_model.gravity && !(material.density.value_or(0.0) > 0.0)) {
+        if (m_model.gravity && !hasWeight(material)) {
             addOnce(name + ": the density must be given and positive for the self-weight.");
         }
         if (needsShearModulus(assignment)) {
@@ -926,7 +935,7 @@ private:
             }
             valid = false;
         }
-        if (m_model.gravity && !(material.density.value_or(0.0) > 0.0)) {
+        if (m_model.gravity && !hasWeight(material)) {
             addOnce(name + ": the density must be given and positive for the self-weight.");
         }
         return valid;
@@ -1193,6 +1202,49 @@ private:
         }
     }
 
+    // REQ-033-09: an inertia where the node does not rotate has no effect.
+    void checkNodalMasses()
+    {
+        const auto& masses = m_model.nodalMasses;
+        for (std::size_t i = 0; i < masses.size(); ++i) {
+            const std::string label = itemLabel("Nodal mass", i);
+            const NodalMass& item = masses[i];
+            if (!std::isfinite(item.mass) || !item.inertia.allFinite() || !(item.mass >= 0.0) ||
+                !(item.inertia.minCoeff() >= 0.0)) {
+                add(label + ": the mass and the inertias must not be negative.");
+            } else if (item.mass == 0.0 && item.inertia.isZero(0.0)) {
+                add(label + ": give the mass or an inertia, not all zero.");
+            }
+            const auto nodes = resolve(m_mesh, item.nodes);
+            if (!nodes) {
+                add(label + ": " + nodes.error().message);
+                continue;
+            }
+            const std::array<DofType, 3> rotations = {DofType::RX, DofType::RY, DofType::RZ};
+            std::size_t ignored = 0;
+            NodeIndex example = 0;
+            for (const NodeIndex node : *nodes) {
+                if (!checkNode(label, node, DofType::U)) {
+                    continue;
+                }
+                const DofMask dofs = m_tables.nodeDofs[static_cast<std::size_t>(node)];
+                for (std::size_t k = 0; k < rotations.size(); ++k) {
+                    if (item.inertia(static_cast<Eigen::Index>(k)) != 0.0 &&
+                        (dofs & mask(rotations.at(k))) == 0) {
+                        example = ignored == 0 ? node : example;
+                        ++ignored;
+                        break;
+                    }
+                }
+            }
+            if (ignored > 0) {
+                warn(label + ": an inertia has no effect at " + std::to_string(ignored) +
+                     (ignored == 1 ? " node" : " nodes") +
+                     " without that rotation (for example the " + nodeName(example) + ").");
+            }
+        }
+    }
+
     // Feature 025 (design 025 §7).
 
     // REQ-025-06: E, nu strictly below 0.5 (and the density for the
@@ -1209,7 +1261,7 @@ private:
             addOnce(name + ": the Poisson's ratio must be between -1 and 0.5, and strictly below "
                            "0.5, for 3D elements (an incompressible material cannot be solved).");
         }
-        if (m_model.gravity && !(material.density.value_or(0.0) > 0.0)) {
+        if (m_model.gravity && !hasWeight(material)) {
             addOnce(name + ": the density must be given and positive for the self-weight.");
         }
     }

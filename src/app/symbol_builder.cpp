@@ -15,6 +15,7 @@
 #include <cstddef>
 #include <map>
 #include <set>
+#include <tuple>
 #include <unordered_map>
 #include <utility>
 
@@ -74,6 +75,7 @@ struct Collector
     };
     std::map<std::tuple<double, double, double>, NodeLoad> nodeLoads;
     std::map<std::tuple<double, double, double>, render::SupportSymbol> supports;
+    std::set<std::tuple<double, double, double>> masses; // REQ-033-09
 
     static std::tuple<double, double, double> key(const Vector3d& p)
     {
@@ -154,6 +156,9 @@ struct Collector
     {
         for (const auto& [k, s] : supports) {
             set.supports.push_back(s);
+        }
+        for (const auto& [x, y, z] : masses) {
+            set.masses.emplace_back(x, y, z);
         }
         for (const auto& [k, l] : nodeLoads) {
             if (l.force.norm() > 0.0) {
@@ -286,6 +291,13 @@ render::SymbolSet onMesh(const setup::Document& document, const geom::Drawing& d
     for (const auto& [node, bits] : held) {
         out.support(mesh.nodeCoordinates(node), static_cast<std::uint8_t>(bits), !threeD);
     }
+    for (const core::NodalMass& m : model.nodalMasses) {
+        if (const auto nodes = core::resolve(mesh, m.nodes)) {
+            for (const core::NodeIndex n : *nodes) {
+                out.masses.insert(Collector::key(mesh.nodeCoordinates(n)));
+            }
+        }
+    }
     for (const core::NodalForce& f : model.nodalForces) {
         if (const auto nodes = core::resolve(mesh, f.nodes)) {
             for (const core::NodeIndex n : *nodes) {
@@ -397,6 +409,12 @@ render::SymbolSet onDrawing(const setup::Document& document, const geom::Drawing
             for (const geom::EntityId id : support->targets.entities) {
                 for (const geom::Vec3& p : verticesOf(id)) {
                     out.support(p, heldBits(*support), !threeD);
+                }
+            }
+        } else if (const auto* mass = std::get_if<setup::NodalMassItem>(&item)) {
+            for (const geom::EntityId id : mass->targets.entities) {
+                for (const geom::Vec3& p : verticesOf(id)) {
+                    out.masses.insert(Collector::key(p));
                 }
             }
         }
@@ -552,6 +570,7 @@ render::SymbolSet withResults(const render::SymbolSet& base, const SymbolOptions
 {
     render::SymbolSet set;
     set.supports = base.supports;
+    set.masses = base.masses;
     set.axes = base.axes;
     if (options.loadsShown) {
         set.forces = base.forces;

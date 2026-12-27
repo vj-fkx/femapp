@@ -214,6 +214,15 @@ struct SpringItem
     return !spring.targets.faces.empty() || !spring.targets.solidFaces.empty();
 }
 
+// REQ-033-09: a mass (and its inertias) at each node of the targets (points,
+// nodes, the nodes of entities and groups), as a support: in every load case.
+struct NodalMassItem
+{
+    ItemId id{};
+    Targets targets;
+    core::NodalMass data;
+};
+
 // REQ-025-11: a uniform pressure (value.x(), positive inward) or traction
 // (global, force per area) on faces of 3D elements.
 struct FaceLoad
@@ -282,9 +291,10 @@ struct Combination
     std::vector<std::pair<ItemId, double>> terms;
 };
 
-using Item = std::variant<MaterialItem, SectionItem, BarAssignment, ConnectionItem, OffsetItem,
-                          FoundationItem, WarpingEndItem, SupportItem, LoadCase, LoadItem,
-                          Combination, PlaneAssignmentItem, SpringItem, SolidAssignmentItem>;
+using Item =
+    std::variant<MaterialItem, SectionItem, BarAssignment, ConnectionItem, OffsetItem,
+                 FoundationItem, WarpingEndItem, SupportItem, LoadCase, LoadItem, Combination,
+                 PlaneAssignmentItem, SpringItem, SolidAssignmentItem, NodalMassItem>;
 
 [[nodiscard]] ItemId idOf(const Item& item);
 // The targets of an item, or null for items without (materials, sections,

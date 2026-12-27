@@ -46,7 +46,8 @@ TEST_CASE("the rows of the model tree", "[app][model][tree]")
     const ModelTree tree(&controller);
 
     // Nine groups, the units and the mesh with one row of text.
-    REQUIRE(tree.rowCount() == 12); // 024: Plane regions and Springs; 025: Solids
+    REQUIRE(tree.rowCount() ==
+            13); // 024: Plane regions and Springs; 025: Solids; 033: Nodal masses
     CHECK(textOf(groupIndex(tree, Group::Materials)) == "Materials");
     CHECK(textOf(groupIndex(tree, Group::LoadCases)) == "Load cases");
     REQUIRE(tree.rowCount(groupIndex(tree, Group::Units)) == 1);

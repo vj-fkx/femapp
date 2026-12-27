@@ -9,6 +9,7 @@
 #include <cmath>
 #include <cstddef>
 #include <numbers>
+#include <utility>
 
 namespace fem::render {
 
@@ -63,12 +64,14 @@ constexpr float kForceSize = 56.0F;
 constexpr float kMomentSize = 40.0F;
 constexpr float kDistributedSize = 44.0F;
 constexpr float kAxesSize = 44.0F;
+constexpr float kMassSize = 14.0F;
 constexpr int kDistributedArrows = 8;
 
 constexpr Rgba kSupportColor = rgb(60, 200, 120);
 constexpr Rgba kForceColor = rgb(235, 80, 60);
 constexpr Rgba kMomentColor = rgb(225, 90, 210);
 constexpr Rgba kDistributedColor = rgb(245, 160, 50);
+constexpr Rgba kMassColor = rgb(70, 190, 230);
 
 struct Builder
 {
@@ -164,6 +167,28 @@ std::vector<MoldVertex> buildMold(Mold mold)
         b.vertices.push_back({.position = {1, 0, 0, 0}, .color = 0});
         b.vertices.push_back({.position = {0, 1, 1, 1}, .color = 0});
         break;
+    case Mold::Mass: {
+        // REQ-033-09: a ball of unit diameter, in parallels and meridians.
+        constexpr int kParallels = 6;
+        constexpr int kMeridians = 12;
+        constexpr float kPi = std::numbers::pi_v<float>;
+        const auto at = [](int i, int j) {
+            const float a = kPi * static_cast<float>(i) / kParallels;
+            const float c = 2.0F * kPi * static_cast<float>(j) / kMeridians;
+            return MoldVertex{.position = {0.5F * std::sin(a) * std::cos(c), 0.5F * std::cos(a),
+                                           0.5F * std::sin(a) * std::sin(c), 0.0F},
+                              .color = 0};
+        };
+        for (int i = 0; i < kParallels; ++i) {
+            for (int j = 0; j < kMeridians; ++j) {
+                for (const auto& [di, dj] : {std::pair{0, 0}, std::pair{1, 0}, std::pair{1, 1},
+                                             std::pair{0, 0}, std::pair{1, 1}, std::pair{0, 1}}) {
+                    b.vertices.push_back(at(i + di, j + dj));
+                }
+            }
+        }
+        break;
+    }
     }
     return std::move(b.vertices);
 }
@@ -319,6 +344,10 @@ SymbolInstances instancesOf(const SymbolSet& set, const Eigen::Vector3d& origin)
                     instance(tails[k].at - origin, link, kDistributedSize, kDistributedColor));
         }
     }
+    for (const Eigen::Vector3d& at : set.masses) {
+        out.at(index(Mold::Mass))
+            .push_back(instance(at - origin, Eigen::Matrix3d::Identity(), kMassSize, kMassColor));
+    }
     for (const AxesSymbol& a : set.axes) {
         out.at(index(Mold::Triad))
             .push_back(instance(a.at - origin, a.axes, kAxesSize, kSupportColor));
@@ -347,7 +376,8 @@ struct SymbolLayer::Impl
     std::unique_ptr<QRhiBuffer> molds;
     std::unique_ptr<QRhiBuffer> instances;
     std::unique_ptr<QRhiShaderResourceBindings> bindings;
-    std::unique_ptr<QRhiGraphicsPipeline> pipeline;
+    std::unique_ptr<QRhiGraphicsPipeline> pipeline;       // the lines
+    std::unique_ptr<QRhiGraphicsPipeline> filledPipeline; // the balls (REQ-033-09)
     std::array<quint32, kMoldCount> moldFirst{};
     std::array<quint32, kMoldCount> moldCount{};
     std::array<quint32, kMoldCount> instanceFirst{};
@@ -412,18 +442,23 @@ bool SymbolLayer::create(QRhi* rhi, QRhiRenderPassDescriptor* renderPass, int sa
          {1, 5, QRhiVertexInputAttribute::Float3, at(offsetof(SymbolInstance, z))},
          {1, 6, QRhiVertexInputAttribute::Float, at(offsetof(SymbolInstance, size))},
          {1, 7, QRhiVertexInputAttribute::UNormByte4, at(offsetof(SymbolInstance, color))}});
-    d.pipeline.reset(rhi->newGraphicsPipeline());
-    d.pipeline->setShaderStages(
-        {{QRhiShaderStage::Vertex, vert}, {QRhiShaderStage::Fragment, frag}});
-    d.pipeline->setVertexInputLayout(layout);
-    d.pipeline->setTopology(QRhiGraphicsPipeline::Lines);
-    d.pipeline->setCullMode(QRhiGraphicsPipeline::None);
-    d.pipeline->setDepthTest(false);
-    d.pipeline->setDepthWrite(false);
-    d.pipeline->setSampleCount(sampleCount);
-    d.pipeline->setShaderResourceBindings(d.bindings.get());
-    d.pipeline->setRenderPassDescriptor(renderPass);
-    if (!d.pipeline->create()) {
+    const auto createPipeline = [&](std::unique_ptr<QRhiGraphicsPipeline>& pipeline,
+                                    QRhiGraphicsPipeline::Topology topology) {
+        pipeline.reset(rhi->newGraphicsPipeline());
+        pipeline->setShaderStages(
+            {{QRhiShaderStage::Vertex, vert}, {QRhiShaderStage::Fragment, frag}});
+        pipeline->setVertexInputLayout(layout);
+        pipeline->setTopology(topology);
+        pipeline->setCullMode(QRhiGraphicsPipeline::None);
+        pipeline->setDepthTest(false);
+        pipeline->setDepthWrite(false);
+        pipeline->setSampleCount(sampleCount);
+        pipeline->setShaderResourceBindings(d.bindings.get());
+        pipeline->setRenderPassDescriptor(renderPass);
+        return pipeline->create();
+    };
+    if (!createPipeline(d.pipeline, QRhiGraphicsPipeline::Lines) ||
+        !createPipeline(d.filledPipeline, QRhiGraphicsPipeline::Triangles)) {
         *error = QStringLiteral("could not create the symbol pipeline");
         return false;
     }
@@ -468,6 +503,9 @@ bool SymbolLayer::prepare(QRhiResourceUpdateBatch* updates, const SymbolFrame& f
             for (const auto& l : d.set->distributed) {
                 box.extend(l.from);
                 box.extend(l.to);
+            }
+            for (const auto& at : d.set->masses) {
+                box.extend(at);
             }
             for (const auto& a : d.set->axes) {
                 box.extend(a.at);
@@ -524,13 +562,10 @@ void SymbolLayer::draw(QRhiCommandBuffer* commandBuffer, const QRhiViewport& vie
     if (d.rhi == nullptr || !d.visible || !d.instances) {
         return;
     }
-    commandBuffer->setGraphicsPipeline(d.pipeline.get());
-    commandBuffer->setViewport(viewport);
-    commandBuffer->setShaderResources();
     // One draw per mold.
-    for (std::size_t m = 0; m < kMoldCount; ++m) {
+    const auto drawMold = [&](std::size_t m) {
         if (d.instanceCount.at(m) == 0 || d.moldCount.at(m) == 0) {
-            continue;
+            return;
         }
         const std::array<QRhiCommandBuffer::VertexInput, 2> inputs = {{
             {d.molds.get(), d.moldFirst.at(m) * static_cast<quint32>(sizeof(MoldVertex))},
@@ -538,6 +573,23 @@ void SymbolLayer::draw(QRhiCommandBuffer* commandBuffer, const QRhiViewport& vie
         }};
         commandBuffer->setVertexInput(0, 2, inputs.data());
         commandBuffer->draw(d.moldCount.at(m), static_cast<quint32>(d.instanceCount.at(m)));
+    };
+    const auto usePipeline = [&](QRhiGraphicsPipeline* pipeline) {
+        commandBuffer->setGraphicsPipeline(pipeline);
+        commandBuffer->setViewport(viewport);
+        commandBuffer->setShaderResources();
+    };
+    // The balls first, below the lines of the supports and loads there.
+    constexpr auto kBalls = static_cast<std::size_t>(detail::Mold::Mass);
+    if (d.instanceCount.at(kBalls) > 0) {
+        usePipeline(d.filledPipeline.get());
+        drawMold(kBalls);
+    }
+    usePipeline(d.pipeline.get());
+    for (std::size_t m = 0; m < kMoldCount; ++m) {
+        if (m != kBalls) {
+            drawMold(m);
+        }
     }
 }
 

@@ -1915,6 +1915,12 @@ Json writeItemBody(const setup::Item& item)
                                                {"translational", writeVector<3>(i.translational)},
                                                {"rotational", writeVector<3>(i.rotational)}});
             },
+            // REQ-033-13.
+            [](const setup::NodalMassItem& i) {
+                return writeVariant("nodalMass", {{"targets", writeTargets(i.targets)},
+                                                  {"mass", writeNumber(i.data.mass)},
+                                                  {"inertia", writeVector<3>(i.data.inertia)}});
+            },
             // REQ-025-26.
             [](const setup::SolidAssignmentItem& i) {
                 Json data{{"material", i.data.material}, {"hex", writeEnum(i.data.hex)}};
@@ -2009,7 +2015,7 @@ Decoded<setup::Item> readItem(const JsonReader& value)
     const bool hasTargets = kind == "barAssignment" || kind == "connection" || kind == "offset" ||
                             kind == "foundation" || kind == "warpingEnd" || kind == "support" ||
                             kind == "load" || kind == "planeAssignment" || kind == "spring" ||
-                            kind == "solidAssignment";
+                            kind == "solidAssignment" || kind == "nodalMass";
     if (!hasTargets) {
         return tl::unexpected(unknownKind(value, kind));
     }
@@ -2149,6 +2155,24 @@ Decoded<setup::Item> readItem(const JsonReader& value)
         item.axes = axes;
         item.translational = translational;
         item.rotational = rotational;
+        return item;
+    }
+    if (kind == "nodalMass") {
+        setup::NodalMassItem item;
+        item.id = id;
+        item.targets = std::move(targets);
+        FEM_IO_ASSIGN(mass, numberAt(body, "mass"));
+        FEM_IO_ASSIGN(inertia, vectorAt<3>(body, "inertia"));
+        if (!std::isfinite(mass) || !(mass >= 0.0)) {
+            return tl::unexpected(
+                body.errorAt("mass", Kind::Inconsistent, "a mass must not be negative"));
+        }
+        if (!inertia.allFinite() || !(inertia.minCoeff() >= 0.0)) {
+            return tl::unexpected(
+                body.errorAt("inertia", Kind::Inconsistent, "an inertia must not be negative"));
+        }
+        item.data.mass = mass;
+        item.data.inertia = inertia;
         return item;
     }
     if (kind == "solidAssignment") {
