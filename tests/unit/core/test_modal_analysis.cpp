@@ -460,7 +460,7 @@ TEST_CASE("REQ-033-01: a mass on a light spring", "[core][modal]")
     spec.nodes = {{0.0, 0.0, 0.0}, {2.0, 0.0, 0.0}};
     spec.bars = {{0, 1}};
     Model model = beamModel(spec, ElementKind::Truss3D);
-    model.materials[0].density = 1e-9;
+    model.materials[0].density = GENERATE(1e-9, 0.0);
     const double mass = 250.0;
     model.nodalMasses.push_back({.nodes = NodeIds{{2}}, .mass = mass});
     restrain(model, {1}, {DofType::U, DofType::V, DofType::W});
