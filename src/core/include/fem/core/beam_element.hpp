@@ -260,6 +260,10 @@ public:
     [[nodiscard]] Expected<void> compute(const ElementNodes& nodes, ElementIndex element,
                                          Eigen::Ref<Eigen::MatrixXd> matrix,
                                          Eigen::Ref<Eigen::VectorXd> vector) const override;
+    // REQ-032-04 to 07 (design 032 §4.2): the unloaded field of the stiffness.
+    [[nodiscard]] Expected<void> mass(const ElementNodes& nodes, ElementIndex element,
+                                      MassKind kind,
+                                      Eigen::Ref<Eigen::MatrixXd> matrix) const override;
 
 private:
     ElementKind m_kind;

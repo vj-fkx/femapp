@@ -20,6 +20,8 @@
 // (in Gamma, without the twist about the shear centre), and the moment
 // equation gains M' -= sl x (N e1), the equilibrium on the deformed axis.
 
+#include "detail/beam_mass.hpp"
+
 #include <fem/core/beam_state.hpp>
 
 #include <Eigen/Cholesky>
@@ -359,6 +361,9 @@ bool hasHeight(const BeamData& beam, const SpanLoads& loads)
 bool fixedOn(const BeamData& beam, const SpanLoads& loads, double x0, double x1,
              const Eigen::Vector2d& point, Vec3& c0, Vec3& d0);
 using PartVector = StateBarVector;
+// Two consecutive parts: the dofs of three ends (stateBarMass).
+using JoinedMatrix = Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic, 0, 3 * kMaxStateDofs / 2,
+                                   3 * kMaxStateDofs / 2>;
 
 // The two Gauss points of [0, 1] and the weight of the commutator of the
 // fourth-order Magnus integrator (design 008c §5.2).
@@ -1088,6 +1093,111 @@ StateBarMatrices stateBarMatrices(const BeamData& beam, double length, const Spa
     out.loads = -totalLoads; // equivalent nodal loads
     out.negativePivots = negative;
     return out;
+}
+
+namespace {
+
+// The Gauss points of the mass of one part whose fastest field grows as
+// e^growth: the squares of the fields, to the rounding error (4 are exact for
+// the cubics of a straight bar without warping).
+const detail::MassRule& massRuleFor(double growth)
+{
+    static const std::array<detail::MassRule, 5> kRules = {
+        detail::massRuleOf(4), detail::massRuleOf(6), detail::massRuleOf(8), detail::massRuleOf(12),
+        detail::massRuleOf(16)};
+    constexpr std::array<double, 4> kUpTo = {0.0, 0.5, 1.5, 4.0};
+    std::size_t rule = 0;
+    while (rule < kUpTo.size() && growth > kUpTo.at(rule)) {
+        ++rule;
+    }
+    return kRules.at(rule);
+}
+
+// The mass per length of a state (zero for the forces).
+double stateMass(const BeamMass& mass, int state)
+{
+    switch (state) {
+    case U:
+    case V:
+    case W:
+        return mass.line;
+    case RX:
+        return mass.polar;
+    case RY:
+        return mass.rotaryY;
+    case RZ:
+        return mass.rotaryZ;
+    case PSI:
+        return mass.warping;
+    default:
+        return 0.0;
+    }
+}
+
+} // namespace
+
+StateBarMass stateBarMass(const BeamData& loaded, double length, bool planar)
+{
+    BeamData beam = loaded;
+    beam.reference.reset();
+    const SpanLoads none;
+    const Plan plan = planFor(beam, planar);
+    const Eigen::Index d = plan.dofs;
+    const int parts = partCount(beam, length, none);
+    const detail::MassRule& rule = massRuleFor(growthRate(beam) * length / parts);
+    StateBarVector line(d);
+    for (Eigen::Index i = 0; i < d; ++i) {
+        line(i) = stateMass(beam.mass, plan.state.at(static_cast<std::size_t>(i)));
+    }
+    StateBarMass total;
+    for (int k = 0; k < parts; ++k) {
+        const double from = length * k / parts;
+        const double to = k + 1 == parts ? length : length * (k + 1) / parts;
+        const auto upTo = [&](double x) {
+            Part part(beam, plan, length, from, to, none);
+            walk(part, beam, none, length, from, x, false, false);
+            return part;
+        };
+        PartMatrix kp;
+        PartVector unused;
+        upTo(to).stiffness(kp, unused);
+        // H = Tdd - Tdf K_start: the start carries minus the force of its node.
+        PartMatrix mp = PartMatrix::Zero(2 * d, 2 * d);
+        for (int g = 0; g < rule.count; ++g) {
+            const auto point = static_cast<std::size_t>(g);
+            const Part part = upTo(from + (to - from) * rule.x.at(point));
+            const StateMatrix& t = part.transfer();
+            PartMatrix h = -t.topRightCorner(d, d) * kp.topRows(d);
+            h.leftCols(d) += t.topLeftCorner(d, d);
+            const PartVector weights = (to - from) * rule.w.at(point) * line;
+            mp.noalias() += h.transpose() * weights.asDiagonal() * h;
+        }
+        if (k == 0) {
+            total = {.stiffness = kp, .mass = mp};
+            continue;
+        }
+        // The junction moves statically with the start and the next end, by
+        // the stiffness; both matrices follow it.
+        const auto joined = [d](const PartMatrix& a, const PartMatrix& b) {
+            JoinedMatrix m = JoinedMatrix::Zero(3 * d, 3 * d); // start, junction, next
+            m.topLeftCorner(2 * d, 2 * d) = a;
+            m.bottomRightCorner(2 * d, 2 * d) += b;
+            return m;
+        };
+        const JoinedMatrix stiffness = joined(total.stiffness, kp);
+        const JoinedMatrix mass = joined(total.mass, mp);
+        const Eigen::LDLT<PartMatrix> ldlt(PartMatrix(stiffness.block(d, d, d, d)));
+        JoinedMatrix shape = JoinedMatrix::Zero(3 * d, 2 * d);
+        shape.topLeftCorner(d, d).setIdentity();
+        shape.bottomRightCorner(d, d).setIdentity();
+        shape.block(d, 0, d, d) = -ldlt.solve(PartMatrix(stiffness.block(d, 0, d, d)));
+        shape.block(d, d, d, d) = -ldlt.solve(PartMatrix(stiffness.block(d, 2 * d, d, d)));
+        const PartMatrix kc = shape.transpose() * stiffness * shape;
+        const PartMatrix mc = shape.transpose() * mass * shape;
+        total.stiffness = (kc + kc.transpose()) / 2.0;
+        total.mass = (mc + mc.transpose()) / 2.0;
+    }
+    return total;
 }
 
 int negativeEigenvalues(const StateBarMatrix& matrix)
