@@ -14,6 +14,19 @@ constexpr double kNegligiblePivot = 1e-14;
 
 } // namespace
 
+Expected<Eigen::MatrixXd> LinearSolver::solveMany(const Eigen::MatrixXd& rhs) const
+{
+    Eigen::MatrixXd solution(rhs.rows(), rhs.cols());
+    for (Eigen::Index j = 0; j < rhs.cols(); ++j) {
+        auto column = solve(rhs.col(j));
+        if (!column) {
+            return tl::unexpected(column.error());
+        }
+        solution.col(j) = *column;
+    }
+    return solution;
+}
+
 struct SparseCholesky::Impl
 {
     Eigen::SimplicialLDLT<SparseMatrix, Eigen::Lower, Eigen::AMDOrdering<std::int32_t>> ldlt;
@@ -21,6 +34,7 @@ struct SparseCholesky::Impl
     std::optional<std::int32_t> singular;
     std::int64_t negative = 0;
     std::optional<std::int32_t> firstNegative;
+    WeakestPivot weakest;
     // The pattern of the symbolic analysis kept by factorizeIndefinite().
     bool analyzed = false;
     std::vector<std::int32_t> outer;
@@ -107,6 +121,7 @@ Expected<void> SparseCholesky::factorizeIndefinite(const SparseMatrix& lowerTria
     m_impl->singular.reset();
     m_impl->negative = 0;
     m_impl->firstNegative.reset();
+    m_impl->weakest = {};
     if (lowerTriangle.rows() == 0) {
         m_impl->factorized = true;
         return {};
@@ -144,6 +159,10 @@ Expected<void> SparseCholesky::factorizeIndefinite(const SparseMatrix& lowerTria
             m_impl->singular = order[k];
             return singular();
         }
+        if (const double ratio = std::abs(d[k]) / scale;
+            ratio < m_impl->weakest.ratio || m_impl->weakest.equation < 0) {
+            m_impl->weakest = {.ratio = ratio, .equation = order[k]};
+        }
     }
     m_impl->negative = (d.array() < 0.0).count();
     for (Eigen::Index k = 0; k < d.size(); ++k) {
@@ -159,6 +178,11 @@ Expected<void> SparseCholesky::factorizeIndefinite(const SparseMatrix& lowerTria
 std::optional<std::int32_t> SparseCholesky::firstNegativeEquation() const
 {
     return m_impl->firstNegative;
+}
+
+SparseCholesky::WeakestPivot SparseCholesky::weakestPivot() const
+{
+    return m_impl->weakest;
 }
 
 std::int64_t SparseCholesky::negativePivots() const

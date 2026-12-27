@@ -50,6 +50,15 @@ struct AssembledSystem
                                                   int threads = 0,
                                                   const RunControl* control = nullptr);
 
+// REQ-033-06: M v for each column v of `values`, over all dofs (rows per
+// DofIndex), the prescribed ones too: their inertia counts for the
+// participation of a mode. In parallel by colours, the same with any number
+// of threads.
+[[nodiscard]] Expected<Eigen::MatrixXd> massTimes(const Mesh& mesh, const DofMap& dofs,
+                                                  std::span<const ElementSet> sets, MassKind kind,
+                                                  const Eigen::MatrixXd& values, int threads = 0,
+                                                  const RunControl* control = nullptr);
+
 // REQ-032-10: the mass of the elements and its first moment (the integral of
 // rho x), from their rigid motions in the consistent mass; prescribed dofs
 // count too.

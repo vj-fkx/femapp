@@ -7,6 +7,7 @@
 #include <Eigen/Cholesky>
 #include <Eigen/Core>
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <cstddef>
@@ -115,7 +116,81 @@ struct IterativeSolver::Impl
 
     Expected<void> build(const SparseMatrix& lower);
     Expected<Eigen::VectorXd> run(const Eigen::VectorXd& b);
+
+    // Feature 033: kLanes systems at once, their values interleaved by row.
+    static constexpr std::size_t kLanes = 4;
+    using Lanes = std::array<double, kLanes>;
+    struct LaneSums
+    {
+        Lanes a{};
+        Lanes b{};
+    };
+    Expected<void> runLanes(const Eigen::MatrixXd& b, Eigen::Index first, Eigen::Index count,
+                            Eigen::MatrixXd& x);
+    template <typename F>
+    LaneSums reduceLanes(F&& f) const;
+    void preconditionLanes(const double* r, double* z, std::int64_t begin, std::int64_t end) const;
+
+    [[nodiscard]] int iterationLimit() const
+    {
+        return options.maxIterations > 0
+                   ? options.maxIterations
+                   // Design 025 §5.2: max(2000, 20 * 10 * n^(1/3)).
+                   : static_cast<int>(
+                         std::max(2000.0, 200.0 * std::cbrt(static_cast<double>(n))));
+    }
+    [[nodiscard]] tl::unexpected<Error> notConverged() const;
 };
+
+tl::unexpected<Error> IterativeSolver::Impl::notConverged() const
+{
+    return makeError("The iterative solver did not converge in " +
+                     std::to_string(report.iterations) + " iterations (residual " +
+                     residualText(report.residual) +
+                     "). Check the supports and the mesh, or choose the direct solver.");
+}
+
+template <typename F>
+IterativeSolver::Impl::LaneSums IterativeSolver::Impl::reduceLanes(F&& f) const
+{
+    const std::int64_t count = chunkCount();
+    std::vector<LaneSums> partial(static_cast<std::size_t>(count));
+    tbb::parallel_for(tbb::blocked_range<std::int64_t>(0, count),
+                      [&](const tbb::blocked_range<std::int64_t>& range) {
+                          for (std::int64_t c = range.begin(); c != range.end(); ++c) {
+                              const std::int64_t begin = c * chunk;
+                              const std::int64_t end = std::min(n, begin + chunk);
+                              partial[static_cast<std::size_t>(c)] = f(begin, end);
+                          }
+                      });
+    LaneSums total;
+    for (const LaneSums& s : partial) {
+        for (std::size_t l = 0; l < kLanes; ++l) {
+            total.a.at(l) += s.a.at(l);
+            total.b.at(l) += s.b.at(l);
+        }
+    }
+    return total;
+}
+
+void IterativeSolver::Impl::preconditionLanes(const double* r, double* z, std::int64_t begin,
+                                              std::int64_t end) const
+{
+    const auto bs = static_cast<std::int64_t>(blockSize);
+    constexpr auto lanes = static_cast<std::int64_t>(kLanes);
+    for (std::int64_t start = begin; start < end; start += bs) {
+        const std::int64_t m = std::min(bs, n - start);
+        const double* inv = blockInverse.data() + static_cast<std::size_t>((start / bs) * bs * bs);
+        for (std::int64_t i = 0; i < m; ++i) {
+            Eigen::Array4d sum = Eigen::Array4d::Zero();
+            for (std::int64_t j = 0; j < m; ++j) {
+                sum += inv[(i * bs) + j] *
+                       Eigen::Map<const Eigen::Array4d>(r + ((start + j) * lanes));
+            }
+            Eigen::Map<Eigen::Array4d>(z + ((start + i) * lanes)) = sum;
+        }
+    }
+}
 
 // REQ-025-16 (design 025 §5.2): the full matrix by rows from the lower
 // triangle, and the inverses of the diagonal blocks.
@@ -264,11 +339,7 @@ Expected<Eigen::VectorXd> IterativeSolver::Impl::run(const Eigen::VectorXd& b)
         return x;
     }
     const double tolerance = options.tolerance;
-    const int maxIterations =
-        options.maxIterations > 0
-            ? options.maxIterations
-            // Design 025 §5.2: max(2000, 20 * 10 * n^(1/3)).
-            : static_cast<int>(std::max(2000.0, 200.0 * std::cbrt(static_cast<double>(n))));
+    const int maxIterations = iterationLimit();
     const auto fraction = [&](double relative) {
         if (!(relative < 1.0) || !(tolerance < 1.0)) {
             return 0.0;
@@ -372,10 +443,198 @@ Expected<Eigen::VectorXd> IterativeSolver::Impl::run(const Eigen::VectorXd& b)
     report.converged = false;
     suspect = largest(x);
     progress(report.iterations, relative);
-    return makeError("The iterative solver did not converge in " +
-                     std::to_string(report.iterations) + " iterations (residual " +
-                     residualText(relative) +
-                     "). Check the supports and the mesh, or choose the direct solver.");
+    return notConverged();
+}
+
+// The method of run() on `count` columns of b from `first`; the lanes left
+// over have a zero right side. A converged lane stays as it is.
+Expected<void> IterativeSolver::Impl::runLanes(const Eigen::MatrixXd& b, Eigen::Index first,
+                                               Eigen::Index count, Eigen::MatrixXd& x)
+{
+    using Array = Eigen::Array4d;
+    using Values = Eigen::Map<Array>;
+    using Constant = Eigen::Map<const Array>;
+    constexpr auto lanes = static_cast<std::int64_t>(kLanes);
+    const RunControl& control = options.control;
+    const auto size = static_cast<Eigen::Index>(n * lanes);
+    Eigen::VectorXd xs = Eigen::VectorXd::Zero(size);
+    Eigen::VectorXd rs = Eigen::VectorXd::Zero(size);
+    Eigen::VectorXd zs(size);
+    Eigen::VectorXd ps(size);
+    Eigen::VectorXd qs(size);
+    for (Eigen::Index l = 0; l < count; ++l) {
+        Eigen::Map<Eigen::VectorXd, 0, Eigen::InnerStride<kLanes>>(rs.data() + l, n) =
+            b.col(first + l);
+    }
+    const auto store = [](LaneSums& sums, const Array& a, const Array& c) {
+        Values(sums.a.data()) = a;
+        Values(sums.b.data()) = c;
+    };
+
+    const LaneSums start = reduceLanes([&](std::int64_t begin, std::int64_t end) {
+        preconditionLanes(rs.data(), zs.data(), begin, end);
+        Array rz = Array::Zero();
+        Array rr = Array::Zero();
+        for (std::int64_t i = begin; i < end; ++i) {
+            const Constant r(rs.data() + (i * lanes));
+            const Constant z(zs.data() + (i * lanes));
+            Values(ps.data() + (i * lanes)) = z;
+            rz += r * z;
+            rr += r * r;
+        }
+        LaneSums s;
+        store(s, rz, rr);
+        return s;
+    });
+    std::array<bool, kLanes> active{};
+    Lanes bNorm{};
+    Lanes rz = start.a;
+    Lanes relative{};
+    for (std::size_t l = 0; l < kLanes; ++l) {
+        bNorm.at(l) = std::sqrt(start.b.at(l));
+        active.at(l) = bNorm.at(l) > 0.0;
+        relative.at(l) = active.at(l) ? 1.0 : 0.0;
+    }
+    const auto largest = [&](const Eigen::VectorXd& v, std::size_t lane) {
+        Eigen::Index at = 0;
+        Eigen::Map<const Eigen::VectorXd, 0, Eigen::InnerStride<kLanes>>(v.data() + lane, n)
+            .cwiseAbs()
+            .maxCoeff(&at);
+        return static_cast<std::int32_t>(at);
+    };
+    const auto worst = [&] { return *std::ranges::max_element(relative); };
+    const auto progress = [&](int iteration) {
+        const double r = worst();
+        const double fraction = r > 0.0 && r < 1.0 && options.tolerance < 1.0
+                                    ? std::clamp(std::log(r) / std::log(options.tolerance), 0.0, 1.0)
+                                    : (r > 0.0 ? 0.0 : 1.0);
+        control.report({.stage = RunStage::Solution,
+                        .fraction = fraction,
+                        .iteration = iteration,
+                        .residual = r});
+    };
+    const auto finish = [&](int iterations, bool converged) {
+        report.iterations = std::max(report.iterations, iterations);
+        report.residual = std::max(report.residual, worst());
+        report.converged = converged;
+    };
+
+    const int maxIterations = iterationLimit();
+    double best = 1.0;
+    double windowBest = 1.0;
+    auto lastReport = std::chrono::steady_clock::now();
+    int k = 0;
+    while (std::ranges::any_of(active, [](bool a) { return a; })) {
+        if (control.cancelled()) {
+            finish(k, false);
+            cancelled = true;
+            return makeCancelled();
+        }
+        if (k == maxIterations) {
+            finish(k, false);
+            progress(k);
+            return notConverged();
+        }
+        ++k;
+        const LaneSums curvature = reduceLanes([&](std::int64_t begin, std::int64_t end) {
+            Array pq = Array::Zero();
+            Array pp = Array::Zero();
+            for (std::int64_t i = begin; i < end; ++i) {
+                Array sum = Array::Zero();
+                const auto row = static_cast<std::size_t>(i);
+                for (std::int64_t e = rowStart[row]; e < rowStart[row + 1]; ++e) {
+                    sum += values[static_cast<std::size_t>(e)] *
+                           Constant(ps.data() +
+                                    (std::int64_t{columns[static_cast<std::size_t>(e)]} * lanes));
+                }
+                Values(qs.data() + (i * lanes)) = sum;
+                const Constant p(ps.data() + (i * lanes));
+                pq += p * sum;
+                pp += p * p;
+            }
+            LaneSums s;
+            store(s, pq, pp);
+            return s;
+        });
+        Lanes alpha{};
+        for (std::size_t l = 0; l < kLanes; ++l) {
+            if (!active.at(l)) {
+                continue;
+            }
+            const double pq = curvature.a.at(l);
+            if (!(pq > kNegligibleCurvature * maxDiagonal * curvature.b.at(l)) ||
+                !std::isfinite(pq)) {
+                finish(k, false);
+                suspect = largest(ps, l);
+                progress(k);
+                return makeError("The model may be a mechanism near equation " +
+                                 std::to_string(*suspect) +
+                                 " (the iterative solver found no positive stiffness there).");
+            }
+            alpha.at(l) = rz.at(l) / pq;
+        }
+        const Array step = Constant(alpha.data());
+        const LaneSums next = reduceLanes([&](std::int64_t begin, std::int64_t end) {
+            for (std::int64_t i = begin; i < end; ++i) {
+                Values(xs.data() + (i * lanes)) += step * Constant(ps.data() + (i * lanes));
+                Values(rs.data() + (i * lanes)) -= step * Constant(qs.data() + (i * lanes));
+            }
+            preconditionLanes(rs.data(), zs.data(), begin, end);
+            Array rzNext = Array::Zero();
+            Array rr = Array::Zero();
+            for (std::int64_t i = begin; i < end; ++i) {
+                const Constant r(rs.data() + (i * lanes));
+                rzNext += r * Constant(zs.data() + (i * lanes));
+                rr += r * r;
+            }
+            LaneSums s;
+            store(s, rzNext, rr);
+            return s;
+        });
+        Lanes beta{};
+        for (std::size_t l = 0; l < kLanes; ++l) {
+            if (!active.at(l)) {
+                continue;
+            }
+            relative.at(l) = std::sqrt(next.b.at(l)) / bNorm.at(l);
+            if (relative.at(l) <= options.tolerance) {
+                active.at(l) = false; // its step is 0 from now on
+                continue;
+            }
+            beta.at(l) = next.a.at(l) / rz.at(l);
+            rz.at(l) = next.a.at(l);
+        }
+        const auto now = std::chrono::steady_clock::now();
+        if (k == 1 || std::chrono::duration<double>(now - lastReport).count() >= kReportSeconds) {
+            progress(k);
+            lastReport = now;
+        }
+        best = std::min(best, worst());
+        if (k % kStagnationWindow == 0) {
+            if (!(best < (1.0 - kStagnationDrop) * windowBest)) {
+                finish(k, false);
+                return notConverged(); // REQ-025-19: stagnation
+            }
+            windowBest = best;
+        }
+        const Array direction = Constant(beta.data());
+        const std::int64_t chunks = chunkCount();
+        tbb::parallel_for(tbb::blocked_range<std::int64_t>(0, chunks),
+                          [&](const tbb::blocked_range<std::int64_t>& range) {
+                              const std::int64_t end = std::min(n, range.end() * chunk);
+                              for (std::int64_t i = range.begin() * chunk; i < end; ++i) {
+                                  Values p(ps.data() + (i * lanes));
+                                  p = Constant(zs.data() + (i * lanes)) + direction * p;
+                              }
+                          });
+    }
+    finish(k, true);
+    progress(k);
+    for (Eigen::Index l = 0; l < count; ++l) {
+        x.col(first + l) = Eigen::Map<const Eigen::VectorXd, 0, Eigen::InnerStride<kLanes>>(
+            xs.data() + l, n);
+    }
+    return {};
 }
 
 IterativeSolver::IterativeSolver(IterativeOptions options, int blockSize)
@@ -430,6 +689,29 @@ Expected<Eigen::VectorXd> IterativeSolver::solve(const Eigen::VectorXd& rhs) con
     const int threads = impl.options.threads;
     tbb::task_arena arena(threads > 0 ? threads : tbb::task_arena::automatic);
     return arena.execute([&] { return impl.run(rhs); });
+}
+
+Expected<Eigen::MatrixXd> IterativeSolver::solveMany(const Eigen::MatrixXd& rhs) const
+{
+    Impl& impl = *m_impl;
+    if (rhs.cols() < 2 || !impl.factorized || rhs.rows() != impl.n || impl.n == 0) {
+        return LinearSolver::solveMany(rhs);
+    }
+    impl.suspect.reset();
+    impl.cancelled = false;
+    impl.report = {};
+    Eigen::MatrixXd solution(rhs.rows(), rhs.cols());
+    const int threads = impl.options.threads;
+    tbb::task_arena arena(threads > 0 ? threads : tbb::task_arena::automatic);
+    constexpr auto lanes = static_cast<Eigen::Index>(Impl::kLanes);
+    for (Eigen::Index first = 0; first < rhs.cols(); first += lanes) {
+        const Eigen::Index count = std::min(lanes, rhs.cols() - first);
+        auto done = arena.execute([&] { return impl.runLanes(rhs, first, count, solution); });
+        if (!done) {
+            return tl::unexpected(done.error());
+        }
+    }
+    return solution;
 }
 
 const IterativeReport& IterativeSolver::report() const noexcept

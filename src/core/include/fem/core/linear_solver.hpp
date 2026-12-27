@@ -24,6 +24,9 @@ public:
 
     [[nodiscard]] virtual Expected<void> factorize(const SparseMatrix& lowerTriangle) = 0;
     [[nodiscard]] virtual Expected<Eigen::VectorXd> solve(const Eigen::VectorXd& rhs) const = 0;
+    // Feature 033: one solution per column of `rhs`; one after the other
+    // unless a solver has something better.
+    [[nodiscard]] virtual Expected<Eigen::MatrixXd> solveMany(const Eigen::MatrixXd& rhs) const;
 };
 
 // REQ-006-15, 16: sparse LDL^T (Eigen SimplicialLDLT, AMD ordering). A zero,
@@ -59,6 +62,16 @@ public:
     // The first negative pivot in elimination order, as an equation of the
     // input matrix: where the matrix stops being positive definite.
     [[nodiscard]] std::optional<std::int32_t> firstNegativeEquation() const;
+
+    // Feature 033: the smallest pivot of the last successful
+    // factorizeIndefinite(), in magnitude, against the diagonal entry of its
+    // own equation: how near the matrix is to a singular one.
+    struct WeakestPivot
+    {
+        double ratio = 1.0;
+        std::int32_t equation = -1;
+    };
+    [[nodiscard]] WeakestPivot weakestPivot() const;
 
 private:
     struct Impl;
