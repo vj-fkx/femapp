@@ -8,12 +8,14 @@
 
 namespace fem::core {
 
+// NOLINTBEGIN(performance-unnecessary-value-param): the Ref of the interface.
 Expected<void> ElementFormulation::mass(const ElementNodes& /*nodes*/, ElementIndex /*element*/,
                                         MassKind /*kind*/,
                                         Eigen::Ref<Eigen::MatrixXd> /*matrix*/) const
 {
     return makeError("This element has no mass matrix.");
 }
+// NOLINTEND(performance-unnecessary-value-param)
 
 Expected<MassSummary> massSummary(const Model& model, int threads)
 {

@@ -49,16 +49,16 @@ e quadráticos. Não há mudança na interface: ela aparece para o usuário na 0
 
 ## 5. Critérios de aceite
 
-- [ ] **AC-1** (REQ-032-01, 02, NFR-032-01) Testes por tipo de sólido:
+- [x] **AC-1** (REQ-032-01, 02, NFR-032-01) Testes por tipo de sólido:
   simetria, definição positiva, massa total, inércia de rotação, axissimétrico.
-- [ ] **AC-2** (REQ-032-03 a 06, 11, NFR-032-01) Testes de barras: matrizes
+- [x] **AC-2** (REQ-032-03 a 06, 11, NFR-032-01) Testes de barras: matrizes
   conhecidas, liberações, molas, excentricidades, arco, isoparamétrica,
   empenamento.
-- [ ] **AC-3** (REQ-032-07) Testes da concentrada para todos os elementos.
-- [ ] **AC-4** (REQ-032-08 a 10, NFR-032-04) Testes da montagem, das recusas,
+- [x] **AC-3** (REQ-032-07) Testes da concentrada para todos os elementos.
+- [x] **AC-4** (REQ-032-08 a 10, NFR-032-04) Testes da montagem, das recusas,
   da massa total e do centro de massa; uma ou várias threads.
-- [ ] **AC-5** (NFR-032-02) As frequências contra as soluções exatas.
-- [ ] **AC-6** (NFR-032-03) O benchmark com o número em `tasks.md`.
+- [x] **AC-5** (NFR-032-02) As frequências contra as soluções exatas.
+- [x] **AC-6** (NFR-032-03) O benchmark com o número em `tasks.md`.
 
 ## 6. Fora de escopo
 

@@ -294,8 +294,8 @@ TEST_CASE("REQ-032-05: Euler-Bernoulli has no rotary inertia in bending", "[core
     const Eigen::Matrix<double, 6, 1> inertia{
         line, line, line, kRho * (fem::core::test::kIy + fem::core::test::kIz), 0.0, 0.0};
     Eigen::MatrixXd expected = Eigen::MatrixXd::Zero(18, 18);
-    for (int i = 0; i < 3; ++i) {
-        for (int j = 0; j < 3; ++j) {
+    for (Eigen::Index i = 0; i < 3; ++i) {
+        for (Eigen::Index j = 0; j < 3; ++j) {
             expected.block<6, 6>(6 * i, 6 * j).diagonal() = nn(i, j) * inertia;
         }
     }
@@ -447,6 +447,7 @@ std::vector<double> squares(const Model& model, MassKind kind, int count, double
     REQUIRE(solver.info() == Eigen::Success);
     const Eigen::VectorXd& mu = solver.eigenvalues();
     std::vector<double> out;
+    out.reserve(static_cast<std::size_t>(count));
     for (int i = 0; i < count; ++i) {
         out.push_back(1.0 / mu(mu.size() - 1 - i) - shift);
     }

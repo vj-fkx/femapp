@@ -79,13 +79,13 @@ TEST_CASE("REQ-032-03: the mass of a truss acts in every direction", "[core][mas
     const Model model = barsModel(spec, kind);
     const auto problem = StaticProblem::prepare(model, {}, false);
     REQUIRE(problem.has_value());
-    const int dims = kind == ElementKind::Truss2D ? 2 : 3;
+    const Eigen::Index dims = kind == ElementKind::Truss2D ? 2 : 3;
     const double m = kDensity * kArea * 5.0;
 
     const auto consistent = (*problem)->assembleMass(MassKind::Consistent);
     REQUIRE(consistent.has_value());
     Eigen::MatrixXd expected = Eigen::MatrixXd::Zero(2 * dims, 2 * dims);
-    for (int i = 0; i < dims; ++i) {
+    for (Eigen::Index i = 0; i < dims; ++i) {
         expected(i, i) = expected(dims + i, dims + i) = m / 3.0;
         expected(dims + i, i) = m / 6.0; // the lower triangle
     }
