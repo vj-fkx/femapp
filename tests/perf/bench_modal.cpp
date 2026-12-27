@@ -139,14 +139,18 @@ bool measure(const std::string& name, fem::core::Model model, const Settings& se
     }
     fem::core::ModalOptions options = settings.options;
     std::atomic<int> steps{0};
-    options.base.control.progress = [&steps](const fem::core::RunProgress& p) {
-        if (p.stage == fem::core::RunStage::Solution) {
-            steps = std::max(steps.load(), p.iteration);
+    const auto start = Clock::now();
+    options.base.control.progress = [&steps, start](const fem::core::RunProgress& p) {
+        if (p.stage == fem::core::RunStage::Solution && p.iteration > steps) {
+            // To stderr, to estimate the time of a long run.
+            std::fprintf(stderr, "\r  step %d at %.0f s, %.0f%%   ", p.iteration,
+                         secondsSince(start), 100.0 * p.fraction);
+            steps = p.iteration;
         }
     };
-    const auto start = Clock::now();
     const auto result = runModal(model, options);
     const double time = secondsSince(start);
+    std::fprintf(stderr, "\n");
     if (!result) {
         std::printf("%s: %s\nFAIL\n", name.c_str(), result.error().message.c_str());
         return false;

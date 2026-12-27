@@ -296,6 +296,17 @@ TEST_CASE("REQ-033-06: the effective masses of a held model add up to what moves
     for (int axis = 0; axis < 3; ++axis) {
         CHECK(near(sum[axis], lumped.mass * 5.0 / 6.0, 1e-7));
     }
+    // Point masses, on the support and off it, count once each.
+    Model massive = model;
+    massive.nodalMasses.push_back({.nodes = NodeIds{{1}}, .mass = 300.0});
+    massive.nodalMasses.push_back(
+        {.nodes = NodeIds{{3, 4}}, .mass = 120.0, .inertia = Eigen::Vector3d(4.0, 5.0, 6.0)});
+    const auto loaded = solved(massive, {.count = 100, .mass = MassKind::Lumped});
+    CHECK(near(loaded.mass, lumped.mass + 300.0 + 240.0, 1e-9));
+    const Eigen::Vector3d carried = effectiveSum(loaded);
+    for (int axis = 0; axis < 3; ++axis) {
+        CHECK(near(carried[axis], loaded.mass - 300.0 - (lumped.mass / 6.0), 1e-7));
+    }
     const auto consistent = solved(model, {.count = 100});
     CHECK(near(effectiveSum(consistent).x(), consistent.mass, 0.1));
 }
@@ -385,6 +396,7 @@ TEST_CASE("REQ-033-01: beams, solids, springs and foundations together", "[core]
         const int last = i == 0 ? base : static_cast<int>(mesh.nodes.size()) - 1;
         mesh.lines.push_back({last, add(2.0, 0.0, 0.5 * (i + 1))});
     }
+    mesh.lines.push_back({box.node(0, 0, 0), box.node(1, 0, 0)}); // takes no part
     Model model = fem::core::test::solidModel(fem::core::test::buildMesh(mesh), 2.1e11, 0.3);
     model.materials[0].density = kDensity;
     model.sections.push_back(fem::core::test::genericSection());
@@ -396,6 +408,7 @@ TEST_CASE("REQ-033-01: beams, solids, springs and foundations together", "[core]
                                  .kind = ElementKind::Beam3D,
                                  .material = "Steel",
                                  .section = "S"});
+    model.inactive.ids = {6};
     model.nodalSprings.push_back(
         {.nodes = NodeIds{box.sideNodes(0)}, .translational = Eigen::Vector3d(1e6, 2e6, 5e6)});
     model.foundations.push_back(
@@ -410,6 +423,11 @@ TEST_CASE("REQ-033-01: beams, solids, springs and foundations together", "[core]
     checkFrequencies(result, dense(model, kind), 1e-7);
     REQUIRE(result.modes[0].beams.size() == static_cast<std::size_t>(model.mesh->elementCount()));
     CHECK(result.modes[0].beams[1].has_value());
+    using Role = fem::core::ElementRole;
+    std::vector<Role> roles = {Role::Truss, Role::Beam, Role::Beam,
+                               Role::Beam,  Role::Beam, Role::None};
+    roles.resize(static_cast<std::size_t>(model.mesh->elementCount()), Role::Solid);
+    CHECK(result.roles == roles);
 }
 
 TEST_CASE("REQ-033-01: a free beam on an elastic foundation", "[core][modal]")

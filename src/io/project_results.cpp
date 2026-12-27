@@ -1750,7 +1750,13 @@ Json writeModal(const core::ModalResult& result, ReferenceWriter& references, Is
         object["effectiveMass"] = writeVectors3({mode.effectiveMass}); // NaN kept
         modes.push_back(std::move(object));
     }
+    std::vector<std::uint8_t> roles;
+    roles.reserve(result.roles.size());
+    for (const core::ElementRole role : result.roles) {
+        roles.push_back(static_cast<std::uint8_t>(role));
+    }
     return {{"note", result.note},
+            {"roles", writeBlob<std::uint8_t>(roles)},
             {"rigidModes", result.rigidModes},
             {"mass", writeNumber(result.mass)},
             {"centre", writeVectors3({result.centre})},
@@ -1826,6 +1832,27 @@ Decoded<core::ModalResult> readModal(const JsonReader& value, const core::Mesh& 
                                                 std::to_string(result.modes.size())));
     }
     result.rigidModes = rigidModes;
+
+    FEM_IO_ASSIGN(roles, blobAt<std::uint8_t>(value, "roles"));
+    if (!roles.empty() && roles.size() != static_cast<std::size_t>(mesh.elementCount())) {
+        return tl::unexpected(
+            value.errorAt("roles", Kind::Inconsistent, "expected one role per element"));
+    }
+    result.roles.reserve(roles.size());
+    for (const std::uint8_t role : roles) {
+        if (role > static_cast<std::uint8_t>(core::ElementRole::Solid)) {
+            return tl::unexpected(value.errorAt("roles", Kind::Inconsistent, "an unknown role"));
+        }
+        // Each role is of elements of one dimension.
+        constexpr std::array<int, 5> kDimension{-1, 1, 1, 2, 3};
+        const auto e = static_cast<core::ElementIndex>(result.roles.size());
+        if (role != 0 &&
+            core::elementTypeInfo(mesh.elementType(e)).dimension != kDimension.at(role)) {
+            return tl::unexpected(value.errorAt("roles", Kind::Inconsistent,
+                                                "a role that the type of the element cannot have"));
+        }
+        result.roles.push_back(static_cast<core::ElementRole>(role));
+    }
     return result;
 }
 

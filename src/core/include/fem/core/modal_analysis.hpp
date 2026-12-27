@@ -10,6 +10,7 @@
 #include <fem/core/static_analysis.hpp>
 
 #include <Eigen/Core>
+#include <cstdint>
 #include <optional>
 #include <string>
 #include <vector>
@@ -44,13 +45,17 @@ struct VibrationMode
     Eigen::Vector3d effectiveMass = Eigen::Vector3d::Zero();
 };
 
+// What an element was in the analysis (REQ-033-12: what the view draws).
+enum class ElementRole : std::uint8_t { None, Truss, Beam, Plane, Solid };
+
 struct ModalResult
 {
     std::vector<VibrationMode> modes; // increasing frequencies
     int rigidModes = 0;               // REQ-033-03: the first ones, at 0 Hz
     double mass = 0.0;                // of the model (massSummary)
     Eigen::Vector3d centre = Eigen::Vector3d::Zero();
-    std::string note; // fewer modes than asked, or a count not confirmed
+    std::vector<ElementRole> roles; // per element
+    std::string note;               // fewer modes than asked, or a count not confirmed
 };
 
 // REQ-033-01 to 08, 10: K phi = omega^2 M phi with the supports of the model;

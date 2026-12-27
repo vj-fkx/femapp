@@ -6,6 +6,7 @@
 #include "result_view.hpp"
 #include "test_application.hpp"
 
+#include <fem/core/element_type.hpp>
 #include <fem/core/mesh_builder.hpp>
 #include <fem/mesher/line_mesher.hpp>
 #include <fem/render/mesh_scene.hpp>
@@ -386,11 +387,28 @@ TEST_CASE("the diagram and the sections of a result", "[app][result][view][diagr
 
 namespace {
 
+// The role of each element by its dimension: the lines are trusses, but for
+// `idle` (ids).
+std::vector<c::ElementRole> rolesOf(const c::Mesh& mesh, const std::vector<c::ExternalId>& idle)
+{
+    std::vector<c::ElementRole> roles;
+    for (c::ElementIndex e = 0; e < mesh.elementCount(); ++e) {
+        const int dimension = c::elementTypeInfo(mesh.elementType(e)).dimension;
+        const bool out = dimension == 0 || std::ranges::count(idle, mesh.elementId(e)) > 0;
+        roles.push_back(out              ? c::ElementRole::None
+                        : dimension == 1 ? c::ElementRole::Truss
+                                         : c::ElementRole::Plane);
+    }
+    return roles;
+}
+
 // A result with two modes made by hand: mode m moves every node by m + 1
 // along y.
-s::AnalysisResult modalResult(s::ItemId item, const std::shared_ptr<const c::Mesh>& mesh)
+s::AnalysisResult modalResult(s::ItemId item, const std::shared_ptr<const c::Mesh>& mesh,
+                              std::vector<c::ElementRole> roles)
 {
     c::ModalResult modal;
+    modal.roles = std::move(roles);
     for (int m = 0; m < 2; ++m) {
         c::VibrationMode mode;
         mode.frequency = 5.0 * (m + 1);
@@ -409,7 +427,7 @@ s::AnalysisResult modalResult(s::ItemId item, const std::shared_ptr<const c::Mes
 }
 
 // Nodes 1 to 6 on [0, 2] x [0, 1], two Quad4, the border y = 0 as Line2 and
-// a bar from (2, 1) to (3, 1).
+// a bar from (2, 1) to (3, 1); a truss on the border y = 1 of the second.
 std::shared_ptr<const c::Mesh> plateMesh()
 {
     c::MeshBuilder builder;
@@ -429,6 +447,7 @@ std::shared_ptr<const c::Mesh> plateMesh()
     add(c::ElementType::Line2, 3, {1, 2});
     add(c::ElementType::Line2, 4, {2, 3});
     add(c::ElementType::Line2, 5, {6, 7});
+    add(c::ElementType::Line2, 6, {5, 6});
     auto mesh = builder.build();
     REQUIRE(mesh.has_value());
     return std::make_shared<const c::Mesh>(std::move(*mesh));
@@ -450,7 +469,8 @@ TEST_CASE("REQ-033-12: the modes of a modal result in the viewport", "[app][resu
     settings.diagram = ResultQuantity::Mz;
     view.setSettings(settings);
     s::CaseOutcome outcome;
-    outcome.result = modalResult(a.vertical, controller.mesh().mesh);
+    outcome.result =
+        modalResult(a.vertical, controller.mesh().mesh, rolesOf(*controller.mesh().mesh, {}));
     controller.caseFinished(outcome);
     view.showResult(a.vertical, 1);
     view.setShown(true);
@@ -477,8 +497,9 @@ TEST_CASE("REQ-033-12: the modes of a modal result in the viewport", "[app][resu
 TEST_CASE("REQ-033-12: the 2D elements of a mode", "[app][result][view][modal]")
 {
     fem::app::test::application();
-    const auto result =
-        std::make_shared<const s::AnalysisResult>(modalResult(s::ItemId{1}, plateMesh()));
+    const auto mesh = plateMesh();
+    const auto result = std::make_shared<const s::AnalysisResult>(
+        modalResult(s::ItemId{1}, mesh, rolesOf(*mesh, {3, 4})));
     const auto prepared = fem::app::prepareResult(result, 1, ResultQuantity::Uy);
     REQUIRE(prepared->modeShape);
     REQUIRE(prepared->planeScene);
@@ -486,12 +507,13 @@ TEST_CASE("REQ-033-12: the 2D elements of a mode", "[app][result][view][modal]")
     CHECK(prepared->planeField.max.value == 2.0);
     CHECK(prepared->solidScene == nullptr);
     CHECK(prepared->autoScale > 0.0);
-    // The borders of the plate are not bars; the line apart is a truss.
+    // The borders of the plate are not bars; the trusses are, also the one
+    // along a side.
     const c::ExternalId line = 5;
     for (const c::SampledBar& bar : prepared->shape->bars) {
-        CHECK((bar.count > 0) == (result->mesh->elementId(bar.element) == line));
+        CHECK((bar.count > 0) == (result->mesh->elementId(bar.element) >= line));
     }
-    CHECK(prepared->shape->stations.size() == 2);
+    CHECK(prepared->shape->stations.size() == 4);
 
     // The query of an element: normalized, without stresses.
     fem::app::AnnotationInput in;
@@ -511,11 +533,9 @@ TEST_CASE("REQ-033-12: the 2D elements of a mode", "[app][result][view][modal]")
     CHECK(out.labels.front().text.contains(QStringLiteral("v = 2\n")));
     CHECK(out.labels.front().text.endsWith(QStringLiteral("u = (0, 2, 0)")));
 
-    // Elements that no mode moves took no part in the analysis.
+    // Elements that took no part in the analysis.
     s::AnalysisResult still = *result;
-    for (c::VibrationMode& mode : std::get<c::ModalResult>(still.data).modes) {
-        mode.displacements.assign(mode.displacements.size(), Eigen::Vector3d::Zero());
-    }
+    std::ranges::fill(std::get<c::ModalResult>(still.data).roles, c::ElementRole::None);
     const auto flat = fem::app::prepareResult(
         std::make_shared<const s::AnalysisResult>(std::move(still)), 0, ResultQuantity::Uy);
     CHECK(flat->planeScene == nullptr);

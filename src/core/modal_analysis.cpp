@@ -424,6 +424,7 @@ Expected<ModalResult> modal(const Model& model, const ModalOptions& options)
         return tl::unexpected(prepared.error());
     }
     const detail::StaticProblem& problem = **prepared;
+    out.roles = problem.roles();
     Vibration v;
     {
         auto system = problem.assemble();

@@ -481,6 +481,12 @@ TEST_CASE("REQ-033-12: the 3D elements of a mode", "[solid][solid_results][modal
     modal.modes[0].frequency = 7.5;
     modal.modes[0].displacements = solved.displacements;
     modal.modes[0].rotations = solved.rotations;
+    modal.roles.assign(static_cast<std::size_t>(solved.mesh->elementCount()), c::ElementRole::None);
+    for (std::size_t e = 0; e < modal.roles.size(); ++e) {
+        if (solved.solidGroup[e] >= 0) {
+            modal.roles[e] = c::ElementRole::Solid;
+        }
+    }
     s::AnalysisResult result;
     result.item = item;
     result.settings.type = s::AnalysisType::Modal;

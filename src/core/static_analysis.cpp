@@ -791,6 +791,23 @@ Expected<AssembledSystem> StaticProblem::assemble() const
     return system;
 }
 
+std::vector<ElementRole> StaticProblem::roles() const
+{
+    const ValidationTables& tables = m_validation.tables;
+    std::vector<ElementRole> roles(static_cast<std::size_t>(mesh().elementCount()),
+                                   ElementRole::None);
+    for (std::size_t e = 0; e < roles.size(); ++e) {
+        if (tables.owner[e] != kNoAssignment) {
+            roles[e] = isBeam(m_kindOf[e]) ? ElementRole::Beam : ElementRole::Truss;
+        } else if (tables.planeOwner[e] != kNoAssignment) {
+            roles[e] = ElementRole::Plane;
+        } else if (tables.solidOwner[e] != kNoAssignment) {
+            roles[e] = ElementRole::Solid;
+        }
+    }
+    return roles;
+}
+
 Expected<void> StaticProblem::checkMass() const
 {
     const ValidationTables& tables = m_validation.tables;
