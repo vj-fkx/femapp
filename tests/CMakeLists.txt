@@ -478,6 +478,11 @@ add_executable(bench_modal perf/bench_modal.cpp)
 target_link_libraries(bench_modal PRIVATE fem::core)
 femapp_set_warnings(bench_modal)
 
+# NFR-034-03: the transient analysis, run by hand on a Release build.
+add_executable(bench_transient perf/bench_transient.cpp)
+target_link_libraries(bench_transient PRIVATE fem::core)
+femapp_set_warnings(bench_transient)
+
 # NFR-026-01: the swept meshes, run by hand on a Release build.
 add_executable(bench_sweep perf/bench_sweep.cpp)
 target_link_libraries(bench_sweep PRIVATE fem::mesher)
