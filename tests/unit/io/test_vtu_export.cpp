@@ -10,6 +10,7 @@
 #include <fem/core/mesh_builder.hpp>
 #include <fem/core/modal_analysis.hpp>
 #include <fem/core/static_analysis.hpp>
+#include <fem/core/transient_analysis.hpp>
 #include <fem/io/gmsh_reader.hpp>
 #include <fem/io/vtu_export.hpp>
 #include <fem/setup/analysis.hpp>
@@ -1108,4 +1109,120 @@ TEST_CASE("REQ-033-14: a modal result gives a file per mode, named with its freq
                     .child("UnstructuredGrid")
                     .child("FieldData")
                     .hasArray("frequency [Hz]"));
+}
+
+// REQ-034-18: `instants` of a transient result, the static one times i + 1.
+namespace {
+
+core::TransientResult transientOf(const core::StaticResult& shape, int instants)
+{
+    core::TransientResult out;
+    for (int i = 0; i < instants; ++i) {
+        core::TransientFrame frame;
+        frame.time = 0.1 * i;
+        frame.state = shape;
+        for (Eigen::Vector3d& u : frame.state.displacements) {
+            u *= i + 1.0;
+            frame.velocities.emplace_back(u * 2.0);
+            frame.accelerations.emplace_back(u * -3.0);
+        }
+        out.frames.push_back(std::move(frame));
+    }
+    return out;
+}
+
+} // namespace
+
+TEST_CASE("REQ-034-18: a transient result gives a file per instant, with its time in seconds",
+          "[io][vtu][transient]")
+{
+    FrameResults frame = frameResults();
+    const auto shape = std::get<core::StaticResult>(frame.results[0].data);
+    frame.results[0].data = transientOf(shape, 11);
+    VtuExport what = exportOf(frame);
+    what.results.resize(1);
+    what.current = {false};
+    const ScratchFolder folder;
+    const auto written = exportVtu(what, folder.path() / "t.vtu");
+    REQUIRE(written.has_value());
+    std::vector<std::string> files{"t.pvd"};
+    for (int i = 0; i < 11; ++i) {
+        files.push_back("t_0_" + std::string(i < 10 ? "0" : "") + std::to_string(i) + ".vtu");
+    }
+    CHECK(folder.files() == files); // sorted by name: also by time
+
+    const XmlNode pvd = readXml(folder.path() / "t.pvd");
+    const auto& sets = pvd.child("Collection").children;
+    REQUIRE(sets.size() == 11);
+    CHECK(sets[1].attributes.at("timestep") == "0.1");
+    CHECK(sets[1].attributes.at("name") == "Wind & dead, t = 0.1 s (out of date)");
+    for (std::size_t i = 0; i < 11; ++i) {
+        INFO("instant " << i);
+        const double time = 0.1 * static_cast<double>(i);
+        CHECK(std::stod(sets[i].attributes.at("timestep")) == time);
+        CHECK(sets[i].attributes.at("file") == files[i + 1]);
+    }
+
+    const XmlNode root = readXml(folder.path() / "t_0_03.vtu");
+    const XmlNode& grid = root.child("UnstructuredGrid");
+    CHECK(std::stod(trimmed(grid.child("FieldData").array("TimeValue").text)) == 0.1 * 3);
+    CHECK(stringOf(grid.child("FieldData").array("case")) == "Wind & dead");
+    const XmlNode& points = grid.child("Piece").child("PointData");
+    const auto displacement = valuesOf<double>(points.array("displacement [m]"));
+    const auto velocity = valuesOf<double>(points.array("velocity [m/s]"));
+    const auto acceleration = valuesOf<double>(points.array("acceleration [m/s²]"));
+    REQUIRE(displacement.size() == 3 * shape.displacements.size());
+    REQUIRE(velocity.size() == displacement.size());
+    REQUIRE(acceleration.size() == displacement.size());
+    for (std::size_t n = 0; n < shape.displacements.size(); ++n) {
+        const Eigen::Vector3d u = shape.displacements[n] * 4.0;
+        for (std::size_t k = 0; k < 3; ++k) {
+            const double value = u(static_cast<Eigen::Index>(k));
+            CHECK(displacement[(3 * n) + k] == value);
+            CHECK(velocity[(3 * n) + k] == value * 2.0);
+            CHECK(acceleration[(3 * n) + k] == value * -3.0);
+        }
+    }
+    // The static fields as in a static result.
+    CHECK(grid.child("Piece").child("CellData").hasArray("Mz end [kN·m]"));
+}
+
+TEST_CASE("REQ-034-18: transient results beside others have a .pvd of their own",
+          "[io][vtu][transient]")
+{
+    FrameResults frame = frameResults();
+    const auto shape = std::get<core::StaticResult>(frame.results[0].data);
+    const auto timesteps = [](const std::filesystem::path& path) {
+        std::vector<std::string> out;
+        const XmlNode pvd = readXml(path);
+        for (const XmlNode& set : pvd.child("Collection").children) {
+            out.push_back(set.attributes.at("timestep") + " " + set.attributes.at("file"));
+        }
+        return out;
+    };
+    using Strings = std::vector<std::string>;
+    // A second-order result between two transient ones.
+    frame.results[0].data = transientOf(shape, 2);
+    frame.results[2].data = transientOf(shape, 2);
+    VtuExport what = exportOf(frame);
+    {
+        const ScratchFolder folder;
+        REQUIRE(exportVtu(what, folder.path() / "m.vtu").has_value());
+        CHECK(folder.files() == Strings{"m.pvd", "m_0.pvd", "m_0_0.vtu", "m_0_1.vtu", "m_1.vtu",
+                                        "m_2.pvd", "m_2_0.vtu", "m_2_1.vtu"});
+        CHECK(timesteps(folder.path() / "m.pvd") == Strings{"1 m_1.vtu"});
+        CHECK(timesteps(folder.path() / "m_0.pvd") == Strings{"0.0 m_0_0.vtu", "0.1 m_0_1.vtu"});
+        CHECK(timesteps(folder.path() / "m_2.pvd") == Strings{"0.0 m_2_0.vtu", "0.1 m_2_1.vtu"});
+        // No time on the one that is not transient.
+        const XmlNode root = readXml(folder.path() / "m_1.vtu");
+        CHECK_FALSE(root.child("UnstructuredGrid").child("FieldData").hasArray("TimeValue"));
+    }
+    // Only transient ones: the first in <stem>.pvd.
+    what.results.erase(what.results.begin() + 1);
+    const ScratchFolder folder;
+    REQUIRE(exportVtu(what, folder.path() / "m.vtu").has_value());
+    CHECK(folder.files() ==
+          Strings{"m.pvd", "m_0_0.vtu", "m_0_1.vtu", "m_1.pvd", "m_1_0.vtu", "m_1_1.vtu"});
+    CHECK(timesteps(folder.path() / "m.pvd") == Strings{"0.0 m_0_0.vtu", "0.1 m_0_1.vtu"});
+    CHECK(timesteps(folder.path() / "m_1.pvd") == Strings{"0.0 m_1_0.vtu", "0.1 m_1_1.vtu"});
 }

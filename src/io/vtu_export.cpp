@@ -7,6 +7,7 @@
 #include <fem/core/plane_element.hpp>
 #include <fem/core/solid.hpp>
 #include <fem/core/solid_element.hpp>
+#include <fem/core/transient_analysis.hpp>
 #include <fem/io/vtu_export.hpp>
 #include <fem/setup/surface_groups.hpp>
 
@@ -274,6 +275,10 @@ struct Fields
     const core::PlaneTensors* planes = nullptr;    // REQ-024-21: per element; may be absent
     std::span<const Eigen::Vector3d> springForces; // REQ-024-14: per node; may be empty
     const core::SolidTensors* solids = nullptr;    // REQ-025-25: per element; may be absent
+    // REQ-034-18: an instant of a transient analysis, in seconds.
+    std::optional<double> time = std::nullopt;
+    std::span<const Eigen::Vector3d> velocities = {}; // with `time`
+    std::span<const Eigen::Vector3d> accelerations = {};
 };
 
 // REQ-024-21 (design 024 §5.7), REQ-025-25 (design 025 §5.6): the stress
@@ -469,6 +474,9 @@ std::string vtuOf(const core::Mesh& mesh, const Fields& fields, setup::UnitSyste
             if (fields.frequency) {
                 fieldNumber(xml, "Float64", "frequency [Hz]", *fields.frequency);
             }
+            if (fields.time) { // the name VTK's readers take the time from
+                fieldNumber(xml, "Float64", "TimeValue", *fields.time);
+            }
         }
         if (!surfaces.empty()) {
             std::vector<std::string> names;
@@ -497,6 +505,16 @@ std::string vtuOf(const core::Mesh& mesh, const Fields& fields, setup::UnitSyste
                           vectorsOf(fields.displacements, nodeCount));
         dataArray<double>(xml, "Float64", "rotation [rad]", 3,
                           vectorsOf(fields.rotations, nodeCount));
+        if (fields.time) {
+            constexpr setup::Quantity kVelocity{.length = 1, .time = -1};
+            dataArray<double>(xml, "Float64",
+                              "velocity [" + setup::unitLabel(units, kVelocity) + "]", 3,
+                              vectorsOf(fields.velocities, nodeCount));
+            dataArray<double>(xml, "Float64",
+                              "acceleration [" +
+                                  setup::unitLabel(units, setup::quantity::kAcceleration) + "]",
+                              3, vectorsOf(fields.accelerations, nodeCount));
+        }
         dataArray<double>(xml, "Float64", "reaction" + force, 3,
                           vectorsOf(fields.reactions, nodeCount));
         dataArray<double>(xml, "Float64", "reaction moment" + moment, 3,
@@ -773,6 +791,57 @@ Fields fieldsOf(const core::StaticResult& result)
             .solids = &result.solids};
 }
 
+// REQ-034-18: "ULS, t = 0.125 s", with " (out of date)" when it is.
+std::string instantLabel(const std::string& name, double time, std::string_view outOfDate)
+{
+    std::array<char, 32> text{};
+    const auto written = std::snprintf(text.data(), text.size(), "%.6g", time);
+    std::string label = name + ", t = ";
+    label.append(text.data(), static_cast<std::size_t>(written));
+    label += " s";
+    label += outOfDate;
+    return label;
+}
+
+// `index` with as many digits as the last of `count`.
+std::string paddedIndex(std::size_t index, std::size_t count)
+{
+    const std::string last = std::to_string(count > 0 ? count - 1 : 0);
+    std::string text = std::to_string(index);
+    text.insert(0, last.size() - text.size(), '0');
+    return text;
+}
+
+// A .pvd: the files, each with its time and name.
+class Collection
+{
+public:
+    // `timestep`: a number, as text.
+    void add(std::string_view timestep, const std::filesystem::path& file, std::string_view label)
+    {
+        m_sets += R"(    <DataSet timestep=")";
+        m_sets += timestep;
+        m_sets += R"(" part="0" file=")";
+        m_sets += escaped(utf8Of(file.filename()));
+        m_sets += R"(" name=")";
+        m_sets += escaped(label);
+        m_sets += "\"/>\n";
+    }
+    [[nodiscard]] std::string xml() const
+    {
+        std::string text = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+                           "<VTKFile type=\"Collection\" version=\"1.0\" "
+                           "byte_order=\"LittleEndian\" header_type=\"UInt64\">\n"
+                           "  <Collection>\n";
+        text += m_sets;
+        text += "  </Collection>\n</VTKFile>\n";
+        return text;
+    }
+
+private:
+    std::string m_sets;
+};
+
 } // namespace
 
 tl::expected<std::vector<VtuWarning>, ProjectError> exportVtu(const VtuExport& what,
@@ -804,10 +873,11 @@ tl::expected<std::vector<VtuWarning>, ProjectError> exportVtu(const VtuExport& w
             return cannotWrite(std::move(error));
         }
     } else {
-        std::string pvd = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
-                          "<VTKFile type=\"Collection\" version=\"1.0\" "
-                          "byte_order=\"LittleEndian\" header_type=\"UInt64\">\n"
-                          "  <Collection>\n";
+        Collection shared; // <stem>.pvd
+        // REQ-034-18: whether <stem>.pvd is still free for a transient result.
+        bool sharedFree = std::ranges::all_of(what.results, [](const setup::AnalysisResult* r) {
+            return std::holds_alternative<core::TransientResult>(r->data);
+        });
         int index = 0;
         const auto put = [&](const core::Mesh& mesh, const Fields& fields,
                              std::span<const setup::SurfaceGroup> surfaces,
@@ -818,15 +888,44 @@ tl::expected<std::vector<VtuWarning>, ProjectError> exportVtu(const VtuExport& w
                 !error.empty()) {
                 return error;
             }
-            pvd += R"(    <DataSet timestep=")";
-            pvd += std::to_string(index);
-            pvd += R"(" part="0" file=")";
-            pvd += escaped(utf8Of(file.filename()));
-            pvd += R"(" name=")";
-            pvd += escaped(label);
-            pvd += "\"/>\n";
+            shared.add(std::to_string(index), file, label);
             ++index;
             return {};
+        };
+        // REQ-034-18: a file per instant, in <stem>.pvd or in one of their own.
+        const auto putInstants = [&](const core::Mesh& mesh, const core::TransientResult& transient,
+                                     std::span<const setup::SurfaceGroup> surfaces, bool current,
+                                     const std::string& name,
+                                     std::string_view outOfDate) -> std::string {
+            std::filesystem::path base = stem;
+            base += "_" + std::to_string(index);
+            ++index;
+            Collection own;
+            Collection& collection = sharedFree ? shared : own;
+            for (std::size_t i = 0; i < transient.frames.size(); ++i) {
+                const core::TransientFrame& frame = transient.frames[i];
+                Fields fields = fieldsOf(frame.state);
+                fields.current = current;
+                fields.name = name;
+                fields.time = frame.time;
+                fields.velocities = frame.velocities;
+                fields.accelerations = frame.accelerations;
+                std::filesystem::path file = base;
+                file += "_" + paddedIndex(i, transient.frames.size()) + ".vtu";
+                if (auto error = outputs.write(file, vtuOf(mesh, fields, what.units, surfaces));
+                    !error.empty()) {
+                    return error;
+                }
+                // The shortest number that reads back the same.
+                collection.add(detail::writeNumber(frame.time).dump(), file,
+                               instantLabel(name, frame.time, outOfDate));
+            }
+            if (sharedFree) {
+                sharedFree = false;
+                return {};
+            }
+            base += ".pvd";
+            return outputs.write(base, own.xml());
         };
         for (std::size_t r = 0; r < what.results.size(); ++r) {
             const setup::AnalysisResult& result = *what.results[r];
@@ -858,6 +957,8 @@ tl::expected<std::vector<VtuWarning>, ProjectError> exportVtu(const VtuExport& w
                     fields.frequency = modal->modes[m].frequency;
                     putMode(std::move(fields), m);
                 }
+            } else if (const auto* transient = std::get_if<core::TransientResult>(&result.data)) {
+                error = putInstants(mesh, *transient, surfacesOf(r), current, name, outOfDate);
             } else {
                 const core::StaticResult& data =
                     std::holds_alternative<core::StaticResult>(result.data)
@@ -872,10 +973,9 @@ tl::expected<std::vector<VtuWarning>, ProjectError> exportVtu(const VtuExport& w
                 return cannotWrite(std::move(error));
             }
         }
-        pvd += "  </Collection>\n</VTKFile>\n";
         std::filesystem::path file = stem;
         file += ".pvd";
-        if (auto error = outputs.write(file, pvd); !error.empty()) {
+        if (auto error = outputs.write(file, shared.xml()); !error.empty()) {
             return cannotWrite(std::move(error));
         }
     }

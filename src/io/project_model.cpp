@@ -7,6 +7,8 @@
 #include <fem/core/modal_analysis.hpp>
 #include <fem/core/model.hpp>
 #include <fem/core/section.hpp>
+#include <fem/core/time_function.hpp>
+#include <fem/core/transient_analysis.hpp>
 #include <fem/geom/dim_style.hpp>
 #include <fem/geom/drawing.hpp>
 #include <fem/geom/region.hpp>
@@ -96,6 +98,44 @@ struct EnumNames<geom::LayerOptions::Grading>
                                        std::pair{geom::LayerOptions::Grading::Start, "start"},
                                        std::pair{geom::LayerOptions::Grading::End, "end"},
                                        std::pair{geom::LayerOptions::Grading::Both, "both"}};
+};
+
+// Feature 034 (REQ-034-17): the functions of time and the transient analysis.
+template <>
+struct EnumNames<core::TimeFunction::Kind>
+{
+    static constexpr std::array kNames{std::pair{core::TimeFunction::Kind::Constant, "Constant"},
+                                       std::pair{core::TimeFunction::Kind::Step, "Step"},
+                                       std::pair{core::TimeFunction::Kind::Ramp, "Ramp"},
+                                       std::pair{core::TimeFunction::Kind::Rectangle, "Rectangle"},
+                                       std::pair{core::TimeFunction::Kind::Triangle, "Triangle"},
+                                       std::pair{core::TimeFunction::Kind::HalfSine, "HalfSine"},
+                                       std::pair{core::TimeFunction::Kind::Harmonic, "Harmonic"},
+                                       std::pair{core::TimeFunction::Kind::Table, "Table"}};
+};
+
+template <>
+struct EnumNames<setup::IntegrationChoice>
+{
+    static constexpr std::array kNames{std::pair{setup::IntegrationChoice::Newmark, "Newmark"},
+                                       std::pair{setup::IntegrationChoice::Modal, "Modal"}};
+};
+
+template <>
+struct EnumNames<setup::InitialChoice>
+{
+    static constexpr std::array kNames{std::pair{setup::InitialChoice::AtRest, "AtRest"},
+                                       std::pair{setup::InitialChoice::Equilibrium, "Equilibrium"}};
+};
+
+template <>
+struct EnumNames<setup::DampingChoice>
+{
+    static constexpr std::array kNames{
+        std::pair{setup::DampingChoice::None, "None"},
+        std::pair{setup::DampingChoice::Coefficients, "Coefficients"},
+        std::pair{setup::DampingChoice::TwoRatios, "TwoRatios"},
+        std::pair{setup::DampingChoice::ModalRatio, "ModalRatio"}};
 };
 
 namespace {
@@ -1810,6 +1850,87 @@ Decoded<setup::Action> readAction(const JsonReader& value)
 
 // The body of each item, without its id; the core targets inside the data
 // are not used by the document (Targets is) and are not saved.
+// --- The functions of time (REQ-034-17, version 15) -----------------------------
+
+// The number at `key`, only when not at its default.
+void putChanged(Json& object, const char* key, double value, double standard)
+{
+    if (value != standard) {
+        object[key] = writeNumber(value);
+    }
+}
+
+// The kind, and each other field only when not at its default; the points of a
+// table as one blob: time, value, time, value...
+Json writeTimeFunction(const core::TimeFunction& function)
+{
+    const core::TimeFunction defaults;
+    Json object{{"kind", writeEnum(function.kind)}};
+    putChanged(object, "start", function.start, defaults.start);
+    putChanged(object, "duration", function.duration, defaults.duration);
+    putChanged(object, "frequency", function.frequency, defaults.frequency);
+    putChanged(object, "phase", function.phase, defaults.phase);
+    if (!function.points.empty()) {
+        std::vector<double> points;
+        points.reserve(2 * function.points.size());
+        for (const core::TimeFunction::Point& point : function.points) {
+            points.insert(points.end(), {point.time, point.value});
+        }
+        object["points"] = writeBlob<double>(points);
+    }
+    return object;
+}
+
+// The number at `key` into `target`, kept when absent: finite, and one that
+// passes `valid`.
+template <class Valid>
+Decoded<void> readOption(const JsonReader& object, std::string_view key, double& target,
+                         Valid valid, std::string_view expected)
+{
+    if (!object.has(key)) {
+        return {};
+    }
+    FEM_IO_ASSIGN(number, numberAt(object, key));
+    if (!std::isfinite(number) || !valid(number)) {
+        return tl::unexpected(object.errorAt(key, Kind::Inconsistent, std::string(expected)));
+    }
+    target = number;
+    return {};
+}
+
+Decoded<core::TimeFunction> readTimeFunction(const JsonReader& value)
+{
+    core::TimeFunction function;
+    FEM_IO_ASSIGN(kind, enumAt<core::TimeFunction::Kind>(value, "kind"));
+    function.kind = kind;
+    // Finite here; whether the kind takes them, below.
+    const auto any = [](double /*number*/) { return true; };
+    constexpr std::string_view kFinite = "a finite number";
+    FEM_IO_TRY(readOption(value, "start", function.start, any, kFinite));
+    FEM_IO_TRY(readOption(value, "duration", function.duration, any, kFinite));
+    FEM_IO_TRY(readOption(value, "frequency", function.frequency, any, kFinite));
+    FEM_IO_TRY(readOption(value, "phase", function.phase, any, kFinite));
+    if (value.has("points")) {
+        FEM_IO_ASSIGN(pointsValue, value.at("points"));
+        FEM_IO_ASSIGN(numbers, pointsValue.blob<double>());
+        if (numbers.size() % 2 != 0) {
+            return tl::unexpected(
+                pointsValue.error(Kind::Inconsistent, "expected a time and a value per point"));
+        }
+        function.points.reserve(numbers.size() / 2);
+        for (std::size_t k = 0; k + 1 < numbers.size(); k += 2) {
+            if (!std::isfinite(numbers[k]) || !std::isfinite(numbers[k + 1])) {
+                return tl::unexpected(pointsValue.error(Kind::Inconsistent, "finite numbers"));
+            }
+            function.points.push_back({.time = numbers[k], .value = numbers[k + 1]});
+        }
+    }
+    if (std::string issue = core::checkTimeFunction(function); !issue.empty()) {
+        return tl::unexpected(value.error(Kind::Inconsistent, std::move(issue)));
+    }
+    return function;
+}
+
 Json writeItemBody(const setup::Item& item)
 {
     return std::visit(
@@ -1883,9 +2004,11 @@ Json writeItemBody(const setup::Item& item)
                                     {{"targets", writeTargets(i.targets)}, {"held", held}});
             },
             [](const setup::LoadCase& i) {
-                return writeVariant(
-                    "loadCase",
-                    {{"name", i.name}, {"standard", i.standard}, {"category", i.category}});
+                Json body{{"name", i.name}, {"standard", i.standard}, {"category", i.category}};
+                if (i.time != core::TimeFunction{}) { // REQ-034-17
+                    body["time"] = writeTimeFunction(i.time);
+                }
+                return writeVariant("loadCase", std::move(body));
             },
             [](const setup::LoadItem& i) {
                 return writeVariant("load", {{"loadCase", static_cast<std::uint64_t>(i.loadCase)},
@@ -1991,10 +2114,16 @@ Decoded<setup::Item> readItem(const JsonReader& value)
         FEM_IO_ASSIGN(name, stringAt(body, "name"));
         FEM_IO_ASSIGN(standard, stringAt(body, "standard"));
         FEM_IO_ASSIGN(category, stringAt(body, "category"));
-        return setup::LoadCase{.id = id,
-                               .name = std::move(name),
-                               .standard = std::move(standard),
-                               .category = std::move(category)};
+        setup::LoadCase item{.id = id,
+                             .name = std::move(name),
+                             .standard = std::move(standard),
+                             .category = std::move(category)};
+        if (body.has("time")) { // version 15 (REQ-034-17)
+            FEM_IO_ASSIGN(timeValue, body.at("time"));
+            FEM_IO_ASSIGN(time, readTimeFunction(timeValue));
+            item.time = std::move(time);
+        }
+        return item;
     }
     if (kind == "combination") {
         setup::Combination item;
@@ -2438,6 +2567,156 @@ Json writeDimStyle(const geom::DimStyle& style)
             {"textAbove", style.textAbove}};
 }
 
+namespace {
+
+// REQ-034-17: each option only when not at its default.
+Json writeTransientSettings(const setup::TransientSettings& settings)
+{
+    const setup::TransientSettings defaults;
+    Json object = Json::object();
+    if (settings.method != defaults.method) {
+        object["method"] = writeEnum(settings.method);
+    }
+    putChanged(object, "duration", settings.duration, defaults.duration);
+    putChanged(object, "step", settings.step, defaults.step);
+    if (settings.outputEvery != defaults.outputEvery) {
+        object["outputEvery"] = settings.outputEvery;
+    }
+    if (settings.initial != defaults.initial) {
+        object["initial"] = writeEnum(settings.initial);
+    }
+    putChanged(object, "newmarkBeta", settings.newmarkBeta, defaults.newmarkBeta);
+    putChanged(object, "newmarkGamma", settings.newmarkGamma, defaults.newmarkGamma);
+    if (settings.modes != defaults.modes) {
+        object["modes"] = settings.modes;
+    }
+    if (settings.damping != defaults.damping) {
+        object["damping"] = writeEnum(settings.damping);
+    }
+    putChanged(object, "alpha", settings.alpha, defaults.alpha);
+    putChanged(object, "beta", settings.beta, defaults.beta);
+    putChanged(object, "frequency1", settings.frequency1, defaults.frequency1);
+    putChanged(object, "ratio1", settings.ratio1, defaults.ratio1);
+    putChanged(object, "frequency2", settings.frequency2, defaults.frequency2);
+    putChanged(object, "ratio2", settings.ratio2, defaults.ratio2);
+    putChanged(object, "ratio", settings.ratio, defaults.ratio);
+    if (settings.groundMotion != defaults.groundMotion) {
+        object["groundMotion"] = settings.groundMotion;
+    }
+    if (settings.groundAcceleration != defaults.groundAcceleration) {
+        object["groundAcceleration"] = writeVector<3>(settings.groundAcceleration);
+    }
+    if (settings.groundFunction != defaults.groundFunction) {
+        object["groundFunction"] = writeTimeFunction(settings.groundFunction);
+    }
+    return object;
+}
+
+// The duration and the step, and the steps they give.
+Decoded<void> readTimeSpan(const JsonReader& value, setup::TransientSettings& settings)
+{
+    const auto isPositive = [](double number) { return number > 0.0; };
+    constexpr std::string_view kPositive = "a finite number above zero";
+    FEM_IO_TRY(readOption(value, "duration", settings.duration, isPositive, kPositive));
+    FEM_IO_TRY(readOption(value, "step", settings.step, isPositive, kPositive));
+    // A little more than the limit is the rounding of the division.
+    if (settings.duration / settings.step > static_cast<double>(core::kMaxTimeSteps) + 1e-3) {
+        return tl::unexpected(value.errorAt(
+            value.has("step") ? "step" : "duration", Kind::Inconsistent,
+            "more than " + std::to_string(core::kMaxTimeSteps) + " steps in the duration"));
+    }
+    if (value.has("outputEvery")) {
+        FEM_IO_ASSIGN(outputEvery, integerAt<int>(value, "outputEvery"));
+        if (outputEvery < 1) {
+            return tl::unexpected(
+                value.errorAt("outputEvery", Kind::Inconsistent, "at least 1 step"));
+        }
+        settings.outputEvery = outputEvery;
+    }
+    return {};
+}
+
+Decoded<void> readDamping(const JsonReader& value, setup::TransientSettings& settings)
+{
+    if (value.has("damping")) {
+        FEM_IO_ASSIGN(damping, enumAt<setup::DampingChoice>(value, "damping"));
+        settings.damping = damping;
+    }
+    const auto isNotNegative = [](double number) { return number >= 0.0; };
+    constexpr std::string_view kNotNegative = "a finite non-negative number";
+    FEM_IO_TRY(readOption(value, "alpha", settings.alpha, isNotNegative, kNotNegative));
+    FEM_IO_TRY(readOption(value, "beta", settings.beta, isNotNegative, kNotNegative));
+    const auto isPositive = [](double number) { return number > 0.0; };
+    constexpr std::string_view kPositive = "a finite number above zero";
+    FEM_IO_TRY(readOption(value, "frequency1", settings.frequency1, isPositive, kPositive));
+    FEM_IO_TRY(readOption(value, "frequency2", settings.frequency2, isPositive, kPositive));
+    const auto isRatio = [](double ratio) { return ratio >= 0.0 && ratio < 1.0; };
+    constexpr std::string_view kRatio = "a damping ratio from 0 to below 1";
+    FEM_IO_TRY(readOption(value, "ratio1", settings.ratio1, isRatio, kRatio));
+    FEM_IO_TRY(readOption(value, "ratio2", settings.ratio2, isRatio, kRatio));
+    FEM_IO_TRY(readOption(value, "ratio", settings.ratio, isRatio, kRatio));
+    return {};
+}
+
+Decoded<void> readGroundMotion(const JsonReader& value, setup::TransientSettings& settings)
+{
+    if (value.has("groundMotion")) {
+        FEM_IO_ASSIGN(groundMotion, booleanAt(value, "groundMotion"));
+        settings.groundMotion = groundMotion;
+    }
+    if (value.has("groundAcceleration")) {
+        FEM_IO_ASSIGN(acceleration, vectorAt<3>(value, "groundAcceleration"));
+        if (!acceleration.allFinite()) {
+            return tl::unexpected(
+                value.errorAt("groundAcceleration", Kind::Inconsistent, "finite numbers"));
+        }
+        settings.groundAcceleration = acceleration;
+    }
+    if (value.has("groundFunction")) {
+        FEM_IO_ASSIGN(functionValue, value.at("groundFunction"));
+        FEM_IO_ASSIGN(function, readTimeFunction(functionValue));
+        settings.groundFunction = std::move(function);
+    }
+    return {};
+}
+
+// Each number within what it can mean. What depends on two options (the
+// stability of the Newmark constants, the two frequencies of the damping, the
+// modal ratio with Newmark) is left for the analysis, which refuses it with
+// its message (REQ-034-11): the project of a refused analysis must open again.
+Decoded<setup::TransientSettings> readTransientSettings(const JsonReader& value)
+{
+    setup::TransientSettings settings;
+    if (value.has("method")) {
+        FEM_IO_ASSIGN(method, enumAt<setup::IntegrationChoice>(value, "method"));
+        settings.method = method;
+    }
+    if (value.has("initial")) {
+        FEM_IO_ASSIGN(initial, enumAt<setup::InitialChoice>(value, "initial"));
+        settings.initial = initial;
+    }
+    FEM_IO_TRY(readTimeSpan(value, settings));
+    const auto isNotNegative = [](double number) { return number >= 0.0; };
+    constexpr std::string_view kNotNegative = "a finite non-negative number";
+    FEM_IO_TRY(readOption(value, "newmarkBeta", settings.newmarkBeta, isNotNegative, kNotNegative));
+    FEM_IO_TRY(
+        readOption(value, "newmarkGamma", settings.newmarkGamma, isNotNegative, kNotNegative));
+    if (value.has("modes")) {
+        FEM_IO_ASSIGN(modes, integerAt<int>(value, "modes"));
+        if (modes < 1 || modes > core::kMaxFrequencies) {
+            return tl::unexpected(
+                value.errorAt("modes", Kind::Inconsistent,
+                              "from 1 to " + std::to_string(core::kMaxFrequencies) + " modes"));
+        }
+        settings.modes = modes;
+    }
+    FEM_IO_TRY(readDamping(value, settings));
+    FEM_IO_TRY(readGroundMotion(value, settings));
+    return settings;
+}
+
+} // namespace
+
 Json writeAnalysisSettings(const setup::AnalysisSettings& settings)
 {
     Json object{{"type", writeEnum(settings.type)},
@@ -2462,6 +2741,9 @@ Json writeAnalysisSettings(const setup::AnalysisSettings& settings)
     }
     if (settings.mass != defaults.mass) {
         object["mass"] = writeEnum(settings.mass);
+    }
+    if (settings.transient != defaults.transient) { // REQ-034-17
+        object["transient"] = writeTransientSettings(settings.transient);
     }
     return object;
 }
@@ -2506,6 +2788,11 @@ Decoded<setup::AnalysisSettings> readAnalysisSettings(const JsonReader& value)
     if (value.has("mass")) {
         FEM_IO_ASSIGN(mass, enumAt<setup::MassChoice>(value, "mass"));
         settings.mass = mass;
+    }
+    if (value.has("transient")) { // version 15 (REQ-034-17)
+        FEM_IO_ASSIGN(transientValue, value.at("transient"));
+        FEM_IO_ASSIGN(transient, readTransientSettings(transientValue));
+        settings.transient = std::move(transient);
     }
     return settings;
 }
