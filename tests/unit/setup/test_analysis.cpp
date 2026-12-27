@@ -16,6 +16,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <limits>
+#include <numbers>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -741,4 +742,41 @@ TEST_CASE("REQ-033-07: the modal analysis needs no load case", "[setup][analysis
               s::addItem(p.setup.document,
                          s::LoadCase{.id = {}, .name = "empty", .standard = {}, .category = {}}));
     CHECK(run(p, empty).issues.empty());
+}
+
+TEST_CASE("REQ-033-01, 09: a mass at the tip of a cantilever, from the drawing",
+          "[setup][analysis][modal]")
+{
+    // Drawn, meshed, without weight of its own: f = sqrt(3 EI / (m L^3)) / 2 pi.
+    constexpr double kL = 3.0;
+    constexpr double kMass = 2.0; // t
+    Frame cantilever;
+    cantilever.bars = {
+        fem::setup::test::addLine(cantilever.drawing, Vec3(0, 0, 0), Vec3(kL, 0, 0))};
+    cantilever.bases = {fem::setup::test::addPoint(cantilever.drawing, Vec3(0, 0, 0))};
+    cantilever.top = fem::setup::test::addPoint(cantilever.drawing, Vec3(kL, 0, 0));
+    Setup setup;
+    prepare(setup, cantilever);
+    s::Document& d = setup.document;
+    auto steel = itemOfKind<s::MaterialItem>(d);
+    steel.data.density = 0.0;
+    change(d, steel);
+    added(d, s::assign(d, s::NodalMassItem{.id = {},
+                                           .targets = fem::setup::test::entities({cantilever.top}),
+                                           .data = {.nodes = {}, .mass = kMass}}));
+    choose(d, {.type = s::AnalysisType::Modal, .frequencies = 1});
+    const s::MeshContext mesh = meshOf(cantilever.drawing);
+    const s::AnalysisResult result =
+        resultOf(s::runCase(d, cantilever.drawing, mesh, setup.loadCase, {}));
+    REQUIRE(std::holds_alternative<c::ModalResult>(result.data));
+    const auto& modal = std::get<c::ModalResult>(result.data);
+    REQUIRE(modal.modes.size() == 1);
+    const double ei = 2.0e8 * 0.3 * 0.5 * 0.5 * 0.5 / 12.0;
+    const double exact = std::sqrt(3.0 * ei / (kMass * kL * kL * kL)) / (2.0 * std::numbers::pi);
+    CHECK(std::abs(modal.modes.front().frequency - exact) <= 1e-6 * exact);
+    CHECK(std::abs(modal.mass - kMass) <= 1e-12);
+    CHECK((modal.centre - Vec3(kL, 0, 0)).norm() <= 1e-12);
+    // The whole mass moves along y, none along x.
+    CHECK(std::abs(modal.modes.front().effectiveMass.y() - kMass) <= 1e-6 * kMass);
+    CHECK(std::abs(modal.modes.front().effectiveMass.x()) <= 1e-6 * kMass);
 }

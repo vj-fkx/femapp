@@ -138,7 +138,7 @@ tarefas da feature indicada (ou de uma nova) quando ela for especificada.
 | 025 | Roteiro manual da elasticidade 3D, adiado pelo mantenedor (código e testes prontos): 025 T16, com o AC-9: uma peça importada do Gmsh com grupos, pressão, apoio e base elástica por faces clicadas, o iterativo com o progresso e o Cancel, a superfície e o plano de corte pintados, a consulta e os 30 FPS. O CI nas três plataformas (T90) também falta. A feature só passa a `concluída` depois deles | Uma sessão de testes manuais, antes de fechar a v0.5 |
 | 026 | Roteiro manual da malha por varredura, adiado pelo mantenedor (código e testes prontos): 026 T22, com o AC-9 e o NFR-026-05: desenhar um suporte, cortá-lo com o SLICE, malhar, pôr material, apoio e pressão pelas faces, calcular, mudar o tamanho e calcular de novo; uma peça de um STEP; uma região varrida; os 30 FPS com 1 milhão de `Hex8`. O CI nas três plataformas (T90) também falta. A feature só passa a `concluída` depois deles | Uma sessão de testes manuais, antes de fechar a v0.5 |
 | 032 | O CI nas três plataformas (032 T90). A feature só passa a `concluída` depois dele; não tem roteiro manual (nada na interface) | O próximo push |
-| 032 | Massas pontuais e massa não estrutural dadas pelo usuário (com a interface e o arquivo de projeto); a massa total e o centro de massa na interface; a escolha entre massa consistente e concentrada | 033 |
+| 033 | Roteiro manual da análise modal (033 T08, AC-7): um pórtico com uma massa pontual e uma peça 3D, os modos animados, salvar, reabrir e abrir os `.vtu` no ParaView. O CI (T90) também falta. A feature só passa a `concluída` depois deles | Uma sessão de testes manuais, antes de fechar a v0.8 |
 
 ## Pós-1.0
 

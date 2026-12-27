@@ -13,6 +13,7 @@
 
 #include <fem/core/element_type.hpp>
 #include <fem/core/modal_analysis.hpp>
+#include <fem/io/project.hpp>
 #include <fem/render/mesh_scene.hpp>
 #include <fem/setup/editing.hpp>
 
@@ -345,6 +346,48 @@ TEST_CASE("REQ-033-12: the modes in the results panel and the viewport", "[modal
     REQUIRE(display->prepared());
     CHECK(display->prepared()->mode == 1);
     CHECK(fem::app::isModeShape(*display->prepared()->result));
+}
+
+TEST_CASE("REQ-033-01, 13: modes computed from the menu, saved and opened", "[modal][modal_ui]")
+{
+    const Window w;
+    loadBeams(w);
+    REQUIRE(runFrom(w, QStringLiteral("&Run analysis")) == 1);
+    const auto item = w.model->document().activeCase();
+    REQUIRE(item.has_value());
+    const auto result = w.model->results().share(item.value_or(s::ItemId{}));
+    REQUIRE(result != nullptr);
+    REQUIRE(std::holds_alternative<c::ModalResult>(result->data));
+    const auto& modal = std::get<c::ModalResult>(result->data);
+    REQUIRE(modal.modes.size() == 3);
+    CHECK(modal.rigidModes == 0);
+    CHECK(modal.mass > 0.0);
+    double before = 0.0;
+    for (const c::VibrationMode& mode : modal.modes) {
+        CHECK(mode.frequency > before);
+        before = mode.frequency;
+    }
+
+    fem::io::Project project;
+    project.document = w.model->document();
+    project.meshes.push_back({.mesh = result->mesh, .map = nullptr});
+    project.mesh = 0;
+    project.meshGeneration = w.model->mesh().generation;
+    project.results.push_back({.result = result, .current = true});
+    for (const auto format : {fem::io::ProjectFormat::Binary, fem::io::ProjectFormat::Text}) {
+        const auto read = fem::io::readProject(fem::io::writeProject(project, "test", format));
+        REQUIRE(read.has_value());
+        CHECK(read->document.analysis() == w.model->document().analysis());
+        REQUIRE(read->results.size() == 1);
+        REQUIRE(std::holds_alternative<c::ModalResult>(read->results[0].result->data));
+        const auto& opened = std::get<c::ModalResult>(read->results[0].result->data);
+        REQUIRE(opened.modes.size() == 3);
+        for (std::size_t m = 0; m < 3; ++m) {
+            CHECK(opened.modes[m].frequency == modal.modes[m].frequency);
+            CHECK(opened.modes[m].displacements == modal.modes[m].displacements);
+        }
+        CHECK(opened.roles == modal.roles);
+    }
 }
 
 TEST_CASE("REQ-033-15: the texts of the modal analysis are translated", "[modal][modal_ui][i18n]")

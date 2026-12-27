@@ -212,9 +212,11 @@ Conceitos principais:
   fatoração indefinida com a inércia, para a contagem de Sturm) e `ConjugateGradient`
   (pré-condicionador IC/diagonal, feature 025). A interface permite
   plugar solvers externos (ex.: PARDISO) sem tocar no restante.
-- **`EigenSolver`** — problema generalizado `K φ = λ M φ` via Spectra (shift-invert).
+- **`detail::BlockLanczos`** (feita na 033, ADR 0031, no lugar do Spectra) —
+  `K φ = ω² M φ` por Lanczos em blocos com deslocamento e inversão, sobre o
+  `LinearSolver` (direto ou iterativo), com a contagem de Sturm no direto.
   *A flambagem da 008c não usa o Spectra* (ADR 0007): o problema dela é não
-  linear em λ; a análise modal decide entre o Spectra e a mesma iteração.
+  linear em λ.
 - **`TimeIntegrator`** — Newmark (dinâmica).
 - **`Analysis`** (interface) — `StaticAnalysis`,
   `ModalAnalysis`, `TransientAnalysis`; orquestram montagem → solução →

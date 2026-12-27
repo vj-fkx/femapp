@@ -26,7 +26,7 @@ struct VibrationMode {
     std::vector<std::optional<BeamResult>> beams;
     Eigen::Vector3d participation, effectiveMass; // NaN: a direction the model does not have
 };
-struct ModalResult { std::vector<VibrationMode> modes; int rigidModes; double mass; Eigen::Vector3d centre; std::string note; };
+struct ModalResult { std::vector<VibrationMode> modes; int rigidModes; double mass; Eigen::Vector3d centre; std::vector<ElementRole> roles; std::string note; };
 Expected<ModalResult> runModal(const Model&, const ModalOptions& = {});
 
 // model.hpp
@@ -42,9 +42,13 @@ struct NodalMass { NodeTarget nodes; double mass; Eigen::Vector3d inertia; }; //
 
 K do `StaticProblem::assemble()` (as cargas só mudam o lado direito, ignorado) e
 M do `assembleMass()`. Apoios e recalques são GDL prescritos, em zero no modo.
-Tenta-se σ = 0; se K for singular (mecanismo), σ = −α, com α = 1e-9 vezes a
-maior razão K_ii/M_ii: K + αM é definida, e os corpos rígidos saem com ω² ≈ 0.
-Com o solver iterativo usa-se o −α quando o modelo não tem apoios suficientes.
+O direto usa σ = 0 se cada pivô passar de 1e-12 da
+sua diagonal; senão σ = −α, com α = 1e-9 vezes ΣK_ii/ΣM_ii das translações
+(a maior razão K_ii/M_ii, a ideia inicial, fica muito acima das frequências
+quando há uma barra quase sem massa), aumentado enquanto um pivô parecer
+singular. K + αM é definida, e os corpos rígidos saem com ω² ≈ 0. O iterativo
+usa sempre −α (1e-7), porque o CG não percebe que K é singular. Um GDL sem
+rigidez nem massa fica preso, com uma nota (T02, 2026-12-27).
 
 ### 4.2 Lanczos (ADR 0031)
 
@@ -57,6 +61,7 @@ LDLᵀ, ou o gradiente conjugado com tolerância mais fina que a dos modos.
 com s logo acima do último modo, conta os autovalores abaixo; se faltar, o
 Lanczos continua com vetores novos ortogonais aos achados. Com o iterativo, uma
 passada extra com vetores aleatórios defletidos, e uma nota se não confirmar.
+O resíduo pedido aos modos é 1e-7: o erro em ω² vai com o quadrado dele.
 
 ### 4.3 Forma, participação e massa efetiva (REQ-033-05, 06)
 
@@ -94,3 +99,8 @@ calcula só o caso ativo.
 - A LDLᵀ do Eigen enche muito em 3D: acima de `kIterativeThreshold` GDL com
   sólidos, o iterativo (como na 025), sem a contagem de Sturm.
 - Frequências muito próximas no fim da lista: calcular alguns modos a mais.
+- O limite do iterativo é o da estática (5000 GDL com sólidos). Na modal a
+  fatoração é reaproveitada em todas as soluções: um limite próprio, maior,
+  pode ser melhor em sólidos finos. Não foi medido.
+- Vigas sobre fundação elástica: o campo da massa segue a fundação (032), e as
+  massas efetivas só somam a total com a malha refinada.

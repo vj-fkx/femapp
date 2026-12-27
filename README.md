@@ -488,8 +488,9 @@ projetos passam à versão 12 do formato (13 com a família, na 029).
 Com o modelo pronto, o menu **Analysis** roda a análise (feature 011):
 
 - **Settings…** escolhe o tipo, para todos os casos: linear, segunda
-  ordem (com a tolerância e o máximo de iterações) ou flambagem linear
-  (com o número de modos).
+  ordem (com a tolerância e o máximo de iterações), flambagem linear
+  (com o número de modos) ou **modal** (feature 033: o número de frequências e
+  a massa consistente ou concentrada).
 - **Run analysis** (F5) analisa o caso ou a combinação ativa. **Run all**
   analisa todos, em ordem.
 - **Durante a análise:** a barra de status mostra a etapa e o progresso, e
@@ -504,12 +505,21 @@ Com o modelo pronto, o menu **Analysis** roda a análise (feature 011):
   - uma falha da análise, como um mecanismo, aparece no console e na
     conferência, com os nós e elementos citados realçados.
 - **O dock Results** (Show Results) mostra as tabelas do caso escolhido:
-  deslocamentos, reações, esforços nas barras ou modos de flambagem.
+  deslocamentos, reações, esforços nas barras ou modos de flambagem. Na
+  análise modal, a tabela dos modos traz a frequência, o período, ω e a massa
+  efetiva em x, y e z, com o acumulado; a linha escolhida é o modo desenhado.
   Selecionar linhas realça os nós e as barras no viewport.
 - **Atual ou desatualizado:** a árvore mostra, ao lado de cada caso, o
   tipo do resultado e se ele ainda vale ("linear · current"). Qualquer
   edição o deixa "out of date"; desfazer até o estado analisado volta a
   "current".
+
+A análise modal vale para qualquer modelo (barras, sólidos 2D e 3D). Precisa da
+massa específica dos materiais. As cargas não mudam as frequências: não é
+preciso ter um caso de carga, e **Run all** calcula uma vez só. Um modelo sem
+apoios é aceito, com os movimentos de corpo rígido a 0 Hz. Model ▸ **Nodal
+Mass…** põe massas pontuais (equipamentos) em pontos; elas também pesam quando
+há peso próprio.
 
 ### Os resultados no viewport
 
@@ -525,7 +535,8 @@ viewport** no alto do dock ou use View ▸ **Show Results in Viewport**.
   w, |u|), rotações ou esforços (N, Vy, Vz, T, My, Mz), com legenda e
   unidades. As cores podem ser contínuas ou em faixas (**Bands**), e a
   faixa pode ser fixada (**Fixed range**). **None** desliga as cores.
-- **Flambagem:** o modo e o seu fator aparecem no alto do viewport. **Play**
+- **Flambagem e modal:** o modo e o seu fator, ou a sua frequência, aparecem no
+  alto do viewport. **Play**
   anima o modo, ou a deformada de um caso estático.
 - **Valores:** as reações aparecem como setas com os valores, e o máximo e
   o mínimo da grandeza ficam marcados. Um clique numa barra ou num nó
