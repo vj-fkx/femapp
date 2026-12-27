@@ -1,7 +1,7 @@
 #pragma once
 
 // Feature 010 (design §5.6; REQ-010-09, 22): the symbols of the model for
-// the viewport: the supports, the loads of the active load case or
+// the viewport: the supports, the nodal masses (REQ-033-09), the loads of the active load case or
 // combination and the local axes of the beams. On the mesh, from the model
 // built (node positions); without a mesh, from the entities of the drawing
 // that items target, so that they show before MESH.
@@ -26,8 +26,8 @@ struct SymbolOptions
     AxesShown axes = AxesShown::None;
     // Selected: the bars of these targets (the viewport selection).
     setup::Targets axesOf;
-    // REQ-012-03: false while a result is shown: the supports stay, the
-    // loads go.
+    // REQ-012-03: false while a result is shown: the supports and
+    // the masses stay, the loads go.
     bool loadsShown = true;
     // REQ-012-16: the reactions of the result shown (reactionSymbols).
     std::vector<render::ArrowSymbol> reactionForces;

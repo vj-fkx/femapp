@@ -938,3 +938,23 @@ TEST_CASE("REQ-027-13: the mesh type of a solid", "[app][fields][surface]")
     CHECK(solidMeshOf(drawing, box).kind == g::SolidMeshKind::Sweep);
     CHECK(solidMeshOf(drawing, box).element == g::RegionElement::Tri); // kept
 }
+
+TEST_CASE("REQ-033-09: the fields of a nodal mass", "[app][fields][nodal_mass]")
+{
+    const s::Document document;
+    s::Item item = s::NodalMassItem{.id = s::ItemId{1}, .targets = {}, .data = {}};
+    const auto fields = fem::app::fieldsOf(item, document);
+    REQUIRE(fields.size() == 4);
+    const Field& mass = field(fields, "Mass");
+    CHECK(mass.quantity == s::quantity::kMass);
+    CHECK(mass.set(item, FieldValue{2.5}));
+    CHECK_FALSE(mass.set(item, FieldValue{-1.0}));
+    const Field& inertia = field(fields, "Inertia about z");
+    CHECK(inertia.quantity == s::quantity::kMassInertia);
+    CHECK(inertia.set(item, FieldValue{0.5}));
+    CHECK_FALSE(inertia.set(item, FieldValue{-0.5}));
+    CHECK(field(fields, "Inertia about x").set(item, FieldValue{0.25}));
+    const auto& data = std::get<s::NodalMassItem>(item).data;
+    CHECK(data.mass == 2.5);
+    CHECK(data.inertia == Eigen::Vector3d(0.25, 0.0, 0.5));
+}

@@ -46,6 +46,8 @@ inline constexpr Quantity kBimoment{.force = 1, .length = 2};
 inline constexpr Quantity kStress{.force = 1, .length = -2};
 inline constexpr Quantity kForcePerLength{.force = 1, .length = -1};
 inline constexpr Quantity kDensity{.force = 1, .length = -4, .time = 2};
+inline constexpr Quantity kMass{.force = 1, .length = -1, .time = 2};
+inline constexpr Quantity kMassInertia{.force = 1, .length = 1, .time = 2};
 inline constexpr Quantity kAcceleration{.length = 1, .time = -2};
 inline constexpr Quantity kTemperature{.temperature = 1};
 inline constexpr Quantity kPerTemperature{.temperature = -1};

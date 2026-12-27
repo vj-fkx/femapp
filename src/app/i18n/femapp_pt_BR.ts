@@ -919,6 +919,18 @@
         <source>Quadratic elements with nodes also at the centres of the quadrilaterals, of the quadrilateral faces and of the hexahedra: Quad9, Hex27, Wedge18, Pyramid14 (MESHORDER)</source>
         <translation>Elementos quadráticos com nós também nos centros dos quadriláteros, das faces quadrilaterais e dos hexaedros: Quad9, Hex27, Wedge18, Pyramid14 (MESHORDER)</translation>
     </message>
+    <message>
+        <source>&amp;Nodal Mass...</source>
+        <translation>Massa &amp;nodal...</translation>
+    </message>
+    <message>
+        <source>Nodal mass</source>
+        <translation>Massa nodal</translation>
+    </message>
+    <message>
+        <source>assign nodal masses</source>
+        <translation>atribuir massas nodais</translation>
+    </message>
 </context>
 <context>
     <name>fem::render::Viewport</name>
@@ -2504,6 +2516,22 @@
         <source>Note</source>
         <translation>Observação</translation>
     </message>
+    <message>
+        <source>Mass</source>
+        <translation>Massa</translation>
+    </message>
+    <message>
+        <source>Inertia about x</source>
+        <translation>Inércia em torno de x</translation>
+    </message>
+    <message>
+        <source>Inertia about y</source>
+        <translation>Inércia em torno de y</translation>
+    </message>
+    <message>
+        <source>Inertia about z</source>
+        <translation>Inércia em torno de z</translation>
+    </message>
 </context>
 <context>
     <name>fem::app::QualityText</name>
@@ -2783,6 +2811,14 @@ Ruins: %4, invertidos: %5</translation>
     <message>
         <source>A face of its targets is not in its solid any more.</source>
         <translation>Uma face dos alvos não está mais no sólido.</translation>
+    </message>
+    <message>
+        <source>Nodal masses</source>
+        <translation>Massas nodais</translation>
+    </message>
+    <message>
+        <source>Nodal mass %1 %2 (%3)</source>
+        <translation>Massa nodal %1 %2 (%3)</translation>
     </message>
 </context>
 <context>

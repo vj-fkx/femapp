@@ -33,6 +33,7 @@ public:
         Details,
         Supports,
         Springs, // REQ-024-14
+        Masses,  // REQ-033-09
         LoadCases,
         Combinations,
         Mesh

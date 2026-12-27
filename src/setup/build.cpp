@@ -995,6 +995,14 @@ BuildResult buildModel(const Document& document, const geom::Drawing& drawing,
                                                           .rotational = i.rotational});
                         }
                     }
+                } else if constexpr (std::is_same_v<T, NodalMassItem>) {
+                    // REQ-033-09: in every load case.
+                    auto ids = resolve.nodes(i.targets, i.id);
+                    if (!ids.empty()) {
+                        core::NodalMass m = i.data;
+                        m.nodes = nodeIds(std::move(ids));
+                        model.nodalMasses.push_back(std::move(m));
+                    }
                 } else if constexpr (std::is_same_v<T, SupportItem>) {
                     for (const core::ExternalId node : resolve.nodes(i.targets, i.id)) {
                         for (int d = 0; d < core::kDofTypeCount; ++d) {

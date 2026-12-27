@@ -91,6 +91,7 @@ TEST_CASE("the instances of a symbol set", "[render][symbols]")
                         .startValue = Vector3d(0, -2, 0),
                         .endValue = Vector3d(0, -4, 0)}};
     set.axes = {{.at = Vector3d(2, 3, 0), .axes = Eigen::Matrix3d::Identity()}};
+    set.masses = {Vector3d(2, 3, 0), Vector3d(4, 3, 0)}; // REQ-033-09
     const Vector3d origin(2, 1.5, 0);
     const d::SymbolInstances all = d::instancesOf(set, origin);
     CHECK(count(all, d::Mold::Pinned) == 1);
@@ -99,6 +100,8 @@ TEST_CASE("the instances of a symbol set", "[render][symbols]")
     CHECK(count(all, d::Mold::Arc) == 1);
     CHECK(count(all, d::Mold::Link) == 7);
     CHECK(count(all, d::Mold::Triad) == 1);
+    CHECK(count(all, d::Mold::Mass) == 2);
+    CHECK(d::moldVertices(d::Mold::Mass).size() % 3 == 0); // filled triangles
 
     // Positions from the origin; the force arrow along its direction.
     const d::SymbolInstance& force = all.at(static_cast<std::size_t>(d::Mold::Arrow)).front();

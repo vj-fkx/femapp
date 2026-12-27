@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <memory>
+#include <vector>
 
 namespace fem::core {
 
@@ -47,7 +48,16 @@ Expected<MassSummary> massSummary(const Model& model, int threads)
     if (!moments) {
         return tl::unexpected(moments.error());
     }
-    MassSummary summary{.mass = moments->mass, .centre = moments->first / moments->mass};
+    double mass = moments->mass;
+    Eigen::Vector3d first = moments->first;
+    for (const NodalMass& item : model.nodalMasses) { // REQ-033-09
+        for (const NodeIndex node :
+             resolve(plain->mesh(), item.nodes).value_or(std::vector<NodeIndex>{})) {
+            mass += item.mass;
+            first += item.mass * plain->mesh().nodeCoordinates(node);
+        }
+    }
+    MassSummary summary{.mass = mass, .centre = first / mass};
     if (std::ranges::any_of(model.planeAssignments, [](const PlaneAssignment& plane) {
             return plane.state == PlaneState::Axisymmetric;
         })) {

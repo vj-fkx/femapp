@@ -1,9 +1,9 @@
 #pragma once
 
 // Feature 010 (design §5.6): the GPU pass of the symbols. Each glyph is a
-// mold of lines of unit size; each symbol an instance of it (position,
-// basis, size in pixels, color). The vertex shader scales the mold by the
-// clip w so that it keeps its size on the screen.
+// mold of lines (of triangles, for a nodal mass) of unit size; each symbol an instance of it
+// (position, basis, size in pixels, color). The vertex shader scales the mold by the clip w so that
+// it keeps its size on the screen.
 
 #include <fem/render/camera.hpp>
 #include <fem/render/symbols.hpp>
@@ -45,14 +45,14 @@ struct MoldVertex
     Rgba color;
 };
 
-enum class Mold : std::uint8_t { Fixed, Pinned, Roller, Generic, Arrow, Arc, Triad, Link };
-inline constexpr std::size_t kMoldCount = 8;
+enum class Mold : std::uint8_t { Fixed, Pinned, Roller, Generic, Arrow, Arc, Triad, Link, Mass };
+inline constexpr std::size_t kMoldCount = 9;
 
 // REQ-012-16: the color of the reactions (lime, apart from the green of the
 // supports and the red of the forces).
 inline constexpr Rgba kReactionColor = 120U | (230U << 8U) | (60U << 16U) | (0xFFU << 24U);
 
-// Pairs of vertices (lines).
+// Pairs of vertices (lines); of Mass, triples (filled triangles).
 [[nodiscard]] const std::vector<MoldVertex>& moldVertices(Mold mold);
 
 // One symbol: the mold at `at` (from the origin of the set), its x, y and

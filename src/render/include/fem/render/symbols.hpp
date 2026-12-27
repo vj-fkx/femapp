@@ -1,7 +1,7 @@
 #pragma once
 
 // Feature 010 (design §4, §5.6; REQ-010-09, 22): the symbols of the model
-// drawn over the viewport: supports, loads and local axes, in global
+// drawn over the viewport: supports, loads, nodal masses and local axes, in global
 // coordinates, each of a constant size on the screen.
 
 #include <Eigen/Core>
@@ -60,11 +60,13 @@ struct SymbolSet
     // ending at the node, in the sense of the reaction, and moments.
     std::vector<ArrowSymbol> reactionForces;
     std::vector<MomentSymbol> reactionMoments;
+    // REQ-033-09: the nodal masses, a filled ball at each node.
+    std::vector<Eigen::Vector3d> masses;
 
     [[nodiscard]] bool empty() const noexcept
     {
         return supports.empty() && forces.empty() && moments.empty() && distributed.empty() &&
-               axes.empty() && reactionForces.empty() && reactionMoments.empty();
+               axes.empty() && reactionForces.empty() && reactionMoments.empty() && masses.empty();
     }
 };
 

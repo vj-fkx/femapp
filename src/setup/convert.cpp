@@ -252,6 +252,10 @@ void convertItem(Item& item, UnitSystem from, UnitSystem to)
                                    : onEdges(i) ? q::kSpringPerLength
                                                 : q::kForcePerLength);
                 c(i.rotational, q::kRotationalSpring);
+            } else if constexpr (std::is_same_v<T, NodalMassItem>) {
+                // REQ-033-09
+                c(i.data.mass, q::kMass);
+                c(i.data.inertia, q::kMassInertia);
             }
             // BarAssignment (a direction and an angle), SupportItem, LoadCase
             // and Combination have nothing with a unit.

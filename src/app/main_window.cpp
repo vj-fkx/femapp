@@ -799,6 +799,11 @@ void MainWindow::createModelMenu()
     // REQ-025-13: on faces of 3D elements.
     springs->addAction(tr("&Face Spring..."), this,
                        [this] { onFaces([this] { assignFaceSprings(); }); });
+    // REQ-033-09: masses at points and nodes, in every load case.
+    menu->addAction(tr("&Nodal Mass..."), this, [this] {
+        assignDetail(tr("Nodal mass"), setup::NodalMassItem{.id = {}, .targets = {}, .data = {}}, 0,
+                     tr("assign nodal masses"));
+    });
 
     // REQ-010-16, 17, 26: load cases, loads and combinations.
     menu->addSeparator();

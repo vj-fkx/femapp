@@ -771,3 +771,54 @@ TEST_CASE("the check of a model", "[setup][build][check]")
         CHECK(noMesh.front().kind == IssueKind::NoMesh);
     }
 }
+
+TEST_CASE("REQ-033-09: the nodal masses are in the model of every load",
+          "[setup][build][nodal_mass]")
+{
+    Frame f;
+    drawFrame(f);
+    Setup setup;
+    prepare(setup, f);
+    s::Document& d = setup.document;
+    const s::ItemId id =
+        added(d, s::assign(d, s::NodalMassItem{.id = {},
+                                               .targets = entities({f.top}),
+                                               .data = {.nodes = {},
+                                                        .mass = 2.0,
+                                                        .inertia = Eigen::Vector3d(0, 0, 0.5)}}));
+    const s::ItemId combination = added(
+        d,
+        s::addItem(d, s::Combination{.id = {}, .name = "ULS", .terms = {{setup.loadCase, 1.5}}}));
+    const s::MeshContext mesh = meshOf(f.drawing);
+    for (const s::ItemId load : {setup.loadCase, combination}) {
+        const s::BuildResult built = s::buildModel(d, f.drawing, mesh, {.item = load});
+        CHECK(built.issues.empty());
+        REQUIRE(built.model.nodalMasses.size() == 1);
+        const c::NodalMass& mass = built.model.nodalMasses.front();
+        CHECK(mass.mass == 2.0); // no factor: a mass is no load
+        CHECK(mass.inertia == Eigen::Vector3d(0, 0, 0.5));
+        const auto& nodes = std::get<c::NodeIds>(mass.nodes).ids;
+        REQUIRE(nodes.size() == 1);
+        const auto node = mesh.mesh->findNode(nodes.front());
+        REQUIRE(node.has_value());
+        CHECK(mesh.mesh->nodeCoordinates(node.value_or(0)).isApprox(Vec3(0.0, 6.0, 0.0), 1e-12));
+    }
+
+    // A missing target, and what the core says: an inertia without effect.
+    const auto change = [&](const s::NodalMassItem& item) {
+        const auto edit = s::changeItem(d, item);
+        REQUIRE(edit.has_value());
+        d.apply(*edit);
+    };
+    s::NodalMassItem item = std::get<s::NodalMassItem>(*d.find(id));
+    item.data.inertia = Eigen::Vector3d(1.0, 0.0, 0.0);
+    change(item);
+    const auto warned = s::checkModel(d, f.drawing, mesh, {.item = setup.loadCase});
+    REQUIRE(warned.size() == 1);
+    CHECK(warned.front().severity == s::Severity::Warning);
+    CHECK(warned.front().kind == IssueKind::Core);
+    item.targets = entities({EntityId{999}});
+    change(item);
+    CHECK(has(s::checkModel(d, f.drawing, mesh, {.item = setup.loadCase}), IssueKind::MissingEntity,
+              id));
+}
