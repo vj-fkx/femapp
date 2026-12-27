@@ -2,7 +2,8 @@
 
 // Feature 014 (design §5.6): the mesh and the results as VTK XML files for
 // ParaView: one `.vtu` (UnstructuredGrid) per result, and per mode of a
-// buckling or modal analysis (REQ-033-14), gathered by a `.pvd`; or the mesh alone in one `.vtu`.
+// buckling or modal analysis (REQ-033-14) and per instant of a transient one
+// (REQ-034-18), gathered by a `.pvd`; or the mesh alone in one `.vtu`.
 
 #include <fem/core/element_type.hpp>
 #include <fem/core/mesh.hpp>
@@ -47,6 +48,13 @@ struct VtuWarning
 // is `path` without its extension. Each file is written as "<name>.tmp", and they are renamed only
 // once all are complete; on a failure no file of the chosen names is made
 // or replaced (CannotWrite).
+// REQ-034-18: a transient result takes one k and gives `<stem>_<k>_<i>.vtu`,
+// i its instant from 0, with zeros in front so that the names sort. Its
+// `timestep` in the .pvd is the time in seconds, and that of the others is k.
+// The two do not share a time axis, and the instants of two transient results
+// would hide each other: `<stem>.pvd` has the results that are not transient
+// or, without any, the first transient one, and each other transient result
+// has its own `<stem>_<k>.pvd`.
 [[nodiscard]] tl::expected<std::vector<VtuWarning>, ProjectError>
 exportVtu(const VtuExport& what, const std::filesystem::path& path);
 

@@ -16,6 +16,7 @@
 #include <fem/core/shape_functions.hpp>
 #include <fem/core/stability_analysis.hpp>
 #include <fem/core/static_analysis.hpp>
+#include <fem/core/transient_analysis.hpp>
 #include <fem/geom/drawing.hpp>
 #include <fem/mesher/line_mesher.hpp>
 #include <fem/mesher/sweep_mesher.hpp>
@@ -25,7 +26,9 @@
 #include <Eigen/Core>
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cmath>
+#include <concepts>
 #include <cstddef>
 #include <cstdint>
 #include <limits>
@@ -1856,6 +1859,323 @@ Decoded<core::ModalResult> readModal(const JsonReader& value, const core::Mesh& 
     return result;
 }
 
+// --- The transient analysis (REQ-034-17, version 15).
+//
+// Each instant is {"time", "state", "velocities", "accelerations"}, the state
+// as of a static result. Much of it does not change in time (the offsets of
+// the tensors, the groups, the section and the axes of the beams), and from
+// the second instant on it is left out:
+// - "same": the fields of "state" equal to the ones of the first instant, as
+//   "field" or "field/part" (one level down), and absent from this "state";
+// - "beamColumns": the columns of "state/beams/values" (of kBeamValues) that
+//   differ from the first instant in some beam; "values" then has only those.
+
+constexpr const char* kSame = "same";
+constexpr const char* kBeamColumns = "beamColumns";
+
+// The columns of `values` that differ from `first`, tables of the same rows.
+std::vector<std::int32_t> changedColumns(std::span<const double> values,
+                                         std::span<const double> first)
+{
+    std::vector<std::int32_t> columns;
+    for (std::size_t c = 0; c < kBeamValues; ++c) {
+        for (std::size_t k = c; k < values.size(); k += kBeamValues) {
+            if (std::bit_cast<std::uint64_t>(values[k]) != std::bit_cast<std::uint64_t>(first[k])) {
+                columns.push_back(static_cast<std::int32_t>(c));
+                break;
+            }
+        }
+    }
+    return columns;
+}
+
+// Leaves in the state of `frame` only the fields that differ from `first`,
+// the whole state of the first instant.
+void leaveOutSame(Json& frame, const Json& first)
+{
+    Json& state = frame.at("state");
+    std::vector<std::string> same;
+    for (const auto& [field, before] : first.items()) {
+        const auto now = state.find(field);
+        if (now == state.end()) {
+            continue;
+        }
+        if (*now == before) {
+            state.erase(now);
+            same.push_back(field);
+        } else if (now->is_object() && before.is_object()) {
+            for (const auto& [part, partBefore] : before.items()) {
+                const auto partNow = now->find(part);
+                if (partNow != now->end() && *partNow == partBefore) {
+                    now->erase(partNow);
+                    same.push_back(field + "/" + part);
+                }
+            }
+        }
+    }
+    if (!same.empty()) {
+        frame[kSame] = same;
+    }
+}
+
+// Leaves in the values of the beams of `frame` only the columns that differ
+// from `first`.
+void leaveOutColumns(Json& frame, const Json& first)
+{
+    Json& state = frame.at("state");
+    const auto beams = state.find("beams");
+    if (beams == state.end() || !beams->contains("values")) {
+        return;
+    }
+    const auto values = JsonReader(beams->at("values")).blob<double>();
+    const auto before = JsonReader(first.at("beams").at("values")).blob<double>();
+    if (!values || !before || values->size() != before->size()) {
+        return;
+    }
+    const std::vector<std::int32_t> columns = changedColumns(*values, *before);
+    if (columns.size() == kBeamValues) {
+        return;
+    }
+    std::vector<double> changed;
+    changed.reserve(values->size() / kBeamValues * columns.size());
+    for (std::size_t row = 0; row < values->size(); row += kBeamValues) {
+        for (const std::int32_t c : columns) {
+            changed.push_back((*values)[row + static_cast<std::size_t>(c)]);
+        }
+    }
+    frame[kBeamColumns] = writeBlob<std::int32_t>(columns);
+    (*beams)["values"] = writeBlob<double>(changed);
+}
+
+// The fields of "same" put back into `state`, an object.
+Decoded<void> putBackSame(const JsonReader& frame, const Json& first, Json& state)
+{
+    FEM_IO_ASSIGN(sameValue, frame.at(kSame));
+    FEM_IO_ASSIGN(names, sameValue.elements());
+    for (const JsonReader& nameValue : names) {
+        FEM_IO_ASSIGN(name, nameValue.string());
+        const Json* source = &first;
+        Json* target = &state;
+        std::string key = name;
+        if (const std::size_t slash = name.find('/'); slash != std::string::npos) {
+            const std::string field = name.substr(0, slash);
+            const auto from = first.find(field);
+            const auto to = state.find(field);
+            source = from != first.end() && from->is_object() ? &*from : nullptr;
+            target = to != state.end() && to->is_object() ? &*to : nullptr;
+            key = name.substr(slash + 1);
+        }
+        if (source == nullptr || target == nullptr || !source->contains(key) ||
+            target->contains(key)) {
+            return tl::unexpected(nameValue.error(
+                Kind::Inconsistent, "\"" + name + "\" is not a field left out of this instant"));
+        }
+        (*target)[key] = source->at(key);
+    }
+    return {};
+}
+
+// The columns left out of the values of the beams put back into `state`.
+Decoded<void> putBackColumns(const JsonReader& frame, const Json& first, Json& state)
+{
+    FEM_IO_ASSIGN(columnsValue, frame.at(kBeamColumns));
+    FEM_IO_ASSIGN(columns, columnsValue.blob<std::int32_t>());
+    for (std::size_t k = 0; k < columns.size(); ++k) {
+        if (columns[k] < 0 || static_cast<std::size_t>(columns[k]) >= kBeamValues ||
+            (k > 0 && columns[k] <= columns[k - 1])) {
+            return tl::unexpected(
+                columnsValue.error(Kind::Inconsistent, "expected increasing columns from 0 to " +
+                                                           std::to_string(kBeamValues - 1)));
+        }
+    }
+    // The first instant was read before this one: its beams are right.
+    FEM_IO_ASSIGN(values, JsonReader(first.at("beams").at("values")).blob<double>());
+    const std::size_t rows = values.size() / kBeamValues;
+    FEM_IO_ASSIGN(stateValue, frame.at("state"));
+    FEM_IO_ASSIGN(beamsValue, stateValue.at("beams"));
+    FEM_IO_ASSIGN(changed, blobAt<double>(beamsValue, "values", rows * columns.size()));
+    std::size_t next = 0;
+    for (std::size_t row = 0; row < values.size(); row += kBeamValues) {
+        for (const std::int32_t c : columns) {
+            values[row + static_cast<std::size_t>(c)] = changed[next++];
+        }
+    }
+    state.at("beams")["values"] = writeBlob<double>(values);
+    return {};
+}
+
+Json writeTransient(const core::TransientResult& result, ReferenceWriter& references,
+                    IsoWriter& isoBeams)
+{
+    Json frames = Json::array();
+    for (const core::TransientFrame& instant : result.frames) {
+        Json frame{{"time", writeNumber(instant.time)},
+                   {"state", writeStatic(instant.state, references, isoBeams)},
+                   {"velocities", writeVectors3(instant.velocities)},
+                   {"accelerations", writeVectors3(instant.accelerations)}};
+        if (!frames.empty()) {
+            const Json& first = frames.front().at("state");
+            leaveOutSame(frame, first);
+            leaveOutColumns(frame, first);
+        }
+        frames.push_back(std::move(frame));
+    }
+    Json damping{{"alpha", writeNumber(result.damping.alpha)},
+                 {"beta", writeNumber(result.damping.beta)}};
+    if (result.damping.ratio) {
+        damping["ratio"] = writeNumber(*result.damping.ratio);
+    }
+    return {{"note", result.note},
+            {"step", writeNumber(result.step)},
+            {"steps", result.steps},
+            {"modes", result.modes},
+            {"groundMotion", result.groundMotion},
+            {"damping", std::move(damping)},
+            {"peak",
+             {{"value", writeNumber(result.peak.value)},
+              {"node", result.peak.node},
+              {"direction", result.peak.direction},
+              {"time", writeNumber(result.peak.time)}}},
+            {"frames", std::move(frames)}};
+}
+
+// An integer from `low` to `high`.
+template <std::integral T>
+Decoded<T> integerWithin(const JsonReader& object, std::string_view key, T low, T high)
+{
+    FEM_IO_ASSIGN(field, object.at(key));
+    FEM_IO_ASSIGN(number, field.integer<T>());
+    if (number < low || number > high) {
+        return tl::unexpected(field.error(Kind::Inconsistent, "expected an integer from " +
+                                                                  std::to_string(low) + " to " +
+                                                                  std::to_string(high)));
+    }
+    return number;
+}
+
+// One finite vector per node.
+Decoded<std::vector<Eigen::Vector3d>> motionAt(const JsonReader& object, std::string_view key,
+                                               std::size_t nodes)
+{
+    FEM_IO_ASSIGN(vectors, vectors3At(object, key, nodes));
+    if (vectors.size() != nodes ||
+        !std::ranges::all_of(vectors, [](const Eigen::Vector3d& v) { return v.allFinite(); })) {
+        return tl::unexpected(
+            object.errorAt(key, Kind::Inconsistent, "expected a finite vector per node"));
+    }
+    return vectors;
+}
+
+// `first`: the state of the first instant; none for itself.
+Decoded<core::TransientFrame> readFrame(const JsonReader& value, const Json* first,
+                                        const SavedMesh& mesh, const Tables& tables)
+{
+    const auto nodes = static_cast<std::size_t>(mesh.mesh->nodeCount());
+    core::TransientFrame frame;
+    FEM_IO_ASSIGN(time, reportNumberAt(value, "time"));
+    frame.time = time;
+    FEM_IO_ASSIGN(stateValue, value.at("state"));
+    const bool columns = value.has(kBeamColumns);
+    const bool same = value.has(kSame);
+    Json whole;
+    if (columns || same) {
+        if (first == nullptr) {
+            return tl::unexpected(
+                value.error(Kind::Inconsistent, "the first instant must be whole"));
+        }
+        if (!stateValue.value().is_object()) {
+            return tl::unexpected(stateValue.error(Kind::WrongType, "expected an object"));
+        }
+        whole = stateValue.value();
+        if (columns) {
+            FEM_IO_TRY(putBackColumns(value, *first, whole));
+        }
+        if (same) {
+            FEM_IO_TRY(putBackSame(value, *first, whole));
+        }
+    }
+    // Whole again, it is read as any other; its errors keep their place.
+    const JsonReader state = columns || same ? JsonReader(whole, stateValue.pointer()) : stateValue;
+    FEM_IO_ASSIGN(read, readStatic(state, mesh, tables));
+    frame.state = std::move(read);
+    if (!std::ranges::all_of(frame.state.displacements,
+                             [](const Eigen::Vector3d& v) { return v.allFinite(); })) {
+        return tl::unexpected(
+            stateValue.errorAt("displacements", Kind::Inconsistent, "expected finite numbers"));
+    }
+    FEM_IO_ASSIGN(velocities, motionAt(value, "velocities", nodes));
+    FEM_IO_ASSIGN(accelerations, motionAt(value, "accelerations", nodes));
+    frame.velocities = std::move(velocities);
+    frame.accelerations = std::move(accelerations);
+    return frame;
+}
+
+Decoded<core::TransientPeak> readPeak(const JsonReader& value, const core::Mesh& mesh)
+{
+    core::TransientPeak peak;
+    FEM_IO_ASSIGN(number,
+                  value.at("value").and_then([](const JsonReader& r) { return r.number(); }));
+    if (!std::isfinite(number)) {
+        return tl::unexpected(
+            value.errorAt("value", Kind::Inconsistent, "expected a finite displacement"));
+    }
+    peak.value = number;
+    // -1: none (a result without instants).
+    FEM_IO_ASSIGN(node, integerWithin<core::NodeIndex>(value, "node", -1, mesh.nodeCount() - 1));
+    peak.node = node;
+    FEM_IO_ASSIGN(direction, integerWithin<int>(value, "direction", 0, 2));
+    peak.direction = direction;
+    FEM_IO_ASSIGN(time, reportNumberAt(value, "time"));
+    peak.time = time;
+    return peak;
+}
+
+Decoded<core::TransientResult> readTransient(const JsonReader& value, const SavedMesh& mesh,
+                                             const Tables& tables)
+{
+    core::TransientResult result;
+    FEM_IO_ASSIGN(note, value.at("note").and_then([](const JsonReader& r) { return r.string(); }));
+    result.note = std::move(note);
+    FEM_IO_ASSIGN(step, reportNumberAt(value, "step"));
+    result.step = step;
+    FEM_IO_ASSIGN(steps, integerWithin<std::int64_t>(value, "steps", 0, core::kMaxTimeSteps));
+    result.steps = steps;
+    FEM_IO_ASSIGN(modes, integerWithin<int>(value, "modes", 0, core::kMaxFrequencies));
+    result.modes = modes;
+    FEM_IO_ASSIGN(groundMotion, value.at("groundMotion").and_then([](const JsonReader& r) {
+        return r.boolean();
+    }));
+    result.groundMotion = groundMotion;
+    FEM_IO_ASSIGN(damping, value.at("damping"));
+    FEM_IO_ASSIGN(alpha, reportNumberAt(damping, "alpha"));
+    FEM_IO_ASSIGN(beta, reportNumberAt(damping, "beta"));
+    result.damping = {.alpha = alpha, .beta = beta};
+    if (damping.has("ratio")) {
+        FEM_IO_ASSIGN(ratio, reportNumberAt(damping, "ratio"));
+        result.damping.ratio = ratio;
+    }
+    FEM_IO_ASSIGN(peakValue, value.at("peak"));
+    FEM_IO_ASSIGN(peak, readPeak(peakValue, *mesh.mesh));
+    result.peak = peak;
+
+    FEM_IO_ASSIGN(framesValue, value.at("frames"));
+    FEM_IO_ASSIGN(frames, framesValue.elements());
+    result.frames.reserve(frames.size());
+    const Json* first = nullptr;
+    for (const JsonReader& frameValue : frames) {
+        FEM_IO_ASSIGN(frame, readFrame(frameValue, first, mesh, tables));
+        if (!result.frames.empty() && frame.time <= result.frames.back().time) {
+            return tl::unexpected(
+                frameValue.errorAt("time", Kind::Inconsistent, "the times do not increase"));
+        }
+        result.frames.push_back(std::move(frame));
+        if (first == nullptr) {
+            first = &frameValue.value().at("state");
+        }
+    }
+    return result;
+}
+
 } // namespace
 
 Json writeResult(const setup::AnalysisResult& result, std::size_t meshIndex)
@@ -1899,8 +2219,8 @@ Json writeResult(const setup::AnalysisResult& result, std::size_t meshIndex)
                           [&](const core::ModalResult& r) {
                               object["modal"] = writeModal(r, references, isoBeams);
                           },
-                          [&](const core::TransientResult&) {
-                              // Written in 034 T04.
+                          [&](const core::TransientResult& r) {
+                              object["transient"] = writeTransient(r, references, isoBeams);
                           }},
                result.data);
     // The tables last: the beams fill them.
@@ -1975,11 +2295,12 @@ Decoded<setup::AnalysisResult> readResult(const JsonReader& value,
 
     const int kinds =
         static_cast<int>(value.has("static")) + static_cast<int>(value.has("secondOrder")) +
-        static_cast<int>(value.has("buckling")) + static_cast<int>(value.has("modal"));
+        static_cast<int>(value.has("buckling")) + static_cast<int>(value.has("modal")) +
+        static_cast<int>(value.has("transient"));
     if (kinds != 1) {
         return tl::unexpected(
             value.error(CodecError::Kind::WrongType,
-                        "expected one of static, secondOrder, buckling and modal"));
+                        "expected one of static, secondOrder, buckling, modal and transient"));
     }
     if (value.has("static")) {
         FEM_IO_ASSIGN(staticValue, value.at("static"));
@@ -2000,6 +2321,10 @@ Decoded<setup::AnalysisResult> readResult(const JsonReader& value,
         FEM_IO_ASSIGN(modalValue, value.at("modal"));
         FEM_IO_ASSIGN(modal, readModal(modalValue, *mesh.mesh, tables));
         result.data = std::move(modal);
+    } else if (value.has("transient")) {
+        FEM_IO_ASSIGN(transientValue, value.at("transient"));
+        FEM_IO_ASSIGN(transient, readTransient(transientValue, mesh, tables));
+        result.data = std::move(transient);
     } else {
         FEM_IO_ASSIGN(bucklingValue, value.at("buckling"));
         core::BucklingResult buckling;
