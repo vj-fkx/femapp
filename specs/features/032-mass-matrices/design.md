@@ -52,6 +52,12 @@ incompatíveis não têm massa.
 escalada para dar a massa do elemento. É sempre positiva; a soma das linhas não
 serve (dá zero ou negativo nos cantos dos quadráticos).
 
+Medido (T02): a consistente converge por cima em ω², na ordem 2 (lineares) e 4
+(quadráticos). A HRZ é de ordem 2 em `Quad8`, `Hex20` e `Tet10`, e só converge
+se a malha refinar também na seção; em `Quad9` é de ordem 4. A 033 deve usar a
+consistente por padrão. Num elemento quadrático curvo a regra não é exata termo
+a termo (até 0,19% num setor de 25°), mas a massa do elemento é (1e-12).
+
 ### 4.2 Barras e vigas (REQ-032-03 a 06; ADR 0030)
 
 - Os GDL do comprimento flexível vêm dos GDL dos nós por d = S u, com S da
