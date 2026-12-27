@@ -1,3 +1,4 @@
+#include "detail/continuum_mass.hpp"
 #include "detail/quadratic_continuum.hpp"
 
 #include <fem/core/mesh_surface.hpp>
@@ -557,6 +558,13 @@ Expected<void> SolidElement::compute(const ElementNodes& nodes, ElementIndex ele
     matrix.topLeftCorner(n, n) += k.topLeftCorner(n, n);
     vector.head(n) += f.head(n);
     return {};
+}
+
+// REQ-032-02, 07 (the assembler names the element on failure).
+Expected<void> SolidElement::mass(const ElementNodes& nodes, ElementIndex element, MassKind kind,
+                                  Eigen::Ref<Eigen::MatrixXd> matrix) const
+{
+    return detail::solidMass(nodes, m_data[static_cast<std::size_t>(element)], kind, matrix);
 }
 
 // REQ-025-21.

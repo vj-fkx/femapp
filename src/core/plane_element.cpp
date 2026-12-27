@@ -1,3 +1,4 @@
+#include "detail/continuum_mass.hpp"
 #include "detail/quadratic_continuum.hpp"
 
 #include <fem/core/plane_element.hpp>
@@ -435,6 +436,13 @@ Expected<void> PlaneElement::compute(const ElementNodes& nodes, ElementIndex ele
     matrix.topLeftCorner(n, n) += k.topLeftCorner(n, n);
     vector.head(n) += f.head(n);
     return {};
+}
+
+// REQ-032-01, 07 (the assembler names the element on failure).
+Expected<void> PlaneElement::mass(const ElementNodes& nodes, ElementIndex element, MassKind kind,
+                                  Eigen::Ref<Eigen::MatrixXd> matrix) const
+{
+    return detail::planeMass(nodes, m_data[static_cast<std::size_t>(element)], kind, matrix);
 }
 
 // REQ-024-05.

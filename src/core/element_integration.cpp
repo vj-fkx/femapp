@@ -57,6 +57,7 @@ struct LocalRules
 {
     Rule pyramid8 = collapsedPyramidRule(2);
     Rule pyramid27 = collapsedPyramidRule(3);
+    Rule pyramid64 = collapsedPyramidRule(4);
     Rule pyramidRecovery = pyramidRecoveryPoints();
 };
 
@@ -245,6 +246,47 @@ std::span<const QuadraturePoint> integrationRule(ElementType type, Integration i
     case ElementType::Pyramid13:
     case ElementType::Pyramid14:
         return localRules().pyramid27;
+    default:
+        return {};
+    }
+}
+
+// REQ-032-01, 02. The degree of N^T N, plus that of det J on a straight-sided
+// quadrilateral, hexahedron or wedge as far as the mass of a rigid motion
+// needs it, plus one for r. In the collapsed coordinates of a pyramid N^T N
+// (1 - w)^2 is a polynomial, of degree 4 (linear) or 6 (quadratic) in w.
+std::span<const QuadraturePoint> massRule(ElementType type, bool axisymmetric)
+{
+    const int ring = axisymmetric ? 1 : 0;
+    switch (type) {
+    case ElementType::Tri3:
+        return quadrature(ElementFamily::Triangle, 2 + ring);
+    case ElementType::Tri6:
+        return quadrature(ElementFamily::Triangle, 4 + ring);
+    case ElementType::Quad4:
+        return quadrature(ElementFamily::Quadrilateral, 3 + ring);
+    case ElementType::Quad8:
+    case ElementType::Quad9:
+        return quadrature(ElementFamily::Quadrilateral, 5 + ring);
+    case ElementType::Tet4:
+        return quadrature(ElementFamily::Tetrahedron, 2);
+    case ElementType::Tet10:
+        return quadrature(ElementFamily::Tetrahedron, 4);
+    case ElementType::Hex8:
+        return quadrature(ElementFamily::Hexahedron, 4);
+    case ElementType::Hex20:
+    case ElementType::Hex27:
+        return quadrature(ElementFamily::Hexahedron, 5);
+    case ElementType::Wedge6:
+        return quadrature(ElementFamily::Wedge, 4);
+    case ElementType::Wedge15:
+    case ElementType::Wedge18:
+        return quadrature(ElementFamily::Wedge, 5);
+    case ElementType::Pyramid5:
+        return localRules().pyramid27;
+    case ElementType::Pyramid13:
+    case ElementType::Pyramid14:
+        return localRules().pyramid64;
     default:
         return {};
     }

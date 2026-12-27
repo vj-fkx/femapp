@@ -8,8 +8,10 @@
 #include <fem/core/beam_state.hpp>
 #include <fem/core/element_type.hpp>
 #include <fem/core/isoparametric.hpp>
+#include <fem/core/plane_element.hpp>
 #include <fem/core/quadrature.hpp>
 #include <fem/core/shape_functions.hpp>
+#include <fem/core/solid_element.hpp>
 #include <fem/core/truss_element.hpp>
 
 #include <catch2/catch_test_macros.hpp>
@@ -265,5 +267,39 @@ TEST_CASE("the isoparametric beam element does not allocate", "[core][allocation
         gCounting = false;
         CHECK(computed);
         CHECK(gAllocations == 0);
+    }
+}
+
+// Feature 032 (REQ-032-01, 02): the mass of the 2D and 3D elements.
+TEST_CASE("the mass of the continuum elements does not allocate", "[core][allocations]")
+{
+    const std::array<fem::core::PlaneData, 1> planes{};
+    const std::array<fem::core::SolidData, 1> solids{};
+    const fem::core::PlaneElement plane(planes);
+    const fem::core::SolidElement solid(solids);
+    Eigen::MatrixXd matrix = Eigen::MatrixXd::Zero(81, 81);
+    for (const auto type : {fem::core::ElementType::Quad9, fem::core::ElementType::Hex27,
+                            fem::core::ElementType::Pyramid13}) {
+        const auto reference = fem::core::referenceNodeCoordinates(type);
+        fem::core::ElementNodes nodes;
+        nodes.type = type;
+        nodes.count = static_cast<int>(reference.size());
+        for (std::size_t i = 0; i < reference.size(); ++i) {
+            nodes.x.at(i) = Eigen::Vector3d(reference[i][0], reference[i][1], reference[i][2]);
+        }
+        const bool flat = fem::core::elementTypeInfo(type).dimension == 2;
+        for (const auto kind : {fem::core::MassKind::Consistent, fem::core::MassKind::Lumped}) {
+            const auto computed = [&] {
+                return flat ? plane.mass(nodes, 0, kind, matrix).has_value()
+                            : solid.mass(nodes, 0, kind, matrix).has_value();
+            };
+            CHECK(computed()); // the first call prepares the tables
+            gAllocations = 0;
+            gCounting = true;
+            const bool again = computed();
+            gCounting = false;
+            CHECK(again);
+            CHECK(gAllocations == 0);
+        }
     }
 }
