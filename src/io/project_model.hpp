@@ -174,6 +174,13 @@ struct EnumNames<setup::SolverChoice>
                                        std::pair{setup::SolverChoice::Iterative, "Iterative"}};
 };
 
+template <>
+struct EnumNames<setup::MassChoice>
+{
+    static constexpr std::array kNames{std::pair{setup::MassChoice::Consistent, "Consistent"},
+                                       std::pair{setup::MassChoice::Lumped, "Lumped"}};
+};
+
 // {"type", "tolerance", "maxIterations", "modes"}, and "solver",
 // "solverTolerance", "solverIterations" (version 9) when not at their
 // defaults: of the document and of each result.

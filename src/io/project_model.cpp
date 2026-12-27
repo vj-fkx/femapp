@@ -4,6 +4,7 @@
 
 #include <fem/core/dof_map.hpp>
 #include <fem/core/mesh.hpp>
+#include <fem/core/modal_analysis.hpp>
 #include <fem/core/model.hpp>
 #include <fem/core/section.hpp>
 #include <fem/geom/dim_style.hpp>
@@ -2455,6 +2456,13 @@ Json writeAnalysisSettings(const setup::AnalysisSettings& settings)
     if (settings.solverIterations != defaults.solverIterations) {
         object["solverIterations"] = settings.solverIterations;
     }
+    // REQ-033-13: the modal analysis, in the same way.
+    if (settings.frequencies != defaults.frequencies) {
+        object["frequencies"] = settings.frequencies;
+    }
+    if (settings.mass != defaults.mass) {
+        object["mass"] = writeEnum(settings.mass);
+    }
     return object;
 }
 
@@ -2485,6 +2493,19 @@ Decoded<setup::AnalysisSettings> readAnalysisSettings(const JsonReader& value)
                                                 "a non-negative number of iterations"));
         }
         settings.solverIterations = solverIterations;
+    }
+    if (value.has("frequencies")) { // version 14 (REQ-033-13)
+        FEM_IO_ASSIGN(frequencies, integerAt<int>(value, "frequencies"));
+        if (frequencies < 1 || frequencies > core::kMaxFrequencies) {
+            return tl::unexpected(value.errorAt(
+                "frequencies", Kind::Inconsistent,
+                "from 1 to " + std::to_string(core::kMaxFrequencies) + " frequencies"));
+        }
+        settings.frequencies = frequencies;
+    }
+    if (value.has("mass")) {
+        FEM_IO_ASSIGN(mass, enumAt<setup::MassChoice>(value, "mass"));
+        settings.mass = mass;
     }
     return settings;
 }
