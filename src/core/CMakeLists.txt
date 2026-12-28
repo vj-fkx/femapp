@@ -20,6 +20,7 @@ femapp_add_module(core
         detail/lanczos.cpp
         detail/modal_step.cpp
         detail/quadratic_continuum.cpp
+        detail/shell_points.cpp
         detail/vibration.cpp
         dof_map.cpp
         element_integration.cpp
