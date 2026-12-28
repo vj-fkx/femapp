@@ -5,6 +5,7 @@
 #include "model_controller.hpp"
 #include "plane_text.hpp"
 #include "property_panel.hpp"
+#include "shell_text.hpp"
 #include "solid_text.hpp"
 #include "time_function_editor.hpp"
 #include "time_function_text.hpp"
@@ -70,10 +71,11 @@ QListWidget* addTargets(QDialog& dialog, QVBoxLayout* layout, const setup::Targe
             what = Text::tr("%1 chosen")
                        .arg(facesText(static_cast<int>(targets.solidFaces.size()),
                                       static_cast<int>(targets.faces.size())));
-        } else if (!targets.regionEdges.empty()) {
-            // REQ-024-10: the region edges chosen.
+        } else if (!targets.regionEdges.empty() || !targets.surfaceEdges.empty()) {
+            // REQ-024-10, REQ-035-06: the edges chosen.
             what = Text::tr("%1 chosen")
-                       .arg(regionEdgesText(static_cast<int>(targets.regionEdges.size())));
+                       .arg(edgesText(static_cast<int>(targets.regionEdges.size()),
+                                      static_cast<int>(targets.surfaceEdges.size())));
             if (!targets.entities.empty()) {
                 what += QStringLiteral(", ") + Text::tr("%n drawing object(s) selected", nullptr,
                                                         static_cast<int>(targets.entities.size()));

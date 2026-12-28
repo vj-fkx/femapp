@@ -173,8 +173,8 @@ QString facesText(int ofSolids, int ofMesh)
 
 QString pickFacesPrompt()
 {
-    return SolidText::tr("Click faces of the solids or of the mesh (Shift or Ctrl adds to them); "
-                         "Enter to confirm, Esc to cancel.");
+    return SolidText::tr("Click faces of the solids, of the surfaces or of the mesh (Shift or Ctrl "
+                         "adds to them); Enter to confirm, Esc to cancel.");
 }
 
 QString unmatchedFacesText(const QString& detail)

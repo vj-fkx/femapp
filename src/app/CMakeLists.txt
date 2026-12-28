@@ -67,6 +67,8 @@ set(FEMAPP_APP_SOURCES
     plane_text.hpp
     solid_text.cpp
     solid_text.hpp
+    shell_text.cpp
+    shell_text.hpp
     quality_controller.cpp
     quality_controller.hpp
     quality_histogram.cpp

@@ -1,5 +1,6 @@
 #include "model_controller.hpp"
 
+#include "fields.hpp"
 #include "section_geometry.hpp"
 
 #include <fem/core/element_type.hpp>
@@ -59,8 +60,9 @@ ModelController::ModelController(QUndoStack* undo, const geom::Drawing& drawing,
 
 void ModelController::setSymbolOptions(SymbolOptions options)
 {
-    const bool sameModel =
-        options.axes == m_symbolOptions.axes && options.axesOf == m_symbolOptions.axesOf;
+    const bool sameModel = options.axes == m_symbolOptions.axes &&
+                           options.axesOf == m_symbolOptions.axesOf &&
+                           options.shellAxesOf == m_symbolOptions.shellAxesOf;
     m_symbolOptions = std::move(options);
     // Feature 012 (NFR-012-02): only the loads or the reactions changed: no
     // rebuild of the model's symbols, unless one is due anyway.
@@ -127,8 +129,8 @@ ModelController::followEntities(std::span<const geom::Derivation> derived,
 
 setup::Targets ModelController::targetsFrom(std::span<const geom::EntityId> entities,
                                             const render::SelectionItems& picked, bool withRegions,
-                                            std::span<const core::FaceRef> faces,
-                                            bool withSolids) const
+                                            std::span<const core::FaceRef> faces, bool withSolids,
+                                            bool withSurfaces) const
 {
     setup::Targets targets;
     if (!entities.empty()) {
@@ -139,11 +141,15 @@ setup::Targets ModelController::targetsFrom(std::span<const geom::EntityId> enti
             if (const auto* region = std::get_if<geom::RegionEntity>(&entity.shape)) {
                 return withRegions || (withSolids && region->mesh.sweep.has_value());
             }
-            // REQ-027-28: the surfaces never (their shells come with 035).
+            // REQ-035-03, 13: the surfaces and the solids meshed as surfaces
+            // where shells are taken.
             if (geom::isSurface(entity)) {
-                return false;
+                return withSurfaces;
             }
-            return geom::isSolid(entity) ? withSolids : !geom::isDimension(entity);
+            if (geom::isSolid(entity)) {
+                return withSolids || (withSurfaces && takesShells(entity));
+            }
+            return !geom::isDimension(entity);
         };
         for (const geom::EntityId id : entities) {
             const geom::Entity* entity = m_drawing.find(id);
@@ -203,7 +209,10 @@ bool ModelController::hasAssignment(geom::EntityId entity) const
         return targets != nullptr &&
                (std::ranges::find(targets->entities, entity) != targets->entities.end() ||
                 std::ranges::find(targets->solidFaces, entity, &setup::SolidFaceTarget::solid) !=
-                    targets->solidFaces.end());
+                    targets->solidFaces.end() ||
+                std::ranges::find(targets->surfaceEdges, entity,
+                                  &setup::SurfaceEdgeTarget::surface) !=
+                    targets->surfaceEdges.end());
     });
 }
 

@@ -6,6 +6,7 @@
 #include <fem/core/dof_map.hpp>
 #include <fem/core/element_type.hpp>
 #include <fem/core/mesh_surface.hpp>
+#include <fem/core/shell.hpp>
 #include <fem/geom/region.hpp>
 #include <fem/render/region_edge_pick.hpp>
 
@@ -248,6 +249,216 @@ void faceLoadSymbol(const core::Mesh& mesh, core::ElementIndex element, int face
     }
 }
 
+// ---- Feature 035: the shells. ----
+
+// The centroid and the normal (Newell, unit; zero for no area) of a 2D
+// element, as its nodes run.
+struct Facet
+{
+    Vector3d centroid = Vector3d::Zero();
+    Vector3d normal = Vector3d::Zero();
+};
+
+std::optional<Facet> facetOf(const core::Mesh& mesh, core::ElementIndex element)
+{
+    const core::ElementTypeInfo& info = core::elementTypeInfo(mesh.elementType(element));
+    if (info.dimension != 2) {
+        return std::nullopt;
+    }
+    const auto nodes = mesh.elementNodes(element).first(static_cast<std::size_t>(info.vertexCount));
+    Facet out;
+    for (const core::NodeIndex n : nodes) {
+        out.centroid += mesh.nodeCoordinates(n) / static_cast<double>(nodes.size());
+    }
+    for (std::size_t k = 0; k < nodes.size(); ++k) {
+        const Vector3d a = mesh.nodeCoordinates(nodes[k]) - out.centroid;
+        const Vector3d b = mesh.nodeCoordinates(nodes[(k + 1) % nodes.size()]) - out.centroid;
+        out.normal += a.cross(b);
+    }
+    const double size = out.normal.norm();
+    out.normal = size > 0.0 ? Vector3d(out.normal / size) : Vector3d(Vector3d::Zero());
+    return out;
+}
+
+// The shell assignment of each element of the model.
+using ShellOwners = std::unordered_map<core::ElementIndex, const core::ShellAssignment*>;
+
+ShellOwners shellOwners(const core::Mesh& mesh, const core::Model& model)
+{
+    ShellOwners owners;
+    for (const core::ShellAssignment& a : model.shellAssignments) {
+        if (const auto elements = core::resolve(mesh, a.elements)) {
+            for (const core::ElementIndex e : *elements) {
+                owners[e] = &a;
+            }
+        }
+    }
+    return owners;
+}
+
+// REQ-035-04: one arrow per element loaded, at its centroid: a pressure
+// against the normal, already flipped; a traction as it is.
+void faceLoadsOfShells(const core::Mesh& mesh, const core::Model& model, const ShellOwners& owners,
+                       std::vector<render::ArrowSymbol>& out)
+{
+    for (const core::ShellLoad& load : model.shellLoads) {
+        const auto elements = core::resolve(mesh, load.elements);
+        if (!elements) {
+            continue;
+        }
+        for (const core::ElementIndex e : *elements) {
+            const auto facet = facetOf(mesh, e);
+            if (!facet) {
+                continue;
+            }
+            Vector3d vector = load.value;
+            if (load.kind == core::FaceLoad::Kind::Pressure) {
+                const auto owner = owners.find(e);
+                const bool flip = owner != owners.end() && owner->second->flip;
+                vector = (flip ? load.value.x() : -load.value.x()) * facet->normal;
+            }
+            if (vector.norm() > 0.0) {
+                out.push_back({.at = facet->centroid, .vector = vector});
+            }
+        }
+    }
+}
+
+// REQ-035-04: the force along each side loaded, and the moment as a few arcs
+// along them.
+void edgeLoadsOfShells(const core::Mesh& mesh, const core::Model& model, const ShellOwners& owners,
+                       render::SymbolSet& out)
+{
+    constexpr std::size_t kMostArcs = 8; // of each load
+    for (const core::ShellEdgeLoad& load : model.shellEdgeLoads) {
+        const std::size_t step = std::max<std::size_t>(1, load.sides.size() / kMostArcs);
+        for (std::size_t s = 0; s < load.sides.size(); ++s) {
+            const core::ElementSide& side = load.sides[s];
+            const auto element = mesh.findElement(side.element);
+            const auto facet = element ? facetOf(mesh, *element) : std::nullopt;
+            if (!facet) {
+                continue;
+            }
+            const auto nodes = mesh.elementNodes(*element);
+            const auto vertices = static_cast<std::size_t>(
+                core::elementTypeInfo(mesh.elementType(*element)).vertexCount);
+            const auto k = static_cast<std::size_t>(side.side);
+            if (side.side < 0 || k >= vertices) {
+                continue;
+            }
+            const Vector3d a = mesh.nodeCoordinates(nodes[k]);
+            const Vector3d b = mesh.nodeCoordinates(nodes[(k + 1) % vertices]);
+            if ((b - a).norm() <= 0.0) {
+                continue;
+            }
+            const Vector3d along = (b - a).normalized();
+            Vector3d force = load.force;
+            if (load.axes == core::ShellEdgeAxes::Local) {
+                // Design 035 §4.4: outward in the plane of the element, along
+                // the side, and the normal of the shell.
+                const Vector3d outward = along.cross(facet->normal).normalized();
+                const auto owner = owners.find(*element);
+                const bool flip = owner != owners.end() && owner->second->flip;
+                force = load.force.x() * outward + load.force.y() * along +
+                        (flip ? -load.force.z() : load.force.z()) * facet->normal;
+            }
+            if (force.norm() > 0.0) {
+                out.distributed.push_back(
+                    {.from = a, .to = b, .startValue = force, .endValue = force});
+            }
+            if (load.moment != 0.0 && s % step == step / 2) {
+                out.moments.push_back({.at = 0.5 * (a + b), .axis = load.moment * along});
+            }
+        }
+    }
+}
+
+// REQ-035-12: the local axes (x, y, normal) of the shells of an assignment:
+// once on a flat face, a few times on a curved one.
+void shellAxesSymbols(const core::Mesh& mesh, const setup::MeshContext& context,
+                      const setup::ShellAssignmentItem& item, std::vector<render::AxesSymbol>& out)
+{
+    const auto show = [&](core::ElementIndex e) {
+        const auto facet = facetOf(mesh, e);
+        if (!facet || facet->normal.isZero()) {
+            return;
+        }
+        const core::ShellFrame frame = core::shellFrame(
+            item.data.flip ? Vector3d(-facet->normal) : facet->normal, item.data.reference);
+        Eigen::Matrix3d axes;
+        axes.col(0) = frame.x;
+        axes.col(1) = frame.y();
+        axes.col(2) = frame.normal;
+        out.push_back({.at = facet->centroid, .axes = axes});
+    };
+    const auto face = [&](const std::vector<core::ElementIndex>& elements) {
+        constexpr std::size_t kOfCurved = 4;
+        constexpr double kFlat = 0.999; // about 2.5 degrees
+        std::vector<std::pair<core::ElementIndex, Facet>> facets;
+        Vector3d middle = Vector3d::Zero();
+        for (const core::ElementIndex e : elements) {
+            if (const auto facet = facetOf(mesh, e)) {
+                facets.emplace_back(e, *facet);
+                middle += facet->centroid;
+            }
+        }
+        if (facets.empty()) {
+            return;
+        }
+        middle /= static_cast<double>(facets.size());
+        const bool flat = std::ranges::all_of(facets, [&](const auto& f) {
+            return f.second.normal.dot(facets.front().second.normal) >= kFlat;
+        });
+        if (flat) {
+            show(std::ranges::min_element(facets, {}, [&](const auto& f) {
+                     return (f.second.centroid - middle).squaredNorm();
+                 })->first);
+            return;
+        }
+        const std::size_t count = std::min(kOfCurved, facets.size());
+        for (std::size_t k = 0; k < count; ++k) {
+            show(facets[(2 * k + 1) * facets.size() / (2 * count)].first);
+        }
+    };
+    const setup::Targets& targets = item.targets;
+    if (context.map) {
+        for (const geom::EntityId id : targets.entities) {
+            bool faces = false;
+            for (const mesher::SurfaceFaceOrigin& f : context.map->surfaceFaces) {
+                if (f.entity == id) {
+                    face(f.elements);
+                    faces = true;
+                }
+            }
+            if (faces) {
+                continue;
+            }
+            std::vector<core::ElementIndex> ofRegion;
+            const auto& origins = context.map->elements;
+            for (std::size_t e = 0; e < origins.size(); ++e) {
+                if (origins[e].entity == id) {
+                    ofRegion.push_back(static_cast<core::ElementIndex>(e));
+                }
+            }
+            face(ofRegion);
+        }
+    }
+    for (const setup::GroupTarget& g : targets.groups) {
+        if (const core::Group* group = mesh.findGroup(g.name, g.dimension)) {
+            face({group->elements.begin(), group->elements.end()});
+        }
+    }
+    if (!targets.elements.empty() && targets.meshGeneration == context.generation) {
+        std::vector<core::ElementIndex> picked;
+        for (const core::ExternalId id : targets.elements) {
+            if (const auto e = mesh.findElement(id)) {
+                picked.push_back(*e);
+            }
+        }
+        face(picked);
+    }
+}
+
 render::SymbolSet onMesh(const setup::Document& document, const geom::Drawing& drawing,
                          const setup::MeshContext& context, const SymbolOptions& options)
 {
@@ -328,6 +539,21 @@ render::SymbolSet onMesh(const setup::Document& document, const geom::Drawing& d
             }
         }
     }
+    // REQ-035-04, 12: the loads of the shells, and the axes of the assignment
+    // chosen.
+    const render::SymbolSet shells = shellLoadSymbols(mesh, model);
+    const auto append = [](auto& to, const auto& from) {
+        to.insert(to.end(), from.begin(), from.end());
+    };
+    append(out.set.forces, shells.forces);
+    append(out.set.moments, shells.moments);
+    append(out.set.distributed, shells.distributed);
+    if (const setup::Item* chosen =
+            options.shellAxesOf ? document.find(*options.shellAxesOf) : nullptr) {
+        if (const auto* item = std::get_if<setup::ShellAssignmentItem>(chosen)) {
+            shellAxesSymbols(mesh, context, *item, out.set.axes);
+        }
+    }
     // REQ-010-09: the local axes.
     if (options.axes == AxesShown::All) {
         for (const auto& [e, a] : assigned) {
@@ -404,8 +630,23 @@ render::SymbolSet onDrawing(const setup::Document& document, const geom::Drawing
     };
 
     Collector out;
+    // REQ-035-06: a support on an edge of a surface: at its ends and, on a
+    // curve, between them.
+    const auto edgeSupport = [&](const std::vector<Vector3d>& points,
+                                 const setup::SupportItem& support) {
+        if (!points.empty()) {
+            for (const std::size_t k : {std::size_t{0}, points.size() / 2, points.size() - 1}) {
+                out.support(points[k], heldBits(support), false);
+            }
+        }
+    };
     for (const setup::Item& item : document.items()) {
         if (const auto* support = std::get_if<setup::SupportItem>(&item)) {
+            for (const setup::SurfaceEdgeTarget& e : support->targets.surfaceEdges) {
+                edgeSupport(
+                    render::surfaceEdgePoints(drawing, {.surface = e.surface, .edge = e.edge}),
+                    *support);
+            }
             for (const geom::EntityId id : support->targets.entities) {
                 for (const geom::Vec3& p : verticesOf(id)) {
                     out.support(p, heldBits(*support), !threeD);
@@ -553,6 +794,17 @@ std::vector<render::DistributedSymbol> edgeLoads(const setup::Document& document
 }
 
 } // namespace
+
+render::SymbolSet shellLoadSymbols(const core::Mesh& mesh, const core::Model& model)
+{
+    render::SymbolSet out;
+    if (!model.shellLoads.empty() || !model.shellEdgeLoads.empty()) {
+        const ShellOwners owners = shellOwners(mesh, model);
+        faceLoadsOfShells(mesh, model, owners, out.forces);
+        edgeLoadsOfShells(mesh, model, owners, out);
+    }
+    return out;
+}
 
 render::SymbolSet buildSymbols(const setup::Document& document, const geom::Drawing& drawing,
                                const setup::MeshContext& mesh, const SymbolOptions& options)

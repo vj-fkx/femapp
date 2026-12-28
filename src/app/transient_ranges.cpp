@@ -25,6 +25,9 @@ TransientRanges::Key normalized(TransientRanges::Key key)
     if (!core::isPlaneQuantity(key.quantity)) {
         key.averaging = core::Averaging::Nodal;
     }
+    if (!core::isPlaneQuantity(key.quantity) || core::isShellQuantity(key.quantity)) {
+        key.side = core::ShellSide::Top; // the same at every side
+    }
     return key;
 }
 
@@ -108,8 +111,8 @@ void addInstant(Partial& out, const core::StaticResult& state, const Continuum& 
             }
         };
         if (continuum.planes.count() > 0) {
-            addCorners(
-                core::planeField(state, continuum.planes, keys[k].quantity, keys[k].averaging, 1));
+            addCorners(core::planeField(state, continuum.planes, keys[k].quantity,
+                                        keys[k].averaging, 1, keys[k].side));
         }
         if (continuum.solids.count() > 0) {
             addCorners(

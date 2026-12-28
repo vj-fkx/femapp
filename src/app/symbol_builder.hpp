@@ -6,6 +6,8 @@
 // built (node positions); without a mesh, from the entities of the drawing
 // that items target, so that they show before MESH.
 
+#include <fem/core/mesh.hpp>
+#include <fem/core/model.hpp>
 #include <fem/geom/drawing.hpp>
 #include <fem/render/symbols.hpp>
 #include <fem/setup/analysis.hpp>
@@ -26,6 +28,9 @@ struct SymbolOptions
     AxesShown axes = AxesShown::None;
     // Selected: the bars of these targets (the viewport selection).
     setup::Targets axesOf;
+    // REQ-035-12: the shell assignment whose normal (z) and local x axis are
+    // drawn, a few per face: the one selected in the tree.
+    std::optional<setup::ItemId> shellAxesOf;
     // REQ-012-03: false while a result is shown: the supports and
     // the masses stay, the loads go.
     bool loadsShown = true;
@@ -38,6 +43,12 @@ struct SymbolOptions
                                              const geom::Drawing& drawing,
                                              const setup::MeshContext& mesh,
                                              const SymbolOptions& options);
+
+// REQ-035-04: the loads of the shells of `model` on `mesh`, as buildSymbols
+// draws them: an arrow at the centroid of each element with a pressure
+// (against the normal, already flipped) or a traction, the force along each
+// side loaded, and the moment about the sides as a few arcs of each load.
+[[nodiscard]] render::SymbolSet shellLoadSymbols(const core::Mesh& mesh, const core::Model& model);
 
 // REQ-012-03, 16: the symbols of the model `base` (built with the loads and
 // without reactions) as the display of a result shows them: without the

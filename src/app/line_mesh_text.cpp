@@ -127,8 +127,8 @@ QString solidsIgnored(int count)
 
 QString surfacesIgnored(int count)
 {
-    return LineMeshText::tr("%n surface(s) ignored: surfaces take no assignment until shell "
-                            "elements are available.",
+    return LineMeshText::tr("%n surface(s) ignored: surfaces take only shells and what acts on "
+                            "shells.",
                             nullptr, count);
 }
 

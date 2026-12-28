@@ -28,5 +28,8 @@ struct SolidFacePick
 // has no such face.
 [[nodiscard]] std::vector<Eigen::Vector3d> solidFaceTriangles(const geom::SolidEntity& solid,
                                                               int face);
+// REQ-035-04: of the shape of a solid or of a surface (geom::bodyOf).
+[[nodiscard]] std::vector<Eigen::Vector3d> solidFaceTriangles(const geom::SolidShape& shape,
+                                                              int face);
 
 } // namespace fem::render

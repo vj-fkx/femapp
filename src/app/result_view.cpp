@@ -3,6 +3,7 @@
 #include "analysis_text.hpp"
 #include "model_controller.hpp"
 #include "section_outlines.hpp"
+#include "shell_text.hpp"
 #include "symbol_builder.hpp"
 
 #include <fem/core/bar_geometry.hpp>
@@ -106,6 +107,7 @@ void makeModeShape(PreparedResult& out)
     shape->displacements = mode->displacements;
     coverElements(shape->planes, mesh, modal->roles, core::ElementRole::Plane);
     coverElements(shape->solids, mesh, modal->roles, core::ElementRole::Solid);
+    coverElements(shape->shells, mesh, modal->roles, core::ElementRole::Shell);
     // The trusses by axialForce, as in a static result; no force is offered.
     shape->axialForce.assign(modal->roles.size(), std::numeric_limits<double>::quiet_NaN());
     for (std::size_t e = 0; e < modal->roles.size(); ++e) {
@@ -126,9 +128,10 @@ const core::StaticResult* continuumOf(const PreparedResult& prepared)
 }
 
 TransientRanges::Key rangeKey(core::ResultQuantity quantity,
-                              core::Averaging averaging = core::Averaging::Nodal)
+                              core::Averaging averaging = core::Averaging::Nodal,
+                              core::ShellSide side = core::ShellSide::Top)
 {
-    return {.quantity = quantity, .averaging = averaging};
+    return {.quantity = quantity, .averaging = averaging, .side = side};
 }
 
 // REQ-013-01, 04, 05: the diagram of `force` (none: no diagram).
@@ -205,7 +208,8 @@ void makeSections(PreparedResult& out, const SectionSource* source,
     out.sectionValues = render::sectionValues(*out.sections, out.field);
 }
 
-// REQ-024-17, 18: the field of `quantity` on the 2D elements, if any.
+// REQ-024-17, 18, REQ-035-12: the field of `quantity` on the 2D elements and
+// the shells (at out.side), if any.
 void makePlaneValues(PreparedResult& out, core::ResultQuantity quantity, core::Averaging averaging)
 {
     const core::StaticResult* solved = continuumOf(out);
@@ -214,7 +218,8 @@ void makePlaneValues(PreparedResult& out, core::ResultQuantity quantity, core::A
         out.planeValues.reset();
         return;
     }
-    out.planeField = core::planeField(*solved, out.planeScene->corners(), quantity, averaging);
+    out.planeField =
+        core::planeField(*solved, out.planeScene->corners(), quantity, averaging, 0, out.side);
     out.planeValues = render::planeValues(*out.planeScene, out.planeField);
 }
 
@@ -268,7 +273,8 @@ void makePlanes(PreparedResult& out, core::ResultQuantity quantity, core::Averag
     out.solidScene.reset();
     const core::StaticResult* solved = continuumOf(out);
     const bool mode = out.modeShape != nullptr;
-    if (solved != nullptr && (mode ? !solved->planes.empty() : solved->planes.any())) {
+    if (solved != nullptr && (mode ? !solved->planes.empty() || !solved->shells.empty()
+                                   : solved->planes.any() || solved->shells.any())) {
         std::shared_ptr<const render::PlaneScene> scene = render::buildPlaneScene(*solved);
         if (scene && !scene->empty()) {
             out.planeScene = std::move(scene);
@@ -331,7 +337,7 @@ bool findRanges(PreparedResult& out, core::ResultQuantity quantity, core::Averag
     if (!out.ranges) {
         return true;
     }
-    std::vector<TransientRanges::Key> keys{rangeKey(quantity, averaging)};
+    std::vector<TransientRanges::Key> keys{rangeKey(quantity, averaging, out.side)};
     if (diagram) {
         keys.push_back(rangeKey(*diagram));
     }
@@ -348,9 +354,10 @@ std::shared_ptr<const PreparedResult>
 prepareResult(std::shared_ptr<const setup::AnalysisResult> result, int mode,
               core::ResultQuantity quantity, std::optional<core::ResultQuantity> diagram,
               const SectionSource* sections, setup::UnitSystem units, core::Averaging averaging,
-              const PrepareContext& context)
+              const PrepareContext& context, core::ShellSide side)
 {
     auto out = std::make_shared<PreparedResult>();
+    out->side = side;
     out->result = std::move(result);
     out->mode = mode;
     const PreparedResult* previous = nullptr;
@@ -392,12 +399,12 @@ prepareResult(std::shared_ptr<const setup::AnalysisResult> result, int mode,
     return out;
 }
 
-std::shared_ptr<const PreparedResult> revalueResult(const PreparedResult& prepared,
-                                                    core::ResultQuantity quantity,
-                                                    core::Averaging averaging,
-                                                    const std::atomic<bool>* cancel)
+std::shared_ptr<const PreparedResult>
+revalueResult(const PreparedResult& prepared, core::ResultQuantity quantity,
+              core::Averaging averaging, const std::atomic<bool>* cancel, core::ShellSide side)
 {
     auto out = std::make_shared<PreparedResult>(prepared);
+    out->side = side;
     if (!findRanges(*out, quantity, averaging, std::nullopt, cancel)) {
         return nullptr;
     }
@@ -512,6 +519,11 @@ ResultView::Job ResultView::missing() const
     // REQ-024-18: another averaging of a stress or strain: the values only.
     if (m_prepared->planeScene && core::isPlaneQuantity(quantity) &&
         m_prepared->planeField.averaging != m_settings.averaging) {
+        job |= kValues;
+    }
+    // REQ-035-10: at another side of the shells.
+    if (m_prepared->planeScene && hasShells(result) && dependsOnSide(quantity) &&
+        m_prepared->side != m_settings.side) {
         job |= kValues;
     }
     // REQ-025-21: on the 3D elements too.
@@ -753,7 +765,8 @@ void ResultView::request(Job job)
         const setup::AnalysisResult* result = chosen();
         if (result == nullptr || m_wanted.result.get() != result ||
             m_wanted.quantity != quantityFor(*result) ||
-            m_wanted.averaging != m_settings.averaging || m_wanted.diagram != diagramFor(*result)) {
+            m_wanted.averaging != m_settings.averaging || m_wanted.side != m_settings.side ||
+            m_wanted.diagram != diagramFor(*result)) {
             cancelRanges(); // no longer of use
         }
         return;
@@ -798,9 +811,14 @@ void ResultView::start(Job job)
     }
     const setup::UnitSystem units = m_controller->document().units();
     const core::Averaging averaging = m_settings.averaging;
+    const core::ShellSide side = m_settings.side;
     const auto cancel = std::make_shared<std::atomic<bool>>(false);
     m_rangesCancel = cancel;
-    m_wanted = {.result = copy, .quantity = quantity, .averaging = averaging, .diagram = diagram};
+    m_wanted = {.result = copy,
+                .quantity = quantity,
+                .averaging = averaging,
+                .side = side,
+                .diagram = diagram};
     QThread* thread = nullptr;
     if ((job & kWhole) != 0) {
         ++m_sceneBuilds;
@@ -810,11 +828,11 @@ void ResultView::start(Job job)
                                      .previous = instant ? m_prepared : nullptr,
                                      .sections = redrawn,
                                      .cancel = cancel.get()};
-        thread = QThread::create(
-            [out, copy, mode, quantity, diagram, sections, units, averaging, context, cancel] {
-                *out = prepareResult(copy, mode, quantity, diagram, sections.get(), units,
-                                     averaging, context);
-            });
+        thread = QThread::create([out, copy, mode, quantity, diagram, sections, units, averaging,
+                                  context, cancel, side] {
+            *out = prepareResult(copy, mode, quantity, diagram, sections.get(), units, averaging,
+                                 context, side);
+        });
     } else {
         const bool values = (job & kValues) != 0;
         const bool newDiagram = (job & kDiagram) != 0;
@@ -823,10 +841,10 @@ void ResultView::start(Job job)
         m_sectionBuilds += sections ? 1 : 0;
         const std::shared_ptr<const PreparedResult> prepared = m_prepared;
         thread = QThread::create([out, prepared, quantity, diagram, sections, values, newDiagram,
-                                  units, averaging, cancel] {
+                                  units, averaging, cancel, side] {
             std::shared_ptr<const PreparedResult> next = prepared;
             if (values) {
-                next = revalueResult(*next, quantity, averaging, cancel.get());
+                next = revalueResult(*next, quantity, averaging, cancel.get(), side);
             }
             if (next && newDiagram) {
                 next = rediagramResult(*next, diagram, units, cancel.get());

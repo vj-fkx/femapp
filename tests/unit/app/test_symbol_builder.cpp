@@ -1,13 +1,17 @@
 #include "frame_document.hpp"
 #include "symbol_builder.hpp"
 
+#include <fem/core/mesh_builder.hpp>
 #include <fem/mesher/line_mesher.hpp>
 #include <fem/setup/editing.hpp>
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <array>
 #include <cmath>
+#include <cstddef>
 #include <memory>
+#include <utility>
 #include <variant>
 #include <vector>
 
@@ -276,4 +280,104 @@ TEST_CASE("REQ-033-09: a ball at each nodal mass, before and after MESH",
     fem::app::SymbolOptions shown;
     shown.loadsShown = false;
     CHECK(fem::app::withResults(set, shown).masses.size() == 1);
+}
+
+namespace {
+
+// Two Quad4 side by side in the plane z = 1 (elements 1 and 2, normal +z), in
+// the group "slab".
+std::shared_ptr<const c::Mesh> slabMesh()
+{
+    c::MeshBuilder builder;
+    const std::array<Vec3, 6> nodes = {Vec3(0, 0, 1), Vec3(1, 0, 1), Vec3(2, 0, 1),
+                                       Vec3(0, 1, 1), Vec3(1, 1, 1), Vec3(2, 1, 1)};
+    for (std::size_t i = 0; i < nodes.size(); ++i) {
+        REQUIRE(builder.addNode(static_cast<c::ExternalId>(i + 1), nodes.at(i)).has_value());
+    }
+    const std::array<c::ExternalId, 4> first = {1, 2, 5, 4};
+    const std::array<c::ExternalId, 4> second = {2, 3, 6, 5};
+    const auto a = builder.addElement(c::ElementType::Quad4, 1, first);
+    const auto b = builder.addElement(c::ElementType::Quad4, 2, second);
+    REQUIRE(a.has_value());
+    REQUIRE(b.has_value());
+    REQUIRE(builder.addGroup("slab", 2, {*a, *b}).has_value());
+    auto mesh = builder.build();
+    REQUIRE(mesh.has_value());
+    return std::make_shared<const c::Mesh>(std::move(*mesh));
+}
+
+} // namespace
+
+TEST_CASE("REQ-035-04: the symbols of the loads of shells", "[app][symbols][shell]")
+{
+    const auto mesh = slabMesh();
+    const c::ElementTarget slab = c::ElementIds{{1, 2}};
+    c::Model model;
+    model.mesh = mesh;
+    c::ShellAssignment shell;
+    shell.elements = slab;
+    shell.thickness = 0.1;
+    model.shellAssignments = {shell};
+    model.shellLoads = {
+        {.elements = slab, .kind = c::FaceLoad::Kind::Pressure, .value = Vec3(3, 0, 0)}};
+    model.shellEdgeLoads = {{.sides = {{.element = 1, .side = 0}},
+                             .axes = c::ShellEdgeAxes::Local,
+                             .force = Vec3(1, 2, 4),
+                             .moment = 5.0}};
+    auto set = fem::app::shellLoadSymbols(*mesh, model);
+    // One arrow per element, against the normal.
+    REQUIRE(set.forces.size() == 2);
+    CHECK(set.forces.front().at.isApprox(Vec3(0.5, 0.5, 1), 1e-12));
+    CHECK(set.forces.front().vector.isApprox(Vec3(0, 0, -3), 1e-12));
+    // The side y = 0 of the first: outward -y, along x, the normal z.
+    REQUIRE(set.distributed.size() == 1);
+    CHECK(set.distributed.front().from.isApprox(Vec3(0, 0, 1), 1e-12));
+    CHECK(set.distributed.front().to.isApprox(Vec3(1, 0, 1), 1e-12));
+    CHECK(set.distributed.front().startValue.isApprox(Vec3(2, -1, 4), 1e-12));
+    REQUIRE(set.moments.size() == 1);
+    CHECK(set.moments.front().axis.isApprox(Vec3(5, 0, 0), 1e-12));
+
+    // With the normal flipped the pressure turns, and the local z of the edge.
+    model.shellAssignments.front().flip = true;
+    model.shellLoads.push_back(
+        {.elements = slab, .kind = c::FaceLoad::Kind::Traction, .value = Vec3(1, 0, 0)});
+    set = fem::app::shellLoadSymbols(*mesh, model);
+    REQUIRE(set.forces.size() == 4);
+    CHECK(set.forces[0].vector.isApprox(Vec3(0, 0, 3), 1e-12));
+    CHECK(set.forces[2].vector.isApprox(Vec3(1, 0, 0), 1e-12)); // a traction does not
+    CHECK(set.distributed.front().startValue.isApprox(Vec3(2, -1, -4), 1e-12));
+}
+
+TEST_CASE("REQ-035-12: the normal and the local x of the shell assignment chosen",
+          "[app][symbols][shell]")
+{
+    s::Document document;
+    s::ShellAssignmentItem item{.id = {}, .targets = {}, .data = {}};
+    item.targets.groups = {{.name = "slab", .dimension = 2}};
+    item.data.thickness = 0.1;
+    item.data.reference = Vec3(0, 2, 5);
+    const s::ItemId id = added(document, s::assign(document, item));
+    s::MeshContext context;
+    context.mesh = slabMesh();
+    context.generation = 1;
+    const Drawing drawing;
+    CHECK(fem::app::buildSymbols(document, drawing, context, {}).axes.empty());
+    fem::app::SymbolOptions options;
+    options.shellAxesOf = id;
+    auto set = fem::app::buildSymbols(document, drawing, context, options);
+    // Flat: once, whatever the elements.
+    REQUIRE(set.axes.size() == 1);
+    CHECK(set.axes.front().axes.col(0).isApprox(Vec3::UnitY(), 1e-12));
+    CHECK(set.axes.front().axes.col(2).isApprox(Vec3::UnitZ(), 1e-12));
+
+    item.id = id;
+    item.data.flip = true;
+    added(document, s::changeItem(document, item));
+    set = fem::app::buildSymbols(document, drawing, context, options);
+    REQUIRE(set.axes.size() == 1);
+    CHECK(set.axes.front().axes.col(2).isApprox(-Vec3::UnitZ(), 1e-12));
+    CHECK(set.axes.front().axes.determinant() > 0.0);
+    // They stay while a result is shown.
+    options.loadsShown = false;
+    CHECK(fem::app::withResults(set, options).axes.size() == 1);
 }

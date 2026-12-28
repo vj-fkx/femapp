@@ -85,11 +85,12 @@ public:
     // face targets, by the external ids of their elements.
     // REQ-026-20: `withSolids` keeps the solids and the swept regions (the
     // targets of 3D assignments and of their loads).
-    [[nodiscard]] setup::Targets targetsFrom(std::span<const geom::EntityId> entities,
-                                             const render::SelectionItems& picked,
-                                             bool withRegions = false,
-                                             std::span<const core::FaceRef> faces = {},
-                                             bool withSolids = false) const;
+    // REQ-035-03: `withSurfaces` keeps the surfaces and the solids meshed as
+    // surfaces (the targets of shells and of what acts on them).
+    [[nodiscard]] setup::Targets
+    targetsFrom(std::span<const geom::EntityId> entities, const render::SelectionItems& picked,
+                bool withRegions = false, std::span<const core::FaceRef> faces = {},
+                bool withSolids = false, bool withSurfaces = false) const;
     // REQ-026-22: whether the current mesh is of the drawing as it is now, so
     // that the numbers of the solids' faces in its map hold.
     [[nodiscard]] bool meshInStep() const noexcept;

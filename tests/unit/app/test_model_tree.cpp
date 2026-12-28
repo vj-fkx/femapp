@@ -45,9 +45,9 @@ TEST_CASE("the rows of the model tree", "[app][model][tree]")
     fem::app::ModelController controller(&undo, drawing);
     const ModelTree tree(&controller);
 
-    // Nine groups, the units and the mesh with one row of text.
-    REQUIRE(tree.rowCount() ==
-            13); // 024: Plane regions and Springs; 025: Solids; 033: Nodal masses
+    // Ten groups, the units and the mesh with one row of text.
+    REQUIRE(tree.rowCount() == 14); // 024: Plane regions and Springs; 025: Solids;
+                                    // 033: Nodal masses; 035: Shells
     CHECK(textOf(groupIndex(tree, Group::Materials)) == "Materials");
     CHECK(textOf(groupIndex(tree, Group::LoadCases)) == "Load cases");
     REQUIRE(tree.rowCount(groupIndex(tree, Group::Units)) == 1);
@@ -178,4 +178,49 @@ TEST_CASE("the state of the results in the model tree", "[app][model][tree][anal
         QStringLiteral("case"));
     CHECK(textOf(tree.index(1, 0, groupIndex(tree, Group::LoadCases))) ==
           "Gust [EN 1990 Q-B] - Ramp from 0 s to 1 s");
+}
+
+TEST_CASE("REQ-035-03, 04, 06: the shells and their loads in the model tree",
+          "[app][model][tree][shell]")
+{
+    const fem::geom::Drawing drawing;
+    QUndoStack undo;
+    fem::app::ModelController controller(&undo, drawing);
+    const ModelTree tree(&controller);
+    s::Document& ids = controller.documentForIds();
+    s::ShellAssignmentItem shell{.id = {}, .targets = {}, .data = {}};
+    shell.targets.groups = {{.name = "slab", .dimension = 2}};
+    shell.data.material = "concrete";
+    shell.data.thickness = 0.2;
+    controller.push(s::assign(ids, shell), QStringLiteral("shells"));
+    CHECK(textOf(groupIndex(tree, Group::Shells)) == "Shells");
+    REQUIRE(tree.rowCount(groupIndex(tree, Group::Shells)) == 1);
+    CHECK(textOf(tree.index(0, 0, groupIndex(tree, Group::Shells))) ==
+          "Shell elements: concrete, t = 0.2 (1 target(s))");
+    shell.id = s::idOf(controller.document().items().back());
+    shell.data.flip = true;
+    controller.push(s::changeItem(controller.document(), shell), QStringLiteral("flip"));
+    CHECK(textOf(tree.index(0, 0, groupIndex(tree, Group::Shells))) ==
+          "Shell elements: concrete, t = 0.2, normal flipped (1 target(s))");
+
+    controller.push(
+        s::addItem(ids, s::LoadCase{.id = {}, .name = "Q", .standard = {}, .category = {}}),
+        QStringLiteral("case"));
+    const s::ItemId loadCase = s::idOf(controller.document().items().back());
+    s::Targets edges;
+    edges.surfaceEdges = {{.surface = fem::geom::EntityId{3}, .edge = 0},
+                          {.surface = fem::geom::EntityId{3}, .edge = 1}};
+    const std::array<s::Action, 2> actions{s::ShellEdgeLoad{}, fem::core::ShellGradient{}};
+    for (const s::Action& action : actions) {
+        controller.push(
+            s::addItem(
+                ids,
+                s::LoadItem{.id = {}, .loadCase = loadCase, .targets = edges, .action = action}),
+            QStringLiteral("load"));
+    }
+    const QModelIndex row = tree.index(0, 0, groupIndex(tree, Group::LoadCases));
+    REQUIRE(tree.rowCount(row) == 2);
+    CHECK(textOf(tree.index(0, 0, row)) == "Shell edge load (2 target(s))");
+    CHECK(textOf(tree.index(1, 0, row)) ==
+          "Temperature gradient through the thickness (2 target(s))");
 }

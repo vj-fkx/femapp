@@ -7,6 +7,7 @@
 #include "check_issues.hpp"
 
 #include <fem/core/mesh.hpp>
+#include <fem/core/shell.hpp>
 #include <fem/core/static_analysis.hpp>
 #include <fem/setup/analysis.hpp>
 #include <fem/setup/units.hpp>
@@ -44,7 +45,13 @@ public:
         // Feature 033 (REQ-033-12): per mode of a modal analysis, f, the
         // period, omega, and the effective masses in x, y and z in % of the
         // total, then their running sums.
-        Modes
+        Modes,
+        // Feature 035 (REQ-035-09, 10, 12): per shell, rows as the plane
+        // stresses: its forces per length in its local axes (Nx, Ny, Nxy, Mx,
+        // My, Mxy, Vx, Vy), and its stresses at the side chosen (σx, σy, τxy,
+        // σ1, σ2, σ3, von Mises).
+        ShellForces,
+        ShellStresses
     };
 
     explicit ResultsModel(QObject* parent = nullptr);
@@ -55,11 +62,14 @@ public:
     void setResult(const setup::AnalysisResult* result, setup::UnitSystem units);
     [[nodiscard]] const setup::AnalysisResult* result() const noexcept { return m_result; }
     // The tables a result has: the static ones (with the plane stresses, the
-    // solid stresses and the spring forces when it has them), the shape of
-    // the modes of a buckling, or the modes and their shapes of a modal one.
+    // solid stresses, the forces and the stresses of the shells and the spring forces when it has
+    // them), the shape of the modes of a buckling, or the modes and their shapes of a modal one.
     [[nodiscard]] std::vector<Table> tables() const;
     void setTable(Table table);
     [[nodiscard]] Table table() const noexcept { return m_table; }
+    // REQ-035-10: the side of the shells of the table of their stresses.
+    void setShellSide(core::ShellSide side);
+    [[nodiscard]] core::ShellSide shellSide() const noexcept { return m_side; }
     // The mode of a buckling or modal result, or the instant of a transient
     // one (REQ-034-15), from 0. Another instant has the same rows and
     // columns: only the values change.
@@ -107,6 +117,10 @@ private:
     // REQ-028-21: of a row of the stress tables, 0 for the centroid, k for
     // the node k of the element (from 1).
     [[nodiscard]] int pointOf(int row) const;
+    // REQ-035-09, 10: a value of the tables of the shells: `k`, the column
+    // after the point.
+    [[nodiscard]] double shellValue(const core::StaticResult& result, core::ElementIndex element,
+                                    int point, std::size_t k) const;
     [[nodiscard]] QVariant value(int row, int column) const;
     // The columns of what is shown, kept so that data() does not look for
     // the warping in every cell (NFR-011-04); called inside each reset.
@@ -120,10 +134,13 @@ private:
     std::vector<core::ElementIndex> m_bars;   // the elements with forces
     std::vector<core::ElementIndex> m_planes; // the 2D elements
     std::vector<core::ElementIndex> m_solids; // the 3D elements
+    std::vector<core::ElementIndex> m_shells; // REQ-035-12
     // REQ-028-21: the first row of each of m_planes (m_solids), one more at
     // the end: the centroid, then the nodes of the element.
     std::vector<int> m_planeRows{0};
     std::vector<int> m_solidRows{0};
+    std::vector<int> m_shellRows{0};
+    core::ShellSide m_side = core::ShellSide::Top;
     std::vector<core::NodeIndex> m_springs; // the nodes with spring forces
     int m_columns = 0;
 };

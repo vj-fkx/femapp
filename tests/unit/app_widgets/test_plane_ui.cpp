@@ -226,7 +226,7 @@ TEST_CASE("the menus of 2D elasticity", "[plane][plane_ui]")
     const Window w;
     const QMenu* model = menuOf(*w.window, QStringLiteral("&Model"));
     actionIn(*model, QStringLiteral("Assign &Plane Regions..."));
-    actionIn(*model, QStringLiteral("Pick Region &Edges"));
+    actionIn(*model, QStringLiteral("Pick Region or Surface &Edges"));
     const QMenu* springs = menuOf(*w.window, QStringLiteral("S&prings"));
     actionIn(*springs, QStringLiteral("&Nodal Spring..."));
     actionIn(*springs, QStringLiteral("&Edge Spring..."));

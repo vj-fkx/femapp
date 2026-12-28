@@ -288,3 +288,57 @@ TEST_CASE("the plane pass draws with the Null backend", "[plane][plane_scene][re
     CHECK(renderer.planeUploads().highlight == 2);
     renderer.release();
 }
+
+// REQ-035-12: two shells in a fold, one lying and one standing on the side
+// x = 2 of the first, seen from both sides.
+TEST_CASE("REQ-035-12: the shells of a result, in space", "[shell][plane_scene]")
+{
+    const auto mesh = fem::render::test::buildMesh(
+        {Vec(0, 0, 0), Vec(2, 0, 0), Vec(2, 2, 0), Vec(0, 2, 0), Vec(2, 0, 2), Vec(2, 2, 2)},
+        {{ElementType::Quad4, {0, 1, 2, 3}}, {ElementType::Quad4, {1, 2, 5, 4}}});
+    fem::core::StaticResult result;
+    result.mesh = mesh;
+    result.displacements.assign(6, Vec::Zero());
+    result.displacements[4] = Vec(0.5, 0, 0);
+    result.shellGroup = {0, 0};
+    result.shellThickness = {0.1, 0.1};
+    result.shellFrames.resize(2);
+    result.shells.appendElement(4);
+    result.shells.appendElement(4);
+
+    const auto scene = fem::render::buildPlaneScene(result);
+    REQUIRE(scene);
+    CHECK(scene->corners().count() == 8);
+    CHECK(scene->triangles().size() == 12);
+    CHECK(scene->edges().size() == 16);
+    CHECK((scene->origin() - Vec(1, 1, 1)).norm() < 1e-12);
+
+    // The lying one from above and from below; the standing one from its side.
+    const auto pick = [&](fem::render::StandardView view, const Vec& at) {
+        Camera camera;
+        camera.setViewportSize(kWidth, kHeight);
+        camera.setProjection(fem::render::Projection::Orthographic);
+        camera.setStandardView(view);
+        camera.fit({.min = Vec(0, 0, 0), .max = Vec(2, 2, 2)});
+        return fem::render::pickPlane(*scene, 0.0, camera, toPixel(camera, at));
+    };
+    using fem::render::StandardView;
+    const PlanePick above = checked(pick(StandardView::Top, Vec(0.5, 1.5, 0)));
+    CHECK(above.element == 0);
+    CHECK((above.xi - Eigen::Vector2d(-0.5, 0.5)).norm() < 1e-6);
+    CHECK(above.node == 3);
+    CHECK(checked(pick(StandardView::Bottom, Vec(0.5, 1.5, 0))).element == 0);
+    const PlanePick side = checked(pick(StandardView::Right, Vec(2, 0.5, 1.5)));
+    CHECK(side.element == 1);
+    CHECK((side.xi - Eigen::Vector2d(-0.5, 0.5)).norm() < 1e-6);
+    CHECK(side.node == 4);
+    CHECK(checked(pick(StandardView::Left, Vec(2, 0.5, 1.5))).element == 1);
+
+    // Another instant moves the same faces.
+    std::vector<Vec> moved(6, Vec(0, 0, 0.25));
+    const auto other = fem::render::withDisplacements(*scene, scene->corners().nodes, moved);
+    REQUIRE(other);
+    for (const auto& v : other->vertices()) {
+        CHECK((toVec(v.displacement) - Vec(0, 0, 0.25)).norm() < 1e-6);
+    }
+}

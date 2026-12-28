@@ -54,8 +54,9 @@ QString solidNotMeshedText(const QString& detail)
     const QString id = detail.section(QLatin1Char(':'), 0, 0);
     if (detail.section(QLatin1Char(':'), 1) == QLatin1String("surface")) {
         // REQ-027-28: a solid meshed as a surface.
-        return CheckText::tr("The solid %1 has no 3D mesh: its mesh type is Surface, which "
-                             "takes no part in the analysis yet; set it to Sweep.")
+        // REQ-035-13: or with a shell.
+        return CheckText::tr("The solid %1 has no 3D mesh: its mesh type is Surface; set it to "
+                             "Sweep, or assign shells to it (Model > Assign Shells).")
             .arg(id);
     }
     bool ok = false;
@@ -174,13 +175,13 @@ QString issueText(const setup::BuildIssue& issue)
     case K::IgnoredBySweep: // REQ-026-25
         return CheckText::tr("The region %1 is swept: its 2D assignments have no effect.")
             .arg(detail);
-    case K::IgnoredSurfaces: // REQ-027-28
-        return CheckText::tr("%1 elements of surfaces take no part in the analysis: shell "
-                             "elements are not available yet.")
+    case K::IgnoredSurfaces: // REQ-027-28, REQ-035-13
+        return CheckText::tr("%1 elements of surfaces take no part in the analysis: assign "
+                             "shells to them (Model > Assign Shells).")
             .arg(detail);
-    case K::SurfaceTarget: // REQ-027-28
-        return CheckText::tr("The surface %1 takes no assignment: shell elements are not "
-                             "available yet.")
+    case K::SurfaceTarget: // REQ-027-28, REQ-035-13
+        return CheckText::tr("This has no effect on the surface %1: assign shells to it (Model > "
+                             "Assign Shells), or use what acts on shells.")
             .arg(detail);
     }
     return detail;

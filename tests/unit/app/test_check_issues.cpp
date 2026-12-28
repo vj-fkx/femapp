@@ -118,14 +118,16 @@ TEST_CASE("the texts of the problems of the solids", "[app][check][sweep]")
           "The solid or swept region 12 has no face 9: pick the faces again.");
     CHECK(text(K::IgnoredBySweep, "3") ==
           "The region 3 is swept: its 2D assignments have no effect.");
-    // REQ-027-28: the surfaces, out of the analysis.
+    // REQ-027-28, REQ-035-13: the surfaces without shells, out of the analysis.
     CHECK(text(K::SolidNotMeshed, "12:surface") ==
-          "The solid 12 has no 3D mesh: its mesh type is Surface, which takes no part in the "
-          "analysis yet; set it to Sweep.");
-    CHECK(text(K::IgnoredSurfaces, "40") == "40 elements of surfaces take no part in the "
-                                            "analysis: shell elements are not available yet.");
+          "The solid 12 has no 3D mesh: its mesh type is Surface; set it to Sweep, or assign "
+          "shells to it (Model > Assign Shells).");
+    CHECK(text(K::IgnoredSurfaces, "40") ==
+          "40 elements of surfaces take no part in the analysis: assign shells to them (Model > "
+          "Assign Shells).");
     CHECK(text(K::SurfaceTarget, "7") ==
-          "The surface 7 takes no assignment: shell elements are not available yet.");
+          "This has no effect on the surface 7: assign shells to it (Model > Assign Shells), or "
+          "use what acts on shells.");
 }
 
 TEST_CASE("each reason a solid is left out has its text", "[app][check][sweep]")

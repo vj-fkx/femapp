@@ -18,6 +18,7 @@
 class QCheckBox;
 class QComboBox;
 class QDoubleSpinBox;
+class QLabel;
 class QSlider;
 class QSpinBox;
 class QToolButton;
@@ -39,6 +40,8 @@ public:
     // (σr, σz...) when `axisymmetric`.
     void setQuantities(const std::vector<core::ResultQuantity>& quantities,
                        bool axisymmetric = false);
+    // REQ-035-10: the side of the shells is offered for a result with them.
+    void setSidesAvailable(bool available);
     // REQ-012-01: whether the display is on, and whether there is a result.
     void setShownState(bool shown);
     void setAvailable(bool available);
@@ -82,6 +85,10 @@ private:
     QCheckBox* m_diagramLabels = nullptr;
     // REQ-024-18: nodal averages or per element, for the 2D quantities.
     QComboBox* m_averaging = nullptr;
+    // REQ-035-10: the top, the middle or the bottom of the shells.
+    QLabel* m_sideLabel = nullptr;
+    QComboBox* m_side = nullptr;
+    bool m_sidesAvailable = false;
     bool m_diagramAvailable = true;
     bool m_swingAvailable = true;
     // REQ-025-23: the cut plane: its axis, its position (by dragging or by

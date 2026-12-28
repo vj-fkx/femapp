@@ -212,10 +212,12 @@ public:
     // REQ-024-10: the region edges to highlight (chosen as targets), each a
     // polyline in model coordinates; empty: none.
     void setRegionEdgeHighlight(std::vector<std::vector<Eigen::Vector3d>> polylines);
+    [[nodiscard]] int regionEdgeHighlightCount() const; // how many are shown
     // REQ-024-10 (design §5.4): while on, a left click picks the region edge
     // under the cursor (pickRegionEdge on the drawing shown) and emits
-    // regionEdgeClicked instead of selecting.
-    void setRegionEdgePickMode(bool on);
+    // regionEdgeClicked instead of selecting. REQ-035-06: with `surfaces`
+    // also the edges of surfaces (pickEdge), with surfaceEdgeClicked.
+    void setRegionEdgePickMode(bool on, bool surfaces = true);
     [[nodiscard]] bool regionEdgePickMode() const;
 
     // REQ-025-22, 23: the outer faces of the 3D elements of the result shown
@@ -312,6 +314,8 @@ signals:
     // REQ-024-10: a click on a region edge in the region edge pick mode;
     // `additive` with Shift or Ctrl.
     void regionEdgeClicked(fem::render::RegionEdgePick edge, bool additive);
+    // REQ-035-06: the same on an edge of a surface (see entityPicked).
+    void surfaceEdgeClicked(quint64 surface, int edge, bool additive);
     // REQ-025-09: a click on a face in the face pick mode; `additive` with
     // Shift or Ctrl.
     void faceClicked(fem::core::FaceRef face, bool additive);

@@ -68,6 +68,7 @@ ViewState changedState()
     s.settings.diagramLabels = false;
     s.settings.averaging = fem::core::Averaging::Element; // REQ-024-18
     s.settings.cutAxis = fem::app::CutAxis::UcsY;         // REQ-025-23
+    s.settings.side = fem::core::ShellSide::Bottom;       // REQ-035-10
     s.settings.cutPosition = 0.375;
     s.settings.cutFlipped = true;
     return s;
@@ -113,6 +114,7 @@ void checkSame(const ViewState& a, const ViewState& b)
     CHECK(s.diagramLabels == t.diagramLabels);
     CHECK(s.averaging == t.averaging);
     CHECK(s.cutAxis == t.cutAxis);
+    CHECK(s.side == t.side);
     CHECK(s.cutPosition == t.cutPosition);
     CHECK(s.cutFlipped == t.cutFlipped);
 }
