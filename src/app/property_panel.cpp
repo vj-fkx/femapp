@@ -121,10 +121,7 @@ void PropertyPanel::rebuild()
         form->addRow(new QLabel(tr("Select an item of the model tree."), m_body));
         return;
     }
-    // REQ-035-05: a spring on regions or surfaces is one per area.
-    const auto* spring = std::get_if<setup::SpringItem>(item);
-    const bool perArea = spring != nullptr && springOnFaces(*spring, m_controller->drawing());
-    for (const Field& field : fieldsOf(*item, m_controller->document(), perArea)) {
+    for (const Field& field : fieldsOf(*item, m_controller->document())) {
         addField(form, field, *item);
     }
     if (const auto* section = std::get_if<setup::SectionItem>(item)) {

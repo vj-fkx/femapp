@@ -44,6 +44,7 @@
 
 #include <fem/core/element_type.hpp>
 #include <fem/core/version.hpp>
+#include <fem/geom/solid.hpp>
 #include <fem/geom/sweep.hpp>
 #include <fem/io/vtu_export.hpp>
 #include <fem/mesher/line_mesher.hpp>
@@ -808,11 +809,12 @@ void MainWindow::createModelMenu()
     // REQ-024-14: springs to the ground at nodes and along region edges.
     QMenu* springs = menu->addMenu(tr("S&prings"));
     springs->addAction(tr("&Nodal Spring..."), this, [this] { assignSprings(false); });
+    // REQ-035-05: also along the edges of surfaces.
     springs->addAction(tr("&Edge Spring..."), this,
-                       [this] { onRegionEdges([this] { assignSprings(true); }); });
+                       [this] { onRegionEdges([this] { assignSprings(true); }, true); });
     // REQ-025-13: on faces of 3D elements.
     springs->addAction(tr("&Face Spring..."), this,
-                       [this] { onFaces([this] { assignFaceSprings(); }); });
+                       [this] { onFaces([this] { assignFaceSprings(); }, true); });
     // REQ-033-09: masses at points and nodes, in every load case.
     menu->addAction(tr("&Nodal Mass..."), this, [this] {
         assignDetail(tr("Nodal mass"), setup::NodalMassItem{.id = {}, .targets = {}, .data = {}}, 0,
@@ -1818,18 +1820,10 @@ void MainWindow::assignPlaneRegions()
 void MainWindow::assignSprings(bool onEdges)
 {
     // REQ-024-14: on points and nodes, or on the region edges chosen.
-    // REQ-035-06: nodal ones also at the nodes of the surface edges chosen
-    // (with region edges the item is a spring along them, setup::onEdges).
-    const bool onSurfaceEdges = !onEdges && !m_chosenSurfaceEdges.empty() && !m_pickingEdges;
-    setup::SpringItem item{.id = {}, .targets = {}};
-    if (onEdges || onSurfaceEdges) {
-        item.targets = edgeTargets(onEdges, onSurfaceEdges);
-    } else {
-        item.targets = selectedTargets();
-    }
+    setup::SpringItem item{.id = {}, .targets = onEdges ? edgeTargets() : selectedTargets()};
     assignItem(onEdges ? edgeSpringText() : nodalSpringText(), std::move(item), 0,
                tr("assign springs"));
-    if (onEdges || onSurfaceEdges) {
+    if (onEdges) {
         clearChosenEdges();
     }
 }
@@ -2055,19 +2049,20 @@ void MainWindow::assignFaceSprings()
 {
     // REQ-025-13: on the faces chosen, REQ-035-05: or on what is selected that
     // takes shells, else on the surface groups checked.
-    setup::SpringItem item{.id = {}, .targets = hasChosenFaces() ? faceTargets() : shellTargets()};
+    setup::SpringItem item{.id = {}, .targets = faceSpringTargets()};
     assignItem(faceSpringText(), std::move(item), 2, tr("assign springs"), true);
     clearChosenFaces();
 }
 
-void MainWindow::onFaces(const std::function<void()>& command)
+void MainWindow::onFaces(const std::function<void()>& command, bool spring)
 {
     if (m_pickingFaces) {
         return;
     }
     // The 2D groups of a mesh of the drawing are of its regions, not of faces
     // of 3D elements.
-    if (hasChosenFaces() || !shellTargets().empty() ||
+    const setup::Targets selected = spring ? faceSpringTargets() : shellTargets();
+    if (hasChosenFaces() || !selected.empty() ||
         (!m_model->mesh().map && !m_model->meshGroups(2).empty())) {
         command();
         return;
@@ -2390,6 +2385,26 @@ void MainWindow::chooseFacePickAngle()
             m_extendFaces->setChecked(true);
         }
     }
+}
+
+setup::Targets MainWindow::faceSpringTargets() const
+{
+    if (hasChosenFaces()) {
+        return faceTargets();
+    }
+    setup::Targets targets;
+    for (const geom::EntityId id : shellTargets().entities) {
+        const auto shape = shapeOf(m_model->drawing(), id);
+        if (!shape) {
+            targets.groups.push_back({.name = mesher::entityGroupName(id), .dimension = 2});
+            continue;
+        }
+        const auto faces = static_cast<int>(geom::solidMesh(*shape).faceStart.size());
+        for (int face = 0; face < faces; ++face) {
+            targets.solidFaces.push_back({.solid = id, .face = face});
+        }
+    }
+    return targets;
 }
 
 setup::Targets MainWindow::faceTargets() const

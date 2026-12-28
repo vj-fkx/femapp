@@ -391,7 +391,7 @@ TEST_CASE("the texts of 2D elasticity are translated", "[plane][plane_ui][i18n]"
          {"Plane stress", "Plane strain", "Axisymmetric", "Incompatible modes", "Standard",
           "Edge pressure", "Edge traction", "Nodal spring", "Edge spring", "%n region edge(s)"}},
         {"fem::app::MainWindow",
-         {"Assign &amp;Plane Regions...", "Pick Region &amp;Edges", "S&amp;prings",
+         {"Assign &amp;Plane Regions...", "Pick Region or Surface &amp;Edges", "S&amp;prings",
           "Edge &amp;Pressure...", "Edge T&amp;raction..."}},
         {"fem::app::FieldText", {"State", "Thickness", "Quad formulation"}},
         {"fem::app::ResultDisplayBar", {"Averaging", "Nodal", "Element"}},

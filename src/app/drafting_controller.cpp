@@ -919,8 +919,9 @@ void DraftingController::report(const setup::FollowReport& report)
     if (!report.lostFaces.empty()) {
         // REQ-026-23
         m_commandLine->appendHistory(
-            tr("Assigned faces of %n solid(s) no longer exist: assign them again: %1", nullptr,
-               static_cast<int>(report.lostFaces.size()))
+            tr("Assigned faces or edges of %n solid(s) or surface(s) no longer exist: assign them "
+               "again: %1",
+               nullptr, static_cast<int>(report.lostFaces.size()))
                 .arg(ids(report.lostFaces)));
     }
 }

@@ -83,6 +83,10 @@ QListWidget* addTargets(QDialog& dialog, QVBoxLayout* layout, const setup::Targe
         } else if (!targets.entities.empty()) {
             what = Text::tr("%n drawing object(s) selected", nullptr,
                             static_cast<int>(targets.entities.size()));
+        } else if (targets.elements.empty() && targets.nodes.empty()) {
+            // REQ-035-05: the groups of the regions selected.
+            what = Text::tr("%n mesh group(s) chosen", nullptr,
+                            static_cast<int>(targets.groups.size()));
         } else {
             what = Text::tr("%n mesh element(s) and %1 node(s) selected", nullptr,
                             static_cast<int>(targets.elements.size()))

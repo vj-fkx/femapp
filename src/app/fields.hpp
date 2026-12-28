@@ -132,9 +132,10 @@ inline constexpr std::array<LoadKind, 14> kLoadKinds{
 // to for `entity`: a region without a sweep, a surface, or a solid whose mesh
 // type is Surface.
 [[nodiscard]] bool takesShells(const geom::Entity& entity);
-// REQ-035-05: the same as springOnFaces, or on shells: when every entity of
-// its targets takes shells, the spring is one per area.
-[[nodiscard]] bool springOnFaces(const setup::SpringItem& spring, const geom::Drawing& drawing);
+// REQ-035-05: whether a spring acts on edges of shells: of surfaces, or of a
+// region that a shell assignment of `document` names.
+[[nodiscard]] bool springOnShellEdges(const setup::SpringItem& spring,
+                                      const setup::Document& document);
 
 // REQ-010-17: the terms of a combination from the factors typed per load
 // case: an empty or zero factor leaves the case out; none when a factor is

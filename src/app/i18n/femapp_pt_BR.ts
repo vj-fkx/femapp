@@ -1286,10 +1286,10 @@
         </translation>
     </message>
     <message numerus="yes">
-        <source>Assigned faces of %n solid(s) no longer exist: assign them again: %1</source>
+        <source>Assigned faces or edges of %n solid(s) or surface(s) no longer exist: assign them again: %1</source>
         <translation>
-            <numerusform>Faces com atribuição de %n sólido não existem mais: atribua de novo: %1</numerusform>
-            <numerusform>Faces com atribuição de %n sólidos não existem mais: atribua de novo: %1</numerusform>
+            <numerusform>Faces ou bordas com atribuição de %n sólido ou superfície não existem mais: atribua de novo: %1</numerusform>
+            <numerusform>Faces ou bordas com atribuição de %n sólidos ou superfícies não existem mais: atribua de novo: %1</numerusform>
         </translation>
     </message>
     <message>
@@ -2600,6 +2600,10 @@
         <source>Gradient along the normal</source>
         <translation>Gradiente ao longo da normal</translation>
     </message>
+    <message>
+        <source>Rotational, per length</source>
+        <translation>Rotacional, por comprimento</translation>
+    </message>
 </context>
 <context>
     <name>fem::app::QualityText</name>
@@ -2733,6 +2737,13 @@ Ruins: %4, invertidos: %5</translation>
     <message>
         <source>edit the function of time</source>
         <translation>editar a função do tempo</translation>
+    </message>
+    <message numerus="yes">
+        <source>%n mesh group(s) chosen</source>
+        <translation>
+            <numerusform>%n grupo da malha escolhido</numerusform>
+            <numerusform>%n grupos da malha escolhidos</numerusform>
+        </translation>
     </message>
 </context>
 <context>
@@ -2933,12 +2944,12 @@ Ruins: %4, invertidos: %5</translation>
         <translation>, t = %1</translation>
     </message>
     <message>
-        <source>An edge of its targets is not in its region or surface any more.</source>
-        <translation>Uma borda dos seus alvos não está mais na sua região ou superfície.</translation>
+        <source>A region edge of its targets is not in its region any more.</source>
+        <translation>Uma borda de região dos seus alvos não está mais na sua região.</translation>
     </message>
     <message>
-        <source>A face of its targets is not in its solid or surface any more.</source>
-        <translation>Uma face dos alvos não está mais no sólido ou na superfície.</translation>
+        <source>A face or an edge of its targets is not in its solid or surface any more.</source>
+        <translation>Uma face ou uma borda dos alvos não está mais no sólido ou na superfície.</translation>
     </message>
     <message>
         <source>Nodal masses</source>
@@ -4120,12 +4131,48 @@ Ruins: %4, invertidos: %5</translation>
         <translation>o tipo de malha dele é Superfície, que dá só os elementos das faces; mude-o para Varredura para ter elementos 3D</translation>
     </message>
     <message>
-        <source>%1 elements of surfaces take no part in the analysis: assign shells to them (Model &gt; Assign Shells).</source>
-        <translation>%1 elementos de superfícies não entram na análise: atribua cascas a eles (Model &gt; Atribuir Cascas).</translation>
+        <source>%1 elements of surfaces have no shell and take no part in the analysis: assign shells to them (Model &gt; Assign Shells).</source>
+        <translation>%1 elementos de superfícies não têm casca e não entram na análise: atribua cascas a eles (Model &gt; Atribuir Cascas).</translation>
     </message>
     <message>
-        <source>This has no effect on the surface %1: assign shells to it (Model &gt; Assign Shells), or use what acts on shells.</source>
-        <translation>Isto não tem efeito na superfície %1: atribua cascas a ela (Model &gt; Atribuir Cascas), ou use o que age em cascas.</translation>
+        <source>The surface %1 has no shell, or this acts only on other elements: it is left out. Assign shells with Model &gt; Assign Shells.</source>
+        <translation>A superfície %1 não tem casca, ou isto só age em outros elementos: ela fica de fora. Atribua cascas em Model &gt; Atribuir Cascas.</translation>
+    </message>
+    <message>
+        <source>the edge %1 of the loop %2 of the region %3</source>
+        <translation>a borda %1 do laço %2 da região %3</translation>
+    </message>
+    <message>
+        <source>the element %1</source>
+        <translation>o elemento %1</translation>
+    </message>
+    <message>
+        <source>the entity %1</source>
+        <translation>a entidade %1</translation>
+    </message>
+    <message>
+        <source>the edge %1 of the surface %2</source>
+        <translation>a borda %1 da superfície %2</translation>
+    </message>
+    <message>
+        <source>An edge of the surface %1 was lost when it was edited: pick the edges again.</source>
+        <translation>Uma borda da superfície %1 se perdeu quando ela foi editada: escolha as bordas de novo.</translation>
+    </message>
+    <message>
+        <source>The surface %1 has no edge %2: pick the edges again.</source>
+        <translation>A superfície %1 não tem a borda %2: escolha as bordas de novo.</translation>
+    </message>
+    <message>
+        <source>A load of shells acts where there is no shell: %1. Assign shells there (Model &gt; Assign Shells).</source>
+        <translation>Uma carga de cascas age onde não há casca: %1. Atribua cascas ali (Model &gt; Atribuir Cascas).</translation>
+    </message>
+    <message>
+        <source>An edge pressure or traction acts only on 2D elements, and there are shells at %1: use a shell edge load.</source>
+        <translation>Uma pressão ou tração de borda só age em elementos 2D, e há cascas em: %1. Use uma carga em borda de casca.</translation>
+    </message>
+    <message>
+        <source>A spring on an edge of shells takes only global axes: %1.</source>
+        <translation>Uma mola em borda de cascas só aceita os eixos globais: %1.</translation>
     </message>
 </context>
 <context>

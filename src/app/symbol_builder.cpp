@@ -373,6 +373,9 @@ void edgeLoadsOfShells(const core::Mesh& mesh, const core::Model& model, const S
     }
 }
 
+// The cosine between two normals of a face shown as flat: about 2.5 degrees.
+constexpr double kFlatFace = 0.999;
+
 // REQ-035-12: the local axes (x, y, normal) of the shells of an assignment:
 // once on a flat face, a few times on a curved one.
 void shellAxesSymbols(const core::Mesh& mesh, const setup::MeshContext& context,
@@ -393,7 +396,6 @@ void shellAxesSymbols(const core::Mesh& mesh, const setup::MeshContext& context,
     };
     const auto face = [&](const std::vector<core::ElementIndex>& elements) {
         constexpr std::size_t kOfCurved = 4;
-        constexpr double kFlat = 0.999; // about 2.5 degrees
         std::vector<std::pair<core::ElementIndex, Facet>> facets;
         Vector3d middle = Vector3d::Zero();
         for (const core::ElementIndex e : elements) {
@@ -407,7 +409,7 @@ void shellAxesSymbols(const core::Mesh& mesh, const setup::MeshContext& context,
         }
         middle /= static_cast<double>(facets.size());
         const bool flat = std::ranges::all_of(facets, [&](const auto& f) {
-            return f.second.normal.dot(facets.front().second.normal) >= kFlat;
+            return f.second.normal.dot(facets.front().second.normal) >= kFlatFace;
         });
         if (flat) {
             show(std::ranges::min_element(facets, {}, [&](const auto& f) {

@@ -70,7 +70,8 @@ TEST_CASE("the texts of the swept mesh are translated", "[sweep_ui][i18n]")
         {"fem::app::DraftingController",
          {"Select solids", "Grading (G)", "sWeep (W)", "Choose the sweep &lt;exit&gt;",
           "Mesh options of %n solid(s) set.", "Sweep of %n region(s) set.",
-          "Assigned faces of %n solid(s) no longer exist: assign them again: %1"}},
+          "Assigned faces or edges of %n solid(s) or surface(s) no longer exist: assign them "
+          "again: %1"}},
         {"fem::app::MainWindow",
          {"Solid &amp;Mesh Options", "Region S&amp;weep",
           "There are no solids, surfaces nor 3D elements to pick faces of."}},
@@ -78,7 +79,8 @@ TEST_CASE("the texts of the swept mesh are translated", "[sweep_ui][i18n]")
         {"fem::app::LineMeshText",
          {"Solids and swept regions: %1 meshed, %2 not meshed.", "  %1 not meshed: %2.",
           "%n solid(s) ignored: this is not assigned to solids."}},
-        {"fem::app::ModelTree", {"A face of its targets is not in its solid or surface any more."}},
+        {"fem::app::ModelTree",
+         {"A face or an edge of its targets is not in its solid or surface any more."}},
         {"fem::app::QualityText", {"Meshing solids %1 of %2…"}},
         {"fem::app::SolidText", {"%n face(s)"}},
         {"CheckIssues",
@@ -96,11 +98,11 @@ TEST_CASE("REQ-027-32: the texts of the surfaces are translated", "[surface][i18
         "The solid %1 has no 3D mesh: its mesh type is Surface; set it to Sweep, or assign shells "
         "to it (Model &gt; Assign Shells).";
     constexpr const char* kElementsIgnored =
-        "%1 elements of surfaces take no part in the analysis: assign shells to them (Model &gt; "
-        "Assign Shells).";
+        "%1 elements of surfaces have no shell and take no part in the analysis: assign shells to "
+        "them (Model &gt; Assign Shells).";
     constexpr const char* kSurfaceTarget =
-        "This has no effect on the surface %1: assign shells to it (Model &gt; Assign Shells), or "
-        "use what acts on shells.";
+        "The surface %1 has no shell, or this acts only on other elements: it is left out. Assign "
+        "shells with Model &gt; Assign Shells.";
     constexpr const char* kSurfacesIgnored =
         "%n surface(s) ignored: surfaces take only shells and what acts on "
         "shells.";

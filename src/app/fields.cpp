@@ -461,14 +461,18 @@ bool takesShells(const geom::Entity& entity)
     return geom::isSurface(entity);
 }
 
-bool springOnFaces(const setup::SpringItem& spring, const geom::Drawing& drawing)
+bool springOnShellEdges(const setup::SpringItem& spring, const setup::Document& document)
 {
     const setup::Targets& t = spring.targets;
-    return springOnFaces(spring) ||
-           (!t.entities.empty() && std::ranges::all_of(t.entities, [&](geom::EntityId id) {
-               const geom::Entity* entity = drawing.find(id);
-               return entity != nullptr && takesShells(*entity);
-           }));
+    return !t.surfaceEdges.empty() ||
+           std::ranges::any_of(document.items(), [&](const setup::Item& item) {
+               const auto* shell = std::get_if<setup::ShellAssignmentItem>(&item);
+               return shell != nullptr &&
+                      std::ranges::any_of(t.regionEdges, [&](const setup::RegionEdgeTarget& e) {
+                          return std::ranges::find(shell->targets.entities, e.region) !=
+                                 shell->targets.entities.end();
+                      });
+           });
 }
 
 std::optional<std::vector<std::pair<setup::ItemId, double>>>
@@ -1082,7 +1086,10 @@ void shellFields(std::vector<Field>& out, const setup::ShellAssignmentItem& item
 // axes chosen; on nodes, kx, ky, kz and the rotational ones.
 // REQ-025-13: on faces, a stiffness per area per length: kx, ky, kz in
 // global axes, or kn and kt.
-void springFields(std::vector<Field>& out, const setup::SpringItem& item, bool faceSpring)
+// REQ-035-05: on edges of shells, also kz and the rotational ones, moment per
+// radian per length, in global axes only.
+void springFields(std::vector<Field>& out, const setup::SpringItem& item,
+                  const setup::Document& document, bool faceSpring)
 {
     Fields<setup::SpringItem> f(out);
     if (faceSpring || springOnFaces(item)) {
@@ -1106,14 +1113,25 @@ void springFields(std::vector<Field>& out, const setup::SpringItem& item, bool f
         return;
     }
     if (setup::onEdges(item)) {
-        f.choice(
-            FieldText::tr("Axes"), edgeAxesNames(), [](const auto& s) { return indexOf(s.axes); },
-            [](auto& s, int i) { s.axes = fromIndex<core::EdgeAxes>(i); });
+        const bool shells = springOnShellEdges(item, document);
+        // Shown on shells only to put other axes right.
+        if (!shells || item.axes != core::EdgeAxes::Global) {
+            f.choice(
+                FieldText::tr("Axes"), edgeAxesNames(),
+                [](const auto& s) { return indexOf(s.axes); },
+                [](auto& s, int i) { s.axes = fromIndex<core::EdgeAxes>(i); });
+        }
         const bool global = item.axes == core::EdgeAxes::Global;
         f.number(global ? FieldText::tr("kx") : FieldText::tr("kn"), q::kSpringPerLength,
                  Range::NonNegative, [](auto& s) -> double& { return s.translational.x(); });
         f.number(global ? FieldText::tr("ky") : FieldText::tr("kt"), q::kSpringPerLength,
                  Range::NonNegative, [](auto& s) -> double& { return s.translational.y(); });
+        if (shells) {
+            f.number(FieldText::tr("kz"), q::kSpringPerLength, Range::NonNegative,
+                     [](auto& s) -> double& { return s.translational.z(); });
+            f.vector(FieldText::tr("Rotational, per length"), q::kForce,
+                     [](auto& s) -> Eigen::Vector3d& { return s.rotational; });
+        }
         return;
     }
     f.number(FieldText::tr("kx"), q::kForcePerLength, Range::NonNegative,
@@ -1164,7 +1182,7 @@ std::vector<Field> fieldsOf(const setup::Item& item, const setup::Document& docu
             } else if constexpr (std::is_same_v<T, setup::PlaneAssignmentItem>) {
                 planeFields(out, i, document);
             } else if constexpr (std::is_same_v<T, setup::SpringItem>) {
-                springFields(out, i, faceSpring);
+                springFields(out, i, document, faceSpring);
             } else if constexpr (std::is_same_v<T, setup::NodalMassItem>) {
                 nodalMassFields(out);
             } else if constexpr (std::is_same_v<T, setup::SolidAssignmentItem>) {

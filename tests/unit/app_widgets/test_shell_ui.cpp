@@ -15,6 +15,7 @@
 
 #include <fem/geom/drawing.hpp>
 #include <fem/geom/mesh_options.hpp>
+#include <fem/mesher/drawing_mesher.hpp>
 #include <fem/render/viewport.hpp>
 #include <fem/setup/document.hpp>
 #include <fem/setup/editing.hpp>
@@ -319,7 +320,28 @@ TEST_CASE("REQ-035-04, 05: loads and springs on the faces of shells", "[app][she
     const auto springs = itemsOf<s::SpringItem>(*w.model);
     REQUIRE(springs.size() == 1);
     CHECK(springs.front().targets.solidFaces.size() == 1);
-    CHECK(fem::app::springOnFaces(springs.front(), w.model->drawing()));
+    CHECK(fem::app::springOnFaces(springs.front()));
+    // The whole surface selected: its faces, for a spring per area.
+    w.viewport->setDrawingSelection({w.plate});
+    acceptNextDialog();
+    w.trigger("S&prings", "&Face Spring...");
+    CHECK_FALSE(w.viewport->facePickMode());
+    CHECK(itemsOf<s::SpringItem>(*w.model).back().targets.solidFaces ==
+          std::vector{s::SolidFaceTarget{.solid = w.plate, .face = 0}});
+    // A region: the group MESH makes of its elements.
+    w.type({"RECTANG", "0,10", "4,13"});
+    w.viewport->setDrawingSelection({w.last()});
+    w.type({"REGION"});
+    const EntityId region = w.last();
+    REQUIRE(geom::isRegion(*w.drafting->drawing().find(region)));
+    w.viewport->setDrawingSelection({region});
+    acceptNextDialog();
+    w.trigger("S&prings", "&Face Spring...");
+    const s::SpringItem onRegion = itemsOf<s::SpringItem>(*w.model).back();
+    CHECK(
+        onRegion.targets.groups ==
+        std::vector{s::GroupTarget{.name = fem::mesher::entityGroupName(region), .dimension = 2}});
+    CHECK(fem::app::springOnFaces(onRegion));
 }
 
 TEST_CASE("REQ-035-04, 06: a shell edge load on edges picked", "[app][shell][shell_ui]")
@@ -383,11 +405,15 @@ TEST_CASE("REQ-035-06: supports, settlements, forces, springs and masses on surf
     }
     w.pickEdges({3});
     acceptNextDialog();
-    w.trigger("S&prings", "&Nodal Spring...");
+    w.trigger("S&prings", "&Edge Spring...");
     const auto springs = itemsOf<s::SpringItem>(*w.model);
     REQUIRE(springs.size() == 1);
     CHECK(springs.front().targets.surfaceEdges == w.edgesOf({3}));
-    CHECK_FALSE(s::onEdges(springs.front())); // at the nodes
+    CHECK(s::onEdges(springs.front()));
+    const auto fields = fem::app::fieldsOf(springs.front(), w.model->document());
+    REQUIRE(fields.size() == 4); // REQ-035-05: kx, ky, kz and the rotational ones
+    CHECK(fields[2].quantity == s::quantity::kSpringPerLength);
+    CHECK(fields[3].quantity == s::quantity::kForce);
     w.pickEdges({3});
     acceptNextDialog();
     w.trigger("&Model", "&Nodal Mass...");
@@ -447,7 +473,7 @@ TEST_CASE("REQ-035-16: the texts of the shells are translated", "[app][shell][sh
         {"fem::app::FieldText",
          {"Local x axis", "Automatic (from the global X)", "From a direction", "Direction of x",
           "Flip the normal", "Force per length", "Moment per length, about the edge",
-          "Gradient along the normal"}},
+          "Gradient along the normal", "Rotational, per length"}},
         {"fem::app::ModelTree", {"t = %1", "normal flipped"}},
         {"fem::app::ResultDisplay",
          {"Nx (shell)", "Ny (shell)", "Nxy (shell)", "Mx (shell)", "My (shell)", "Mxy (shell)",

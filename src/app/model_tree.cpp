@@ -365,7 +365,7 @@ QString ModelTree::label(const setup::Item& item) const
                 QString kind = nodalSpringText();
                 if (setup::onEdges(i)) {
                     kind = edgeSpringText();
-                } else if (springOnFaces(i, m_controller->drawing())) {
+                } else if (springOnFaces(i)) {
                     kind = faceSpringText(); // REQ-025-13
                 }
                 return tr("%1 (%2)").arg(kind, targets(i.targets));
@@ -491,9 +491,9 @@ QVariant ModelTree::data(const QModelIndex& index, int role) const
         case setup::TargetState::MissingGroup:
             return tr("A group of its targets is not in the mesh.");
         case setup::TargetState::UnknownEdge:
-            return tr("An edge of its targets is not in its region or surface any more.");
+            return tr("A region edge of its targets is not in its region any more.");
         case setup::TargetState::UnknownSolidFace:
-            return tr("A face of its targets is not in its solid or surface any more.");
+            return tr("A face or an edge of its targets is not in its solid or surface any more.");
         }
         return {};
     case Qt::DecorationRole:

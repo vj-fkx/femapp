@@ -325,7 +325,8 @@ private:
     // Runs `command` on the faces chosen (or, with none, on what is selected
     // that takes shells, REQ-035-04, or on the surface groups of an imported
     // mesh, if it has some), or picks faces first.
-    void onFaces(const std::function<void()>& command);
+    // `spring`: for a spring per area (faceSpringTargets).
+    void onFaces(const std::function<void()>& command, bool spring = false);
     void chooseFacePickAngle();
     // REQ-010-09: the local axes shown, of the selection or of all.
     void createResultDisplay();
@@ -353,6 +354,11 @@ private:
     // REQ-035-04, 05: what is selected that takes shells: the regions, the
     // surfaces and the solids meshed as surfaces, or the 2D elements picked.
     [[nodiscard]] setup::Targets shellTargets() const;
+    // REQ-035-05: the targets of a spring per area: the faces chosen, or all
+    // those of the surfaces and of the solids meshed as surfaces selected, and
+    // the groups MESH makes of the regions selected (a spring on a whole
+    // entity is one at its nodes).
+    [[nodiscard]] setup::Targets faceSpringTargets() const;
     // The groups an item on nodes can take: of points, and with 3D elements
     // in the mesh also the surface groups (REQ-025-12).
     [[nodiscard]] std::vector<setup::GroupTarget> nodeGroups() const;
