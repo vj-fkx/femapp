@@ -84,6 +84,9 @@ femapp_add_test(core SOURCES
     test_result_sampling.cpp
     test_run_control.cpp
     test_second_order_analysis.cpp
+    test_shell_benchmarks.cpp
+    test_shell_element.cpp
+    test_shell_patch.cpp
     test_section.cpp
     test_section_mesh.cpp
     test_section_solid.cpp
