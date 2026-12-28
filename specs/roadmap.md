@@ -102,7 +102,7 @@ enquanto. A próxima feature é a 032.
 | Nº | Feature | Entrega | Depende de | Status |
 |----|---------|---------|------------|--------|
 | 035 | shell-elements | Cascas MITC triangular e quadrilateral, espessura, benchmarks de locking | 008, 027 | implementando |
-| 036 | mixed-models | Compatibilização barra + casca + sólido no mesmo modelo | 025, 035 | planejada |
+| 036 | mixed-models | Compatibilização barra + casca + sólido no mesmo modelo | 025, 035 | implementando |
 
 ## v1.0 — Malha 3D não estruturada e distribuição
 
