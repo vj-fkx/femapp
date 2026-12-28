@@ -1463,7 +1463,7 @@ private:
         const ElementTypeInfo& info = elementTypeInfo(type);
         const auto nodes = m_mesh.elementNodes(element);
         const bool solid = info.dimension == 3;
-        std::array<Eigen::Vector3d, kMaxNodes> x;
+        std::array<Eigen::Vector3d, kMaxNodes> x{};
         for (std::size_t i = 0; i < nodes.size() && i < x.size(); ++i) {
             x[i] = m_mesh.nodeCoordinates(nodes[i]);
         }

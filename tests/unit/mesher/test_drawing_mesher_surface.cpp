@@ -263,7 +263,7 @@ TEST_CASE("REQ-027-24: a skin on the face of a swept box takes its mesh", "[mesh
     for (int e = 0; e < r.mesh.elementCount(); ++e) {
         const auto a = one.mesh.elementNodes(e);
         const auto b = r.mesh.elementNodes(e);
-        CHECK(std::equal(a.begin(), a.end(), b.begin(), b.end()));
+        CHECK(std::ranges::equal(a, b));
     }
 }
 

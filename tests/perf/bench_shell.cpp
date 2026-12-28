@@ -14,19 +14,20 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <exception>
 #include <memory>
 #include <numbers>
 #include <vector>
 
 #ifdef _WIN32
-#    ifndef NOMINMAX
-#        define NOMINMAX
-#    endif
-#    include <windows.h>
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
 //
-#    include <psapi.h>
+#include <psapi.h>
 #else
-#    include <sys/resource.h>
+#include <sys/resource.h>
 #endif
 
 namespace {
@@ -42,11 +43,11 @@ double peakGigabytes()
 #else
     rusage usage{};
     getrusage(RUSAGE_SELF, &usage);
-#    ifdef __APPLE__
+#ifdef __APPLE__
     return static_cast<double>(usage.ru_maxrss) / 1e9;
-#    else
+#else
     return static_cast<double>(usage.ru_maxrss) / 1e6;
-#    endif
+#endif
 #endif
 }
 
@@ -55,7 +56,7 @@ double peakGigabytes()
 fem::core::Model roof(int n, bool triangles)
 {
     fem::core::MeshBuilder builder;
-    const auto id = [n](int i, int j) { return static_cast<ExternalId>((j * (n + 1)) + i + 1); };
+    const auto id = [n](int i, int j) { return 1 + i + (ExternalId{j} * (n + 1)); };
     std::vector<ExternalId> ends;
     for (int j = 0; j <= n; ++j) {
         for (int i = 0; i <= n; ++i) {
@@ -98,22 +99,18 @@ fem::core::Model roof(int n, bool triangles)
     model.mesh = std::make_shared<const fem::core::Mesh>(*std::move(mesh));
     model.materials.push_back(
         {.name = "concrete", .youngsModulus = 4.32e8, .poissonsRatio = 0.0, .density = 360.0});
-    model.shellAssignments.push_back({.elements = fem::core::GroupRef{"roof"},
-                                      .material = "concrete",
-                                      .thickness = 0.25});
+    model.shellAssignments.push_back(
+        {.elements = fem::core::GroupRef{"roof"}, .material = "concrete", .thickness = 0.25});
     model.gravity = Eigen::Vector3d(0.0, 0.0, -1.0);
     for (const auto dof : {fem::core::DofType::U, fem::core::DofType::W}) {
         model.restraints.push_back({.nodes = fem::core::NodeIds{ends}, .dof = dof, .value = 0.0});
     }
-    model.restraints.push_back({.nodes = fem::core::NodeIds{{id(n / 2, 0)}},
-                                .dof = fem::core::DofType::V,
-                                .value = 0.0});
+    model.restraints.push_back(
+        {.nodes = fem::core::NodeIds{{id(n / 2, 0)}}, .dof = fem::core::DofType::V, .value = 0.0});
     return model;
 }
 
-} // namespace
-
-int main(int argc, char** argv)
+int run(int argc, char** argv)
 {
     const int n = argc > 1 ? std::atoi(argv[1]) : 128; // NOLINT(cert-err34-c)
     if (n < 2) {
@@ -144,4 +141,16 @@ int main(int argc, char** argv)
     }
     std::printf(met ? "within the limits\n" : "BEYOND THE LIMITS (15 s, 4 GB)\n");
     return met ? 0 : 1;
+}
+
+} // namespace
+
+int main(int argc, char** argv)
+{
+    try {
+        return run(argc, argv);
+    } catch (const std::exception& error) {
+        std::fprintf(stderr, "%s\n", error.what());
+        return EXIT_FAILURE;
+    }
 }

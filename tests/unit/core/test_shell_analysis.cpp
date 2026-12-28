@@ -206,7 +206,7 @@ TEST_CASE("REQ-035-03: a folded element and one without area", "[shell][validati
 
 TEST_CASE("REQ-035-04, 05: the loads and springs of shells need shells", "[shell][validation]")
 {
-    PlaneMesh mesh = plateMesh(2, 1, 2.0, 1.0);
+    const PlaneMesh mesh = plateMesh(2, 1, 2.0, 1.0);
     Model model = shellModel(mesh);
     model.shellAssignments[0].elements = fem::core::ElementIds{{1}};
     model.inactive.ids = {2};

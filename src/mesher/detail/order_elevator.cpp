@@ -778,7 +778,7 @@ ElevationReport elevateToQuadratic(core::Mesh& mesh, LineMeshMap& map, geom::Ele
                             (local % plan.width) - plan.vertices - plan.edges.size();
                         const core::NodeIndex* nodes =
                             plan.block->connectivity.data() + (e * plan.vertices);
-                        std::array<Eigen::Vector3d, 4> corners;
+                        std::array<Eigen::Vector3d, 4> corners{};
                         for (std::size_t c = 0; c < 4; ++c) {
                             corners.at(c) = mesh.nodeCoordinates(nodes[plan.faces[k].at(c)]);
                         }
@@ -804,13 +804,13 @@ ElevationReport elevateToQuadratic(core::Mesh& mesh, LineMeshMap& map, geom::Ele
                             const core::NodeIndex* nodes =
                                 plan.block->connectivity.data() + (e * plan.vertices);
                             if (plan.vertices == 4) {
-                                std::array<Eigen::Vector3d, 4> corners;
+                                std::array<Eigen::Vector3d, 4> corners{};
                                 for (std::size_t c = 0; c < 4; ++c) {
                                     corners.at(c) = mesh.nodeCoordinates(nodes[c]);
                                 }
                                 setPoint(u, quadCentre(corners));
                             } else {
-                                std::array<Eigen::Vector3d, 8> corners;
+                                std::array<Eigen::Vector3d, 8> corners{};
                                 for (std::size_t c = 0; c < 8; ++c) {
                                     corners.at(c) = mesh.nodeCoordinates(nodes[c]);
                                 }
@@ -902,8 +902,8 @@ ElevationReport elevateToQuadratic(core::Mesh& mesh, LineMeshMap& map, geom::Ele
                             0, static_cast<std::size_t>(plan.block->elementCount()), kGrain),
                         [&](const tbb::blocked_range<std::size_t>& range) {
                             for (std::size_t e = range.begin(); e != range.end(); ++e) {
-                                const auto element = static_cast<std::size_t>(
-                                    plan.block->firstElement + static_cast<core::ElementIndex>(e));
+                                const auto element =
+                                    static_cast<std::size_t>(plan.block->firstElement) + e;
                                 map.nodes[oldNodes + added + faceNodes + plan.firstCentre + e]
                                     .entities.push_back(map.elements[element].entity);
                             }

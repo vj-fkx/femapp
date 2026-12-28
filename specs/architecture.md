@@ -224,6 +224,15 @@ Conceitos principais:
   interface, o projeto e o `.vtu` tratam como o da estática
   (`setup::staticOf(result, instante)`). `detail/vibration` tem o que ela divide
   com a modal.
+- **Cascas** (feitas na 035, ADR 0033, `shell_element.hpp`) — `ShellElement` em
+  `Tri3` (MITC3+ com a membrana de Felippa) e `Quad4` (MITC4 com os modos do QM6),
+  6 GDL por nó, com a normal do próprio elemento em cada nó. Entram no
+  `StaticProblem` como mais um conjunto, e por isso valem na estática, na modal e
+  na transiente. O `StaticResult` guarda os esforços por comprimento
+  (`ShellTensors`), a espessura e os eixos; `surfaceStress` dá as tensões no topo,
+  no meio e na base. `planeCorners` e `planeField` as incluem, e a média nos nós
+  para nas dobras e entre atribuições. `detail/shell_points` tem as deformações por
+  ponto e o fator do giro em torno da normal, com as medidas que o escolheram.
 - **`Analysis`** (interface) — `StaticAnalysis`,
   `ModalAnalysis`, `TransientAnalysis`; orquestram montagem → solução →
   recuperação de resultados, reportam progresso e aceitam cancelamento por
@@ -730,9 +739,11 @@ projeção) e os laços de usos de arestas com a curva no espaço paramétrico
    (OpenCASCADE, no `geom`) dá os avisos de cruzamento e contato parcial.
 
 O `meshDrawing` roda as superfícies depois das varreduras (etapa
-`MeshStage::Surfaces`), com um grupo `entity <id>` de dimensão 2 por item e o
-mapa `LineMeshMap::surfaceFaces`. O `setup` deixa esses elementos inativos
-(`IssueKind::IgnoredSurfaces`) até as cascas (035). O `bench_surface` mede uma
+`MeshStage::Surfaces`), com um grupo `entity <id>` de dimensão 2 por item e os
+mapas `LineMeshMap::surfaceFaces` e, desde a 035, `surfaceEdges` (os nós de cada
+borda, em ordem). O `setup` deixa inativos os elementos sem casca
+(`IssueKind::IgnoredSurfaces`); as bordas são alvos do desenho
+(`SurfaceEdgeTarget`), perdidos quando uma edição as renumera. O `bench_surface` mede uma
 face de 1 milhão de `Tri3` e de `Quad4` e 1000 faces ligadas.
 
 **Elementos quadráticos (feature 028, ADR 0027):** o `PlaneElement` e o

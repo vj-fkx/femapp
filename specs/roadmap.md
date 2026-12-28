@@ -141,6 +141,8 @@ tarefas da feature indicada (ou de uma nova) quando ela for especificada.
 | 033 | Um limite próprio do solver iterativo na análise modal (o direto reaproveita a fatoração e ganha em sólidos finos bem acima de 5000 GDL) e um pré-condicionador melhor para os modelos grandes (~1 milhão de GDL: 19 min para 10 modos) | 038 |
 | 033 | Roteiro manual da análise modal (033 T08, AC-7): um pórtico com uma massa pontual e uma peça 3D, os modos animados, salvar, reabrir e abrir os `.vtu` no ParaView. O CI (T90) também falta. A feature só passa a `concluída` depois deles | Uma sessão de testes manuais, antes de fechar a v0.8 |
 | 034 | Roteiro manual da análise transiente (034 T08, AC-6): um pórtico com carga súbita e outro sacudido pela base, a animação, o gráfico de um nó, salvar, reabrir e o ParaView. O CI (T90) também falta. A feature só passa a `concluída` depois deles | Uma sessão de testes manuais, antes de fechar a v0.8 |
+| 035 | Roteiro manual das cascas (035 T09, AC-7): uma laje com pressão e bordas apoiadas, uma cobertura cilíndrica enrijecida por vigas, os esforços, topo e base, salvar, reabrir e o ParaView. O CI (T90) também falta. A feature só passa a `concluída` depois deles | Uma sessão de testes manuais, antes de fechar a v0.9 |
+| 035 | A espessura das cascas desenhada em 3D (opcional na `architecture.md`) | A definir |
 | 034 | Salvar monta o arquivo inteiro na memória: um resultado transiente perto do limite de 4 GB pediria duas a três vezes isso | 038 |
 
 ## Pós-1.0
