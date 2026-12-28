@@ -1,8 +1,11 @@
 #include "results_model.hpp"
 
+#include "result_display_settings.hpp"
+#include "shell_text.hpp"
 #include "transient_ranges.hpp"
 
 #include <fem/core/plane.hpp>
+#include <fem/core/shell.hpp>
 #include <fem/core/solid.hpp>
 #include <fem/core/stability_analysis.hpp>
 
@@ -26,6 +29,10 @@ constexpr int kPlaneColumns = 7; // id, point, σx, σy, τxy, σz, von Mises
 // REQ-033-12: mode, f, period, omega, three masses, three sums.
 constexpr int kModeColumns = 10;
 constexpr int kSolidColumns = 9; // id, point, σx, σy, σz, τxy, τyz, τzx, von Mises
+// REQ-035-12: id, point, then the eight forces, or σx, σy, τxy, σ1, σ2, σ3
+// and von Mises.
+constexpr int kShellForceColumns = 10;
+constexpr int kShellStressColumns = 9;
 
 // REQ-028-21: the first row of each element (one row at its centroid, one
 // at each node), one more at the end.
@@ -83,8 +90,10 @@ void ResultsModel::setResult(const setup::AnalysisResult* result, setup::UnitSys
     m_bars.clear();
     m_planes.clear();
     m_solids.clear();
+    m_shells.clear();
     m_planeRows = {0};
     m_solidRows = {0};
+    m_shellRows = {0};
     m_springs.clear();
     m_modal = modalSummary() != nullptr ? setup::summarize(*result) : setup::Summary{};
     // Before the rows, which are those of any instant.
@@ -100,6 +109,12 @@ void ResultsModel::setResult(const setup::AnalysisResult* result, setup::UnitSys
                 m_solids.push_back(static_cast<core::ElementIndex>(e));
             }
         }
+        for (std::size_t e = 0; e < r->shells.elementCount(); ++e) {
+            if (r->shells.count(static_cast<core::ElementIndex>(e)) > 0) {
+                m_shells.push_back(static_cast<core::ElementIndex>(e));
+            }
+        }
+        m_shellRows = rowsOf(r->shells, m_shells);
         m_planeRows = rowsOf(r->planes, m_planes);
         m_solidRows = rowsOf(r->solids, m_solids);
         const std::size_t nodes = std::max(r->springForces.size(), r->springMoments.size());
@@ -157,6 +172,10 @@ std::vector<ResultsModel::Table> ResultsModel::tables() const
     if (!m_solids.empty()) {
         out.push_back(Table::SolidStresses); // REQ-025-24
     }
+    if (!m_shells.empty()) {
+        out.push_back(Table::ShellForces); // REQ-035-12
+        out.push_back(Table::ShellStresses);
+    }
     if (!m_springs.empty()) {
         out.push_back(Table::SpringForces);
     }
@@ -170,6 +189,18 @@ void ResultsModel::setTable(Table table)
         m_table = table;
         updateColumns();
         endResetModel();
+    }
+}
+
+void ResultsModel::setShellSide(core::ShellSide side)
+{
+    if (side == m_side) {
+        return;
+    }
+    m_side = side;
+    if (m_table == Table::ShellStresses && rowCount() > 0) {
+        emit dataChanged(index(0, 0), index(rowCount() - 1, columnCount() - 1));
+        emit headerDataChanged(Qt::Horizontal, 0, columnCount() - 1);
     }
 }
 
@@ -230,7 +261,8 @@ const setup::Summary* ResultsModel::modalSummary() const
 bool ResultsModel::byElement() const noexcept
 {
     return m_table == Table::BarForces || m_table == Table::PlaneStresses ||
-           m_table == Table::SolidStresses;
+           m_table == Table::SolidStresses || m_table == Table::ShellForces ||
+           m_table == Table::ShellStresses;
 }
 
 const core::StaticResult* ResultsModel::staticResult() const
@@ -304,6 +336,9 @@ int ResultsModel::rowCount(const QModelIndex& parent) const
         return staticResult() != nullptr ? static_cast<int>(m_springs.size()) : 0;
     case Table::SolidStresses:
         return staticResult() != nullptr ? m_solidRows.back() : 0;
+    case Table::ShellForces:
+    case Table::ShellStresses:
+        return staticResult() != nullptr ? m_shellRows.back() : 0;
     case Table::ModeShape: {
         const auto shown = shape();
         return shown ? static_cast<int>(shown->displacements->size()) : 0;
@@ -342,6 +377,12 @@ void ResultsModel::updateColumns()
     case Table::SolidStresses:
         m_columns = kSolidColumns;
         break;
+    case Table::ShellForces:
+        m_columns = kShellForceColumns;
+        break;
+    case Table::ShellStresses:
+        m_columns = kShellStressColumns;
+        break;
     case Table::Modes:
         m_columns = kModeColumns;
         break;
@@ -361,6 +402,9 @@ int ResultsModel::itemOf(int row) const
         return m_springs[static_cast<std::size_t>(row)];
     case Table::SolidStresses:
         return m_solids[elementOfRow(m_solidRows, row)];
+    case Table::ShellForces:
+    case Table::ShellStresses:
+        return m_shells[elementOfRow(m_shellRows, row)];
     case Table::Displacements:
     case Table::ModeShape:
     case Table::Modes:
@@ -371,8 +415,34 @@ int ResultsModel::itemOf(int row) const
 
 int ResultsModel::pointOf(int row) const
 {
-    const std::vector<int>& rows = m_table == Table::SolidStresses ? m_solidRows : m_planeRows;
+    const std::vector<int>& rows =
+        m_table == Table::SolidStresses
+            ? m_solidRows
+            : (m_table == Table::ShellForces || m_table == Table::ShellStresses ? m_shellRows
+                                                                                : m_planeRows);
     return row - rows[elementOfRow(rows, row)];
+}
+
+double ResultsModel::shellValue(const core::StaticResult& result, core::ElementIndex element,
+                                int point, std::size_t k) const
+{
+    const core::ShellTensor f =
+        point == 0 ? result.shells.centroidOf(element)
+                   : result.shells.stressOf(element)[static_cast<std::size_t>(point - 1)];
+    if (m_table == Table::ShellForces) {
+        const std::array<double, kShellForceColumns - 2> values{f.nxx, f.nyy, f.nxy, f.mxx,
+                                                                f.myy, f.mxy, f.vxz, f.vyz};
+        return values.at(k);
+    }
+    const auto e = static_cast<std::size_t>(element);
+    if (e >= result.shellThickness.size()) {
+        return 0.0;
+    }
+    const core::PlaneTensor s = core::surfaceStress(f, result.shellThickness[e], m_side);
+    const core::Principal p = core::principal(s);
+    const std::array<double, kShellStressColumns - 2> values{
+        s.xx, s.yy, s.xy, p.s1, p.s2, p.s3, core::vonMises(s)};
+    return values.at(k);
 }
 
 QVariant ResultsModel::modeValue(int row, int column) const
@@ -444,6 +514,8 @@ QVariant ResultsModel::value(int row, int column) const
         return column == 2 ? QVariant(r->axialForce[at]) : QVariant();
     }
     case Table::PlaneStresses:
+    case Table::ShellForces:
+    case Table::ShellStresses:
     case Table::SolidStresses: {
         // REQ-028-21: the centroid, or node k of the element.
         const int point = pointOf(row);
@@ -457,6 +529,9 @@ QVariant ResultsModel::value(int row, int column) const
             return k < nodes.size() ? tr("node %1").arg(mesh()->nodeId(nodes[k])) : QVariant();
         }
         const auto k = static_cast<std::size_t>(column - 2);
+        if (m_table == Table::ShellForces || m_table == Table::ShellStresses) {
+            return shellValue(*r, element, point, k);
+        }
         if (m_table == Table::PlaneStresses) {
             const core::PlaneTensor t =
                 point == 0 ? r->planes.centroidOf(element)
@@ -596,6 +671,31 @@ QVariant ResultsModel::headerData(int section, Qt::Orientation orientation, int 
             return QStringLiteral("%1 [%2]").arg(tr("von Mises"), stress);
         }
         return withUnit(kSolid.at(at), stress);
+    }
+    case Table::ShellForces:
+    case Table::ShellStresses: {
+        if (section == 0) {
+            return tr("Element");
+        }
+        if (section == 1) {
+            return tr("Point");
+        }
+        const std::size_t k = at - 2;
+        if (m_table == Table::ShellForces) {
+            // REQ-035-09: the title of the table says that they are of shells.
+            static constexpr std::array<const char*, kShellForceColumns - 2> kNames{
+                "Nx", "Ny", "Nxy", "Mx", "My", "Mxy", "Vx", "Vy"};
+            const bool isMoment = k >= 3 && k <= 5;
+            return withUnit(kNames.at(k), isMoment
+                                              ? shellMomentUnit(m_units)
+                                              : unit(m_units, setup::quantity::kForcePerLength));
+        }
+        static constexpr std::array<const char*, kShellStressColumns - 3> kStresses{
+            "σx", "σy", "τxy", "σ1", "σ2", "σ3"};
+        const QString name =
+            k < kStresses.size() ? QString::fromUtf8(kStresses.at(k)) : tr("von Mises");
+        return QStringLiteral("%1 [%2]").arg(atSideText(name, m_side),
+                                             unit(m_units, setup::quantity::kStress));
     }
     case Table::ModeShape:
         // Normalized as in the core: no units.

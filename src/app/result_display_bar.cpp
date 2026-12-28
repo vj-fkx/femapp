@@ -1,5 +1,7 @@
 #include "result_display_bar.hpp"
 
+#include "shell_text.hpp"
+
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDoubleSpinBox>
@@ -63,6 +65,8 @@ ResultDisplayBar::ResultDisplayBar(QWidget* parent)
     auto* diagramScaleLabel = new QLabel(tr("Scale"), this);
     m_averaging = new QComboBox(this);
     auto* averagingLabel = new QLabel(tr("Averaging"), this);
+    m_sideLabel = new QLabel(tr("Side of shells"), this);
+    m_side = new QComboBox(this);
     auto* fourth = new QHBoxLayout;
     auto* cutLabel = new QLabel(tr("Cut"), this);
     m_cutAxis = new QComboBox(this);
@@ -91,6 +95,15 @@ ResultDisplayBar::ResultDisplayBar(QWidget* parent)
     m_diagramUserScale->setObjectName(QStringLiteral("diagramUserScale"));
     m_diagramLabels->setObjectName(QStringLiteral("diagramLabels"));
     m_averaging->setObjectName(QStringLiteral("averaging"));
+    m_side->setObjectName(QStringLiteral("shellSide"));
+    m_sideLabel->setObjectName(QStringLiteral("shellSideLabel"));
+    // REQ-035-10.
+    for (const core::ShellSide side :
+         {core::ShellSide::Top, core::ShellSide::Middle, core::ShellSide::Bottom}) {
+        m_side->addItem(shellSideName(side), static_cast<int>(side));
+    }
+    m_side->setToolTip(tr("Where in the thickness of the shells the stresses and strains are "
+                          "taken; the top is the side of the normal"));
     m_cutAxis->setObjectName(QStringLiteral("cutAxis"));
     m_cutSlider->setObjectName(QStringLiteral("cutSlider"));
     m_cutValue->setObjectName(QStringLiteral("cutValue"));
@@ -169,6 +182,8 @@ ResultDisplayBar::ResultDisplayBar(QWidget* parent)
     third->addWidget(m_diagramLabels);
     third->addWidget(averagingLabel);
     third->addWidget(m_averaging);
+    third->addWidget(m_sideLabel);
+    third->addWidget(m_side);
     third->addStretch(1);
     rows->addLayout(first);
     rows->addLayout(second);
@@ -206,6 +221,7 @@ ResultDisplayBar::ResultDisplayBar(QWidget* parent)
     connect(m_diagramUserScale, &QDoubleSpinBox::editingFinished, this, &ResultDisplayBar::edited);
     connect(m_diagramLabels, &QCheckBox::toggled, this, &ResultDisplayBar::edited);
     connect(m_averaging, &QComboBox::currentIndexChanged, this, &ResultDisplayBar::edited);
+    connect(m_side, &QComboBox::currentIndexChanged, this, &ResultDisplayBar::edited);
     connect(m_cutAxis, &QComboBox::currentIndexChanged, this, &ResultDisplayBar::edited);
     connect(m_cutFlip, &QToolButton::toggled, this, &ResultDisplayBar::edited);
     connect(m_cutSlider, &QSlider::valueChanged, this, &ResultDisplayBar::cutSlid);
@@ -257,6 +273,12 @@ void ResultDisplayBar::setQuantities(const std::vector<core::ResultQuantity>& qu
     showSettings();
 }
 
+void ResultDisplayBar::setSidesAvailable(bool available)
+{
+    m_sidesAvailable = available;
+    showSettings();
+}
+
 void ResultDisplayBar::setShownState(bool shown)
 {
     const QSignalBlocker block(m_shown);
@@ -283,12 +305,12 @@ void ResultDisplayBar::setSwingAvailable(bool available)
 void ResultDisplayBar::showSettings()
 {
     // No signals while the controls take the settings.
-    const std::array<QWidget*, 22> boxes = {
+    const std::array<QWidget*, 23> boxes = {
         m_averaging,        m_quantity,      m_scaleMode, m_userScale, m_deformed,
         m_original,         m_bands,         m_fixed,     m_min,       m_max,
         m_reactions,        m_extremes,      m_play,      m_period,    m_diagramScaleMode,
         m_diagramUserScale, m_diagramLabels, m_diagram,   m_cutAxis,   m_cutSlider,
-        m_cutValue,         m_cutFlip};
+        m_cutValue,         m_cutFlip,       m_side};
     std::vector<std::pair<QWidget*, bool>> blocked;
     blocked.reserve(boxes.size());
     for (QWidget* box : boxes) {
@@ -337,6 +359,12 @@ void ResultDisplayBar::showSettings()
     m_averaging->setEnabled(
         shownQuantity != kNoQuantity &&
         core::isPlaneQuantity(static_cast<core::ResultQuantity>(shownQuantity)));
+    // REQ-035-10: the side, for the stresses and strains of shells.
+    m_side->setCurrentIndex(std::max(0, m_side->findData(static_cast<int>(s.side))));
+    m_side->setVisible(m_sidesAvailable);
+    m_sideLabel->setVisible(m_sidesAvailable);
+    m_side->setEnabled(shownQuantity != kNoQuantity &&
+                       dependsOnSide(static_cast<core::ResultQuantity>(shownQuantity)));
     // REQ-025-23: the cut, for results with 3D elements.
     m_cutAxis->setCurrentIndex(std::max(0, m_cutAxis->findData(static_cast<int>(s.cutAxis))));
     const double fraction = std::clamp(s.cutPosition, 0.0, 1.0);
@@ -386,6 +414,7 @@ void ResultDisplayBar::edited()
     s.diagramUserScale = m_diagramUserScale->value();
     s.diagramLabels = m_diagramLabels->isChecked();
     s.averaging = static_cast<core::Averaging>(m_averaging->currentData().toInt());
+    s.side = static_cast<core::ShellSide>(m_side->currentData().toInt());
     s.cutAxis = static_cast<CutAxis>(m_cutAxis->currentData().toInt());
     s.cutFlipped = m_cutFlip->isChecked();
     m_settings = s;

@@ -7,6 +7,7 @@
 #include "plane_text.hpp"
 #include "quality_text.hpp"
 #include "section_view.hpp"
+#include "shell_text.hpp"
 #include "thin_walled_table.hpp"
 
 #include <fem/setup/editing.hpp>
@@ -243,11 +244,18 @@ void PropertyPanel::addField(QFormLayout* form, const Field& field, const setup:
 
 void PropertyPanel::addPlaneFields(QFormLayout* form)
 {
-    // The 2D assignment that has one of the entities shown (a region) as a
-    // target; the first one.
-    const setup::PlaneAssignmentItem* plane = nullptr;
+    addAssignmentFields<setup::PlaneAssignmentItem>(form, planeAssignmentText());
+    addAssignmentFields<setup::ShellAssignmentItem>(form, shellAssignmentText());
+}
+
+template <typename T>
+void PropertyPanel::addAssignmentFields(QFormLayout* form, const QString& title)
+{
+    // The assignment that has one of the entities shown as a target; the
+    // first one.
+    const T* plane = nullptr;
     for (const setup::Item& item : m_controller->document().items()) {
-        const auto* p = std::get_if<setup::PlaneAssignmentItem>(&item);
+        const auto* p = std::get_if<T>(&item);
         if (p != nullptr && std::ranges::any_of(m_entities, [p](geom::EntityId id) {
                 return std::ranges::find(p->targets.entities, id) != p->targets.entities.end();
             })) {
@@ -259,7 +267,7 @@ void PropertyPanel::addPlaneFields(QFormLayout* form)
         return;
     }
     // NOLINTBEGIN(cppcoreguidelines-owning-memory): owned by the body.
-    auto* heading = new QLabel(planeAssignmentText(), m_body);
+    auto* heading = new QLabel(title, m_body);
     QFont bold = heading->font();
     bold.setBold(true);
     heading->setFont(bold);

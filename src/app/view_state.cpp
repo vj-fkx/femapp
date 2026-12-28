@@ -49,6 +49,12 @@ constexpr std::array<std::pair<core::Averaging, std::string_view>, 2> kAveraging
     {core::Averaging::Nodal, "Nodal"},
     {core::Averaging::Element, "Element"},
 }};
+// REQ-035-10.
+constexpr std::array<std::pair<core::ShellSide, std::string_view>, 3> kShellSides{{
+    {core::ShellSide::Top, "Top"},
+    {core::ShellSide::Middle, "Middle"},
+    {core::ShellSide::Bottom, "Bottom"},
+}};
 // REQ-025-23.
 constexpr std::array<std::pair<CutAxis, std::string_view>, 7> kCutAxes{{
     {CutAxis::Off, "Off"},
@@ -196,6 +202,7 @@ Json settingsJson(const ResultDisplaySettings& s)
         {"diagramUserScale", s.diagramUserScale},
         {"diagramLabels", s.diagramLabels},
         {"averaging", nameOf<core::Averaging>(kAveragings, s.averaging)},
+        {"shellSide", nameOf<core::ShellSide>(kShellSides, s.side)},
         {"cutAxis", nameOf<CutAxis>(kCutAxes, s.cutAxis)},
         {"cutPosition", s.cutPosition},
         {"cutFlipped", s.cutFlipped},
@@ -232,6 +239,7 @@ ResultDisplaySettings settingsFrom(const Json& json)
     read(member(json, "diagramUserScale"), s.diagramUserScale);
     read(member(json, "diagramLabels"), s.diagramLabels);
     read(member(json, "averaging"), kAveragings, s.averaging);
+    read(member(json, "shellSide"), kShellSides, s.side);
     read(member(json, "cutAxis"), kCutAxes, s.cutAxis);
     read(member(json, "cutPosition"), s.cutPosition);
     s.cutPosition = std::clamp(s.cutPosition, 0.0, 1.0);

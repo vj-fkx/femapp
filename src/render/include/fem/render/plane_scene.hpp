@@ -120,7 +120,7 @@ private:
     std::vector<QuadraticFace> m_quadraticFaces;
 };
 
-// The 2D elements of `result` (those with values in result.planes); an empty scene
+// The 2D elements and the shells of `result` (core::planeCorners); an empty scene
 // without any. `level`: the subdivision of the quadratic elements, 1 to 8 for
 // all; 0 chooses it per element by its curvature, undeformed and deformed
 // (REQ-029-14, 15; at least 2, so that every node shows its value).

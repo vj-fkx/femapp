@@ -41,6 +41,8 @@ public:
     {
         core::ResultQuantity quantity = core::ResultQuantity::UMagnitude;
         core::Averaging averaging = core::Averaging::Nodal;
+        // REQ-035-10: of the stresses and strains of the shells.
+        core::ShellSide side = core::ShellSide::Top;
         friend bool operator==(const Key&, const Key&) = default;
     };
 

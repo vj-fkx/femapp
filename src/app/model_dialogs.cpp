@@ -5,6 +5,7 @@
 #include "model_controller.hpp"
 #include "plane_text.hpp"
 #include "property_panel.hpp"
+#include "shell_text.hpp"
 #include "solid_text.hpp"
 #include "time_function_editor.hpp"
 #include "time_function_text.hpp"
@@ -70,10 +71,11 @@ QListWidget* addTargets(QDialog& dialog, QVBoxLayout* layout, const setup::Targe
             what = Text::tr("%1 chosen")
                        .arg(facesText(static_cast<int>(targets.solidFaces.size()),
                                       static_cast<int>(targets.faces.size())));
-        } else if (!targets.regionEdges.empty()) {
-            // REQ-024-10: the region edges chosen.
+        } else if (!targets.regionEdges.empty() || !targets.surfaceEdges.empty()) {
+            // REQ-024-10, REQ-035-06: the edges chosen.
             what = Text::tr("%1 chosen")
-                       .arg(regionEdgesText(static_cast<int>(targets.regionEdges.size())));
+                       .arg(edgesText(static_cast<int>(targets.regionEdges.size()),
+                                      static_cast<int>(targets.surfaceEdges.size())));
             if (!targets.entities.empty()) {
                 what += QStringLiteral(", ") + Text::tr("%n drawing object(s) selected", nullptr,
                                                         static_cast<int>(targets.entities.size()));
@@ -81,6 +83,10 @@ QListWidget* addTargets(QDialog& dialog, QVBoxLayout* layout, const setup::Targe
         } else if (!targets.entities.empty()) {
             what = Text::tr("%n drawing object(s) selected", nullptr,
                             static_cast<int>(targets.entities.size()));
+        } else if (targets.elements.empty() && targets.nodes.empty()) {
+            // REQ-035-05: the groups of the regions selected.
+            what = Text::tr("%n mesh group(s) chosen", nullptr,
+                            static_cast<int>(targets.groups.size()));
         } else {
             what = Text::tr("%n mesh element(s) and %1 node(s) selected", nullptr,
                             static_cast<int>(targets.elements.size()))

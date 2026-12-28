@@ -263,6 +263,9 @@ private:
     // in the viewport as targets.
     void assignPlaneRegions();
     void assignSprings(bool onEdges);
+    // REQ-035-03: the shells of the regions, surfaces and solids meshed as
+    // surfaces selected, of the 2D elements picked, or of 2D groups.
+    void assignShells();
     // An assignment of `item` (its targets already set, or else the groups
     // of `dimension` checked in the dialog) as one step of the undo.
     // REQ-025-13: `faceSpring` shows the fields of a face spring.
@@ -270,12 +273,22 @@ private:
                     bool faceSpring = false);
     // REQ-024-10: the pick of region edges: clicks choose them (Shift or
     // Ctrl adds), Enter confirms and runs `then` (if any), Esc cancels.
-    void startRegionEdgePick(std::function<void()> then = {});
+    // REQ-035-06: with `surfaces`, the edges of surfaces too.
+    void startRegionEdgePick(std::function<void()> then = {}, bool surfaces = true);
     void finishRegionEdgePick(bool confirmed);
     void regionEdgeClicked(const render::RegionEdgePick& edge, bool additive);
+    void surfaceEdgeClicked(quint64 surface, int edge, bool additive);
     void showChosenEdges();
-    // Runs `command` on the region edges chosen, or picks them first.
-    void onRegionEdges(const std::function<void()>& command);
+    // The highlight: the edges chosen, or else those of the item selected in
+    // the tree.
+    void showEdgeHighlight();
+    // m_itemEdges and m_itemSurfaceEdges of the item at `index`.
+    void takeEdgesOfItem(const QModelIndex& index);
+    [[nodiscard]] bool hasChosenEdges(bool surfaces = true) const noexcept;
+    void clearChosenEdges();
+    // Runs `command` on the edges chosen (of regions, and with `surfaces` of
+    // surfaces), or picks them first.
+    void onRegionEdges(const std::function<void()>& command, bool surfaces = false);
     // Feature 025 (REQ-025-06, 09, 11 to 13): the 3D assignment of volume
     // groups (or of 3D elements picked), the face springs, and the faces of
     // 3D elements picked in the viewport as targets.
@@ -299,7 +312,8 @@ private:
     solidFaceOf(const core::FaceRef& face) const;
     [[nodiscard]] bool hasChosenFaces() const noexcept;
     void clearChosenFaces();
-    // REQ-026-23: drops the faces chosen of the solids that changed.
+    // REQ-026-23, REQ-035-06: drops the faces and the edges chosen of the
+    // solids and surfaces that changed.
     void drawingMoved();
     void showChosenFaces();
     // The highlight: the faces chosen, or else those of the item selected in
@@ -308,9 +322,11 @@ private:
     [[nodiscard]] std::vector<setup::SolidFaceTarget> facesOfItem(const QModelIndex& index) const;
     [[nodiscard]] std::vector<Eigen::Vector3d>
     solidFaceTriangles(const setup::SolidFaceTarget& face) const;
-    // Runs `command` on the faces chosen (or, with none, on the surface
-    // groups of an imported mesh, if it has some), or picks faces first.
-    void onFaces(const std::function<void()>& command);
+    // Runs `command` on the faces chosen (or, with none, on what is selected
+    // that takes shells, REQ-035-04, or on the surface groups of an imported
+    // mesh, if it has some), or picks faces first.
+    // `spring`: for a spring per area (faceSpringTargets).
+    void onFaces(const std::function<void()>& command, bool spring = false);
     void chooseFacePickAngle();
     // REQ-010-09: the local axes shown, of the selection or of all.
     void createResultDisplay();
@@ -328,12 +344,21 @@ private:
     // REQ-010-12: the targets of the viewport selection.
     // REQ-024-06, 12: `withRegions` keeps the regions of the selection.
     // REQ-026-20: `withSolids` the solids and the swept regions.
-    [[nodiscard]] setup::Targets selectedTargets(bool withRegions = false,
-                                                 bool withSolids = false) const;
-    // REQ-024-10: the region edges chosen, as targets.
-    [[nodiscard]] setup::Targets edgeTargets() const;
+    // REQ-035-03: `withSurfaces` the surfaces and the solids meshed as ones.
+    [[nodiscard]] setup::Targets selectedTargets(bool withRegions = false, bool withSolids = false,
+                                                 bool withSurfaces = false) const;
+    // REQ-024-10, REQ-035-06: the edges chosen, as targets.
+    [[nodiscard]] setup::Targets edgeTargets(bool ofRegions = true, bool ofSurfaces = true) const;
     // REQ-025-09: the faces chosen, as targets.
     [[nodiscard]] setup::Targets faceTargets() const;
+    // REQ-035-04, 05: what is selected that takes shells: the regions, the
+    // surfaces and the solids meshed as surfaces, or the 2D elements picked.
+    [[nodiscard]] setup::Targets shellTargets() const;
+    // REQ-035-05: the targets of a spring per area: the faces chosen, or all
+    // those of the surfaces and of the solids meshed as surfaces selected, and
+    // the groups MESH makes of the regions selected (a spring on a whole
+    // entity is one at its nodes).
+    [[nodiscard]] setup::Targets faceSpringTargets() const;
     // The groups an item on nodes can take: of points, and with 3D elements
     // in the mesh also the surface groups (REQ-025-12).
     [[nodiscard]] std::vector<setup::GroupTarget> nodeGroups() const;
@@ -522,6 +547,17 @@ private:
     // REQ-024-10: the region edges chosen, the pick running and what runs
     // when it is confirmed.
     std::vector<setup::RegionEdgeTarget> m_chosenEdges;
+    // REQ-035-06: the edges of surfaces chosen, with the shape the surface
+    // had, as the faces below; and the edges of the item selected in the tree.
+    struct ChosenSurfaceEdge
+    {
+        setup::SurfaceEdgeTarget target;
+        std::shared_ptr<const geom::SolidShape> shape;
+    };
+    std::vector<ChosenSurfaceEdge> m_chosenSurfaceEdges;
+    std::vector<setup::RegionEdgeTarget> m_itemEdges;
+    std::vector<setup::SurfaceEdgeTarget> m_itemSurfaceEdges;
+    bool m_pickingSurfaceEdges = true; // the pick running takes them too
     bool m_pickingEdges = false;
     std::function<void()> m_afterEdgePick;
     // REQ-025-09: the faces chosen (of the current mesh), the pick running,

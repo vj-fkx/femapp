@@ -82,15 +82,18 @@ enum class LoadKind : std::uint8_t {
     EdgeLoad,           // REQ-024-11: a pressure or a traction on region edges
     PlaneInitialStrain, // REQ-024-12: of 2D elements
     FaceLoad,           // REQ-025-11: a pressure or a traction on faces of 3D elements
-    SolidInitialStrain  // REQ-025-04: of 3D elements
+    SolidInitialStrain, // REQ-025-04: of 3D elements
+    ShellEdgeLoad,      // REQ-035-04: a force and a moment per length on edges of shells
+    ShellGradient       // REQ-035-04: a temperature gradient through their thickness
 };
-inline constexpr std::array<LoadKind, 12> kLoadKinds{
+inline constexpr std::array<LoadKind, 14> kLoadKinds{
     LoadKind::Nodal,         LoadKind::Distributed,
     LoadKind::Concentrated,  LoadKind::SelfWeight,
     LoadKind::Temperature,   LoadKind::Gradient,
     LoadKind::InitialStrain, LoadKind::Settlement,
     LoadKind::EdgeLoad,      LoadKind::PlaneInitialStrain,
-    LoadKind::FaceLoad,      LoadKind::SolidInitialStrain};
+    LoadKind::FaceLoad,      LoadKind::SolidInitialStrain,
+    LoadKind::ShellEdgeLoad, LoadKind::ShellGradient};
 
 // A new action of `kind`: zero, but the self-weight, which is the gravity
 // along -Y (vertical in the plane of the drawing) in `units`, a distributed
@@ -98,9 +101,11 @@ inline constexpr std::array<LoadKind, 12> kLoadKinds{
 [[nodiscard]] setup::Action newAction(LoadKind kind, setup::UnitSystem units);
 // Whether the action acts on nodes (its targets are nodes) or on bars.
 [[nodiscard]] bool loadOnNodes(LoadKind kind);
-// REQ-024-11: whether the action acts on region edges.
+// REQ-024-11, REQ-035-04: whether the action acts on edges: of regions, or
+// those of surfaces too (of shells).
 [[nodiscard]] bool loadOnEdges(LoadKind kind);
-// REQ-025-11: whether the action acts on faces of 3D elements.
+// REQ-025-11, REQ-035-04: whether the action acts on faces of 3D elements,
+// or on shells.
 [[nodiscard]] bool loadOnFaces(LoadKind kind);
 // The dimension of the mesh groups the action can target: 0 (nodes), 1
 // (bars), 2 (2D elements; for a face load, the surface groups) or 3 (3D
@@ -116,9 +121,21 @@ inline constexpr std::array<LoadKind, 12> kLoadKinds{
 // REQ-025-06: a new 3D assignment: incompatible modes for the Hex8, with
 // the first material of `document` (none: empty).
 [[nodiscard]] setup::SolidAssignmentItem newSolidAssignment(const setup::Document& document);
+// REQ-035-03: a new shell assignment: thickness 0.1 m in the units of
+// `document`, with its first material (none: empty), automatic axes.
+[[nodiscard]] setup::ShellAssignmentItem newShellAssignment(const setup::Document& document);
 // REQ-025-13: whether a spring acts on faces: faces picked, or only groups
 // of dimension 2 (surface groups of a mesh with 3D elements).
 [[nodiscard]] bool springOnFaces(const setup::SpringItem& spring);
+
+// REQ-035-03: whether MESH gives surface elements that a shell can be assigned
+// to for `entity`: a region without a sweep, a surface, or a solid whose mesh
+// type is Surface.
+[[nodiscard]] bool takesShells(const geom::Entity& entity);
+// REQ-035-05: whether a spring acts on edges of shells: of surfaces, or of a
+// region that a shell assignment of `document` names.
+[[nodiscard]] bool springOnShellEdges(const setup::SpringItem& spring,
+                                      const setup::Document& document);
 
 // REQ-010-17: the terms of a combination from the factors typed per load
 // case: an empty or zero factor leaves the case out; none when a factor is

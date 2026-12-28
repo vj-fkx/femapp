@@ -47,6 +47,10 @@ QString tableName(ResultsModel::Table table, bool modal)
         return ResultsPanel::tr("Spring forces"); // REQ-024-20
     case ResultsModel::Table::SolidStresses:
         return ResultsPanel::tr("Solid stresses"); // REQ-025-24
+    case ResultsModel::Table::ShellForces:
+        return ResultsPanel::tr("Shell forces"); // REQ-035-12
+    case ResultsModel::Table::ShellStresses:
+        return ResultsPanel::tr("Shell stresses");
     }
     return {};
 }
@@ -174,6 +178,11 @@ void ResultsPanel::showInstant(int instant)
     m_model->setMode(instant);
     m_instants->setIndex(m_model->mode());
     emitChosen();
+}
+
+void ResultsPanel::setShellSide(core::ShellSide side)
+{
+    m_model->setShellSide(side);
 }
 
 // REQ-034-15: the times of the result shown. The playback stops when it is

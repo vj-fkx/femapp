@@ -63,8 +63,13 @@ std::optional<SolidFacePick> pickSolidFace(const geom::Drawing& drawing, const C
 
 std::vector<Eigen::Vector3d> solidFaceTriangles(const geom::SolidEntity& solid, int face)
 {
+    return solid.shape ? solidFaceTriangles(*solid.shape, face) : std::vector<Eigen::Vector3d>{};
+}
+
+std::vector<Eigen::Vector3d> solidFaceTriangles(const geom::SolidShape& shape, int face)
+{
     std::vector<Eigen::Vector3d> points;
-    const geom::SolidMesh& mesh = geom::solidMesh(solid);
+    const geom::SolidMesh& mesh = geom::solidMesh(shape);
     const auto [from, to] = faceRange(mesh, face);
     points.reserve(to - from);
     for (std::size_t k = from; k < to; ++k) {

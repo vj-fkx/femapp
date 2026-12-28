@@ -613,6 +613,7 @@ add_executable(test_app
     unit/app/test_plane_text.cpp
     unit/app/test_plane_results.cpp
     unit/app/test_solid_results.cpp
+    unit/app/test_shell_results.cpp
     unit/app/test_analysis_job.cpp
     unit/app/test_analysis_text.cpp
     unit/app/test_check_issues.cpp
@@ -661,6 +662,7 @@ add_executable(test_app
     "${PROJECT_SOURCE_DIR}/src/app/project_session.hpp"
     "${PROJECT_SOURCE_DIR}/src/app/plane_text.cpp"
     "${PROJECT_SOURCE_DIR}/src/app/solid_text.cpp"
+    "${PROJECT_SOURCE_DIR}/src/app/shell_text.cpp"
     "${PROJECT_SOURCE_DIR}/src/app/plane_text.hpp"
     "${PROJECT_SOURCE_DIR}/src/app/quality_text.cpp"
     "${PROJECT_SOURCE_DIR}/src/app/quality_text.hpp"
@@ -697,6 +699,7 @@ add_executable(test_app_widgets
     unit/app_widgets/test_time_history.cpp
     unit/app_widgets/test_nodal_mass_ui.cpp
     unit/app_widgets/test_solid_ui.cpp
+    unit/app_widgets/test_shell_ui.cpp
     unit/app_widgets/test_sweep_ui.cpp
     unit/app_widgets/test_solid_i18n.cpp
     unit/app_widgets/test_cad_import.cpp

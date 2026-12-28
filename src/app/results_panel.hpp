@@ -7,6 +7,7 @@
 
 #include "check_issues.hpp"
 
+#include <fem/core/shell.hpp>
 #include <fem/setup/analysis.hpp>
 #include <fem/setup/document.hpp>
 
@@ -35,6 +36,8 @@ public:
     // it has that mode (-1: the mode stays); tells resultChosen either way
     // (REQ-014-12). REQ-034-15: of a transient result, the instant.
     void showItem(setup::ItemId item, int mode = -1);
+    // REQ-035-10: the side of the shells of the table of their stresses.
+    void setShellSide(core::ShellSide side);
     // REQ-034-15: another instant of the result shown.
     void showInstant(int instant);
     // The choice of the instant and the playback; hidden for the other

@@ -1,5 +1,6 @@
 #include "result_display_settings.hpp"
 
+#include "shell_text.hpp"
 #include "transient_ranges.hpp"
 
 #include <fem/core/element_type.hpp>
@@ -58,14 +59,14 @@ constexpr std::array<const char*, core::kResultQuantityCount> kNames = {
     QT_TRANSLATE_NOOP("fem::app::ResultDisplay", "τzx"),
     QT_TRANSLATE_NOOP("fem::app::ResultDisplay", "γyz"),
     QT_TRANSLATE_NOOP("fem::app::ResultDisplay", "γzx"),
-    "Nx",
-    "Ny",
-    "Nxy",
-    "Mx",
-    "My",
-    "Mxy",
-    "Vx",
-    "Vy"};
+    QT_TRANSLATE_NOOP("fem::app::ResultDisplay", "Nx (shell)"),
+    QT_TRANSLATE_NOOP("fem::app::ResultDisplay", "Ny (shell)"),
+    QT_TRANSLATE_NOOP("fem::app::ResultDisplay", "Nxy (shell)"),
+    QT_TRANSLATE_NOOP("fem::app::ResultDisplay", "Mx (shell)"),
+    QT_TRANSLATE_NOOP("fem::app::ResultDisplay", "My (shell)"),
+    QT_TRANSLATE_NOOP("fem::app::ResultDisplay", "Mxy (shell)"),
+    QT_TRANSLATE_NOOP("fem::app::ResultDisplay", "Vx (shell)"),
+    QT_TRANSLATE_NOOP("fem::app::ResultDisplay", "Vy (shell)")};
 
 // REQ-024-17, 23: the axisymmetric names of Sxx..Ezz (x = r, y = z,
 // zz = theta); the derived ones keep theirs.
@@ -96,11 +97,21 @@ bool isStrain(ResultQuantity quantity)
            quantity == ResultQuantity::Gyz || quantity == ResultQuantity::Gzx;
 }
 
+// REQ-035-09: the moments of the shells, per length.
+bool isShellMoment(ResultQuantity quantity)
+{
+    return quantity >= ResultQuantity::Mxx && quantity <= ResultQuantity::Mxy;
+}
+
 // The label of the unit of a quantity: "kN·m", "rad", or none (strains).
 QString unitLabelOf(ResultQuantity quantity, setup::UnitSystem units)
 {
     if (isStrain(quantity)) {
         return {};
+    }
+    if (isShellMoment(quantity)) {
+        // "kN·m/m" says more than the "kN" it equals.
+        return shellMomentUnit(units);
     }
     const setup::Quantity unit = quantityUnit(quantity);
     return unit == setup::quantity::kNone ? QStringLiteral("rad")
@@ -254,7 +265,22 @@ struct PlaneQueryInput
     bool colored = true;
     setup::UnitSystem units = setup::UnitSystem::NewtonMetre;
     bool modeShape = false; // REQ-033-12: no stresses, no units
+    core::ShellSide side = core::ShellSide::Top;
 };
+
+// REQ-035-12: the forces of a shell at its centroid, in its local axes.
+void appendShellForces(QStringList& lines, const core::ShellTensor& f, setup::UnitSystem units)
+{
+    const QString force =
+        QString::fromStdString(setup::unitLabel(units, setup::quantity::kForcePerLength));
+    lines.append(tr("Centroid: Nx = %1, Ny = %2, Nxy = %3 %4")
+                     .arg(formatResult(f.nxx), formatResult(f.nyy), formatResult(f.nxy), force));
+    lines.append(QStringLiteral("Mx = %1, My = %2, Mxy = %3 %4")
+                     .arg(formatResult(f.mxx), formatResult(f.myy), formatResult(f.mxy),
+                          shellMomentUnit(units)));
+    lines.append(
+        QStringLiteral("Vx = %1, Vy = %2 %3").arg(formatResult(f.vxz), formatResult(f.vyz), force));
+}
 
 std::optional<render::ResultLabel> planeQueryLabel(const PlaneQueryInput& in,
                                                    const render::PlanePick& pick)
@@ -282,7 +308,8 @@ std::optional<render::ResultLabel> planeQueryLabel(const PlaneQueryInput& in,
     std::array<std::vector<double>, 3> x = u;
     for (std::uint32_t c = 0; c < count; ++c) {
         const core::NodeIndex node = corners.nodes[first + c];
-        own[c] = core::cornerValue(*in.solved, pick.element, static_cast<int>(c), in.quantity);
+        own[c] =
+            core::cornerValue(*in.solved, pick.element, static_cast<int>(c), in.quantity, in.side);
         averaged[c] = fieldFits ? static_cast<double>(in.field->values[first + c]) : own[c];
         const Eigen::Vector3d d = displacementOf(*in.solved, node);
         const Eigen::Vector3d p = mesh.nodeCoordinates(node);
@@ -317,9 +344,13 @@ std::optional<render::ResultLabel> planeQueryLabel(const PlaneQueryInput& in,
             lines.append(QStringLiteral("%1 = %2%3").arg(in.name, formatResult(value), in.unit));
         }
     }
+    const bool shell = pick.element >= 0 && in.solved->shells.count(pick.element) > 0;
+    if (!in.modeShape && shell) {
+        appendShellForces(lines, in.solved->shells.centroidOf(pick.element), in.units);
+    }
     // REQ-028-21: of a quadratic element, the stresses at its centroid and
     // at all its nodes.
-    if (!in.modeShape && isQuadratic(mesh, pick.element)) {
+    if (!in.modeShape && !shell && isQuadratic(mesh, pick.element)) {
         const bool axisymmetric = in.solved->planeState == core::PlaneState::Axisymmetric;
         const QString stress = unitText(ResultQuantity::Sxx, in.units, false);
         const auto text = [axisymmetric](const core::PlaneTensor& t) {
@@ -463,15 +494,16 @@ std::vector<ResultQuantity> quantitiesOf(const setup::AnalysisResult& result)
     const bool solids = !modeShape && hasSolids(result);
     // REQ-024-17, 025-21: the continuum quantities with 2D or 3D elements;
     // Syz..Gzx with 3D elements only. REQ-035-09: those of the shells too.
+    // They have no strain across their thickness (Ezz).
     const bool shells = !modeShape && hasShells(result);
-    const bool planes = solids || shells || (!modeShape && hasPlanes(result));
+    const bool planes = solids || (!modeShape && hasPlanes(result));
     std::vector<ResultQuantity> out;
     for (int q = 0; q < core::kResultQuantityCount; ++q) {
         const auto quantity = static_cast<ResultQuantity>(q);
         const bool offered = core::isShellQuantity(quantity)   ? shells
                              : core::isSolidQuantity(quantity) ? solids
                              : core::isPlaneQuantity(quantity)
-                                 ? planes
+                                 ? planes || (shells && quantity != ResultQuantity::Ezz)
                                  : !modeShape || !core::isForce(quantity);
         if (offered) {
             out.push_back(quantity);
@@ -490,10 +522,11 @@ ResultQuantity shownQuantity(const setup::AnalysisResult& result, ResultQuantity
     if (core::isPlaneQuantity(wanted) && !isModeShape(result)) {
         const bool solids = hasSolids(result);
         const bool shells = hasShells(result);
-        const bool offered = core::isShellQuantity(wanted) ? shells
-                             : core::isSolidQuantity(wanted)
-                                 ? solids
-                                 : solids || shells || hasPlanes(result);
+        const bool offered =
+            core::isShellQuantity(wanted) ? shells
+            : core::isSolidQuantity(wanted)
+                ? solids
+                : solids || hasPlanes(result) || (shells && wanted != ResultQuantity::Ezz);
         if (!offered) {
             return ResultQuantity::UMagnitude;
         }
@@ -509,7 +542,7 @@ QString quantityName(ResultQuantity quantity, bool axisymmetric)
         // REQ-024-23: the names of the 2D quantities through tr().
         const auto at =
             static_cast<std::size_t>(quantity) - static_cast<std::size_t>(ResultQuantity::Sxx);
-        return tr(axisymmetric && !core::isSolidQuantity(quantity)
+        return tr(axisymmetric && at < kAxisymmetricNames.size()
                       ? kAxisymmetricNames.at(at)
                       : kNames.at(static_cast<std::size_t>(quantity)));
     }
@@ -544,15 +577,35 @@ setup::Quantity quantityUnit(ResultQuantity quantity)
     case ResultQuantity::Syz: // REQ-025-21
     case ResultQuantity::Szx:
         return setup::quantity::kStress; // REQ-024-23
+    case ResultQuantity::Nxx:            // REQ-035-09, per length
+    case ResultQuantity::Nyy:
+    case ResultQuantity::Nxy:
+    case ResultQuantity::Vxz:
+    case ResultQuantity::Vyz:
+        return setup::quantity::kForcePerLength;
+    case ResultQuantity::Mxx:
+    case ResultQuantity::Myy:
+    case ResultQuantity::Mxy:
+        return setup::quantity::kForce; // moment per length
     default:
         return setup::quantity::kNone; // rotations, in rad
     }
 }
 
-QString quantityTitle(ResultQuantity quantity, setup::UnitSystem units, bool modeShape,
-                      bool axisymmetric)
+QString shellMomentUnit(setup::UnitSystem units)
 {
-    const QString name = quantityName(quantity, axisymmetric);
+    return QStringLiteral("%1/%2").arg(
+        QString::fromStdString(setup::unitLabel(units, setup::quantity::kMoment)),
+        QString::fromStdString(setup::unitLabel(units, setup::quantity::kLength)));
+}
+
+QString quantityTitle(ResultQuantity quantity, setup::UnitSystem units, bool modeShape,
+                      bool axisymmetric, std::optional<core::ShellSide> side)
+{
+    QString name = quantityName(quantity, axisymmetric);
+    if (side && dependsOnSide(quantity)) {
+        name = atSideText(name, *side);
+    }
     if (modeShape) {
         return tr("%1 (normalized)").arg(name);
     }
@@ -734,7 +787,12 @@ render::ResultAnnotations annotationsFor(const AnnotationInput& in)
     const ResultQuantity quantity = in.field->quantity;
     const QString unit = unitText(quantity, in.units, modeShape);
     const bool axisymmetric = isAxisymmetric(result);
-    const QString name = quantityName(quantity, axisymmetric);
+    // REQ-035-10: a stress or a strain of the shells says where it is.
+    const std::optional<core::ShellSide> side =
+        !modeShape && hasShells(result) ? std::optional(in.settings.side) : std::nullopt;
+    const QString name = side && dependsOnSide(quantity)
+                             ? atSideText(quantityName(quantity, axisymmetric), *side)
+                             : quantityName(quantity, axisymmetric);
     const core::StaticResult* solved = modeShape ? in.modeShape : staticOf(result, in.mode);
     // REQ-024-17: the field of the 2D elements, when it is of the quantity.
     const core::PlaneField* plane = in.planeField != nullptr && in.planeCorners != nullptr &&
@@ -754,7 +812,7 @@ render::ResultAnnotations annotationsFor(const AnnotationInput& in)
     // REQ-012-11: the legend.
     if (in.settings.colored) {
         render::ResultLegend legend;
-        legend.title = quantityTitle(quantity, in.units, modeShape, axisymmetric);
+        legend.title = quantityTitle(quantity, in.units, modeShape, axisymmetric, side);
         legend.min = in.display.min;
         legend.max = in.display.max;
         legend.bands = in.display.bands;
@@ -838,7 +896,8 @@ render::ResultAnnotations annotationsFor(const AnnotationInput& in)
                                     .unit = unit,
                                     .colored = in.settings.colored,
                                     .units = in.units,
-                                    .modeShape = modeShape};
+                                    .modeShape = modeShape,
+                                    .side = in.settings.side};
         if (std::optional<render::ResultLabel> label = planeQueryLabel(query, *in.planeQuery)) {
             out.labels.push_back(std::move(*label));
         }

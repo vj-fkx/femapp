@@ -4,6 +4,7 @@
 #include <fem/geom/solid.hpp>
 #include <fem/geom/surface.hpp>
 #include <fem/geom/ucs.hpp>
+#include <fem/setup/editing.hpp>
 
 #include <QStringList>
 
@@ -1062,4 +1063,78 @@ TEST_CASE("REQ-034-14: the preview and the problems of a function of time", "[ap
         fem::app::timeFunctionProblem({.kind = Kind::Harmonic, .frequency = 0.0}).isEmpty());
     CHECK(fem::app::exactNumber(fem::app::exactText(0.1 + 0.2)) == 0.1 + 0.2);
     CHECK_FALSE(fem::app::exactNumber(QStringLiteral("0,5")).has_value());
+}
+
+TEST_CASE("REQ-035-03: the fields of a shell assignment", "[app][fields][shell]")
+{
+    s::Document document;
+    const auto edit =
+        s::addItem(document, s::MaterialItem{.id = {},
+                                             .data = {.name = "concrete", .youngsModulus = 3.0e7},
+                                             .standard = {},
+                                             .grade = {},
+                                             .properties = {}});
+    REQUIRE(edit.has_value());
+    document.apply(*edit);
+    s::Item item = fem::app::newShellAssignment(document);
+    auto& shell = std::get<s::ShellAssignmentItem>(item);
+    CHECK(shell.data.material == "concrete");
+    CHECK(shell.data.thickness == 0.1); // m, in kN and m
+
+    auto fields = fem::app::fieldsOf(item, document);
+    CHECK(fields.size() == 4);
+    const Field& thickness = field(fields, "Thickness");
+    CHECK(thickness.quantity == s::quantity::kLength);
+    CHECK(thickness.set(item, FieldValue{0.2}));
+    CHECK(shell.data.thickness == 0.2);
+    CHECK_FALSE(thickness.set(item, FieldValue{0.0}));
+    CHECK(field(fields, "Flip the normal").set(item, FieldValue{true}));
+    CHECK(shell.data.flip);
+
+    // The local x: automatic, or from a direction, which is then a field.
+    const Field& axis = field(fields, "Local x axis");
+    CHECK(std::get<int>(axis.get(item)) == 0);
+    CHECK(axis.set(item, FieldValue{1}));
+    REQUIRE(shell.data.reference.has_value());
+    fields = fem::app::fieldsOf(item, document);
+    CHECK(fields.size() == 5);
+    const Field& direction = field(fields, "Direction of x");
+    CHECK(direction.set(item, FieldValue{Eigen::Vector3d(0, 1, 0)}));
+    CHECK(shell.data.reference.value_or(Eigen::Vector3d::Zero()) == Eigen::Vector3d(0, 1, 0));
+    CHECK_FALSE(direction.set(item, FieldValue{Eigen::Vector3d(0, 0, 0)}));
+    CHECK(field(fields, "Local x axis").set(item, FieldValue{0}));
+    CHECK_FALSE(shell.data.reference.has_value());
+}
+
+TEST_CASE("REQ-035-04: the fields of the loads of shells", "[app][fields][shell]")
+{
+    using fem::app::LoadKind;
+    const s::Document document;
+    const auto loadOf = [](LoadKind kind) -> s::Item {
+        return s::LoadItem{.id = {},
+                           .loadCase = {},
+                           .targets = {},
+                           .action = fem::app::newAction(kind, s::UnitSystem::KilonewtonMetre)};
+    };
+    s::Item edge = loadOf(LoadKind::ShellEdgeLoad);
+    const auto fields = fem::app::fieldsOf(edge, document);
+    CHECK(fields.size() == 3);
+    CHECK(field(fields, "Axes").choices.size() == 2);
+    CHECK(field(fields, "Axes").set(edge, FieldValue{1}));
+    const Field& force = field(fields, "Force per length");
+    CHECK(force.quantity == s::quantity::kForcePerLength);
+    CHECK(force.set(edge, FieldValue{Eigen::Vector3d(1, 2, 3)}));
+    CHECK(field(fields, "Moment per length, about the edge").set(edge, FieldValue{4.0}));
+    CHECK(std::get<s::ShellEdgeLoad>(std::get<s::LoadItem>(edge).action) ==
+          s::ShellEdgeLoad{
+              .axes = c::ShellEdgeAxes::Local, .force = Eigen::Vector3d(1, 2, 3), .moment = 4.0});
+    CHECK(fem::app::loadOnEdges(LoadKind::ShellEdgeLoad));
+
+    s::Item gradient = loadOf(LoadKind::ShellGradient);
+    const auto one = fem::app::fieldsOf(gradient, document);
+    REQUIRE(one.size() == 1);
+    CHECK(one.front().quantity == s::quantity::kGradient);
+    CHECK(one.front().set(gradient, FieldValue{-20.0}));
+    CHECK(std::get<c::ShellGradient>(std::get<s::LoadItem>(gradient).action).alongNormal == -20.0);
+    CHECK(fem::app::loadGroupDimension(LoadKind::ShellGradient) == 2);
 }

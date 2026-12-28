@@ -752,8 +752,8 @@
         <translation>T&amp;ração na borda...</translation>
     </message>
     <message>
-        <source>Pick Region &amp;Edges</source>
-        <translation>Escolher &amp;bordas de região</translation>
+        <source>Pick Region or Surface &amp;Edges</source>
+        <translation>Escolher &amp;Bordas de Regiões ou Superfícies</translation>
     </message>
     <message>
         <source>Plane Initial St&amp;rain...</source>
@@ -844,8 +844,8 @@
         <translation>Varre as regiões em elementos 3D ao malhar, por extrusão ou revolução (MESHSWEEP)</translation>
     </message>
     <message>
-        <source>There are no solids nor 3D elements to pick faces of.</source>
-        <translation>Não há sólidos nem elementos 3D para escolher faces.</translation>
+        <source>There are no solids, surfaces nor 3D elements to pick faces of.</source>
+        <translation>Não há sólidos, superfícies nem elementos 3D para escolher faces.</translation>
     </message>
     <message>
         <source>Sur&amp;faces</source>
@@ -942,6 +942,26 @@
     <message>
         <source>Time History</source>
         <translation>Histórico no tempo</translation>
+    </message>
+    <message>
+        <source>Assign S&amp;hells...</source>
+        <translation>Atribuir &amp;Cascas...</translation>
+    </message>
+    <message>
+        <source>Assign shells</source>
+        <translation>Atribuir cascas</translation>
+    </message>
+    <message>
+        <source>assign shells</source>
+        <translation>atribuir cascas</translation>
+    </message>
+    <message>
+        <source>S&amp;hell Edge Load...</source>
+        <translation>Carga em Borda de &amp;Casca...</translation>
+    </message>
+    <message>
+        <source>Shell Thickness Te&amp;mperature Gradient...</source>
+        <translation>Gradiente de Te&amp;mperatura na Espessura da Casca...</translation>
     </message>
 </context>
 <context>
@@ -1266,10 +1286,10 @@
         </translation>
     </message>
     <message numerus="yes">
-        <source>Assigned faces of %n solid(s) no longer exist: assign them again: %1</source>
+        <source>Assigned faces or edges of %n solid(s) or surface(s) no longer exist: assign them again: %1</source>
         <translation>
-            <numerusform>Faces com atribuição de %n sólido não existem mais: atribua de novo: %1</numerusform>
-            <numerusform>Faces com atribuição de %n sólidos não existem mais: atribua de novo: %1</numerusform>
+            <numerusform>Faces ou bordas com atribuição de %n sólido ou superfície não existem mais: atribua de novo: %1</numerusform>
+            <numerusform>Faces ou bordas com atribuição de %n sólidos ou superfícies não existem mais: atribua de novo: %1</numerusform>
         </translation>
     </message>
     <message>
@@ -2099,10 +2119,10 @@
         <translation>revolução</translation>
     </message>
     <message numerus="yes">
-        <source>%n surface(s) ignored: surfaces take no assignment until shell elements are available.</source>
+        <source>%n surface(s) ignored: surfaces take only shells and what acts on shells.</source>
         <translation>
-            <numerusform>%n superfície ignorada: as superfícies não recebem atribuições até haver elementos de casca.</numerusform>
-            <numerusform>%n superfícies ignoradas: as superfícies não recebem atribuições até haver elementos de casca.</numerusform>
+            <numerusform>%n superfície ignorada: as superfícies só recebem cascas e o que age em cascas.</numerusform>
+            <numerusform>%n superfícies ignoradas: as superfícies só recebem cascas e o que age em cascas.</numerusform>
         </translation>
     </message>
     <message>
@@ -2548,6 +2568,42 @@
         <source>Function of time</source>
         <translation>Função do tempo</translation>
     </message>
+    <message>
+        <source>Local x axis</source>
+        <translation>Eixo x local</translation>
+    </message>
+    <message>
+        <source>Automatic (from the global X)</source>
+        <translation>Automático (do X global)</translation>
+    </message>
+    <message>
+        <source>From a direction</source>
+        <translation>De uma direção</translation>
+    </message>
+    <message>
+        <source>Direction of x</source>
+        <translation>Direção de x</translation>
+    </message>
+    <message>
+        <source>Flip the normal</source>
+        <translation>Inverter a normal</translation>
+    </message>
+    <message>
+        <source>Force per length</source>
+        <translation>Força por comprimento</translation>
+    </message>
+    <message>
+        <source>Moment per length, about the edge</source>
+        <translation>Momento por comprimento, em torno da borda</translation>
+    </message>
+    <message>
+        <source>Gradient along the normal</source>
+        <translation>Gradiente ao longo da normal</translation>
+    </message>
+    <message>
+        <source>Rotational, per length</source>
+        <translation>Rotacional, por comprimento</translation>
+    </message>
 </context>
 <context>
     <name>fem::app::QualityText</name>
@@ -2681,6 +2737,13 @@ Ruins: %4, invertidos: %5</translation>
     <message>
         <source>edit the function of time</source>
         <translation>editar a função do tempo</translation>
+    </message>
+    <message numerus="yes">
+        <source>%n mesh group(s) chosen</source>
+        <translation>
+            <numerusform>%n grupo da malha escolhido</numerusform>
+            <numerusform>%n grupos da malha escolhidos</numerusform>
+        </translation>
     </message>
 </context>
 <context>
@@ -2833,6 +2896,42 @@ Ruins: %4, invertidos: %5</translation>
         <source>Displacements relative to the base</source>
         <translation>Deslocamentos relativos à base</translation>
     </message>
+    <message>
+        <source>Nx (shell)</source>
+        <translation>Nx (casca)</translation>
+    </message>
+    <message>
+        <source>Ny (shell)</source>
+        <translation>Ny (casca)</translation>
+    </message>
+    <message>
+        <source>Nxy (shell)</source>
+        <translation>Nxy (casca)</translation>
+    </message>
+    <message>
+        <source>Mx (shell)</source>
+        <translation>Mx (casca)</translation>
+    </message>
+    <message>
+        <source>My (shell)</source>
+        <translation>My (casca)</translation>
+    </message>
+    <message>
+        <source>Mxy (shell)</source>
+        <translation>Mxy (casca)</translation>
+    </message>
+    <message>
+        <source>Vx (shell)</source>
+        <translation>Vx (casca)</translation>
+    </message>
+    <message>
+        <source>Vy (shell)</source>
+        <translation>Vy (casca)</translation>
+    </message>
+    <message>
+        <source>Centroid: Nx = %1, Ny = %2, Nxy = %3 %4</source>
+        <translation>Centroide: Nx = %1, Ny = %2, Nxy = %3 %4</translation>
+    </message>
 </context>
 <context>
     <name>fem::app::ModelTree</name>
@@ -2849,8 +2948,8 @@ Ruins: %4, invertidos: %5</translation>
         <translation>Uma borda de região dos seus alvos não está mais na sua região.</translation>
     </message>
     <message>
-        <source>A face of its targets is not in its solid any more.</source>
-        <translation>Uma face dos alvos não está mais no sólido.</translation>
+        <source>A face or an edge of its targets is not in its solid or surface any more.</source>
+        <translation>Uma face ou uma borda dos alvos não está mais no sólido ou na superfície.</translation>
     </message>
     <message>
         <source>Nodal masses</source>
@@ -2859,6 +2958,14 @@ Ruins: %4, invertidos: %5</translation>
     <message>
         <source>Nodal mass %1 %2 (%3)</source>
         <translation>Massa nodal %1 %2 (%3)</translation>
+    </message>
+    <message>
+        <source>t = %1</source>
+        <translation>t = %1</translation>
+    </message>
+    <message>
+        <source>normal flipped</source>
+        <translation>normal invertida</translation>
     </message>
 </context>
 <context>
@@ -3097,6 +3204,14 @@ Ruins: %4, invertidos: %5</translation>
         <source>Remove the other side of the cut plane</source>
         <translation>Remove o outro lado do plano de corte</translation>
     </message>
+    <message>
+        <source>Side of shells</source>
+        <translation>Lado das cascas</translation>
+    </message>
+    <message>
+        <source>Where in the thickness of the shells the stresses and strains are taken; the top is the side of the normal</source>
+        <translation>Onde, na espessura das cascas, as tensões e deformações são tomadas; o topo é o lado da normal</translation>
+    </message>
 </context>
 <context>
     <name>fem::app::ResultsModel</name>
@@ -3158,6 +3273,14 @@ Ruins: %4, invertidos: %5</translation>
     <message>
         <source>Mode %1: %2 Hz</source>
         <translation>Modo %1: %2 Hz</translation>
+    </message>
+    <message>
+        <source>Shell forces</source>
+        <translation>Esforços de casca</translation>
+    </message>
+    <message>
+        <source>Shell stresses</source>
+        <translation>Tensões de casca</translation>
     </message>
 </context>
 <context>
@@ -3317,8 +3440,8 @@ Ruins: %4, invertidos: %5</translation>
         </translation>
     </message>
     <message>
-        <source>Click faces of the solids or of the mesh (Shift or Ctrl adds to them); Enter to confirm, Esc to cancel.</source>
-        <translation>Clique nas faces dos sólidos ou da malha (Shift ou Ctrl acrescenta); Enter confirma, Esc cancela.</translation>
+        <source>Click faces of the solids, of the surfaces or of the mesh (Shift or Ctrl adds to them); Enter to confirm, Esc to cancel.</source>
+        <translation>Clique nas faces dos sólidos, das superfícies ou da malha (Shift ou Ctrl acrescenta); Enter confirma, Esc cancela.</translation>
     </message>
 </context>
 <context>
@@ -4000,20 +4123,56 @@ Ruins: %4, invertidos: %5</translation>
         <translation>o eixo da varredura não está no plano dela</translation>
     </message>
     <message>
-        <source>The solid %1 has no 3D mesh: its mesh type is Surface, which takes no part in the analysis yet; set it to Sweep.</source>
-        <translation>O sólido %1 não tem malha 3D: o tipo de malha dele é Superfície, que ainda não entra na análise; mude-o para Varredura.</translation>
+        <source>The solid %1 has no 3D mesh: its mesh type is Surface; set it to Sweep, or assign shells to it (Model &gt; Assign Shells).</source>
+        <translation>O sólido %1 não tem malha 3D: o tipo de malha dele é Superfície; mude-o para Varredura, ou atribua cascas a ele (Model &gt; Atribuir Cascas).</translation>
     </message>
     <message>
         <source>its mesh type is Surface, which gives only the elements of its faces; set it to Sweep for 3D elements</source>
         <translation>o tipo de malha dele é Superfície, que dá só os elementos das faces; mude-o para Varredura para ter elementos 3D</translation>
     </message>
     <message>
-        <source>%1 elements of surfaces take no part in the analysis: shell elements are not available yet.</source>
-        <translation>%1 elementos de superfícies não entram na análise: os elementos de casca ainda não estão disponíveis.</translation>
+        <source>%1 elements of surfaces have no shell and take no part in the analysis: assign shells to them (Model &gt; Assign Shells).</source>
+        <translation>%1 elementos de superfícies não têm casca e não entram na análise: atribua cascas a eles (Model &gt; Atribuir Cascas).</translation>
     </message>
     <message>
-        <source>The surface %1 takes no assignment: shell elements are not available yet.</source>
-        <translation>A superfície %1 não recebe atribuições: os elementos de casca ainda não estão disponíveis.</translation>
+        <source>The surface %1 has no shell, or this acts only on other elements: it is left out. Assign shells with Model &gt; Assign Shells.</source>
+        <translation>A superfície %1 não tem casca, ou isto só age em outros elementos: ela fica de fora. Atribua cascas em Model &gt; Atribuir Cascas.</translation>
+    </message>
+    <message>
+        <source>the edge %1 of the loop %2 of the region %3</source>
+        <translation>a borda %1 do laço %2 da região %3</translation>
+    </message>
+    <message>
+        <source>the element %1</source>
+        <translation>o elemento %1</translation>
+    </message>
+    <message>
+        <source>the entity %1</source>
+        <translation>a entidade %1</translation>
+    </message>
+    <message>
+        <source>the edge %1 of the surface %2</source>
+        <translation>a borda %1 da superfície %2</translation>
+    </message>
+    <message>
+        <source>An edge of the surface %1 was lost when it was edited: pick the edges again.</source>
+        <translation>Uma borda da superfície %1 se perdeu quando ela foi editada: escolha as bordas de novo.</translation>
+    </message>
+    <message>
+        <source>The surface %1 has no edge %2: pick the edges again.</source>
+        <translation>A superfície %1 não tem a borda %2: escolha as bordas de novo.</translation>
+    </message>
+    <message>
+        <source>A load of shells acts where there is no shell: %1. Assign shells there (Model &gt; Assign Shells).</source>
+        <translation>Uma carga de cascas age onde não há casca: %1. Atribua cascas ali (Model &gt; Atribuir Cascas).</translation>
+    </message>
+    <message>
+        <source>An edge pressure or traction acts only on 2D elements, and there are shells at %1: use a shell edge load.</source>
+        <translation>Uma pressão ou tração de borda só age em elementos 2D, e há cascas em: %1. Use uma carga em borda de casca.</translation>
+    </message>
+    <message>
+        <source>A spring on an edge of shells takes only global axes: %1.</source>
+        <translation>Uma mola em borda de cascas só aceita os eixos globais: %1.</translation>
     </message>
 </context>
 <context>
@@ -4154,6 +4313,68 @@ Ruins: %4, invertidos: %5</translation>
     <message>
         <source>%1 could not be written: %2</source>
         <translation>Não foi possível gravar %1: %2</translation>
+    </message>
+</context>
+<context>
+    <name>fem::app::ShellText</name>
+    <message>
+        <source>Shell elements</source>
+        <translation>Elementos de casca</translation>
+    </message>
+    <message>
+        <source>Shells</source>
+        <translation>Cascas</translation>
+    </message>
+    <message>
+        <source>Shell edge load</source>
+        <translation>Carga em borda de casca</translation>
+    </message>
+    <message>
+        <source>Temperature gradient through the thickness</source>
+        <translation>Gradiente de temperatura na espessura</translation>
+    </message>
+    <message>
+        <source>Global (x, y, z)</source>
+        <translation>Global (x, y, z)</translation>
+    </message>
+    <message>
+        <source>Local (outward, along the edge, normal)</source>
+        <translation>Local (para fora, ao longo da borda, normal)</translation>
+    </message>
+    <message>
+        <source>Top</source>
+        <translation>Topo</translation>
+    </message>
+    <message>
+        <source>Middle</source>
+        <translation>Meio</translation>
+    </message>
+    <message>
+        <source>Bottom</source>
+        <translation>Base</translation>
+    </message>
+    <message>
+        <source>%1, top</source>
+        <translation>%1, topo</translation>
+    </message>
+    <message>
+        <source>%1, middle</source>
+        <translation>%1, meio</translation>
+    </message>
+    <message>
+        <source>%1, bottom</source>
+        <translation>%1, base</translation>
+    </message>
+    <message numerus="yes">
+        <source>%n surface edge(s)</source>
+        <translation>
+            <numerusform>%n borda de superfície</numerusform>
+            <numerusform>%n bordas de superfície</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Click edges of regions or of surfaces (Shift or Ctrl adds to them); Enter to confirm, Esc to cancel.</source>
+        <translation>Clique em bordas de regiões ou de superfícies (Shift ou Ctrl acrescenta); Enter confirma, Esc cancela.</translation>
     </message>
 </context>
 </TS>

@@ -30,6 +30,7 @@ public:
         Bars,
         Planes, // REQ-024-07: the 2D assignments
         Solids, // REQ-025-06: the 3D assignments
+        Shells, // REQ-035-03: the shell assignments
         Details,
         Supports,
         Springs, // REQ-024-14

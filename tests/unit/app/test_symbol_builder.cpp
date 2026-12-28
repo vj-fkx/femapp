@@ -1,13 +1,21 @@
 #include "frame_document.hpp"
 #include "symbol_builder.hpp"
 
+#include <fem/core/mesh_builder.hpp>
+#include <fem/geom/face_geometry.hpp>
+#include <fem/geom/surface.hpp>
+#include <fem/mesher/drawing_mesher.hpp>
 #include <fem/mesher/line_mesher.hpp>
+#include <fem/render/region_edge_pick.hpp>
 #include <fem/setup/editing.hpp>
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <array>
 #include <cmath>
+#include <cstddef>
 #include <memory>
+#include <utility>
 #include <variant>
 #include <vector>
 
@@ -276,4 +284,200 @@ TEST_CASE("REQ-033-09: a ball at each nodal mass, before and after MESH",
     fem::app::SymbolOptions shown;
     shown.loadsShown = false;
     CHECK(fem::app::withResults(set, shown).masses.size() == 1);
+}
+
+namespace {
+
+// Two Quad4 side by side in the plane z = 1 (elements 1 and 2, normal +z), in
+// the group "slab".
+std::shared_ptr<const c::Mesh> slabMesh()
+{
+    c::MeshBuilder builder;
+    const std::array<Vec3, 6> nodes = {Vec3(0, 0, 1), Vec3(1, 0, 1), Vec3(2, 0, 1),
+                                       Vec3(0, 1, 1), Vec3(1, 1, 1), Vec3(2, 1, 1)};
+    for (std::size_t i = 0; i < nodes.size(); ++i) {
+        REQUIRE(builder.addNode(static_cast<c::ExternalId>(i + 1), nodes.at(i)).has_value());
+    }
+    const std::array<c::ExternalId, 4> first = {1, 2, 5, 4};
+    const std::array<c::ExternalId, 4> second = {2, 3, 6, 5};
+    const auto a = builder.addElement(c::ElementType::Quad4, 1, first);
+    const auto b = builder.addElement(c::ElementType::Quad4, 2, second);
+    REQUIRE(a.has_value());
+    REQUIRE(b.has_value());
+    REQUIRE(builder.addGroup("slab", 2, {*a, *b}).has_value());
+    auto mesh = builder.build();
+    REQUIRE(mesh.has_value());
+    return std::make_shared<const c::Mesh>(std::move(*mesh));
+}
+
+} // namespace
+
+TEST_CASE("REQ-035-04: the symbols of the loads of shells", "[app][symbols][shell]")
+{
+    const auto mesh = slabMesh();
+    const c::ElementTarget slab = c::ElementIds{{1, 2}};
+    c::Model model;
+    model.mesh = mesh;
+    c::ShellAssignment shell;
+    shell.elements = slab;
+    shell.thickness = 0.1;
+    model.shellAssignments = {shell};
+    model.shellLoads = {
+        {.elements = slab, .kind = c::FaceLoad::Kind::Pressure, .value = Vec3(3, 0, 0)}};
+    model.shellEdgeLoads = {{.sides = {{.element = 1, .side = 0}},
+                             .axes = c::ShellEdgeAxes::Local,
+                             .force = Vec3(1, 2, 4),
+                             .moment = 5.0}};
+    auto set = fem::app::shellLoadSymbols(*mesh, model);
+    // One arrow per element, against the normal.
+    REQUIRE(set.forces.size() == 2);
+    CHECK(set.forces.front().at.isApprox(Vec3(0.5, 0.5, 1), 1e-12));
+    CHECK(set.forces.front().vector.isApprox(Vec3(0, 0, -3), 1e-12));
+    // The side y = 0 of the first: outward -y, along x, the normal z.
+    REQUIRE(set.distributed.size() == 1);
+    CHECK(set.distributed.front().from.isApprox(Vec3(0, 0, 1), 1e-12));
+    CHECK(set.distributed.front().to.isApprox(Vec3(1, 0, 1), 1e-12));
+    CHECK(set.distributed.front().startValue.isApprox(Vec3(2, -1, 4), 1e-12));
+    REQUIRE(set.moments.size() == 1);
+    CHECK(set.moments.front().axis.isApprox(Vec3(5, 0, 0), 1e-12));
+
+    // With the normal flipped the pressure turns, and the local z of the edge.
+    model.shellAssignments.front().flip = true;
+    model.shellLoads.push_back(
+        {.elements = slab, .kind = c::FaceLoad::Kind::Traction, .value = Vec3(1, 0, 0)});
+    set = fem::app::shellLoadSymbols(*mesh, model);
+    REQUIRE(set.forces.size() == 4);
+    CHECK(set.forces[0].vector.isApprox(Vec3(0, 0, 3), 1e-12));
+    CHECK(set.forces[2].vector.isApprox(Vec3(1, 0, 0), 1e-12)); // a traction does not
+    CHECK(set.distributed.front().startValue.isApprox(Vec3(2, -1, -4), 1e-12));
+}
+
+TEST_CASE("REQ-035-12: the normal and the local x of the shell assignment chosen",
+          "[app][symbols][shell]")
+{
+    s::Document document;
+    s::ShellAssignmentItem item{.id = {}, .targets = {}, .data = {}};
+    item.targets.groups = {{.name = "slab", .dimension = 2}};
+    item.data.thickness = 0.1;
+    item.data.reference = Vec3(0, 2, 5);
+    const s::ItemId id = added(document, s::assign(document, item));
+    s::MeshContext context;
+    context.mesh = slabMesh();
+    context.generation = 1;
+    const Drawing drawing;
+    CHECK(fem::app::buildSymbols(document, drawing, context, {}).axes.empty());
+    fem::app::SymbolOptions options;
+    options.shellAxesOf = id;
+    auto set = fem::app::buildSymbols(document, drawing, context, options);
+    // Flat: once, whatever the elements.
+    REQUIRE(set.axes.size() == 1);
+    CHECK(set.axes.front().axes.col(0).isApprox(Vec3::UnitY(), 1e-12));
+    CHECK(set.axes.front().axes.col(2).isApprox(Vec3::UnitZ(), 1e-12));
+
+    item.id = id;
+    item.data.flip = true;
+    added(document, s::changeItem(document, item));
+    set = fem::app::buildSymbols(document, drawing, context, options);
+    REQUIRE(set.axes.size() == 1);
+    CHECK(set.axes.front().axes.col(2).isApprox(-Vec3::UnitZ(), 1e-12));
+    CHECK(set.axes.front().axes.determinant() > 0.0);
+    // They stay while a result is shown.
+    options.loadsShown = false;
+    CHECK(fem::app::withResults(set, options).axes.size() == 1);
+}
+
+TEST_CASE("REQ-035-04, 06, 12: the symbols of a surface with shells, from the drawing",
+          "[app][symbols][shell]")
+{
+    // A wall in x and z, 2 x 1, its mesh 4 x 2.
+    Drawing drawing;
+    const auto profile = fem::geom::surfaceProfileOf(
+        fem::geom::LineEntity{.start = Vec3(0, 0, 0), .end = Vec3(2, 0, 0)}, 1e-9);
+    REQUIRE(profile.has_value());
+    auto wall = fem::geom::extrudeSurface(*profile, Vec3(0, 0, 1), 1e-9);
+    REQUIRE(wall.has_value());
+    wall->mesh.element = fem::geom::RegionElement::Quad;
+    wall->mesh.method = fem::geom::RegionMethod::Structured;
+    const EntityId id = addEntity(drawing, *wall);
+    // The top edge, and which way its curve runs.
+    int top = -1;
+    double way = 0.0;
+    for (int e = 0; e < 4; ++e) {
+        const auto points = fem::render::surfaceEdgePoints(drawing, {.surface = id, .edge = e});
+        REQUIRE(points.size() >= 2);
+        if (points.front().z() == 1.0 && points.back().z() == 1.0) {
+            top = e;
+            way = points.back().x() > points.front().x() ? 1.0 : -1.0;
+        }
+    }
+    REQUIRE(top >= 0);
+    s::Targets edge;
+    edge.surfaceEdges = {{.surface = id, .edge = top}};
+
+    s::Document d;
+    added(d,
+          s::addItem(d, s::MaterialItem{
+                            .id = {},
+                            .data = {.name = "steel", .youngsModulus = 2.0e8, .poissonsRatio = 0.3},
+                            .standard = {},
+                            .grade = {},
+                            .properties = {}}));
+    const s::ItemId shell = added(
+        d, s::assign(d, s::ShellAssignmentItem{
+                            .id = {},
+                            .targets = on({id}),
+                            .data = {.elements = {}, .material = "steel", .thickness = 0.1}}));
+    s::SupportItem support{.id = {}, .targets = edge, .held = {}};
+    support.held[static_cast<std::size_t>(c::DofType::W)] = true;
+    added(d, s::assign(d, support));
+    const s::ItemId loadCase = added(
+        d, s::addItem(d, s::LoadCase{.id = {}, .name = "live", .standard = {}, .category = {}}));
+    added(d, s::addItem(d, s::LoadItem{.id = {},
+                                       .loadCase = loadCase,
+                                       .targets = on({id}),
+                                       .action = s::FaceLoad{.kind = c::FaceLoad::Kind::Pressure,
+                                                             .value = Vec3(3, 0, 0)}}));
+    added(d, s::addItem(d, s::LoadItem{.id = {},
+                                       .loadCase = loadCase,
+                                       .targets = edge,
+                                       .action = s::ShellEdgeLoad{.axes = c::ShellEdgeAxes::Local,
+                                                                  .force = Vec3(1, 2, 0),
+                                                                  .moment = 5.0}}));
+
+    // Before MESH: the support on its edge, the ends among its places.
+    const auto before = fem::app::buildSymbols(d, drawing, {}, {}).supports;
+    REQUIRE(before.size() >= 2);
+    CHECK(before.front().at.isApprox(Vec3(0, 0, 1), 1e-9));
+    CHECK(before.back().at.isApprox(Vec3(2, 0, 1), 1e-9));
+
+    fem::mesher::DrawingMeshOptions options;
+    options.lines.defaults.length = 0.5;
+    auto meshed = fem::mesher::meshDrawing(drawing, options);
+    REQUIRE(meshed.has_value());
+    s::MeshContext context;
+    context.mesh = std::make_shared<const c::Mesh>(std::move(meshed->mesh));
+    context.map = std::make_shared<const fem::mesher::LineMeshMap>(std::move(meshed->map));
+    context.generation = 1;
+    context.drawingRevision = drawing.revision();
+    fem::app::SymbolOptions symbols;
+    symbols.shellAxesOf = shell;
+    const auto set = fem::app::buildSymbols(d, drawing, context, symbols);
+    CHECK(set.supports.size() == 5); // the nodes of the top
+    CHECK(set.axes.size() == 1);
+    REQUIRE(set.axes.size() == 1);
+    // The pressure against the normal drawn.
+    REQUIRE(set.forces.size() == 8);
+    for (const auto& f : set.forces) {
+        CHECK(f.vector.isApprox(-3.0 * set.axes.front().axes.col(2), 1e-9));
+    }
+    // Along the whole edge: outward is up, the local y and the moment along
+    // the curve of the edge, whatever way the elements run.
+    CHECK(std::abs(lengthOf(set) - 2.0) <= 1e-9);
+    for (const auto& l : set.distributed) {
+        CHECK(l.startValue.isApprox(Vec3(2.0 * way, 0, 1), 1e-9));
+    }
+    REQUIRE_FALSE(set.moments.empty());
+    for (const auto& m : set.moments) {
+        CHECK(m.axis.isApprox(Vec3(5.0 * way, 0, 0), 1e-9));
+    }
 }

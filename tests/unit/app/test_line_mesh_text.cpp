@@ -413,8 +413,8 @@ TEST_CASE("REQ-027-20: nothing to mesh tells why each surface was left out", "[a
 
 TEST_CASE("REQ-027-28: surfaces left out of an assignment", "[app][mesh][surface]")
 {
-    CHECK(text(fem::app::surfacesIgnored(2)) == "2 surface(s) ignored: surfaces take no "
-                                                "assignment until shell elements are available.");
+    CHECK(text(fem::app::surfacesIgnored(2)) == "2 surface(s) ignored: surfaces take only "
+                                                "shells and what acts on shells.");
 }
 
 TEST_CASE("REQ-028-17: the report says when the elements are quadratic", "[app][mesh][quadratic]")

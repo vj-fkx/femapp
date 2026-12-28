@@ -118,14 +118,30 @@ TEST_CASE("the texts of the problems of the solids", "[app][check][sweep]")
           "The solid or swept region 12 has no face 9: pick the faces again.");
     CHECK(text(K::IgnoredBySweep, "3") ==
           "The region 3 is swept: its 2D assignments have no effect.");
-    // REQ-027-28: the surfaces, out of the analysis.
+    // REQ-027-28, REQ-035-13: the surfaces without shells, out of the analysis.
     CHECK(text(K::SolidNotMeshed, "12:surface") ==
-          "The solid 12 has no 3D mesh: its mesh type is Surface, which takes no part in the "
-          "analysis yet; set it to Sweep.");
-    CHECK(text(K::IgnoredSurfaces, "40") == "40 elements of surfaces take no part in the "
-                                            "analysis: shell elements are not available yet.");
+          "The solid 12 has no 3D mesh: its mesh type is Surface; set it to Sweep, or assign "
+          "shells to it (Model > Assign Shells).");
+    CHECK(
+        text(K::IgnoredSurfaces, "40") ==
+        "40 elements of surfaces have no shell and take no part in the analysis: assign shells to "
+        "them (Model > Assign Shells).");
     CHECK(text(K::SurfaceTarget, "7") ==
-          "The surface 7 takes no assignment: shell elements are not available yet.");
+          "The surface 7 has no shell, or this acts only on other elements: it is left out. Assign "
+          "shells with Model > Assign Shells.");
+    // REQ-035-04 to 06.
+    CHECK(text(K::UnknownSurfaceEdge, "7") ==
+          "An edge of the surface 7 was lost when it was edited: pick the edges again.");
+    CHECK(text(K::UnknownSurfaceEdge, "7:3") ==
+          "The surface 7 has no edge 3: pick the edges again.");
+    CHECK(text(K::NoShell, "7").find("the entity 7.") != std::string::npos);
+    CHECK(text(K::NoShell, "element:12").find("the element 12.") != std::string::npos);
+    CHECK(text(K::NoShell, "7/0/2").find("the edge 2 of the loop 0 of the region 7") !=
+          std::string::npos);
+    CHECK(text(K::ShellEdgeTraction, "7:3").find("the edge 3 of the surface 7: use a shell") !=
+          std::string::npos);
+    CHECK(text(K::ShellEdgeSpringAxes, "7:3") ==
+          "A spring on an edge of shells takes only global axes: the edge 3 of the surface 7.");
 }
 
 TEST_CASE("each reason a solid is left out has its text", "[app][check][sweep]")

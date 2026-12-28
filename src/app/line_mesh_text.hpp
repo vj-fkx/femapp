@@ -43,8 +43,8 @@ struct MeshSize
 [[nodiscard]] QString meshCancelling();
 // REQ-026-20: `count` solids left out of an assignment that they do not take.
 [[nodiscard]] QString solidsIgnored(int count);
-// REQ-027-28: `count` surfaces left out of an assignment: they take none
-// until the shells (035).
+// REQ-027-28, REQ-035-13: `count` surfaces left out of an assignment: they
+// take only the shells, with their loads and springs.
 [[nodiscard]] QString surfacesIgnored(int count);
 
 // REQ-009-11, 13: the report, its first line the counts, then one line per

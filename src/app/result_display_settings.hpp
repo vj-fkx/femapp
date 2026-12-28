@@ -7,6 +7,7 @@
 
 #include <fem/core/plane_fields.hpp>
 #include <fem/core/result_sampling.hpp>
+#include <fem/core/shell.hpp>
 #include <fem/core/solid_fields.hpp>
 #include <fem/render/plane_scene.hpp>
 #include <fem/render/result_display.hpp>
@@ -59,6 +60,9 @@ struct ResultDisplaySettings
     // REQ-024-18: the stresses and strains of the 2D elements averaged at
     // the nodes or per element.
     core::Averaging averaging = core::Averaging::Nodal;
+    // REQ-035-10: where in the thickness of the shells their stresses and
+    // strains are taken; the top is the side of the normal.
+    core::ShellSide side = core::ShellSide::Top;
     // REQ-025-23: the cut plane of the 3D elements: its axis, its position
     // as a fraction of the extent of the model along it, and whether its
     // normal is reversed (the side removed is the one the normal points to).
@@ -80,7 +84,8 @@ struct ResultDisplaySettings
 [[nodiscard]] bool isAxisymmetric(const setup::AnalysisResult& result);
 // REQ-025-21: a static result with 3D elements (they add Syz..Gzx).
 [[nodiscard]] bool hasSolids(const setup::AnalysisResult& result);
-// Feature 035: whether some shell has forces.
+// REQ-035-09, 10: a static result with shells: their forces (Nxx..Vyz) and
+// the stresses and strains at a side of them.
 [[nodiscard]] bool hasShells(const setup::AnalysisResult& result);
 [[nodiscard]] std::vector<core::ResultQuantity> quantitiesOf(const setup::AnalysisResult& result);
 [[nodiscard]] core::ResultQuantity shownQuantity(const setup::AnalysisResult& result,
@@ -90,11 +95,16 @@ struct ResultDisplaySettings
 // its unit (rotations: none, in rad; REQ-024-23: stresses force/length²,
 // strains none and no unit); "Mz [kN·m]", "θz [rad]", "εx", or
 // "u (normalized)" in a mode shape. REQ-024-17: `axisymmetric`, the
-// names σr, σz, τrz, σθ, εr, εz, γrz, εθ.
+// names σr, σz, τrz, σθ, εr, εz, γrz, εθ. REQ-035-12: the forces of the
+// shells say so, "My (shell)", for the bars have an My of their own.
 [[nodiscard]] QString quantityName(core::ResultQuantity quantity, bool axisymmetric = false);
 [[nodiscard]] setup::Quantity quantityUnit(core::ResultQuantity quantity);
+// REQ-035-10: `side`, of a result with shells: "σx, top [kN/m²]".
 [[nodiscard]] QString quantityTitle(core::ResultQuantity quantity, setup::UnitSystem units,
-                                    bool modeShape, bool axisymmetric = false);
+                                    bool modeShape, bool axisymmetric = false,
+                                    std::optional<core::ShellSide> side = std::nullopt);
+// REQ-035-09: the unit of a moment per length, "kN·m/m".
+[[nodiscard]] QString shellMomentUnit(setup::UnitSystem units);
 
 // REQ-012-19: one number format for the tables and the viewport.
 [[nodiscard]] QString formatResult(double value);

@@ -283,3 +283,38 @@ TEST_CASE("the cut plane of the 3D results", "[app][widgets][result][solid]")
     CHECK_FALSE(slider->isEnabled());
     CHECK_FALSE(flip->isEnabled());
 }
+
+TEST_CASE("REQ-035-10: the side of the shells", "[app][widgets][result][shell]")
+{
+    ensureApplication();
+    ResultDisplayBar bar;
+    auto* quantity = child<QComboBox>(bar, "quantity");
+    auto* side = child<QComboBox>(bar, "shellSide");
+    CHECK(side->count() == 3);
+    CHECK(side->itemText(0) == QStringLiteral("Top"));
+    CHECK(side->isHidden()); // no shells
+    bar.setQuantities({ResultQuantity::UMagnitude, ResultQuantity::Sxx, ResultQuantity::Mxx});
+    bar.setSidesAvailable(true);
+    CHECK_FALSE(side->isHidden());
+    CHECK_FALSE(side->isEnabled()); // |u|
+    quantity->setCurrentIndex(quantity->findData(static_cast<int>(ResultQuantity::Mxx)));
+    CHECK(quantity->currentText() == QStringLiteral("Mx (shell)"));
+    CHECK_FALSE(side->isEnabled()); // the same at every side
+    quantity->setCurrentIndex(quantity->findData(static_cast<int>(ResultQuantity::Sxx)));
+    CHECK(side->isEnabled());
+
+    std::optional<ResultDisplaySettings> emitted;
+    QObject::connect(&bar, &ResultDisplayBar::settingsChanged,
+                     [&emitted](const ResultDisplaySettings& s) { emitted = s; });
+    side->setCurrentIndex(2);
+    REQUIRE(emitted.has_value());
+    CHECK(emitted.value_or(ResultDisplaySettings{}).side == fem::core::ShellSide::Bottom);
+    // The settings of a project.
+    ResultDisplaySettings settings;
+    settings.side = fem::core::ShellSide::Middle;
+    bar.setSettings(settings);
+    CHECK(side->currentIndex() == 1);
+    bar.setSidesAvailable(false);
+    CHECK(side->isHidden());
+    CHECK(bar.settings().side == fem::core::ShellSide::Middle); // kept
+}

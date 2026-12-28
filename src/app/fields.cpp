@@ -1,6 +1,7 @@
 #include "fields.hpp"
 
 #include "plane_text.hpp"
+#include "shell_text.hpp"
 #include "solid_text.hpp"
 #include "time_function_text.hpp"
 
@@ -89,7 +90,8 @@ T& part(setup::Item& item)
                   std::is_same_v<T, setup::Combination> ||
                   std::is_same_v<T, setup::PlaneAssignmentItem> ||
                   std::is_same_v<T, setup::SpringItem> || std::is_same_v<T, setup::NodalMassItem> ||
-                  std::is_same_v<T, setup::SolidAssignmentItem>) {
+                  std::is_same_v<T, setup::SolidAssignmentItem> ||
+                  std::is_same_v<T, setup::ShellAssignmentItem>) {
         return std::get<T>(item);
     } else {
         return std::get<T>(std::get<setup::LoadItem>(item).action);
@@ -346,6 +348,10 @@ setup::Action newAction(LoadKind kind, setup::UnitSystem units)
         return newFaceLoad(core::FaceLoad::Kind::Pressure);
     case LoadKind::SolidInitialStrain:
         return core::SolidInitialStrain{};
+    case LoadKind::ShellEdgeLoad:
+        return setup::ShellEdgeLoad{};
+    case LoadKind::ShellGradient:
+        return core::ShellGradient{};
     }
     return core::NodalForce{};
 }
@@ -357,7 +363,7 @@ bool loadOnNodes(LoadKind kind)
 
 bool loadOnEdges(LoadKind kind)
 {
-    return kind == LoadKind::EdgeLoad;
+    return kind == LoadKind::EdgeLoad || kind == LoadKind::ShellEdgeLoad;
 }
 
 bool loadOnFaces(LoadKind kind)
@@ -373,7 +379,10 @@ int loadGroupDimension(LoadKind kind)
     if (kind == LoadKind::SolidInitialStrain) {
         return 3;
     }
-    return kind == LoadKind::PlaneInitialStrain || kind == LoadKind::FaceLoad ? 2 : 1;
+    return kind == LoadKind::PlaneInitialStrain || kind == LoadKind::FaceLoad ||
+                   kind == LoadKind::ShellGradient
+               ? 2
+               : 1;
 }
 
 setup::Action newEdgeLoad(setup::EdgeLoad::Kind kind)
@@ -414,6 +423,21 @@ setup::SolidAssignmentItem newSolidAssignment(const setup::Document& document)
     return item;
 }
 
+setup::ShellAssignmentItem newShellAssignment(const setup::Document& document)
+{
+    constexpr double kThickness = 0.1; // m
+    setup::ShellAssignmentItem item{.id = {}, .targets = {}, .data = {}};
+    item.data.thickness = kThickness * setup::conversionFactor(setup::UnitSystem::NewtonMetre,
+                                                               document.units(), q::kLength);
+    for (const setup::Item& i : document.items()) {
+        if (const auto* m = std::get_if<setup::MaterialItem>(&i)) {
+            item.data.material = m->data.name;
+            break;
+        }
+    }
+    return item;
+}
+
 bool springOnFaces(const setup::SpringItem& spring)
 {
     const setup::Targets& t = spring.targets;
@@ -423,6 +447,31 @@ bool springOnFaces(const setup::SpringItem& spring)
     return !t.groups.empty() && t.entities.empty() && t.elements.empty() && t.nodes.empty() &&
            t.regionEdges.empty() && std::ranges::all_of(t.groups, [](const setup::GroupTarget& g) {
                return g.dimension == 2;
+           });
+}
+
+bool takesShells(const geom::Entity& entity)
+{
+    if (const auto* region = std::get_if<geom::RegionEntity>(&entity.shape)) {
+        return !region->mesh.sweep;
+    }
+    if (const auto* solid = std::get_if<geom::SolidEntity>(&entity.shape)) {
+        return solid->mesh.kind == geom::SolidMeshKind::Surface;
+    }
+    return geom::isSurface(entity);
+}
+
+bool springOnShellEdges(const setup::SpringItem& spring, const setup::Document& document)
+{
+    const setup::Targets& t = spring.targets;
+    return !t.surfaceEdges.empty() ||
+           std::ranges::any_of(document.items(), [&](const setup::Item& item) {
+               const auto* shell = std::get_if<setup::ShellAssignmentItem>(&item);
+               return shell != nullptr &&
+                      std::ranges::any_of(t.regionEdges, [&](const setup::RegionEdgeTarget& e) {
+                          return std::ranges::find(shell->targets.entities, e.region) !=
+                                 shell->targets.entities.end();
+                      });
            });
 }
 
@@ -908,6 +957,20 @@ void loadFields(std::vector<Field>& out, const setup::LoadItem& item)
                          [](auto& a) -> double& { return a.strain.yz; });
                 f.number(FieldText::tr("γzx"), q::kNone, Range::Any,
                          [](auto& a) -> double& { return a.strain.zx; });
+            } else if constexpr (std::is_same_v<A, setup::ShellEdgeLoad>) {
+                // REQ-035-04: per length; the moment about the edge.
+                f.choice(
+                    FieldText::tr("Axes"), shellEdgeAxesNames(),
+                    [](const auto& a) { return indexOf(a.axes); },
+                    [](auto& a, int i) { a.axes = fromIndex<core::ShellEdgeAxes>(i); });
+                f.vector(FieldText::tr("Force per length"), q::kForcePerLength,
+                         [](auto& a) -> Eigen::Vector3d& { return a.force; });
+                f.number(FieldText::tr("Moment per length, about the edge"), q::kForce, Range::Any,
+                         [](auto& a) -> double& { return a.moment; });
+            } else if constexpr (std::is_same_v<A, core::ShellGradient>) {
+                // REQ-035-04: positive hotter on the side of the normal.
+                f.number(FieldText::tr("Gradient along the normal"), q::kGradient, Range::Any,
+                         [](auto& a) -> double& { return a.alongNormal; });
             }
         },
         item.action);
@@ -969,11 +1032,64 @@ void solidFields(std::vector<Field>& out, const setup::SolidAssignmentItem& item
     integrationFields(f, item.data.integration, true);
 }
 
+// REQ-035-03: material, thickness, the direction the local x axis comes from
+// (automatic, or a vector projected on the surface) and the flip of the
+// normal.
+void shellFields(std::vector<Field>& out, const setup::ShellAssignmentItem& item,
+                 const setup::Document& document)
+{
+    using Item = setup::ShellAssignmentItem;
+    Fields<Item> f(out);
+    nameChoice<Item>(
+        f, FieldText::tr("Material"), namesOf(document, true),
+        [](auto& p) -> std::string& { return p.data.material; }, item.data.material);
+    f.number(FieldText::tr("Thickness"), q::kLength, Range::Positive,
+             [](auto& p) -> double& { return p.data.thickness; });
+    f.choice(
+        FieldText::tr("Local x axis"),
+        {FieldText::tr("Automatic (from the global X)"), FieldText::tr("From a direction")},
+        [](const Item& p) { return p.data.reference ? 1 : 0; },
+        [](Item& p, int i) {
+            if (i == 0) {
+                p.data.reference.reset();
+            } else if (!p.data.reference) {
+                p.data.reference = Eigen::Vector3d::UnitX();
+            }
+        });
+    if (item.data.reference) {
+        out.push_back({.label = FieldText::tr("Direction of x"),
+                       .kind = FieldKind::Vector,
+                       .quantity = q::kNone,
+                       .optional = false,
+                       .range = Range::Any,
+                       .choices = {},
+                       .get =
+                           [](const setup::Item& i) {
+                               return FieldValue{
+                                   part<Item>(i).data.reference.value_or(Eigen::Vector3d::UnitX())};
+                           },
+                       .set =
+                           [](setup::Item& i, const FieldValue& v) {
+                               // A zero vector is no direction.
+                               const auto* x = std::get_if<Eigen::Vector3d>(&v);
+                               if (x == nullptr || !x->allFinite() || !(x->norm() > 0.0)) {
+                                   return false;
+                               }
+                               part<Item>(i).data.reference = *x;
+                               return true;
+                           }});
+    }
+    f.flag(FieldText::tr("Flip the normal"), [](auto& p) -> bool& { return p.data.flip; });
+}
+
 // REQ-024-14: on region edges, a stiffness per length per length in the
 // axes chosen; on nodes, kx, ky, kz and the rotational ones.
 // REQ-025-13: on faces, a stiffness per area per length: kx, ky, kz in
 // global axes, or kn and kt.
-void springFields(std::vector<Field>& out, const setup::SpringItem& item, bool faceSpring)
+// REQ-035-05: on edges of shells, also kz and the rotational ones, moment per
+// radian per length, in global axes only.
+void springFields(std::vector<Field>& out, const setup::SpringItem& item,
+                  const setup::Document& document, bool faceSpring)
 {
     Fields<setup::SpringItem> f(out);
     if (faceSpring || springOnFaces(item)) {
@@ -997,14 +1113,25 @@ void springFields(std::vector<Field>& out, const setup::SpringItem& item, bool f
         return;
     }
     if (setup::onEdges(item)) {
-        f.choice(
-            FieldText::tr("Axes"), edgeAxesNames(), [](const auto& s) { return indexOf(s.axes); },
-            [](auto& s, int i) { s.axes = fromIndex<core::EdgeAxes>(i); });
+        const bool shells = springOnShellEdges(item, document);
+        // Shown on shells only to put other axes right.
+        if (!shells || item.axes != core::EdgeAxes::Global) {
+            f.choice(
+                FieldText::tr("Axes"), edgeAxesNames(),
+                [](const auto& s) { return indexOf(s.axes); },
+                [](auto& s, int i) { s.axes = fromIndex<core::EdgeAxes>(i); });
+        }
         const bool global = item.axes == core::EdgeAxes::Global;
         f.number(global ? FieldText::tr("kx") : FieldText::tr("kn"), q::kSpringPerLength,
                  Range::NonNegative, [](auto& s) -> double& { return s.translational.x(); });
         f.number(global ? FieldText::tr("ky") : FieldText::tr("kt"), q::kSpringPerLength,
                  Range::NonNegative, [](auto& s) -> double& { return s.translational.y(); });
+        if (shells) {
+            f.number(FieldText::tr("kz"), q::kSpringPerLength, Range::NonNegative,
+                     [](auto& s) -> double& { return s.translational.z(); });
+            f.vector(FieldText::tr("Rotational, per length"), q::kForce,
+                     [](auto& s) -> Eigen::Vector3d& { return s.rotational; });
+        }
         return;
     }
     f.number(FieldText::tr("kx"), q::kForcePerLength, Range::NonNegative,
@@ -1055,11 +1182,13 @@ std::vector<Field> fieldsOf(const setup::Item& item, const setup::Document& docu
             } else if constexpr (std::is_same_v<T, setup::PlaneAssignmentItem>) {
                 planeFields(out, i, document);
             } else if constexpr (std::is_same_v<T, setup::SpringItem>) {
-                springFields(out, i, faceSpring);
+                springFields(out, i, document, faceSpring);
             } else if constexpr (std::is_same_v<T, setup::NodalMassItem>) {
                 nodalMassFields(out);
             } else if constexpr (std::is_same_v<T, setup::SolidAssignmentItem>) {
                 solidFields(out, i, document);
+            } else if constexpr (std::is_same_v<T, setup::ShellAssignmentItem>) {
+                shellFields(out, i, document);
             } else if constexpr (std::is_same_v<T, setup::Combination>) {
                 Fields<setup::Combination> f(out);
                 f.name(FieldText::tr("Name"), [](auto& c) -> std::string& { return c.name; });

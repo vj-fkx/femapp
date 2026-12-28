@@ -114,6 +114,8 @@ struct PreparedResult
     std::shared_ptr<const render::ResultScene> scene;
     std::shared_ptr<const std::vector<float>> values;
     double autoScale = 1.0;
+    // REQ-035-10: the side of the shells that planeField is of.
+    core::ShellSide side = core::ShellSide::Top;
     // The largest side of what is drawn (undeformed).
     double extent = 0.0;
     // REQ-034-15: of a transient result: what is the same in every instant,
@@ -172,15 +174,18 @@ struct PrepareContext
 // samples (hasFrames). REQ-034-15: for a transient result the scales and the
 // range are those of all its instants; cancelled while it looks for them,
 // nullptr.
-[[nodiscard]] std::shared_ptr<const PreparedResult> prepareResult(
-    std::shared_ptr<const setup::AnalysisResult> result, int mode, core::ResultQuantity quantity,
-    std::optional<core::ResultQuantity> diagram = {}, const SectionSource* sections = nullptr,
-    setup::UnitSystem units = setup::UnitSystem::NewtonMetre,
-    core::Averaging averaging = core::Averaging::Nodal, const PrepareContext& context = {});
+[[nodiscard]] std::shared_ptr<const PreparedResult>
+prepareResult(std::shared_ptr<const setup::AnalysisResult> result, int mode,
+              core::ResultQuantity quantity, std::optional<core::ResultQuantity> diagram = {},
+              const SectionSource* sections = nullptr,
+              setup::UnitSystem units = setup::UnitSystem::NewtonMetre,
+              core::Averaging averaging = core::Averaging::Nodal,
+              const PrepareContext& context = {}, core::ShellSide side = core::ShellSide::Top);
 [[nodiscard]] std::shared_ptr<const PreparedResult>
 revalueResult(const PreparedResult& prepared, core::ResultQuantity quantity,
               core::Averaging averaging = core::Averaging::Nodal,
-              const std::atomic<bool>* cancel = nullptr);
+              const std::atomic<bool>* cancel = nullptr,
+              core::ShellSide side = core::ShellSide::Top);
 [[nodiscard]] std::shared_ptr<const PreparedResult>
 rediagramResult(const PreparedResult& prepared, std::optional<core::ResultQuantity> diagram,
                 setup::UnitSystem units = setup::UnitSystem::NewtonMetre,
@@ -350,6 +355,7 @@ private:
         std::shared_ptr<const setup::AnalysisResult> result;
         core::ResultQuantity quantity = core::ResultQuantity::UMagnitude;
         core::Averaging averaging = core::Averaging::Nodal;
+        core::ShellSide side = core::ShellSide::Top;
         std::optional<core::ResultQuantity> diagram;
     };
     Wanted m_wanted;

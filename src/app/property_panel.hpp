@@ -66,6 +66,10 @@ private:
     void addField(QFormLayout* form, const Field& field, const setup::Item& item);
     // REQ-024-07: the 2D assignment of the regions shown, edited as its item.
     void addPlaneFields(QFormLayout* form);
+    // REQ-035-03: the fields of the first assignment T (of 2D elements or of
+    // shells) with one of the entities shown as a target.
+    template <typename T>
+    void addAssignmentFields(QFormLayout* form, const QString& title);
     // REQ-016-26: the fields of the entities shown.
     void addEntityFields(QFormLayout* form);
     void addEntityField(QFormLayout* form, const EntityField& field);

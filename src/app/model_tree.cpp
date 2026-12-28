@@ -4,6 +4,7 @@
 #include "fields.hpp"
 #include "model_controller.hpp"
 #include "plane_text.hpp"
+#include "shell_text.hpp"
 #include "solid_text.hpp"
 #include "time_function_text.hpp"
 
@@ -23,10 +24,10 @@ namespace {
 
 using Group = ModelTree::Group;
 
-constexpr std::array<Group, 13> kGroups{
-    Group::Units,     Group::Materials,    Group::Sections, Group::Bars,    Group::Planes,
-    Group::Solids,    Group::Details,      Group::Supports, Group::Springs, Group::Masses,
-    Group::LoadCases, Group::Combinations, Group::Mesh};
+constexpr std::array<Group, 14> kGroups{
+    Group::Units,  Group::Materials, Group::Sections,     Group::Bars,     Group::Planes,
+    Group::Solids, Group::Shells,    Group::Details,      Group::Supports, Group::Springs,
+    Group::Masses, Group::LoadCases, Group::Combinations, Group::Mesh};
 
 // The group of the tree an item goes in.
 Group groupOf(const setup::Item& item)
@@ -50,6 +51,8 @@ Group groupOf(const setup::Item& item)
                 return Group::Masses;
             } else if constexpr (std::is_same_v<T, setup::SolidAssignmentItem>) {
                 return Group::Solids;
+            } else if constexpr (std::is_same_v<T, setup::ShellAssignmentItem>) {
+                return Group::Shells;
             } else if constexpr (std::is_same_v<T, setup::LoadCase> ||
                                  std::is_same_v<T, setup::LoadItem>) {
                 return Group::LoadCases;
@@ -71,7 +74,7 @@ int targetCount(const setup::Targets& t)
 {
     return static_cast<int>(t.entities.size() + t.groups.size() + t.elements.size() +
                             t.nodes.size() + t.regionEdges.size() + t.faces.size() +
-                            t.solidFaces.size());
+                            t.solidFaces.size() + t.surfaceEdges.size());
 }
 
 } // namespace
@@ -251,6 +254,8 @@ QString ModelTree::groupName(Group group) const
         return planeRegionsGroupText();
     case Group::Solids:
         return solidsGroupText();
+    case Group::Shells:
+        return shellsGroupText();
     case Group::Springs:
         return springsGroupText();
     case Group::Masses:
@@ -379,6 +384,14 @@ QString ModelTree::label(const setup::Item& item) const
                 }
                 return tr("%1: %2, %3 (%4)")
                     .arg(solidAssignmentText(), text(i.data.material), how, targets(i.targets));
+            } else if constexpr (std::is_same_v<T, setup::ShellAssignmentItem>) {
+                // REQ-035-03: the material, the thickness and a normal turned.
+                QString how = tr("t = %1").arg(QString::number(i.data.thickness, 'g', 6));
+                if (i.data.flip) {
+                    how += QStringLiteral(", ") + tr("normal flipped");
+                }
+                return tr("%1: %2, %3 (%4)")
+                    .arg(shellAssignmentText(), text(i.data.material), how, targets(i.targets));
             } else if constexpr (std::is_same_v<T, setup::LoadCase>) {
                 QString named =
                     i.standard.empty()
@@ -417,6 +430,10 @@ QString ModelTree::label(const setup::Item& item) const
                                                                             : faceTractionText();
                         } else if constexpr (std::is_same_v<A, core::SolidInitialStrain>) {
                             return solidInitialStrainText();
+                        } else if constexpr (std::is_same_v<A, setup::ShellEdgeLoad>) {
+                            return shellEdgeLoadText();
+                        } else if constexpr (std::is_same_v<A, core::ShellGradient>) {
+                            return shellGradientText();
                         } else {
                             return tr("Settlement");
                         }
@@ -476,7 +493,7 @@ QVariant ModelTree::data(const QModelIndex& index, int role) const
         case setup::TargetState::UnknownEdge:
             return tr("A region edge of its targets is not in its region any more.");
         case setup::TargetState::UnknownSolidFace:
-            return tr("A face of its targets is not in its solid any more.");
+            return tr("A face or an edge of its targets is not in its solid or surface any more.");
         }
         return {};
     case Qt::DecorationRole:

@@ -54,8 +54,9 @@ QString solidNotMeshedText(const QString& detail)
     const QString id = detail.section(QLatin1Char(':'), 0, 0);
     if (detail.section(QLatin1Char(':'), 1) == QLatin1String("surface")) {
         // REQ-027-28: a solid meshed as a surface.
-        return CheckText::tr("The solid %1 has no 3D mesh: its mesh type is Surface, which "
-                             "takes no part in the analysis yet; set it to Sweep.")
+        // REQ-035-13: or with a shell.
+        return CheckText::tr("The solid %1 has no 3D mesh: its mesh type is Surface; set it to "
+                             "Sweep, or assign shells to it (Model > Assign Shells).")
             .arg(id);
     }
     bool ok = false;
@@ -79,6 +80,38 @@ QString unknownSolidFaceText(const QString& detail)
     }
     return CheckText::tr("The solid or swept region %1 has no face %2: pick the faces again.")
         .arg(id, face);
+}
+
+// REQ-035-04, 05: an edge or an element as the build names it:
+// "<region>/<loop>/<edge>", "<surface>:<edge>", "element:<id>" or "<id>" of
+// an entity.
+QString shellPlaceText(const QString& detail)
+{
+    const QStringList region = detail.split(QLatin1Char('/'));
+    if (region.size() == 3) {
+        return CheckText::tr("the edge %1 of the loop %2 of the region %3")
+            .arg(region[2], region[1], region[0]);
+    }
+    const QString first = detail.section(QLatin1Char(':'), 0, 0);
+    const QString second = detail.section(QLatin1Char(':'), 1);
+    if (first == QLatin1String("element")) {
+        return CheckText::tr("the element %1").arg(second);
+    }
+    return second.isEmpty() ? CheckText::tr("the entity %1").arg(first)
+                            : CheckText::tr("the edge %1 of the surface %2").arg(second, first);
+}
+
+// REQ-035-06: detail "<id>" (an edge lost in an edit) or "<id>:<edge>".
+QString unknownSurfaceEdgeText(const QString& detail)
+{
+    const QString id = detail.section(QLatin1Char(':'), 0, 0);
+    const QString edge = detail.section(QLatin1Char(':'), 1);
+    if (edge.isEmpty()) {
+        return CheckText::tr("An edge of the surface %1 was lost when it was edited: pick the "
+                             "edges again.")
+            .arg(id);
+    }
+    return CheckText::tr("The surface %1 has no edge %2: pick the edges again.").arg(id, edge);
 }
 
 } // namespace
@@ -174,14 +207,27 @@ QString issueText(const setup::BuildIssue& issue)
     case K::IgnoredBySweep: // REQ-026-25
         return CheckText::tr("The region %1 is swept: its 2D assignments have no effect.")
             .arg(detail);
-    case K::IgnoredSurfaces: // REQ-027-28
-        return CheckText::tr("%1 elements of surfaces take no part in the analysis: shell "
-                             "elements are not available yet.")
+    case K::IgnoredSurfaces: // REQ-027-28, REQ-035-13
+        return CheckText::tr("%1 elements of surfaces have no shell and take no part in the "
+                             "analysis: assign shells to them (Model > Assign Shells).")
             .arg(detail);
-    case K::SurfaceTarget: // REQ-027-28
-        return CheckText::tr("The surface %1 takes no assignment: shell elements are not "
-                             "available yet.")
+    case K::SurfaceTarget: // REQ-027-28, REQ-035-13
+        return CheckText::tr("The surface %1 has no shell, or this acts only on other elements: "
+                             "it is left out. Assign shells with Model > Assign Shells.")
             .arg(detail);
+    case K::UnknownSurfaceEdge: // REQ-035-06
+        return unknownSurfaceEdgeText(detail);
+    case K::NoShell: // REQ-035-04
+        return CheckText::tr("A load of shells acts where there is no shell: %1. Assign shells "
+                             "there (Model > Assign Shells).")
+            .arg(shellPlaceText(detail));
+    case K::ShellEdgeTraction: // REQ-035-04
+        return CheckText::tr("An edge pressure or traction acts only on 2D elements, and there "
+                             "are shells at %1: use a shell edge load.")
+            .arg(shellPlaceText(detail));
+    case K::ShellEdgeSpringAxes: // REQ-035-05
+        return CheckText::tr("A spring on an edge of shells takes only global axes: %1.")
+            .arg(shellPlaceText(detail));
     }
     return detail;
 }

@@ -202,6 +202,7 @@ public:
     std::shared_ptr<const PlaneScene> faceHighlight;
     std::uint64_t faceHighlightVersion = 0;
     bool regionEdgePickMode = false; // REQ-024-10 (T11)
+    bool surfaceEdgesToo = true;     // REQ-035-06
     bool facePickMode = false;       // REQ-025-09 (T10)
     bool sectionsShown = false;
 
@@ -936,11 +937,20 @@ void Viewport::mouseReleaseEvent(QMouseEvent* event)
         m_impl->overlay->hideRect();
         if (m_impl->drawing) {
             m_impl->camera.setViewportSize(width(), height());
-            if (const auto edge =
-                    pickRegionEdge(*m_impl->drawing, m_impl->camera, toVec2(event->position()))) {
-                const bool additive = event->modifiers().testFlag(Qt::ShiftModifier) ||
-                                      event->modifiers().testFlag(Qt::ControlModifier);
-                emit regionEdgeClicked(*edge, additive);
+            const Vec2 pixel = toVec2(event->position());
+            std::optional<EdgePick> picked;
+            if (m_impl->surfaceEdgesToo) {
+                picked = pickEdge(*m_impl->drawing, m_impl->camera, pixel);
+            } else if (const auto edge = pickRegionEdge(*m_impl->drawing, m_impl->camera, pixel)) {
+                picked = *edge;
+            }
+            const bool additive = event->modifiers().testFlag(Qt::ShiftModifier) ||
+                                  event->modifiers().testFlag(Qt::ControlModifier);
+            if (picked && std::holds_alternative<RegionEdgePick>(*picked)) {
+                emit regionEdgeClicked(std::get<RegionEdgePick>(*picked), additive);
+            } else if (picked) {
+                const auto& edge = std::get<SurfaceEdgePick>(*picked);
+                emit surfaceEdgeClicked(static_cast<quint64>(edge.surface), edge.edge, additive);
             }
         }
         event->accept();
@@ -1033,11 +1043,11 @@ void Viewport::pickFaceAt(const Vec2& pixel, bool additive)
     if (face && solid) {
         const std::array<core::FaceRef, 1> one{*face};
         const double ofMesh = nearestHit(camera, pixel, faceTriangles(shown->mesh(), one));
-        const auto* entity =
-            std::get_if<geom::SolidEntity>(&m_impl->drawing->find(solid->solid)->shape);
+        // Of a solid or, REQ-035-04, of a surface.
+        const geom::SolidShape* body = geom::bodyOf(m_impl->drawing->find(solid->solid)->shape);
         const double ofSolid =
-            entity != nullptr ? nearestHit(camera, pixel, solidFaceTriangles(*entity, solid->face))
-                              : std::numeric_limits<double>::infinity();
+            body != nullptr ? nearestHit(camera, pixel, solidFaceTriangles(*body, solid->face))
+                            : std::numeric_limits<double>::infinity();
         // The mesh of the solid lies on it, but for the chords of its curves:
         // the mesh wins a tie.
         const double tie = kFaceTie * std::max(std::abs(ofMesh), camera.distance());
@@ -1635,14 +1645,20 @@ bool Viewport::facePickMode() const
     return m_impl->facePickMode;
 }
 
-void Viewport::setRegionEdgePickMode(bool on)
+void Viewport::setRegionEdgePickMode(bool on, bool surfaces)
 {
     m_impl->regionEdgePickMode = on;
+    m_impl->surfaceEdgesToo = surfaces;
 }
 
 bool Viewport::regionEdgePickMode() const
 {
     return m_impl->regionEdgePickMode;
+}
+
+int Viewport::regionEdgeHighlightCount() const
+{
+    return static_cast<int>(m_impl->regionEdgeHighlight.size());
 }
 
 void Viewport::setRegionEdgeHighlight(std::vector<std::vector<Eigen::Vector3d>> polylines)
