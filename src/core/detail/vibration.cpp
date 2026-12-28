@@ -341,6 +341,9 @@ Model unloaded(const Model& model, bool settlements)
     bare.planeInitialStrains.clear();
     bare.faceLoads.clear();
     bare.solidInitialStrains.clear();
+    bare.shellLoads.clear();
+    bare.shellEdgeLoads.clear();
+    bare.shellGradients.clear();
     if (!settlements) {
         for (Restraint& restraint : bare.restraints) {
             restraint.value = 0.0; // held during the vibration
