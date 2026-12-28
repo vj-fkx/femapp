@@ -662,6 +662,10 @@ struct EnumNames<setup::IssueKind>
         std::pair{setup::IssueKind::IgnoredBySweep, "IgnoredBySweep"},
         std::pair{setup::IssueKind::IgnoredSurfaces, "IgnoredSurfaces"}, // REQ-027-28
         std::pair{setup::IssueKind::SurfaceTarget, "SurfaceTarget"},
+        std::pair{setup::IssueKind::UnknownSurfaceEdge, "UnknownSurfaceEdge"}, // feature 035
+        std::pair{setup::IssueKind::NoShell, "NoShell"},
+        std::pair{setup::IssueKind::ShellEdgeTraction, "ShellEdgeTraction"},
+        std::pair{setup::IssueKind::ShellEdgeSpringAxes, "ShellEdgeSpringAxes"},
         std::pair{setup::IssueKind::Core, "Core"}};
 };
 

@@ -17,6 +17,7 @@
 #include <fem/io/project.hpp>
 #include <fem/mesher/line_mesher.hpp>
 #include <fem/setup/analysis.hpp>
+#include <fem/setup/build.hpp>
 #include <fem/setup/document.hpp>
 #include <fem/setup/units.hpp>
 
@@ -591,6 +592,38 @@ TEST_CASE("REQ-035-14: a corrupted result of shells is refused where it is", "[i
     Json slanted = good;
     slanted.at(Json::json_pointer(root + "/shellFrames/13")) = 0.6;
     CHECK(refusedWith(slanted, root + "/shellFrames/14", -0.8) == ErrorKind::Inconsistent);
+}
+
+TEST_CASE("REQ-035-14: every kind of issue goes to the project and back", "[io][project][shell]")
+{
+    const ProjectFormat format = GENERATE(ProjectFormat::Binary, ProjectFormat::Text);
+    const auto mesh = mixedMesh();
+    Project project = projectWith(shellResult(mesh), mesh, nullptr);
+    auto result = std::make_shared<setup::AnalysisResult>(*project.results[0].result);
+    constexpr int kLast = static_cast<int>(setup::IssueKind::ShellEdgeSpringAxes);
+    for (int k = 0; k <= kLast; ++k) {
+        result->warnings.push_back({.severity = setup::Severity::Warning,
+                                    .kind = static_cast<setup::IssueKind>(k),
+                                    .item = kShell,
+                                    .detail = "4:" + std::to_string(k)});
+    }
+    project.results[0].result = result;
+    const auto opened = fem::io::readProject(fem::io::writeProject(project, "test", format));
+    const auto& read = value(opened).results.at(0).result->warnings;
+    REQUIRE(read.size() == result->warnings.size());
+    for (std::size_t k = 0; k < read.size(); ++k) {
+        CHECK(read[k].kind == result->warnings[k].kind);
+        CHECK(read[k].detail == result->warnings[k].detail);
+    }
+    // By name: a number would change with the enum.
+    const Json tree = treeOf(project);
+    const Json& warnings = tree.at("/results/0/warnings"_json_pointer);
+    CHECK(warnings.at(static_cast<std::size_t>(setup::IssueKind::UnknownSurfaceEdge)).at("kind") ==
+          "UnknownSurfaceEdge");
+    CHECK(warnings.at(static_cast<std::size_t>(setup::IssueKind::NoShell)).at("kind") == "NoShell");
+    CHECK(warnings.at(static_cast<std::size_t>(setup::IssueKind::ShellEdgeTraction)).at("kind") ==
+          "ShellEdgeTraction");
+    CHECK(warnings.at(static_cast<std::size_t>(kLast)).at("kind") == "ShellEdgeSpringAxes");
 }
 
 // --- Version 15 --------------------------------------------------------------------------
