@@ -243,11 +243,10 @@ void convertItem(Item& item, UnitSystem from, UnitSystem to)
                 c(i.data.stiffness, kWarpingSpring);
             } else if constexpr (std::is_same_v<T, LoadItem>) {
                 convertAction(i.action, c);
-            } else if constexpr (std::is_same_v<T, PlaneAssignmentItem>) {
-                // REQ-024-06: the thickness (plane stress).
+            } else if constexpr (std::is_same_v<T, PlaneAssignmentItem> ||
+                                 std::is_same_v<T, ShellAssignmentItem>) {
+                // REQ-024-06: the thickness (plane stress); REQ-035-03.
                 c(i.data.thickness, q::kLength);
-            } else if constexpr (std::is_same_v<T, ShellAssignmentItem>) {
-                c(i.data.thickness, q::kLength); // REQ-035-03
             } else if constexpr (std::is_same_v<T, SpringItem>) {
                 // REQ-024-14: on edges F / L / L; on nodes F / L and F L / rad.
                 // REQ-025-13, REQ-026-21: on faces (picked, of solids, or
@@ -259,7 +258,8 @@ void convertItem(Item& item, UnitSystem from, UnitSystem to)
                 c(i.translational, faces        ? kSpringPerArea
                                    : onEdges(i) ? q::kSpringPerLength
                                                 : q::kForcePerLength);
-                c(i.rotational, q::kRotationalSpring);
+                // REQ-035-05: on edges F L / rad / L.
+                c(i.rotational, !faces && onEdges(i) ? q::kForce : q::kRotationalSpring);
             } else if constexpr (std::is_same_v<T, NodalMassItem>) {
                 // REQ-033-09
                 c(i.data.mass, q::kMass);

@@ -5,6 +5,7 @@
 #include <fem/core/static_analysis.hpp>
 #include <fem/geom/curve.hpp>
 #include <fem/geom/curve_algorithms.hpp>
+#include <fem/geom/face_geometry.hpp>
 #include <fem/geom/region.hpp>
 #include <fem/geom/sweep.hpp>
 #include <fem/setup/build.hpp>
@@ -12,6 +13,7 @@
 #include <algorithm>
 #include <array>
 #include <cstddef>
+#include <iterator>
 #include <map>
 #include <memory>
 #include <optional>
@@ -79,7 +81,7 @@ bool isVolume(const geom::Entity& entity)
 }
 
 // REQ-027-28: whether MESH gives surface elements for `entity` (a surface,
-// or a solid whose mesh type is Surface), which no analysis takes yet.
+// or a solid whose mesh type is Surface), which only shells use.
 bool isSurfaceBody(const geom::Entity& entity)
 {
     if (const auto* solid = std::get_if<geom::SolidEntity>(&entity.shape)) {
@@ -88,8 +90,9 @@ bool isSurfaceBody(const geom::Entity& entity)
     return geom::isSurface(entity);
 }
 
-// REQ-026-22: whether a solid or a swept region has the face `face` (as
-// geom::SweepShape numbers them); no other entity has any.
+// REQ-026-22, REQ-035-04: whether a solid, a surface or a swept region has
+// the face `face` (as geom::SweepShape numbers those of the last); no other
+// entity has any.
 bool hasSolidFace(const geom::Entity& entity, int face)
 {
     if (face < 0) {
@@ -97,6 +100,9 @@ bool hasSolidFace(const geom::Entity& entity, int face)
     }
     if (const auto* solid = std::get_if<geom::SolidEntity>(&entity.shape)) {
         return face < geom::solidFaceCount(*solid);
+    }
+    if (const auto* surface = std::get_if<geom::SurfaceEntity>(&entity.shape)) {
+        return static_cast<std::size_t>(face) < geom::shellTopology(*surface).faces.size();
     }
     const geom::RegionEntity* region = sweptRegionOf(entity);
     if (region == nullptr) {
@@ -115,6 +121,27 @@ bool hasSolidFace(const geom::Entity& entity, int face)
     return static_cast<std::size_t>(face) - 2 < edges;
 }
 
+// REQ-035-06: whether a surface, or a solid meshed as one, has the edge
+// `edge` of geom::shellTopology; a pole is none.
+bool hasSurfaceEdge(const geom::Entity& entity, int edge)
+{
+    if (edge < 0 || !isSurfaceBody(entity)) {
+        return false;
+    }
+    const auto* solid = std::get_if<geom::SolidEntity>(&entity.shape);
+    const geom::ShellTopology& shell =
+        solid != nullptr ? geom::shellTopology(*solid)
+                         : geom::shellTopology(std::get<geom::SurfaceEntity>(entity.shape));
+    const auto e = static_cast<std::size_t>(edge);
+    return e < shell.edges.size() && !shell.edges[e].degenerate;
+}
+
+// "<id>" for a lost edge, else "<id>:<edge>".
+std::string surfaceEdgeText(const SurfaceEdgeTarget& t)
+{
+    return t.edge < 0 ? idText(t.surface) : idText(t.surface) + ':' + std::to_string(t.edge);
+}
+
 // "<id>" for a lost face, else "<id>:<face>": the detail of UnknownSolidFace.
 std::string solidFaceText(const SolidFaceTarget& t)
 {
@@ -129,6 +156,14 @@ struct BorderSide
     int side = 0;
     core::NodeIndex a = 0;
     core::NodeIndex b = 0;
+};
+
+// REQ-035-04, 05: a side of a shell on an edge; `along`: it runs, from a to
+// b, in the direction of the edge.
+struct ShellSide
+{
+    BorderSide side;
+    bool along = true;
 };
 
 // REQ-024-10: a region edge resolved on the mesh: its nodes, and the sides
@@ -165,6 +200,18 @@ public:
         const double s =
             std::clamp(geom::length(*m_curve, m_curve->domain().t0, on.t) / m_length, 0.0, 1.0);
         return m_reversed ? 1.0 - s : s;
+    }
+
+    // REQ-035-04: whether the chord from a to b runs in the direction of the
+    // edge, in loop order.
+    [[nodiscard]] bool along(const geom::Vec3& a, const geom::Vec3& b) const
+    {
+        if (m_curve == nullptr) {
+            return true;
+        }
+        const geom::CurveProjection on = geom::closestPoint(*m_curve, 0.5 * (a + b), m_tolerance);
+        const bool same = m_curve->derivatives(on.t).first.dot(b - a) >= 0.0;
+        return same != m_reversed;
     }
 
 private:
@@ -215,6 +262,14 @@ public:
                     m_solidFaces[{static_cast<std::uint64_t>(f.solid), f.face}] = &f.faces;
                 }
             }
+            // REQ-035-04, 06: the elements of the faces and the nodes of the
+            // edges of surfaces.
+            for (const mesher::SurfaceFaceOrigin& f : context.map->surfaceFaces) {
+                m_surfaceFaces[{static_cast<std::uint64_t>(f.entity), f.face}] = &f.elements;
+            }
+            for (const mesher::SurfaceEdgeOrigin& e : context.map->surfaceEdges) {
+                m_surfaceEdges[{static_cast<std::uint64_t>(e.entity), e.edge}] = &e.nodes;
+            }
         }
     }
 
@@ -259,6 +314,21 @@ public:
     {
         const auto it = m_solidFaces.find({static_cast<std::uint64_t>(t.solid), t.face});
         return it == m_solidFaces.end() ? nullptr : it->second;
+    }
+
+    // REQ-035-04: the elements on a face of a surface, or null.
+    [[nodiscard]] const std::vector<core::ElementIndex>*
+    elementsOfFace(const SolidFaceTarget& t) const
+    {
+        const auto it = m_surfaceFaces.find({static_cast<std::uint64_t>(t.solid), t.face});
+        return it == m_surfaceFaces.end() ? nullptr : it->second;
+    }
+
+    // REQ-035-06: the nodes of an edge of a surface, in order, or null.
+    [[nodiscard]] const std::vector<core::NodeIndex>* nodesOf(const SurfaceEdgeTarget& t) const
+    {
+        const auto it = m_surfaceEdges.find({static_cast<std::uint64_t>(t.surface), t.edge});
+        return it == m_surfaceEdges.end() ? nullptr : it->second;
     }
 
     // Whether some face of the solid is in the mesh.
@@ -334,14 +404,26 @@ private:
     std::map<EdgeKey, std::vector<core::NodeIndex>> m_edgeNodes;
     // By solid and face; the lists are those of the map.
     std::map<std::pair<std::uint64_t, int>, const std::vector<core::FaceRef>*> m_solidFaces;
+    std::map<std::pair<std::uint64_t, int>, const std::vector<core::ElementIndex>*> m_surfaceFaces;
+    std::map<std::pair<std::uint64_t, int>, const std::vector<core::NodeIndex>*> m_surfaceEdges;
     mutable std::unordered_map<std::uint64_t, std::vector<BorderSide>> m_borderSides;
     std::unordered_map<std::uint64_t, std::vector<core::ExternalId>> m_elements;
     std::unordered_map<std::uint64_t, std::vector<core::ExternalId>> m_nodes;
 };
 
 // REQ-026-25: what the elements are for: the 2D items (a plane assignment, a
-// plane initial strain) have no effect on a swept region.
-enum class Use : std::uint8_t { Any, Plane };
+// plane initial strain) have no effect on a swept region. REQ-035-03, 04:
+// what makes shells takes the elements of surfaces, and what acts on shells
+// (a temperature) those that have one; the others take none of them.
+enum class Use : std::uint8_t { Any, Plane, OnShells, MakesShells };
+
+// REQ-025-09, REQ-035-04: the faces of an item: those of 3D elements, and
+// shells, each once.
+struct ResolvedFaces
+{
+    std::vector<core::ElementFace> faces;
+    std::vector<core::ExternalId> shells;
+};
 
 // The targets of an item resolved on the mesh; invalid parts give issues.
 class Resolver
@@ -382,6 +464,28 @@ public:
         return m_surfaceElements;
     }
 
+    // REQ-035-03, 13: the elements with a shell assignment (those of
+    // dimension 2), known before any other item is resolved.
+    void setShells(const std::set<core::ExternalId>& elements)
+    {
+        const core::Mesh& mesh = m_index.mesh();
+        for (const core::ExternalId id : elements) {
+            const auto e = mesh.findElement(id);
+            if (!e || core::elementTypeInfo(mesh.elementType(*e)).dimension != 2) {
+                continue;
+            }
+            m_shells.insert(id);
+            if (const auto it = m_surfaceElements.find(id); it != m_surfaceElements.end()) {
+                m_shellSurfaces.insert(static_cast<std::uint64_t>(it->second));
+            }
+        }
+    }
+
+    [[nodiscard]] bool isShell(core::ExternalId element) const
+    {
+        return m_shells.contains(element);
+    }
+
     // The external ids of the elements of `targets`; empty when nothing of
     // them could be found (issues given).
     [[nodiscard]] std::vector<core::ExternalId> elements(const Targets& targets, ItemId item,
@@ -389,7 +493,14 @@ public:
     {
         std::set<core::ExternalId> out;
         for (const geom::EntityId e : targets.entities) {
-            if (use == Use::Plane && ignored(e, item)) {
+            if ((use == Use::Plane || use == Use::MakesShells) && ignored(e, item)) {
+                continue;
+            }
+            if (const geom::Entity* drawn = m_drawing.find(e);
+                (use == Use::OnShells || use == Use::MakesShells) && drawn != nullptr &&
+                isSurfaceBody(*drawn)) {
+                const auto found = ofSurface(e, item, use == Use::MakesShells);
+                out.insert(found.begin(), found.end());
                 continue;
             }
             if (const auto* found = entity(e, item, false)) {
@@ -413,11 +524,11 @@ public:
             }
         }
         // REQ-027-28: the elements of surfaces (through groups or picked)
-        // take no assignment.
-        if (!m_surfaceElements.empty()) {
+        // take nothing but shells and what acts on them.
+        if (!m_surfaceElements.empty() && use != Use::MakesShells) {
             std::erase_if(out, [&](core::ExternalId id) {
                 const auto it = m_surfaceElements.find(id);
-                if (it == m_surfaceElements.end()) {
+                if (it == m_surfaceElements.end() || (use == Use::OnShells && isShell(id))) {
                     return false;
                 }
                 refuseSurface(it->second, item);
@@ -435,9 +546,14 @@ public:
         std::set<core::ExternalId> out;
         const core::Mesh& mesh = m_index.mesh();
         for (const geom::EntityId e : targets.entities) {
+            const geom::Entity* drawn = m_drawing.find(e);
+            // REQ-035-06: the nodes of the shells of a surface.
+            if (drawn != nullptr && isSurfaceBody(*drawn) && hasShells(e)) {
+                addNodes(ofSurface(e, item, false), out);
+                continue;
+            }
             // REQ-026-20
-            if (const geom::Entity* drawn = m_drawing.find(e);
-                drawn != nullptr && isVolume(*drawn)) {
+            if (drawn != nullptr && isVolume(*drawn)) {
                 if (const auto* elements = entity(e, item, false)) {
                     for (const core::ExternalId id : *elements) {
                         for (const core::NodeIndex n : mesh.elementNodes(*mesh.findElement(id))) {
@@ -488,11 +604,23 @@ public:
         // surface groups are those of their 2D elements, above), and of the
         // faces of solids (REQ-026-22); REQ-028-06: with the middle nodes of
         // the quadratic faces.
-        for (const core::FaceRef& face : chosenFaces(targets, item)) {
+        std::vector<core::ExternalId> shells;
+        for (const core::FaceRef& face : chosenFaces(targets, item, shells)) {
             const auto nodes = mesh.elementNodes(face.element);
             for (const std::uint8_t k :
                  core::localFaceNodes(mesh.elementType(face.element), face.face)) {
                 out.insert(mesh.nodeId(nodes[k]));
+            }
+        }
+        // REQ-035-06: those of the faces and of the edges of surfaces.
+        addNodes(shells, out);
+        for (const SurfaceEdgeTarget& t : targets.surfaceEdges) {
+            if (const auto* nodes = edgeNodes(t, item)) {
+                for (const core::NodeIndex n : *nodes) {
+                    if (onShell(n)) {
+                        out.insert(mesh.nodeId(n));
+                    }
+                }
             }
         }
         return {out.begin(), out.end()};
@@ -503,10 +631,15 @@ public:
     // and those matched by the 2D elements of surface groups (groups of
     // dimension 2); the elements of a group that
     // match no face give an UnmatchedFaces warning with their count.
-    [[nodiscard]] std::vector<core::ElementFace> faces(const Targets& targets, ItemId item) const
+    // REQ-035-04, 05: and the shells among the elements of the groups and on
+    // the faces of surfaces and, when `whole`, those of the entities (regions,
+    // surfaces) and the picked ones.
+    [[nodiscard]] ResolvedFaces faces(const Targets& targets, ItemId item, bool whole) const
     {
         const core::Mesh& mesh = m_index.mesh();
-        std::vector<core::ElementFace> out;
+        ResolvedFaces resolved;
+        std::vector<core::ElementFace>& out = resolved.faces;
+        std::set<core::ExternalId> shells;
         std::set<std::pair<core::ExternalId, int>> seen;
         const auto add = [&](const core::FaceRef& face) {
             const core::ElementFace f{.element = mesh.elementId(face.element), .face = face.face};
@@ -528,6 +661,10 @@ public:
                 if (info.dimension != 2) {
                     continue;
                 }
+                if (isShell(mesh.elementId(e))) {
+                    shells.insert(mesh.elementId(e));
+                    continue;
+                }
                 const auto vertices =
                     mesh.elementNodes(e).first(static_cast<std::size_t>(info.vertexCount));
                 if (const auto face = m_index.faceIndex().find(vertices)) {
@@ -541,10 +678,16 @@ public:
                       Severity::Warning);
             }
         }
-        for (const core::FaceRef& face : chosenFaces(targets, item)) {
+        std::vector<core::ExternalId> onFaces;
+        for (const core::FaceRef& face : chosenFaces(targets, item, onFaces)) {
             add(face);
         }
-        return out;
+        shells.insert(onFaces.begin(), onFaces.end());
+        if (whole) {
+            wholeShells(targets, item, shells);
+        }
+        resolved.shells.assign(shells.begin(), shells.end());
+        return resolved;
     }
 
     // REQ-024-10 (design §5.4): the nodes of a region edge on this mesh;
@@ -597,6 +740,70 @@ public:
         return out;
     }
 
+    // REQ-035-06: the nodes of an edge of a surface with shells on this mesh,
+    // in order; null with an issue.
+    [[nodiscard]] const std::vector<core::NodeIndex>* edgeNodes(const SurfaceEdgeTarget& t,
+                                                                ItemId item) const
+    {
+        const geom::Entity* drawn = m_drawing.find(t.surface);
+        if (drawn == nullptr) {
+            issueOnce(IssueKind::MissingEntity, item, idText(t.surface));
+            return nullptr;
+        }
+        if (!hasSurfaceEdge(*drawn, t.edge)) {
+            issueOnce(IssueKind::UnknownSurfaceEdge, item, surfaceEdgeText(t));
+            return nullptr;
+        }
+        const auto* nodes = m_index.hasMap() ? m_index.nodesOf(t) : nullptr;
+        if (nodes == nullptr || nodes->empty()) {
+            issueOnce(IssueKind::EntityNotMeshed, item, idText(t.surface));
+            return nullptr;
+        }
+        if (!hasShells(t.surface)) {
+            refuseSurface(t.surface, item);
+            return nullptr;
+        }
+        return nodes;
+    }
+
+    // REQ-035-04 (design 035 §4.4): the sides of the surface's shells on one
+    // of its edges, in order along it; of two shells with the same side, the
+    // one of the lower index has it.
+    [[nodiscard]] std::vector<ShellSide> shellSides(const SurfaceEdgeTarget& t, ItemId item) const
+    {
+        std::vector<ShellSide> out;
+        const auto* nodes = edgeNodes(t, item);
+        if (nodes == nullptr) {
+            return out;
+        }
+        const auto& sides = sidesOfShells(t.surface);
+        for (std::size_t k = 0; k + 1 < nodes->size(); ++k) {
+            // The vertices are next to each other, or (with quadratic
+            // elements, which the core refuses) have a middle node between.
+            for (const std::size_t step : {std::size_t{1}, std::size_t{2}}) {
+                if (k + step >= nodes->size()) {
+                    break;
+                }
+                const core::NodeIndex a = (*nodes)[k];
+                const auto found = sides.find(std::minmax(a, (*nodes)[k + step]));
+                if (found != sides.end()) {
+                    out.push_back({.side = found->second, .along = found->second.a == a});
+                    break;
+                }
+            }
+        }
+        return out;
+    }
+
+    // An issue that an item gives once, however many of its targets have it.
+    void issueOnce(IssueKind kind, ItemId item, const std::string& detail,
+                   Severity severity = Severity::Error) const
+    {
+        if (m_given.insert({kind, item, detail}).second) {
+            issue(kind, item, detail, severity);
+        }
+    }
+
     [[nodiscard]] double tolerance() const { return m_drawing.tolerance(); }
 
     void issue(IssueKind kind, std::optional<ItemId> item, std::string detail,
@@ -607,6 +814,137 @@ public:
     }
 
 private:
+    // Whether an element of the surface (or solid meshed as one) has a shell.
+    [[nodiscard]] bool hasShells(geom::EntityId surface) const
+    {
+        return m_shellSurfaces.contains(static_cast<std::uint64_t>(surface));
+    }
+
+    // Whether node n is of an element with a shell.
+    [[nodiscard]] bool onShell(core::NodeIndex n) const
+    {
+        const core::Mesh& mesh = m_index.mesh();
+        if (m_onShell.empty()) {
+            m_onShell.assign(static_cast<std::size_t>(mesh.nodeCount()), false);
+            for (const core::ExternalId id : m_shells) {
+                for (const core::NodeIndex k : mesh.elementNodes(*mesh.findElement(id))) {
+                    m_onShell[static_cast<std::size_t>(k)] = true;
+                }
+            }
+        }
+        return m_onShell[static_cast<std::size_t>(n)];
+    }
+
+    void addNodes(const std::vector<core::ExternalId>& elements,
+                  std::set<core::ExternalId>& out) const
+    {
+        const core::Mesh& mesh = m_index.mesh();
+        for (const core::ExternalId id : elements) {
+            for (const core::NodeIndex n : mesh.elementNodes(*mesh.findElement(id))) {
+                out.insert(mesh.nodeId(n));
+            }
+        }
+    }
+
+    // REQ-035-03, 04: the elements of a surface, all of them or those with a
+    // shell; none, with an issue, when there are none.
+    [[nodiscard]] std::vector<core::ExternalId> ofSurface(geom::EntityId id, ItemId item,
+                                                          bool all) const
+    {
+        const auto* found = m_index.hasMap() ? m_index.elementsOf(id) : nullptr;
+        if (found == nullptr || found->empty()) {
+            issueOnce(IssueKind::EntityNotMeshed, item, idText(id));
+            return {};
+        }
+        if (all) {
+            return *found;
+        }
+        std::vector<core::ExternalId> out;
+        std::ranges::copy_if(*found, std::back_inserter(out),
+                             [this](core::ExternalId e) { return isShell(e); });
+        if (out.empty()) {
+            refuseSurface(id, item);
+        }
+        return out;
+    }
+
+    // REQ-035-04: the shells of the entities and among the picked elements of
+    // `targets`; what has none is told.
+    void wholeShells(const Targets& targets, ItemId item, std::set<core::ExternalId>& out) const
+    {
+        for (const geom::EntityId id : targets.entities) {
+            const geom::Entity* drawn = m_drawing.find(id);
+            if (drawn != nullptr && isSurfaceBody(*drawn)) {
+                const auto found = ofSurface(id, item, false);
+                out.insert(found.begin(), found.end());
+                continue;
+            }
+            const auto* found = entity(id, item, false);
+            if (found == nullptr) {
+                continue;
+            }
+            bool any = false;
+            for (const core::ExternalId e : *found) {
+                if (isShell(e)) {
+                    out.insert(e);
+                    any = true;
+                }
+            }
+            if (!any) {
+                issueOnce(IssueKind::NoShell, item, idText(id));
+            }
+        }
+        if (targets.elements.empty() || !fresh(targets, item)) {
+            return;
+        }
+        for (const core::ExternalId id : targets.elements) {
+            if (isShell(id)) {
+                out.insert(id);
+            } else if (!m_index.mesh().findElement(id)) {
+                issue(IssueKind::MissingElement, item, std::to_string(id));
+            } else if (const auto it = m_surfaceElements.find(id); it != m_surfaceElements.end()) {
+                refuseSurface(it->second, item);
+            } else {
+                issueOnce(IssueKind::NoShell, item, "element:" + std::to_string(id));
+            }
+        }
+    }
+
+    using ShellSides = std::map<std::pair<core::NodeIndex, core::NodeIndex>, BorderSide>;
+
+    // The sides of the shells of a surface by their vertices, each of the
+    // element of the lower index, made once per surface.
+    [[nodiscard]] const ShellSides& sidesOfShells(geom::EntityId surface) const
+    {
+        const auto key = static_cast<std::uint64_t>(surface);
+        if (const auto it = m_shellSides.find(key); it != m_shellSides.end()) {
+            return it->second;
+        }
+        ShellSides sides;
+        const core::Mesh& mesh = m_index.mesh();
+        if (const auto* ids = m_index.elementsOf(surface)) {
+            for (const core::ExternalId id : *ids) {
+                const auto e = mesh.findElement(id);
+                if (!e || !isShell(id)) {
+                    continue;
+                }
+                const auto nodes = mesh.elementNodes(*e);
+                const int n = core::elementTypeInfo(mesh.elementType(*e)).vertexCount;
+                for (int k = 0; k < n; ++k) {
+                    const BorderSide side{.element = *e,
+                                          .side = k,
+                                          .a = nodes[static_cast<std::size_t>(k)],
+                                          .b = nodes[static_cast<std::size_t>((k + 1) % n)]};
+                    const auto [it, added] = sides.try_emplace(std::minmax(side.a, side.b), side);
+                    if (!added && *e < it->second.element) {
+                        it->second = side;
+                    }
+                }
+            }
+        }
+        return m_shellSides.emplace(key, std::move(sides)).first->second;
+    }
+
     [[nodiscard]] const std::vector<core::ExternalId>* entity(geom::EntityId id, ItemId item,
                                                               bool nodes) const
     {
@@ -629,15 +967,6 @@ private:
             return nullptr;
         }
         return found;
-    }
-
-    // An issue that an item gives once, however many of its targets have it.
-    void issueOnce(IssueKind kind, ItemId item, const std::string& detail,
-                   Severity severity = Severity::Error) const
-    {
-        if (m_given.insert({kind, item, detail}).second) {
-            issue(kind, item, detail, severity);
-        }
     }
 
     // REQ-026-24: a solid or a swept region with nothing in the mesh, with
@@ -685,8 +1014,10 @@ private:
         return true;
     }
 
-    // REQ-026-22: the element faces on the faces of solids of `targets`.
-    [[nodiscard]] std::vector<core::FaceRef> solidFaces(const Targets& targets, ItemId item) const
+    // REQ-026-22: the element faces on the faces of solids of `targets`;
+    // REQ-035-04: into `shells`, the shells on those of surfaces.
+    [[nodiscard]] std::vector<core::FaceRef> solidFaces(const Targets& targets, ItemId item,
+                                                        std::vector<core::ExternalId>& shells) const
     {
         std::vector<core::FaceRef> out;
         for (const SolidFaceTarget& t : targets.solidFaces) {
@@ -695,12 +1026,17 @@ private:
                 issueOnce(IssueKind::MissingEntity, item, idText(t.solid));
                 continue;
             }
-            if (geom::isSurface(*drawn)) {
+            const bool shell = isSurfaceBody(*drawn) && hasShells(t.solid);
+            if (geom::isSurface(*drawn) && !shell) {
                 refuseSurface(t.solid, item); // REQ-027-28
                 continue;
             }
             if (!hasSolidFace(*drawn, t.face)) {
                 issueOnce(IssueKind::UnknownSolidFace, item, solidFaceText(t));
+                continue;
+            }
+            if (shell) {
+                shellsOnFace(t, item, shells);
                 continue;
             }
             if (const auto* faces = m_index.facesOf(t)) {
@@ -715,11 +1051,32 @@ private:
         return out;
     }
 
-    // The faces of 3D elements picked in the mesh and on the faces of solids.
-    [[nodiscard]] std::vector<core::FaceRef> chosenFaces(const Targets& targets, ItemId item) const
+    // REQ-035-04: the shells on a face of a surface, into `out`.
+    void shellsOnFace(const SolidFaceTarget& t, ItemId item,
+                      std::vector<core::ExternalId>& out) const
+    {
+        bool any = false;
+        if (const auto* elements = m_index.elementsOfFace(t)) {
+            for (const core::ElementIndex e : *elements) {
+                const core::ExternalId id = m_index.mesh().elementId(e);
+                if (isShell(id)) {
+                    out.push_back(id);
+                    any = true;
+                }
+            }
+        }
+        if (!any) {
+            refuseSurface(t.solid, item);
+        }
+    }
+
+    // The faces of 3D elements picked in the mesh and on the faces of solids;
+    // into `shells`, the shells on the faces of surfaces.
+    [[nodiscard]] std::vector<core::FaceRef>
+    chosenFaces(const Targets& targets, ItemId item, std::vector<core::ExternalId>& shells) const
     {
         std::vector<core::FaceRef> out = pickedFaces(targets, item);
-        const std::vector<core::FaceRef> ofSolids = solidFaces(targets, item);
+        const std::vector<core::FaceRef> ofSolids = solidFaces(targets, item, shells);
         out.insert(out.end(), ofSolids.begin(), ofSolids.end());
         return out;
     }
@@ -775,6 +1132,10 @@ private:
     std::vector<BuildIssue>& m_issues;
     mutable std::set<std::tuple<IssueKind, ItemId, std::string>> m_given; // issueOnce
     std::unordered_map<core::ExternalId, geom::EntityId> m_surfaceElements;
+    std::unordered_set<core::ExternalId> m_shells;
+    std::unordered_set<std::uint64_t> m_shellSurfaces; // surfaces with a shell
+    mutable std::vector<bool> m_onShell;               // per node, made once
+    mutable std::unordered_map<std::uint64_t, ShellSides> m_shellSides;
 };
 
 // The load cases of the selection with their factors (design §5.4, step 5).
@@ -836,7 +1197,7 @@ BuildResult buildModel(const Document& document, const geom::Drawing& drawing,
     core::Model& model = result.model;
     model.mesh = mesh.mesh;
     const MeshIndex index(mesh);
-    const Resolver resolve(drawing, index, issues);
+    Resolver resolve(drawing, index, issues);
 
     // Materials and sections, by name (design §5.4, step 6).
     std::set<std::string> materials;
@@ -860,6 +1221,31 @@ BuildResult buildModel(const Document& document, const geom::Drawing& drawing,
     std::unordered_set<core::ExternalId> barElements;
     std::unordered_set<core::ExternalId> assigned;
 
+    // REQ-035-03, 13: the shells first, whatever their place among the items:
+    // the others need to know which elements have one.
+    {
+        std::set<core::ExternalId> shells;
+        for (const Item& item : document.items()) {
+            const auto* i = std::get_if<ShellAssignmentItem>(&item);
+            if (i == nullptr) {
+                continue;
+            }
+            const bool known = materials.contains(i->data.material);
+            if (!known) {
+                resolve.issue(IssueKind::UnknownMaterial, i->id, i->data.material);
+            }
+            auto ids = resolve.elements(i->targets, i->id, Use::MakesShells);
+            shells.insert(ids.begin(), ids.end());
+            if (known && !ids.empty()) {
+                core::ShellAssignment a = i->data;
+                a.elements = elementIds(std::move(ids));
+                model.shellAssignments.push_back(std::move(a));
+            }
+        }
+        assigned.insert(shells.begin(), shells.end());
+        resolve.setShells(shells);
+    }
+
     // REQ-024-10, 11, 14 (design §5.4): the sides of the region edges of
     // `targets`, each once, and the fractions s along its edge of their two
     // vertices (from the start of the edge in loop order) when `along`.
@@ -869,32 +1255,92 @@ BuildResult buildModel(const Document& document, const geom::Drawing& drawing,
         double s0 = 0.0;
         double s1 = 0.0;
     };
+    // REQ-035-04, 05: the sides of shells apart, each geometric side once, of
+    // the region edges and of the surface edges; and the edges that have some
+    // and those that have none, as in the details of the issues.
+    struct EdgeSides
+    {
+        std::vector<SideAlong> plane;
+        std::vector<ShellSide> shells;
+        std::vector<std::string> shellEdges;
+        std::vector<std::string> otherEdges;
+    };
     const auto sidesOf = [&](const Targets& targets, ItemId item, bool along) {
-        std::vector<SideAlong> out;
+        EdgeSides out;
         std::set<std::pair<core::ExternalId, int>> seen;
+        std::set<std::pair<core::NodeIndex, core::NodeIndex>> seenShells;
+        const auto addShell = [&](const ShellSide& side) {
+            if (seenShells.insert(std::minmax(side.side.a, side.side.b)).second) {
+                out.shells.push_back(side);
+            }
+        };
         for (const RegionEdgeTarget& t : targets.regionEdges) {
             const auto resolved = resolve.edgeSides(t, item);
             if (!resolved) {
                 continue;
             }
+            const bool shell = std::ranges::any_of(resolved->sides, [&](const BorderSide& b) {
+                return resolve.isShell(mesh.mesh->elementId(b.element));
+            });
+            (shell ? out.shellEdges : out.otherEdges).push_back(edgeText(t));
             std::optional<EdgeFractions> fractions;
-            if (along) {
+            if (along || shell) {
                 fractions.emplace(*resolved->edge, resolve.tolerance());
             }
             for (const BorderSide& b : resolved->sides) {
                 const core::ExternalId id = mesh.mesh->elementId(b.element);
+                if (fractions && resolve.isShell(id)) {
+                    addShell({.side = b,
+                              .along = fractions->along(mesh.mesh->nodeCoordinates(b.a),
+                                                        mesh.mesh->nodeCoordinates(b.b))});
+                    continue;
+                }
                 if (!seen.insert({id, b.side}).second) {
                     continue;
                 }
                 SideAlong side{.side = {.element = id, .side = b.side}};
-                if (fractions) {
+                if (along && fractions) {
                     side.s0 = fractions->at(mesh.mesh->nodeCoordinates(b.a));
                     side.s1 = fractions->at(mesh.mesh->nodeCoordinates(b.b));
                 }
-                out.push_back(side);
+                out.plane.push_back(side);
+            }
+        }
+        for (const SurfaceEdgeTarget& t : targets.surfaceEdges) {
+            const auto sides = resolve.shellSides(t, item);
+            if (!sides.empty()) {
+                out.shellEdges.push_back(surfaceEdgeText(t));
+                std::ranges::for_each(sides, addShell);
             }
         }
         return out;
+    };
+    // REQ-035-05: springs per length on the sides of shells, as springs on
+    // their nodes: half of the length of each side to each of its ends.
+    const auto springsOnShellSides = [&](const SpringItem& spring, const EdgeSides& edges) {
+        const Eigen::Vector3d& k = spring.translational;
+        if (edges.shells.empty() || (k.isZero(0.0) && spring.rotational.isZero(0.0))) {
+            return;
+        }
+        if (spring.axes == core::EdgeAxes::NormalTangent && (k.x() != k.y() || k.x() != k.z())) {
+            for (const std::string& edge : edges.shellEdges) {
+                resolve.issueOnce(IssueKind::ShellEdgeSpringAxes, spring.id, edge);
+            }
+            return;
+        }
+        std::map<core::ExternalId, double> lengths;
+        for (const ShellSide& s : edges.shells) {
+            const Eigen::Vector3d side =
+                mesh.mesh->nodeCoordinates(s.side.b) - mesh.mesh->nodeCoordinates(s.side.a);
+            const double half = 0.5 * side.norm();
+            lengths[mesh.mesh->nodeId(s.side.a)] += half;
+            lengths[mesh.mesh->nodeId(s.side.b)] += half;
+        }
+        for (const auto& [node, length] : lengths) {
+            model.nodalSprings.push_back({.nodes = nodeIds({node}),
+                                          .translational = length * k,
+                                          .rotational = length * spring.rotational});
+        }
     };
 
     for (const Item& item : document.items()) {
@@ -974,30 +1420,47 @@ BuildResult buildModel(const Document& document, const geom::Drawing& drawing,
                 } else if constexpr (std::is_same_v<T, SpringItem>) {
                     // REQ-025-13: on faces (picked, of solids (026), or surface
                     // groups of a mesh with 3D elements), force per area per length.
+                    // REQ-035-05: or of shells.
                     const bool surfaceGroups =
-                        index.hasSolids() &&
-                        std::ranges::any_of(i.targets.groups,
-                                            [](const GroupTarget& g) { return g.dimension == 2; });
+                        std::ranges::any_of(i.targets.groups, [&](const GroupTarget& g) {
+                            if (g.dimension != 2 || index.hasSolids()) {
+                                return g.dimension == 2;
+                            }
+                            const core::Group* group = mesh.mesh->findGroup(g.name, 2);
+                            return group != nullptr &&
+                                   std::ranges::any_of(group->elements, [&](core::ElementIndex e) {
+                                       return resolve.isShell(mesh.mesh->elementId(e));
+                                   });
+                        });
                     // REQ-024-14: on region edges, or on nodes (onEdges()).
                     if (onFaces(i) || surfaceGroups) {
-                        core::FaceSpring spring{.faces = resolve.faces(i.targets, i.id),
-                                                .axes = i.axes == core::EdgeAxes::NormalTangent
-                                                            ? core::FaceAxes::NormalTangent
-                                                            : core::FaceAxes::Global,
-                                                .stiffness = i.translational};
-                        if (!spring.faces.empty()) {
-                            model.faceSprings.push_back(std::move(spring));
+                        ResolvedFaces on = resolve.faces(i.targets, i.id, false);
+                        const core::FaceAxes axes = i.axes == core::EdgeAxes::NormalTangent
+                                                        ? core::FaceAxes::NormalTangent
+                                                        : core::FaceAxes::Global;
+                        if (!on.faces.empty()) {
+                            model.faceSprings.push_back({.faces = std::move(on.faces),
+                                                         .axes = axes,
+                                                         .stiffness = i.translational});
+                        }
+                        if (!on.shells.empty()) {
+                            model.shellSprings.push_back(
+                                {.elements = elementIds(std::move(on.shells)),
+                                 .axes = axes,
+                                 .stiffness = i.translational});
                         }
                     } else if (onEdges(i)) {
                         core::EdgeSpring spring{.sides = {},
                                                 .axes = i.axes,
                                                 .stiffness = i.translational.template head<2>()};
-                        for (const SideAlong& side : sidesOf(i.targets, i.id, false)) {
+                        const EdgeSides edges = sidesOf(i.targets, i.id, false);
+                        for (const SideAlong& side : edges.plane) {
                             spring.sides.push_back(side.side);
                         }
                         if (!spring.sides.empty()) {
                             model.edgeSprings.push_back(std::move(spring));
                         }
+                        springsOnShellSides(i, edges);
                     } else {
                         auto ids = resolve.nodes(i.targets, i.id);
                         if (!ids.empty()) {
@@ -1086,7 +1549,14 @@ BuildResult buildModel(const Document& document, const geom::Drawing& drawing,
                             const Eigen::Vector2d v1 = a.linear ? f * traction(a.end) : v0;
                             core::EdgeLoad e;
                             e.axes = pressure ? core::EdgeAxes::NormalTangent : a.axes;
-                            for (const SideAlong& side : sidesOf(l->targets, l->id, a.linear)) {
+                            const EdgeSides edges = sidesOf(l->targets, l->id, a.linear);
+                            // REQ-035-04: a force per area of the edge says
+                            // nothing of a shell, whose edges carry one per
+                            // length (a ShellEdgeLoad).
+                            for (const std::string& edge : edges.shellEdges) {
+                                resolve.issueOnce(IssueKind::ShellEdgeTraction, l->id, edge);
+                            }
+                            for (const SideAlong& side : edges.plane) {
                                 e.sides.push_back(side.side);
                                 e.start.emplace_back(v0 + (side.s0 * (v1 - v0)));
                                 e.end.emplace_back(v0 + (side.s1 * (v1 - v0)));
@@ -1097,17 +1567,56 @@ BuildResult buildModel(const Document& document, const geom::Drawing& drawing,
                         } else if constexpr (std::is_same_v<A, FaceLoad>) {
                             // REQ-025-11: to the faces of the targets; a
                             // pressure is value.x(), positive inward.
-                            core::FaceLoad e{.faces = resolve.faces(l->targets, l->id),
-                                             .kind = a.kind,
-                                             .value = f * a.value};
-                            if (!e.faces.empty()) {
-                                model.faceLoads.push_back(std::move(e));
+                            // REQ-035-04: and to the shells among them.
+                            ResolvedFaces on = resolve.faces(l->targets, l->id, true);
+                            if (!on.faces.empty()) {
+                                model.faceLoads.push_back({.faces = std::move(on.faces),
+                                                           .kind = a.kind,
+                                                           .value = f * a.value});
+                            }
+                            if (!on.shells.empty()) {
+                                model.shellLoads.push_back(
+                                    {.elements = elementIds(std::move(on.shells)),
+                                     .kind = a.kind,
+                                     .value = f * a.value});
                             }
                         } else if constexpr (std::is_same_v<A, ShellEdgeLoad>) {
-                            // 035 T04
+                            // REQ-035-04 (design 035 §4.4): the core's load
+                            // runs with the side of the element: against the
+                            // edge, what goes along it changes sign.
+                            const EdgeSides edges = sidesOf(l->targets, l->id, false);
+                            for (const std::string& edge : edges.otherEdges) {
+                                resolve.issueOnce(IssueKind::NoShell, l->id, edge);
+                            }
+                            core::ShellEdgeLoad with{.sides = {},
+                                                     .axes = a.axes,
+                                                     .force = f * a.force,
+                                                     .moment = f * a.moment};
+                            core::ShellEdgeLoad against = with;
+                            against.moment = -with.moment;
+                            if (a.axes == core::ShellEdgeAxes::Local) {
+                                against.force.y() = -with.force.y();
+                            }
+                            const bool same =
+                                against.moment == with.moment && against.force == with.force;
+                            for (const ShellSide& s : edges.shells) {
+                                (s.along || same ? with : against)
+                                    .sides.push_back(
+                                        {.element = mesh.mesh->elementId(s.side.element),
+                                         .side = s.side.side});
+                            }
+                            for (core::ShellEdgeLoad* e : {&with, &against}) {
+                                if (!e->sides.empty()) {
+                                    model.shellEdgeLoads.push_back(std::move(*e));
+                                }
+                            }
                         } else {
-                            constexpr Use kUse =
-                                std::is_same_v<A, core::PlaneInitialStrain> ? Use::Plane : Use::Any;
+                            constexpr Use kUse = std::is_same_v<A, core::PlaneInitialStrain>
+                                                     ? Use::Plane
+                                                 : std::is_same_v<A, core::TemperatureChange> ||
+                                                         std::is_same_v<A, core::ShellGradient>
+                                                     ? Use::OnShells
+                                                     : Use::Any;
                             auto ids = resolve.elements(l->targets, l->id, kUse);
                             if (ids.empty()) {
                                 return;
@@ -1148,6 +1657,9 @@ BuildResult buildModel(const Document& document, const geom::Drawing& drawing,
                                 e.strain.yz *= f;
                                 e.strain.zx *= f;
                                 model.solidInitialStrains.push_back(std::move(e));
+                            } else if constexpr (std::is_same_v<A, core::ShellGradient>) {
+                                e.alongNormal *= f;
+                                model.shellGradients.push_back(std::move(e));
                             }
                         }
                     },
@@ -1159,22 +1671,24 @@ BuildResult buildModel(const Document& document, const geom::Drawing& drawing,
         }
     }
 
-    // REQ-027-28 (design §5.9): the elements of surfaces take no part in
-    // any analysis (shells come with feature 035), with one warning; detail
-    // "<count of elements>".
+    // REQ-027-28 (design §5.9), REQ-035-13: the elements of surfaces without
+    // a shell take no part in any analysis, with one warning; detail "<count
+    // of elements>".
     std::unordered_set<core::ExternalId> ignoredSurface;
     if (!resolve.surfaceElements().empty()) {
         for (core::ElementIndex e = 0; e < mesh.mesh->elementCount(); ++e) {
             const core::ExternalId id = mesh.mesh->elementId(e);
-            if (resolve.surfaceElements().contains(id)) {
+            if (resolve.surfaceElements().contains(id) && !resolve.isShell(id)) {
                 model.inactive.ids.push_back(id);
                 ignoredSurface.insert(id);
             }
         }
-        issues.push_back({.severity = Severity::Warning,
-                          .kind = IssueKind::IgnoredSurfaces,
-                          .item = {},
-                          .detail = std::to_string(ignoredSurface.size())});
+        if (!ignoredSurface.empty()) {
+            issues.push_back({.severity = Severity::Warning,
+                              .kind = IssueKind::IgnoredSurfaces,
+                              .item = {},
+                              .detail = std::to_string(ignoredSurface.size())});
+        }
     }
 
     // REQ-024-10: the line elements without a bar assignment whose nodes
@@ -1277,6 +1791,16 @@ TargetState targetState(const Targets& targets, const geom::Drawing& drawing,
             return TargetState::MissingEntity;
         }
         if (!hasSolidFace(*entity, t.face)) {
+            return TargetState::UnknownSolidFace;
+        }
+    }
+    // REQ-035-06: the same for the edges of surfaces.
+    for (const SurfaceEdgeTarget& t : targets.surfaceEdges) {
+        const geom::Entity* entity = drawing.find(t.surface);
+        if (entity == nullptr) {
+            return TargetState::MissingEntity;
+        }
+        if (!hasSurfaceEdge(*entity, t.edge)) {
             return TargetState::UnknownSolidFace;
         }
     }

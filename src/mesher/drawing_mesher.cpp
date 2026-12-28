@@ -1825,6 +1825,13 @@ void joinSurfaces(DrawingMeshResult& result, const SurfaceMesh& surfaces,
         }
         result.map.surfaceFaces.push_back(std::move(origin));
     }
+    // REQ-035-06: the global nodes are those of the mesh, in the same order.
+    for (const SurfaceEdgeNodes& edge : surfaces.edges) {
+        result.map.surfaceEdges.push_back(
+            {.entity = items[edge.item].id,
+             .edge = edge.edge,
+             .nodes = std::vector<core::NodeIndex>(edge.nodes.begin(), edge.nodes.end())});
+    }
 }
 
 // REQ-027-24, 25: the contacts of geom (crossings, overlaps, partial

@@ -938,6 +938,27 @@ ElevationReport elevateToQuadratic(core::Mesh& mesh, LineMeshMap& map, geom::Ele
             throw std::logic_error("order elevator: an element changed its index");
         }
     }
+    // REQ-035-06: the mid node of each piece of the surface edges, in order.
+    for (SurfaceEdgeOrigin& origin : map.surfaceEdges) {
+        std::vector<core::NodeIndex> along;
+        along.reserve(2 * origin.nodes.size());
+        for (const core::NodeIndex node : origin.nodes) {
+            if (!along.empty()) {
+                const core::NodeIndex lo = std::min(along.back(), node);
+                const core::NodeIndex hi = std::max(along.back(), node);
+                const core::NodeIndex* const from =
+                    highs.get() + firstEdge[static_cast<std::size_t>(lo)];
+                const core::NodeIndex* const to =
+                    highs.get() + firstEdge[static_cast<std::size_t>(lo) + 1];
+                if (const auto* const at = std::lower_bound(from, to, hi); at != to && *at == hi) {
+                    along.push_back(static_cast<core::NodeIndex>(
+                        oldNodes + static_cast<std::size_t>(at - highs.get())));
+                }
+            }
+            along.push_back(node);
+        }
+        origin.nodes = std::move(along);
+    }
     mesh = std::move(built);
     return {.midNodes = static_cast<std::int32_t>(added),
             .centreNodes = static_cast<std::int32_t>(centreNodes),

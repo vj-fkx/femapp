@@ -423,3 +423,56 @@ TEST_CASE("REQ-033-09: a nodal mass converted is the same mass", "[setup][units]
     CHECK(close(mass.mass, 2.5));
     CHECK(close(mass.inertia.z(), 4e-3));
 }
+
+TEST_CASE("REQ-035-03 to 05: the items of shells converted", "[setup][units][shell]")
+{
+    using fem::geom::EntityId;
+    const auto toMillimetres = [](s::Item item) {
+        s::convertItem(item, UnitSystem::KilonewtonMetre, UnitSystem::NewtonMillimetre);
+        return item;
+    };
+    const s::Item shell = toMillimetres(s::ShellAssignmentItem{
+        .id = s::ItemId{1},
+        .targets = {},
+        .data = {.elements = {}, .thickness = 0.2, .reference = Eigen::Vector3d(0, 1, 0)}});
+    CHECK(close(std::get<s::ShellAssignmentItem>(shell).data.thickness, 200.0));
+    CHECK(std::get<s::ShellAssignmentItem>(shell).data.reference == Eigen::Vector3d(0, 1, 0));
+
+    const auto load = [&](s::Action action) {
+        return std::get<s::LoadItem>(toMillimetres(s::LoadItem{.id = s::ItemId{2},
+                                                               .loadCase = s::ItemId{3},
+                                                               .targets = {},
+                                                               .action = std::move(action)}))
+            .action;
+    };
+    const auto edge = std::get<s::ShellEdgeLoad>(load(s::ShellEdgeLoad{
+        .axes = c::ShellEdgeAxes::Local, .force = Eigen::Vector3d(0, 0, 5), .moment = 2.0}));
+    CHECK(close(edge.force.z(), 5.0)); // kN/m is N/mm
+    CHECK(close(edge.moment, 2000.0)); // kN m/m is 1000 N mm/mm
+    CHECK(close(
+        std::get<c::ShellGradient>(load(c::ShellGradient{.elements = {}, .alongNormal = 100.0}))
+            .alongNormal,
+        0.1)); // K/m to K/mm
+
+    const auto spring = [&](s::Targets targets) {
+        return std::get<s::SpringItem>(
+            toMillimetres(s::SpringItem{.id = s::ItemId{4},
+                                        .targets = std::move(targets),
+                                        .translational = Eigen::Vector3d(1, 1, 1),
+                                        .rotational = Eigen::Vector3d(1, 1, 1)}));
+    };
+    // On an edge kN/m/m and kN m/rad/m; on a face kN/m^3; on nodes kN/m and
+    // kN m/rad.
+    s::Targets edges;
+    edges.surfaceEdges.push_back({.surface = EntityId{1}, .edge = 0});
+    CHECK(s::onEdges(spring(edges)));
+    CHECK(close(spring(edges).translational.z(), 1e-3));
+    CHECK(close(spring(edges).rotational.x(), 1e3));
+    s::Targets faces;
+    faces.solidFaces.push_back({.solid = EntityId{1}, .face = 0});
+    CHECK(close(spring(faces).translational.z(), 1e-6));
+    s::Targets whole;
+    whole.entities.push_back(EntityId{1});
+    CHECK(close(spring(whole).translational.z(), 1.0));
+    CHECK(close(spring(whole).rotational.x(), 1e6));
+}
