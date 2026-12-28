@@ -37,7 +37,7 @@ casca com 6 GDL por nó, sem travamento, com esforços e tensões nas duas faces
 | REQ-035-08 | As cascas DEVEM ter massa consistente e concentrada, com a inércia de rotação, e entrar nas análises modal e transiente. Segunda ordem e flambagem com cascas DEVEM ser recusadas com uma mensagem. | US-1 |
 | REQ-035-09 | O resultado DEVE dar por nó de cada elemento Nx, Ny, Nxy, Mx, My, Mxy, Vx e Vy por comprimento, nos eixos locais da casca, e as deformações generalizadas; os eixos locais DEVEM vir do eixo de referência projetado na superfície, iguais para `Tri3` e `Quad4`. | US-3 |
 | REQ-035-10 | O usuário DEVE escolher o topo, o meio ou a base para as tensões (Sxx, Syy, Sxy, principais, von Mises, Tresca) e as deformações; o topo é o lado da normal. | US-3 |
-| REQ-035-11 | A média nos nós NÃO DEVE misturar atribuições nem elementos cujas normais difiram de mais de 20°. | US-3 |
+| REQ-035-11 | A média nos nós NÃO DEVE misturar atribuições nem elementos cujas normais ou eixos x difiram de mais de 20°. | US-3 |
 | REQ-035-12 | A vista DEVE mostrar as cascas deformadas e coloridas por esforço ou tensão, com a legenda, os extremos, a consulta de um ponto e as tabelas; a normal e o eixo x da atribuição escolhida DEVEM ser desenhados. | US-3 |
 | REQ-035-13 | As superfícies sem atribuição de casca DEVEM continuar fora da análise, com o aviso da 027. | US-1 |
 | REQ-035-14 | O projeto DEVE guardar as atribuições, os alvos, as cargas e os resultados (versão 16); um projeto da versão 15 DEVE abrir igual. | US-5 |

@@ -18,6 +18,7 @@
 #include <fem/core/linear_solver.hpp>
 #include <fem/core/modal_analysis.hpp>
 #include <fem/core/plane_element.hpp>
+#include <fem/core/shell_element.hpp>
 #include <fem/core/solid_element.hpp>
 #include <fem/core/static_analysis.hpp>
 #include <fem/core/truss_element.hpp>
@@ -184,6 +185,9 @@ private:
     // Feature 025: the data of the 3D elements (per element) and their set.
     std::vector<SolidData> m_solids;
     std::vector<ElementIndex> m_solidMembers;
+    // Feature 035: the same for the shells.
+    std::vector<ShellData> m_shells;
+    std::vector<ElementIndex> m_shellMembers;
     mutable std::vector<int> m_negative; // per element, written by the exact elements
 };
 

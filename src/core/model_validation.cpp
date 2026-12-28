@@ -13,6 +13,7 @@
 #include <tbb/parallel_for.h>
 
 #include <Eigen/Core>
+#include <Eigen/Geometry>
 #include <Eigen/LU>
 #include <algorithm>
 #include <array>
@@ -37,6 +38,7 @@ constexpr double kPlaneTolerance = 1e-9;     // of the bounding box diagonal
 constexpr double kFlexibleTolerance = 1e-9;  // of the length between the nodes
 constexpr double kPositionTolerance = 1e-9;  // of the flexible length
 constexpr double kSymmetryTolerance = 1e-12; // shear centre off y, of sqrt(A)
+constexpr double kNoArea = 1e-12;            // of the square of the longest side
 constexpr std::size_t kListedElements = 10;
 
 std::string itemLabel(std::string_view kind, std::size_t position)
@@ -118,6 +120,7 @@ public:
         m_tables.planeOwner.assign(elements, kNoAssignment);
         m_tables.inactive.assign(elements, 0);
         m_tables.solidOwner.assign(elements, kNoAssignment);
+        m_tables.shellOwner.assign(elements, kNoAssignment);
         for (ElementIndex element = 0; element < m_mesh.elementCount(); ++element) {
             if (elementTypeInfo(m_mesh.elementType(element)).dimension == 3) {
                 m_solidMesh = true;
@@ -131,6 +134,7 @@ public:
         checkAssignments();
         checkPlaneAssignments();
         checkSolidAssignments();
+        checkShellAssignments();
         checkUnassigned();
         checkConnections();
         checkOffsets();
@@ -139,6 +143,7 @@ public:
         checkBars();
         checkPlanes();
         checkSolids();
+        checkShells();
         checkQuadraticJacobians();
         checkConformity();
         checkArcMiddles();
@@ -157,6 +162,10 @@ public:
         checkNodalMasses();
         checkFaceLoads();
         checkFaceSprings();
+        checkShellLoads();
+        checkShellEdgeLoads();
+        checkShellSprings();
+        checkShellGradients();
         return std::move(m_tables);
     }
 
@@ -376,9 +385,9 @@ private:
         bool anyAssigned = false;
         for (ElementIndex element = 0; element < m_mesh.elementCount(); ++element) {
             const auto e = static_cast<std::size_t>(element);
-            const bool owned = ownerOf(element) != kNoAssignment ||
-                               m_tables.planeOwner[e] != kNoAssignment ||
-                               m_tables.solidOwner[e] != kNoAssignment;
+            const bool owned =
+                ownerOf(element) != kNoAssignment || m_tables.planeOwner[e] != kNoAssignment ||
+                m_tables.solidOwner[e] != kNoAssignment || m_tables.shellOwner[e] != kNoAssignment;
             if (m_tables.inactive[e] != 0) {
                 // REQ-024-10: inactive elements need no assignment, and take
                 // no part even with one.
@@ -681,6 +690,9 @@ private:
         } else if (const int solid = m_tables.solidOwner[static_cast<std::size_t>(element)];
                    solid != kNoAssignment) {
             name = &m_model.solidAssignments[static_cast<std::size_t>(solid)].material; // 025-04
+        } else if (const int shell = m_tables.shellOwner[static_cast<std::size_t>(element)];
+                   shell != kNoAssignment) {
+            name = &m_model.shellAssignments[static_cast<std::size_t>(shell)].material; // 035-04
         }
         if (name == nullptr) {
             return;
@@ -850,7 +862,8 @@ private:
                 add(label + ": a structural model has no dof T.");
                 continue;
             }
-            if (dof != DofType::U && dof != DofType::V && dof != DofType::W && !m_tables.hasBeams) {
+            if (dof != DofType::U && dof != DofType::V && dof != DofType::W && !m_tables.hasBeams &&
+                !m_tables.hasShells) {
                 add(label + ": a truss model only has the dofs u, v and w.");
                 continue;
             }
@@ -1673,6 +1686,252 @@ private:
                 if (!added && it->second != springs[i].axes) {
                     add(label + ": the face " + std::to_string(face.face) + " of the element " +
                         std::to_string(face.element) +
+                        " already has a spring in other axes (global or normal and tangent).");
+                    break;
+                }
+            }
+        }
+    }
+
+    // Feature 035 (design 035 §4.5).
+
+    // REQ-035-03, 07: material, thickness, linear 2D types and one owner per
+    // element; no 2D or 3D elasticity in the model (036).
+    void checkShellAssignments()
+    {
+        const auto& shells = m_model.shellAssignments;
+        for (std::size_t i = 0; i < shells.size(); ++i) {
+            const ShellAssignment& shell = shells[i];
+            const std::string label = itemLabel("Shell assignment", i);
+            if (const Material* material = m_model.findMaterial(shell.material)) {
+                checkShellMaterial(*material);
+            } else {
+                add(label + ": material " + quoted(shell.material) + " does not exist.");
+            }
+            if (!(shell.thickness > 0.0) || !std::isfinite(shell.thickness)) {
+                add(label + ": the thickness must be positive.");
+            }
+            if (shell.reference &&
+                (!shell.reference->allFinite() || !(shell.reference->norm() > 0.0))) {
+                add(label + ": the direction of the local x axis must not be zero.");
+            }
+            const auto elements = resolve(m_mesh, shell.elements, 2);
+            if (!elements) {
+                add(label + ": " + elements.error().message);
+                continue;
+            }
+            bool typeSaid = false;
+            for (const ElementIndex element : *elements) {
+                const ElementType type = m_mesh.elementType(element);
+                if (type != ElementType::Tri3 && type != ElementType::Quad4) {
+                    if (!typeSaid) {
+                        const ElementTypeInfo& info = elementTypeInfo(type);
+                        add(label + ": the " + elementName(element) + " is a " +
+                            std::string(info.name) +
+                            (info.dimension == 2 ? ": shells take only linear elements (Tri3 and "
+                                                   "Quad4); mesh again with the linear order."
+                                                 : ", not a surface element."));
+                        typeSaid = true;
+                    }
+                    continue;
+                }
+                const auto e = static_cast<std::size_t>(element);
+                if (const int plane = m_tables.planeOwner[e]; plane != kNoAssignment) {
+                    add("The " + elementName(element) + " has a plane assignment (" +
+                        std::to_string(plane + 1) + ") and a shell assignment (" +
+                        std::to_string(i + 1) + ").");
+                    continue;
+                }
+                int& owner = m_tables.shellOwner[e];
+                if (owner != kNoAssignment) {
+                    add("The " + elementName(element) + " has two shell assignments (" +
+                        std::to_string(owner + 1) + " and " + std::to_string(i + 1) + ").");
+                    continue;
+                }
+                owner = static_cast<int>(i);
+                m_tables.hasShells = true;
+            }
+        }
+        if (!shells.empty() && !m_model.planeAssignments.empty()) {
+            add("Shells and 2D elements cannot be in the same model yet: joining them comes with "
+                "feature 036.");
+        }
+        if (!shells.empty() && !m_model.solidAssignments.empty()) {
+            add("Shells and 3D elements cannot be in the same model yet: joining them comes with "
+                "feature 036.");
+        }
+    }
+
+    void checkShellMaterial(const Material& material)
+    {
+        const std::string name = "Material " + quoted(material.name);
+        if (!(material.youngsModulus.value_or(0.0) > 0.0)) {
+            addOnce(name + ": the Young's modulus must be given and positive.");
+        }
+        if (!material.poissonsRatio) {
+            addOnce(name + ": the Poisson's ratio must be given for shells.");
+        } else if (const double nu = *material.poissonsRatio; !(nu > -1.0) || !(nu <= 0.5)) {
+            addOnce(name + ": the Poisson's ratio must be between -1 and 0.5.");
+        }
+        if (m_model.gravity && !hasWeight(material)) {
+            addOnce(name + ": the density must be given and positive for the self-weight.");
+        }
+    }
+
+    // REQ-035-01, 03: the nodes of the shells get the six dofs; an element
+    // without area, or folded: the normal at a corner against the one at the
+    // centre.
+    void checkShells()
+    {
+        const DofMask dofs = dofsOf(ElementKind::Beam3D);
+        std::vector<std::size_t> count(m_model.shellAssignments.size(), 0);
+        std::vector<ElementIndex> first(m_model.shellAssignments.size(), -1);
+        for (ElementIndex element = 0; element < m_mesh.elementCount(); ++element) {
+            const int owner = m_tables.shellOwner[static_cast<std::size_t>(element)];
+            if (owner == kNoAssignment) {
+                continue;
+            }
+            const auto nodes = m_mesh.elementNodes(element);
+            for (const NodeIndex node : nodes) {
+                m_tables.nodeDofs[static_cast<std::size_t>(node)] |= dofs;
+            }
+            if (!isFair(nodes)) {
+                const auto i = static_cast<std::size_t>(owner);
+                if (count[i]++ == 0) {
+                    first[i] = element;
+                }
+            }
+        }
+        for (std::size_t i = 0; i < count.size(); ++i) {
+            if (count[i] == 0) {
+                continue;
+            }
+            std::string message = itemLabel("Shell assignment", i) + ": the " +
+                                  elementName(first[i]) + " has no area or is folded over itself.";
+            if (count[i] > 1) {
+                message += " " + std::to_string(count[i] - 1) +
+                           (count[i] == 2 ? " other element has" : " other elements have") +
+                           " the same problem.";
+            }
+            add(std::move(message));
+        }
+    }
+
+    [[nodiscard]] bool isFair(std::span<const NodeIndex> nodes) const
+    {
+        const std::size_t n = nodes.size();
+        const auto at = [&](std::size_t k) -> Eigen::Vector3d {
+            return m_mesh.nodeCoordinates(nodes[k % n]);
+        };
+        const Eigen::Vector3d centre = n == 4 ? (at(2) - at(0)).cross(at(3) - at(1)).eval()
+                                              : (at(1) - at(0)).cross(at(2) - at(0)).eval();
+        double size = 0.0;
+        for (std::size_t k = 0; k < n; ++k) {
+            size = std::max(size, (at(k + 1) - at(k)).squaredNorm());
+        }
+        if (!(centre.norm() > kNoArea * size)) {
+            return false;
+        }
+        const Eigen::Vector3d normal = centre.normalized();
+        for (std::size_t k = 0; k < n; ++k) {
+            const Eigen::Vector3d corner = (at(k + 1) - at(k)).cross(at(k + n - 1) - at(k));
+            if (!(corner.dot(normal) > kNoArea * size)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    // The elements of an item for shells: all of them must be shells.
+    void needShells(const std::string& label, const ElementTarget& target,
+                    std::string_view expansion = {})
+    {
+        const auto elements = resolve(m_mesh, target, 2);
+        if (!elements) {
+            add(label + ": " + elements.error().message);
+            return;
+        }
+        for (const ElementIndex element : *elements) {
+            if (m_tables.shellOwner[static_cast<std::size_t>(element)] == kNoAssignment) {
+                add(label + ": the " + elementName(element) + " has no shell assignment.");
+                return;
+            }
+            if (!expansion.empty()) {
+                needExpansion(element, expansion);
+            }
+        }
+    }
+
+    // REQ-035-04
+    void checkShellLoads()
+    {
+        const auto& loads = m_model.shellLoads;
+        for (std::size_t i = 0; i < loads.size(); ++i) {
+            const std::string label = itemLabel("Shell load", i);
+            if (!loads[i].value.allFinite()) {
+                add(label + ": the value must be a finite number.");
+            }
+            needShells(label, loads[i].elements);
+        }
+    }
+
+    void checkShellGradients()
+    {
+        const auto& gradients = m_model.shellGradients;
+        for (std::size_t i = 0; i < gradients.size(); ++i) {
+            const std::string label = itemLabel("Shell temperature gradient", i);
+            if (!std::isfinite(gradients[i].alongNormal)) {
+                add(label + ": the value must be a finite number.");
+            }
+            needShells(label, gradients[i].elements, "temperature gradient");
+        }
+    }
+
+    void checkShellEdgeLoads()
+    {
+        const auto& loads = m_model.shellEdgeLoads;
+        for (std::size_t i = 0; i < loads.size(); ++i) {
+            const std::string label = itemLabel("Shell edge load", i);
+            if (!loads[i].force.allFinite() || !std::isfinite(loads[i].moment)) {
+                add(label + ": the force and the moment must be finite numbers.");
+            }
+            for (const ElementSide& side : loads[i].sides) {
+                const auto element = m_mesh.findElement(side.element);
+                if (!element) {
+                    add(label + ": the mesh has no element " + std::to_string(side.element) + ".");
+                    break;
+                }
+                if (m_tables.shellOwner[static_cast<std::size_t>(*element)] == kNoAssignment) {
+                    add(label + ": the " + elementName(*element) + " has no shell assignment.");
+                    break;
+                }
+                if (side.side < 0 ||
+                    side.side >= elementTypeInfo(m_mesh.elementType(*element)).vertexCount) {
+                    add(label + ": the " + elementName(*element) + " has no side " +
+                        std::to_string(side.side) + ".");
+                    break;
+                }
+            }
+        }
+    }
+
+    // REQ-035-05
+    void checkShellSprings()
+    {
+        const auto& springs = m_model.shellSprings;
+        std::map<ElementIndex, FaceAxes> axesOf;
+        for (std::size_t i = 0; i < springs.size(); ++i) {
+            const std::string label = itemLabel("Shell spring", i);
+            if (!(springs[i].stiffness.minCoeff() >= 0.0) || !springs[i].stiffness.allFinite()) {
+                add(label + ": the stiffness must not be negative.");
+            }
+            needShells(label, springs[i].elements);
+            // An element holds springs in one set of axes (ShellData).
+            for (const ElementIndex element :
+                 resolve(m_mesh, springs[i].elements, 2).value_or(std::vector<ElementIndex>{})) {
+                const auto [it, added] = axesOf.try_emplace(element, springs[i].axes);
+                if (!added && it->second != springs[i].axes) {
+                    add(label + ": the " + elementName(element) +
                         " already has a spring in other axes (global or normal and tangent).");
                     break;
                 }

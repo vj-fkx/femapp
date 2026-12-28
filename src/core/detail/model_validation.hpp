@@ -44,6 +44,9 @@ struct ValidationTables
     // (REQ-025-07, 08).
     std::vector<int> solidOwner;
     bool hasSolids = false; // some 3D element has an assignment
+    // Feature 035: per element, its ShellAssignment or kNoAssignment.
+    std::vector<int> shellOwner;
+    bool hasShells = false;
     // Per section of the model: solved once (design 008b §5.7), null when
     // invalid or unused.
     std::vector<std::shared_ptr<const SectionSolution>> sections;
