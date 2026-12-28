@@ -422,3 +422,56 @@ TEST_CASE("REQ-033-09: nodal masses are assigned as supports", "[setup][editing]
     applied(document, s::removeItem(document, heavier.id));
     CHECK(all<s::NodalMassItem>(document).empty());
 }
+
+TEST_CASE("REQ-035-03, 06: shells and springs on the edges of surfaces are edited",
+          "[setup][editing][shell]")
+{
+    Document document;
+    applied(document, s::addItem(document, s::MaterialItem{.id = {},
+                                                           .data = {.name = "steel"},
+                                                           .standard = {},
+                                                           .grade = {},
+                                                           .properties = {}}));
+    const ItemId steel = lastId(document);
+    const auto shell = [](s::Targets targets, double thickness) {
+        return s::ShellAssignmentItem{
+            .id = {},
+            .targets = std::move(targets),
+            .data = {.elements = {}, .material = "steel", .thickness = thickness}};
+    };
+    applied(document, s::assign(document, shell(entities({1, 2}), 0.1)));
+    applied(document, s::assign(document, shell(entities({2}), 0.2)));
+    // The older one keeps the rest.
+    REQUIRE(all<s::ShellAssignmentItem>(document).size() == 2);
+    CHECK(all<s::ShellAssignmentItem>(document).front()->targets == entities({1}));
+
+    const auto rename =
+        applied(document, s::changeItem(document, s::MaterialItem{.id = steel,
+                                                                  .data = {.name = "S355"},
+                                                                  .standard = {},
+                                                                  .grade = {},
+                                                                  .properties = {}}));
+    for (const s::ShellAssignmentItem* i : all<s::ShellAssignmentItem>(document)) {
+        CHECK(i->data.material == "S355");
+    }
+    const auto refused = s::removeItem(document, steel);
+    REQUIRE(!refused.has_value());
+    CHECK(refused.error().kind == s::EditRefusal::Kind::InUse);
+    CHECK(refused.error().items.size() == 2);
+    document.revert(rename);
+    CHECK(all<s::ShellAssignmentItem>(document).back()->data.material == "steel");
+
+    const auto edges = [](std::initializer_list<int> numbers) {
+        s::Targets t;
+        for (const int e : numbers) {
+            t.surfaceEdges.push_back({.surface = fem::geom::EntityId{1}, .edge = e});
+        }
+        return t;
+    };
+    applied(document, s::assign(document, s::SpringItem{.id = {}, .targets = edges({0, 1, 2})}));
+    applied(document, s::assign(document, s::SpringItem{.id = {}, .targets = edges({1})}));
+    REQUIRE(all<s::SpringItem>(document).size() == 2);
+    CHECK(all<s::SpringItem>(document).front()->targets == edges({0, 2}));
+    applied(document, s::assign(document, s::SpringItem{.id = {}, .targets = edges({0, 1, 2})}));
+    CHECK(all<s::SpringItem>(document).size() == 1);
+}

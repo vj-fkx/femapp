@@ -233,6 +233,7 @@ target_include_directories(test_mesher PRIVATE "${PROJECT_SOURCE_DIR}/src/mesher
 # Feature 010: the model document.
 femapp_add_test(setup SOURCES
     test_build_plane.cpp
+    test_build_shell.cpp
     test_build_quadratic.cpp
     test_build_solid.cpp
     test_build_surface.cpp

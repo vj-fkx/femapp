@@ -22,7 +22,8 @@ struct FollowReport
     // Split entities named by an end connection, a rigid offset or a warping
     // end: those act at the ends of the bar, now at the ends of each piece.
     std::vector<geom::EntityId> endDetails;
-    // REQ-026-23: the solids of which an assigned face was lost.
+    // REQ-026-23: the solids of which an assigned face was lost; REQ-035-06:
+    // and those (or the surfaces) of which an assigned edge was.
     std::vector<geom::EntityId> lostFaces{}; // NOLINT(readability-redundant-member-init)
 
     [[nodiscard]] bool empty() const noexcept
@@ -47,9 +48,12 @@ struct Followed
 //    drawing after the edit; without it, nothing is remapped).
 //  - Faces (REQ-026-23): the solid face targets of from[0] become the matching
 //    ones of `entity`; all of them are read as they were before the edit. A
-//    face that no derivation keeps stays once as kLostFace.
-// `copies` (DrawingEdit::copies): a copy of a solid or of a swept region goes
-// into the items that name the original, with the same faces (REQ-026-23);
+//    face that no derivation keeps stays once as kLostFace. The surface edge
+//    targets of from[0] stay once as kLostEdge (REQ-035-06): its edges are
+//    numbered anew.
+// `copies` (DrawingEdit::copies): a copy of a solid, of a surface or of a
+// swept region goes into the items that name the original, with the same
+// faces and edges (REQ-026-23, REQ-035-06);
 // the copies of other entities do not. They need `drawing`.
 // Each item changed is one removed and added again, in the order of the
 // document. Each id is reported once, in the order met.
