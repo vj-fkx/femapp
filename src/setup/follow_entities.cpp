@@ -71,8 +71,9 @@ struct Working
         }
     }
 
-    // REQ-026-23: the copy of a solid or of a swept region goes into the
-    // items that name the original, with the same faces.
+    // REQ-026-23, REQ-035-06: the copy of a solid, of a surface or of a swept
+    // region goes into the items that name the original, with the same faces
+    // and edges.
     void copy(geom::EntityId original, geom::EntityId copied, const geom::Drawing& drawing)
     {
         const geom::Entity* entity = drawing.find(copied);
@@ -81,6 +82,7 @@ struct Working
         }
         const auto* region = std::get_if<geom::RegionEntity>(&entity->shape);
         if (!std::holds_alternative<geom::SolidEntity>(entity->shape) &&
+            !std::holds_alternative<geom::SurfaceEntity>(entity->shape) &&
             (region == nullptr || !region->mesh.sweep)) {
             return;
         }
@@ -101,12 +103,25 @@ struct Working
                 t.solidFaces.insert(t.solidFaces.end(), fresh.begin(), fresh.end());
                 changed[i] = true;
             }
+            std::vector<SurfaceEdgeTarget> edges;
+            for (const SurfaceEdgeTarget& e : t.surfaceEdges) {
+                const SurfaceEdgeTarget own{.surface = copied, .edge = e.edge};
+                if (e.surface == original &&
+                    std::ranges::find(t.surfaceEdges, own) == t.surfaceEdges.end()) {
+                    edges.push_back(own);
+                }
+            }
+            if (!edges.empty()) {
+                t.surfaceEdges.insert(t.surfaceEdges.end(), edges.begin(), edges.end());
+                changed[i] = true;
+            }
         }
     }
 
     // REQ-026-23: the solid face targets through the Faces derivations, read
     // as they were: every one of them gives its places after the edit, or
-    // stays as a lost face of the first solid made of its own.
+    // stays as a lost face of the first solid made of its own. REQ-035-06: so
+    // does every surface edge target on it, whose edges have new numbers.
     void moveFaces(std::span<const geom::Derivation> derived, std::vector<geom::EntityId>& lost)
     {
         std::map<std::uint64_t, geom::EntityId> results;
@@ -150,6 +165,23 @@ struct Working
             }
             if (out != t.solidFaces) {
                 t.solidFaces = std::move(out);
+                changed[i] = true;
+            }
+            std::vector<SurfaceEdgeTarget> edges;
+            for (SurfaceEdgeTarget e : t.surfaceEdges) {
+                const auto result = results.find(static_cast<std::uint64_t>(e.surface));
+                if (result != results.end()) {
+                    if (e.edge != kLostEdge) { // else told in an earlier edit
+                        addOnce(lost, result->second);
+                    }
+                    e = {.surface = result->second, .edge = kLostEdge};
+                }
+                if (std::ranges::find(edges, e) == edges.end()) {
+                    edges.push_back(e);
+                }
+            }
+            if (edges != t.surfaceEdges) {
+                t.surfaceEdges = std::move(edges);
                 changed[i] = true;
             }
         }

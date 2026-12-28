@@ -74,14 +74,29 @@ enum class IssueKind : std::uint8_t {
     // REQ-026-25 (warning): a 2D assignment on a region that is swept, kept
     // without effect; detail "<id>".
     IgnoredBySweep,
-    // REQ-027-28 (warning, once, without an item): the elements of surfaces
-    // and of solids meshed as surfaces take no part in the analysis; detail
-    // "<count of elements>".
+    // REQ-027-28, REQ-035-13 (warning, once, without an item): the elements
+    // of surfaces and of solids meshed as surfaces without a shell take no
+    // part in the analysis; detail "<count of elements>".
     IgnoredSurfaces,
     // REQ-027-28 (warning): an assignment on a surface (an entity, a face, a
     // group or picked elements of one), left out; detail "<id>". On a solid
     // meshed as a surface it is a SolidNotMeshed with detail "<id>:surface".
-    SurfaceTarget
+    // Since 035 only when the surface has no shell, or the item is one of
+    // bars, 2D or 3D elements.
+    SurfaceTarget,
+    // REQ-035-06: an edge of a surface lost in an edit, or that it does not
+    // have; detail "<id>" or "<id>:<edge>".
+    UnknownSurfaceEdge,
+    // REQ-035-04: a load of shells where there is no shell; detail "<id>" of
+    // the entity, "<region>/<loop>/<edge>" or "element:<element id>".
+    NoShell,
+    // REQ-035-04: a load of 2D edges (force per area) on an edge of shells,
+    // which take one per length (ShellEdgeLoad); detail
+    // "<region>/<loop>/<edge>" or "<surface>:<edge>".
+    ShellEdgeTraction,
+    // REQ-035-05: a spring in normal and tangential axes on an edge of
+    // shells, which only takes global ones; the detail as above.
+    ShellEdgeSpringAxes
 };
 
 // REQ-010-20: a problem of the build, with the item involved when there is
@@ -126,7 +141,7 @@ enum class TargetState : std::uint8_t {
     StaleSelection,
     MissingGroup,
     UnknownEdge,
-    UnknownSolidFace // REQ-026-23
+    UnknownSolidFace // REQ-026-23; an edge of a surface too (REQ-035-06)
 };
 
 [[nodiscard]] TargetState targetState(const Targets& targets, const geom::Drawing& drawing,

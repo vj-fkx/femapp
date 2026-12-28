@@ -9,6 +9,7 @@
 #include <fem/geom/drawing.hpp>
 #include <fem/geom/face_geometry.hpp>
 #include <fem/geom/solid.hpp>
+#include <fem/geom/surface.hpp>
 #include <fem/mesher/drawing_mesher.hpp>
 
 #include <catch2/catch_test_macros.hpp>
@@ -20,6 +21,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <map>
+#include <numbers>
 #include <set>
 #include <stop_token>
 #include <utility>
@@ -328,3 +330,119 @@ TEST_CASE("REQ-027-21: the stage Surfaces and the cancellation", "[mesher][surfa
 }
 
 // NOLINTEND(bugprone-unchecked-optional-access)
+
+namespace {
+
+// REQ-035-06: every edge of the shell of `id` (the poles apart) is in the
+// map once, with its nodes in order along its curve, each next to the other
+// by a side of an element; and no node on the curve is missing.
+void checkSurfaceEdges(const DrawingMeshResult& r, EntityId id,
+                       const fem::geom::ShellTopology& shell)
+{
+    const auto uses = edgeUses(r.mesh);
+    std::size_t next = 0;
+    std::vector<const fem::mesher::SurfaceEdgeOrigin*> own;
+    for (const auto& origin : r.map.surfaceEdges) {
+        if (origin.entity == id) {
+            own.push_back(&origin);
+        }
+    }
+    for (std::size_t e = 0; e < shell.edges.size(); ++e) {
+        const fem::geom::TopoEdge& edge = shell.edges[e];
+        if (edge.degenerate) {
+            continue;
+        }
+        CAPTURE(e);
+        REQUIRE(next < own.size());
+        const fem::mesher::SurfaceEdgeOrigin& origin = *own[next++];
+        CHECK(origin.edge == static_cast<int>(e));
+        const std::vector<fem::core::NodeIndex>& nodes = origin.nodes;
+        REQUIRE(nodes.size() >= 2);
+        const auto at = [&](std::size_t k) { return r.mesh.nodeCoordinates(nodes[k]); };
+        CHECK((at(0) - edge.curve->point(edge.first)).norm() < 1e-7);
+        CHECK((at(nodes.size() - 1) - edge.curve->point(edge.last)).norm() < 1e-7);
+        const std::set<fem::core::NodeIndex> distinct(nodes.begin(), nodes.end());
+        const bool closed =
+            (edge.curve->point(edge.first) - edge.curve->point(edge.last)).norm() < 1e-9;
+        CHECK((nodes.front() == nodes.back()) == closed);
+        CHECK(distinct.size() == nodes.size() - (closed ? 1 : 0));
+        for (std::size_t k = 0; k + 1 < nodes.size(); ++k) {
+            CHECK(uses.contains(std::minmax(nodes[k], nodes[k + 1])));
+        }
+        // Along the curve: against a fine sampling of it.
+        constexpr int kSamples = 4000;
+        std::vector<int> nearest;
+        for (std::size_t k = 1; k + 1 < nodes.size(); ++k) {
+            double best = 1e9;
+            int where = 0;
+            for (int i = 0; i <= kSamples; ++i) {
+                const double t = edge.first + ((edge.last - edge.first) * i / kSamples);
+                const double d = (edge.curve->point(t) - at(k)).norm();
+                if (d < best) {
+                    best = d;
+                    where = i;
+                }
+            }
+            CHECK(best < 5e-3);
+            nearest.push_back(where);
+        }
+        CHECK(std::ranges::is_sorted(nearest));
+    }
+    CHECK(next == own.size());
+}
+
+} // namespace
+
+TEST_CASE("REQ-035-06: the nodes of the edges of surfaces, in order", "[mesher][surface][shell]")
+{
+    for (const RegionElement element : {RegionElement::Tri, RegionElement::Quad}) {
+        for (const RegionMethod method : {RegionMethod::Free, RegionMethod::Structured}) {
+            CAPTURE(static_cast<int>(element), static_cast<int>(method));
+            Drawing drawing;
+            // A bar on an edge of the skin, whose nodes the edge takes; a
+            // cylinder without its ends (two closed edges and a seam); half
+            // of a sphere (a pole); and a solid that the mesh numbers first.
+            add(drawing, LineEntity{.start = Vec3(0, 0, 0), .end = Vec3(1, 0, 0)});
+            const SolidEntity cube = skin(Vec3(0, 0, 0), Vec3(1, 1, 1), element);
+            const EntityId cubeId = add(drawing, cube);
+            const auto turned = [&](const fem::geom::EntityShape& shape) {
+                const auto profile = fem::geom::surfaceProfileOf(shape, 1e-9);
+                REQUIRE(profile.has_value());
+                auto surface = fem::geom::revolveSurface(*profile, Vec3(5, 0, 0), Vec3(0, 0, 1),
+                                                         2.0 * std::numbers::pi, 1e-9);
+                REQUIRE(surface.has_value());
+                surface->mesh.element = element;
+                surface->mesh.method = method;
+                return *surface;
+            };
+            const SurfaceEntity tube =
+                turned(LineEntity{.start = Vec3(6, 0, 0), .end = Vec3(6, 0, 1)});
+            const EntityId tubeId = add(drawing, tube);
+            const SurfaceEntity cone =
+                turned(LineEntity{.start = Vec3(6, 0, 3), .end = Vec3(5, 0, 4)});
+            const EntityId coneId = add(drawing, cone);
+            const EntityId solid = add(drawing, box(Vec3(10, 0, 0), Vec3(1, 1, 1)));
+
+            const DrawingMeshResult r = meshed(drawing, sized(0.3));
+            CHECK(r.map.surfaceEdges.size() >= 12 + 3 + 2);
+            checkSurfaceEdges(r, cubeId, fem::geom::shellTopology(cube));
+            checkSurfaceEdges(r, tubeId, fem::geom::shellTopology(tube));
+            checkSurfaceEdges(r, coneId, fem::geom::shellTopology(cone));
+            CHECK(std::ranges::none_of(r.map.surfaceEdges,
+                                       [&](const auto& e) { return e.entity == solid; }));
+            // The same for any number of threads.
+            CHECK(meshed(drawing, sized(0.3, 1)).map.surfaceEdges == r.map.surfaceEdges);
+        }
+    }
+}
+
+TEST_CASE("REQ-035-06: the edges on the face of a swept box take its nodes",
+          "[mesher][surface][shell]")
+{
+    Drawing drawing;
+    add(drawing, box(Vec3::Zero(), Vec3(1, 1, 1)));
+    const SolidEntity beside = skin(Vec3(1, 0, 0), Vec3(1, 1, 1));
+    const EntityId id = add(drawing, beside);
+    const DrawingMeshResult r = meshed(drawing, sized(0.25));
+    checkSurfaceEdges(r, id, fem::geom::shellTopology(beside));
+}

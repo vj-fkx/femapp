@@ -208,30 +208,32 @@ struct ShellAssignmentItem
 // REQ-024-14: springs to the ground, like a support (not in a load case):
 // on nodes (points, nodes, the nodes of entities), force per length and
 // moment per radian; on region edges, force per length per length, in
-// `axes`.
+// `axes`; on the edges of shells (REQ-035-05), also the third component and
+// `rotational`, moment per radian per length, in global axes.
 struct SpringItem
 {
     ItemId id{};
     Targets targets;
     core::EdgeAxes axes = core::EdgeAxes::Global; // edges only
     Eigen::Vector3d translational = Eigen::Vector3d::Zero();
-    Eigen::Vector3d rotational = Eigen::Vector3d::Zero(); // nodes only
+    Eigen::Vector3d rotational = Eigen::Vector3d::Zero(); // nodes, edges of shells
 };
 
-// REQ-024-14: a spring with region edges among its targets is a spring on
-// edges (translational x, y in `axes`, force/length^2; its other targets
-// and `rotational` are not used); otherwise one on the nodes of its targets
+// REQ-024-14, REQ-035-05: a spring with region edges or surface edges among
+// its targets is a spring on edges (translational x, y in `axes`,
+// force/length^2, and on shells z and `rotational`, force; its other targets
+// are not used); otherwise one on the nodes of its targets
 // (force/length, moment/radian, global axes).
 [[nodiscard]] inline bool onEdges(const SpringItem& spring) noexcept
 {
-    return !spring.targets.regionEdges.empty();
+    return !spring.targets.regionEdges.empty() || !spring.targets.surfaceEdges.empty();
 }
 
 // REQ-025-13: a spring with faces among its targets (faces, or groups of
 // dimension 2 of a mesh with 3D elements) is a spring on faces: the
 // translational x, y, z in `axes` (NormalTangent: x normal, y tangential),
 // force/length^3. Only the picked faces are checked here; build.cpp also
-// treats surface groups.
+// treats surface groups. REQ-035-05: the same on the faces of shells.
 [[nodiscard]] inline bool onFaces(const SpringItem& spring) noexcept
 {
     return !spring.targets.faces.empty() || !spring.targets.solidFaces.empty();
@@ -272,12 +274,15 @@ struct EdgeLoad
 };
 
 // REQ-035-04: a load per length on edges of shells: region edges and surface
-// edges. A pressure or a traction on their faces is a FaceLoad.
+// edges. A pressure or a traction on their faces is a FaceLoad. The edge runs
+// in the order of the loop of a region, and along its curve in a surface: the
+// moment is about that direction, and it is the y of the Local axes (x is
+// outward from the shell, z its normal), whatever way the elements run.
 struct ShellEdgeLoad
 {
     core::ShellEdgeAxes axes = core::ShellEdgeAxes::Global;
     Eigen::Vector3d force = Eigen::Vector3d::Zero();
-    double moment = 0.0; // about the edge's direction
+    double moment = 0.0; // about the edge's direction, per length
 
     friend bool operator==(const ShellEdgeLoad&, const ShellEdgeLoad&) = default;
 };

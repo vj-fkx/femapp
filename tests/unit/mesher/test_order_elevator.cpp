@@ -1305,3 +1305,30 @@ TEST_CASE("REQ-029-03: the elements of a swept solid know the sweep they were me
 }
 
 // NOLINTEND(bugprone-unchecked-optional-access)
+
+TEST_CASE("REQ-035-06: the edges of surfaces take their middle nodes in order",
+          "[mesher][elevation][shell]")
+{
+    Drawing drawing;
+    add(drawing, box(Vec3::Zero(), Vec3(1, 1, 1)));
+    add(drawing, skin(Vec3(1, 0, 0), Vec3(1, 1, 1)));
+    const DrawingMeshResult linear = meshed(drawing, options(0.5, ElementOrder::Linear));
+    const DrawingMeshResult r = meshed(drawing, options(0.5, ElementOrder::Quadratic));
+    REQUIRE(linear.map.surfaceEdges.size() == 12);
+    REQUIRE(r.map.surfaceEdges.size() == 12);
+    for (std::size_t e = 0; e < 12; ++e) {
+        const auto& before = linear.map.surfaceEdges[e];
+        const auto& after = r.map.surfaceEdges[e];
+        CHECK(after.entity == before.entity);
+        CHECK(after.edge == before.edge);
+        REQUIRE(after.nodes.size() == (2 * before.nodes.size()) - 1);
+        for (std::size_t k = 0; k < before.nodes.size(); ++k) {
+            CHECK(after.nodes[2 * k] == before.nodes[k]);
+            if (k > 0) {
+                const Vec3 middle =
+                    0.5 * (at(r.mesh, before.nodes[k - 1]) + at(r.mesh, before.nodes[k]));
+                CHECK((at(r.mesh, after.nodes[(2 * k) - 1]) - middle).norm() < 1e-9);
+            }
+        }
+    }
+}
