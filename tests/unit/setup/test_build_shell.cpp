@@ -5,6 +5,7 @@
 #include <fem/geom/solid.hpp>
 #include <fem/geom/surface.hpp>
 #include <fem/mesher/drawing_mesher.hpp>
+#include <fem/setup/analysis.hpp>
 #include <fem/setup/build.hpp>
 #include <fem/setup/editing.hpp>
 
@@ -967,4 +968,105 @@ TEST_CASE("REQ-035-13: a line without a bar on the edge of a shell takes no part
             c::elementTypeInfo(m.mesh.mesh->elementType(*m.mesh.mesh->findElement(id))).dimension ==
             1);
     }
+}
+
+namespace {
+
+c::StaticResult solved(const Scene& m)
+{
+    const s::CaseOutcome outcome =
+        s::runCase(m.document, m.drawing, m.mesh, m.loadCase, c::RunControl{});
+    for (const s::BuildIssue& issue : outcome.issues) {
+        CAPTURE(issue.detail);
+        CHECK(issue.severity != s::Severity::Error);
+    }
+    REQUIRE(outcome.result.has_value());
+    const c::StaticResult* result = s::staticOf(*outcome.result);
+    REQUIRE(result != nullptr);
+    return *result;
+}
+
+double reactionZ(const c::StaticResult& result)
+{
+    double sum = 0.0;
+    for (const Vec3& r : result.reactions) {
+        sum += r.z();
+    }
+    return sum;
+}
+
+} // namespace
+
+TEST_CASE("REQ-035-01, 04, 06: a slab, from the drawing to its forces", "[setup][shell][analysis]")
+{
+    // 2 x 1 strip held on its two short edges: w = 5 q L^4 / (384 E I) with
+    // nu = 0, and M = q L^2 / 8 at the middle, the bottom in tension.
+    Scene m;
+    const EntityId region = add(m.drawing, rectangle());
+    m.mesh = meshed(m.drawing, 0.1);
+    auto steel = std::get<s::MaterialItem>(m.document.items().front());
+    steel.data.poissonsRatio = 0.0;
+    added(m.document, s::changeItem(m.document, steel));
+    m.shell(entities({region}), 0.05);
+    m.support(regionEdge(region, 1));
+    m.support(regionEdge(region, 3));
+    s::SupportItem corner{.id = {}, .targets = regionEdge(region, 3), .held = {}};
+    corner.held.at(0) = true;
+    corner.held.at(1) = true;
+    added(m.document, s::addItem(m.document, corner));
+    m.pressure(entities({region}), 6.0);
+    const c::StaticResult result = solved(m);
+    CHECK_THAT(reactionZ(result), WithinRel(12.0, 1e-7));
+    const double ei = 2.0e8 * std::pow(0.05, 3) / 12.0;
+    double lowest = 0.0;
+    for (const Vec3& u : result.displacements) {
+        lowest = std::min(lowest, u.z());
+    }
+    CHECK_THAT(lowest, WithinRel(-5.0 * 6.0 * 16.0 / (384.0 * ei), 0.01));
+    double moment = 0.0;
+    for (const c::ShellTensor& f : result.shells.stress) {
+        moment = std::min(moment, f.mxx);
+    }
+    CHECK_THAT(moment, WithinRel(-6.0 * 4.0 / 8.0, 0.02));
+}
+
+TEST_CASE("REQ-035-06, 07: a bent surface with a beam on its edge, solved",
+          "[setup][shell][analysis]")
+{
+    Scene m;
+    const EntityId surface = add(m.drawing, angle());
+    const EntityId rib =
+        add(m.drawing, fem::geom::LineEntity{.start = Vec3(0, 0, 0), .end = Vec3(1, 0, 0)});
+    m.mesh = meshed(m.drawing, 0.25);
+    m.shell(entities({surface}));
+    // The top edge of the wall, held in every direction.
+    s::SupportItem held{.id = {},
+                        .targets = edgesOf(surface, {edgeAt(m.drawing, surface, Vec3(1, 0.5, 1))}),
+                        .held = {}};
+    std::fill_n(held.held.begin(), 6, true);
+    added(m.document, s::addItem(m.document, held));
+    m.pressure(face(surface, 0), 2.0);
+    const auto deflection = [&m] {
+        const c::StaticResult result = solved(m);
+        CHECK_THAT(std::abs(reactionZ(result)), WithinRel(2.0, 1e-7));
+        double largest = 0.0;
+        for (const Vec3& u : result.displacements) {
+            largest = std::max(largest, std::abs(u.z()));
+        }
+        return largest;
+    };
+    const double bare = deflection(); // the line takes no part
+    added(m.document,
+          s::addItem(
+              m.document,
+              s::SectionItem{.id = {},
+                             .data = {.name = "rib", .shape = c::Rectangle{.b = 0.1, .h = 0.4}}}));
+    added(m.document,
+          s::assign(m.document, s::BarAssignment{.id = {},
+                                                 .targets = entities({rib}),
+                                                 .data = {.elements = {},
+                                                          .kind = c::ElementKind::Beam3D,
+                                                          .material = "steel",
+                                                          .section = "rib"}}));
+    CHECK(deflection() < 0.95 * bare);
 }
