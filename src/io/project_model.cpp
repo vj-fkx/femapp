@@ -1570,6 +1570,14 @@ Json writeTargets(const setup::Targets& targets)
         }
         object["solidFaces"] = std::move(faces);
     }
+    // REQ-035-14: [[surface, edge], ...], absent when empty.
+    if (!targets.surfaceEdges.empty()) {
+        Json edges = Json::array();
+        for (const setup::SurfaceEdgeTarget& edge : targets.surfaceEdges) {
+            edges.push_back(Json::array({static_cast<std::uint64_t>(edge.surface), edge.edge}));
+        }
+        object["surfaceEdges"] = std::move(edges);
+    }
     return object;
 }
 
@@ -1660,6 +1668,26 @@ Decoded<setup::Targets> readTargets(const JsonReader& object)
                     Kind::Inconsistent, "a solid id and a face, or -1 for a face that was lost"));
             }
             targets.solidFaces.push_back({.solid = geom::EntityId{solid}, .face = index});
+        }
+    }
+    if (value.has("surfaceEdges")) { // version 16 (REQ-035-14)
+        FEM_IO_ASSIGN(edgesValue, value.at("surfaceEdges"));
+        FEM_IO_ASSIGN(edges, edgesValue.elements());
+        for (const JsonReader& edge : edges) {
+            FEM_IO_ASSIGN(count, edge.size());
+            if (count != 2) {
+                return tl::unexpected(edge.error(Kind::WrongType, "expected surface and edge"));
+            }
+            FEM_IO_ASSIGN(surfaceValue, edge.at(std::size_t{0}));
+            FEM_IO_ASSIGN(surface, surfaceValue.integer<std::uint64_t>());
+            FEM_IO_ASSIGN(indexValue, edge.at(std::size_t{1}));
+            FEM_IO_ASSIGN(index, indexValue.integer<int>());
+            if (surface == 0 || index < setup::kLostEdge) {
+                return tl::unexpected(edge.error(
+                    Kind::Inconsistent, "a surface id and an edge, or -1 for an edge that was "
+                                        "lost"));
+            }
+            targets.surfaceEdges.push_back({.surface = geom::EntityId{surface}, .edge = index});
         }
     }
     return targets;
@@ -1852,6 +1880,22 @@ Decoded<setup::Action> readAction(const JsonReader& value)
         FEM_IO_ASSIGN(strainValue, body.at("strain"));
         FEM_IO_ASSIGN(strain, readSolidTensor(strainValue));
         action.strain = strain;
+        return action;
+    }
+    if (kind == "shellEdgeLoad") { // version 16 (REQ-035-14)
+        setup::ShellEdgeLoad action;
+        FEM_IO_ASSIGN(axes, enumAt<core::ShellEdgeAxes>(body, "axes"));
+        FEM_IO_ASSIGN(force, vectorAt<3>(body, "force"));
+        FEM_IO_ASSIGN(moment, numberAt(body, "moment"));
+        action.axes = axes;
+        action.force = force;
+        action.moment = moment;
+        return action;
+    }
+    if (kind == "shellGradient") {
+        core::ShellGradient action;
+        FEM_IO_ASSIGN(alongNormal, numberAt(body, "alongNormal"));
+        action.alongNormal = alongNormal;
         return action;
     }
     return tl::unexpected(unknownKind(value, kind));
@@ -2164,7 +2208,8 @@ Decoded<setup::Item> readItem(const JsonReader& value)
     const bool hasTargets = kind == "barAssignment" || kind == "connection" || kind == "offset" ||
                             kind == "foundation" || kind == "warpingEnd" || kind == "support" ||
                             kind == "load" || kind == "planeAssignment" || kind == "spring" ||
-                            kind == "solidAssignment" || kind == "nodalMass";
+                            kind == "solidAssignment" || kind == "nodalMass" ||
+                            kind == "shellAssignment";
     if (!hasTargets) {
         return tl::unexpected(unknownKind(value, kind));
     }
@@ -2335,6 +2380,21 @@ Decoded<setup::Item> readItem(const JsonReader& value)
         item.data.hex = hex;
         FEM_IO_ASSIGN(integration, integrationAt(data));
         item.data.integration = integration;
+        return item;
+    }
+    if (kind == "shellAssignment") { // version 16 (REQ-035-14)
+        setup::ShellAssignmentItem item;
+        item.id = id;
+        item.targets = std::move(targets);
+        FEM_IO_ASSIGN(data, body.at("data"));
+        FEM_IO_ASSIGN(material, stringAt(data, "material"));
+        FEM_IO_ASSIGN(thickness, numberAt(data, "thickness"));
+        FEM_IO_ASSIGN(flip, booleanAt(data, "flip"));
+        FEM_IO_ASSIGN(reference, optionalVectorAt<3>(data, "reference"));
+        item.data.material = std::move(material);
+        item.data.thickness = thickness;
+        item.data.flip = flip;
+        item.data.reference = reference;
         return item;
     }
     return tl::unexpected(unknownKind(value, kind));

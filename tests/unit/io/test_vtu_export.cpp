@@ -9,6 +9,8 @@
 #include <fem/core/element_type.hpp>
 #include <fem/core/mesh_builder.hpp>
 #include <fem/core/modal_analysis.hpp>
+#include <fem/core/plane.hpp>
+#include <fem/core/shell.hpp>
 #include <fem/core/static_analysis.hpp>
 #include <fem/core/transient_analysis.hpp>
 #include <fem/io/gmsh_reader.hpp>
@@ -1225,4 +1227,243 @@ TEST_CASE("REQ-034-18: transient results beside others have a .pvd of their own"
           Strings{"m.pvd", "m_0_0.vtu", "m_0_1.vtu", "m_1.pvd", "m_1_0.vtu", "m_1_1.vtu"});
     CHECK(timesteps(folder.path() / "m.pvd") == Strings{"0.0 m_0_0.vtu", "0.1 m_0_1.vtu"});
     CHECK(timesteps(folder.path() / "m_1.pvd") == Strings{"0.0 m_1_0.vtu", "0.1 m_1_1.vtu"});
+}
+
+// --- The shells (REQ-035-15) -------------------------------------------------------
+
+namespace {
+
+struct ShellPatch
+{
+    std::shared_ptr<const core::Mesh> mesh;
+    core::StaticResult result;
+};
+
+// Element 0 is a line without a result, and 1 to 4 are squares of side 1:
+// 1 at x 0..1 and 2 at 1..2 in the plane XY, 3 standing on the edge x = 2 of 2
+// (a fold), all of the assignment 0; 4 at x -1..0, in the plane but of the
+// assignment 1. The forces of an element are the same at all its nodes. With
+// `solid`, element 5 is a tetrahedron without a result.
+ShellPatch shellPatch(bool solid = false)
+{
+    core::MeshBuilder builder;
+    const std::vector<Eigen::Vector3d> points{{0, 0, 0},  {1, 0, 0},  {1, 1, 0},  {0, 1, 0},
+                                              {2, 0, 0},  {2, 1, 0},  {2, 0, 1},  {2, 1, 1},
+                                              {-1, 0, 0}, {-1, 1, 0}, {-2, 0, 0}, {-3, 0, 0}};
+    for (std::size_t k = 0; k < points.size(); ++k) {
+        REQUIRE(builder.addNode(static_cast<core::ExternalId>(k + 1), points[k]).has_value());
+    }
+    const std::vector<std::vector<core::ExternalId>> squares{
+        {1, 2, 3, 4}, {2, 5, 6, 3}, {5, 7, 8, 6}, {9, 1, 4, 10}};
+    const std::vector<core::ExternalId> line{11, 12};
+    REQUIRE(builder.addElement(core::ElementType::Line2, 1, line).has_value());
+    for (std::size_t k = 0; k < squares.size(); ++k) {
+        REQUIRE(builder
+                    .addElement(core::ElementType::Quad4, static_cast<core::ExternalId>(k + 2),
+                                squares[k])
+                    .has_value());
+    }
+    if (solid) {
+        const std::vector<core::ExternalId> tetrahedron{1, 2, 4, 7};
+        REQUIRE(builder.addElement(core::ElementType::Tet4, 6, tetrahedron).has_value());
+    }
+    auto built = builder.build();
+    REQUIRE(built.has_value());
+
+    ShellPatch patch;
+    patch.mesh = std::make_shared<const core::Mesh>(std::move(*built));
+    core::StaticResult& result = patch.result;
+    result.mesh = patch.mesh;
+    result.displacements.assign(points.size(), Eigen::Vector3d::Zero());
+    result.shells.appendElement(0);
+    for (int k = 1; k <= 4; ++k) {
+        const double q = k;
+        const core::ShellTensor forces{.nxx = 8.0 * q,
+                                       .nyy = -4.0 * q,
+                                       .nxy = 2.0 * q,
+                                       .mxx = 0.5 * q,
+                                       .myy = 0.25 * q,
+                                       .mxy = -0.125 * q,
+                                       .vxz = 16.0 * q,
+                                       .vyz = -32.0 * q};
+        const std::uint32_t first = result.shells.appendElement(4);
+        for (std::uint32_t c = first; c < first + 4; ++c) {
+            result.shells.stress[c] = forces;
+        }
+        result.shells.centroidStress.back() = forces;
+    }
+    result.shellGroup = {-1, 0, 0, 0, 1};
+    result.shellThickness = {0.0, 0.5, 0.5, 0.5, 0.25};
+    const core::ShellFrame flat;
+    const core::ShellFrame standing{.x = -Eigen::Vector3d::UnitZ(),
+                                    .normal = Eigen::Vector3d::UnitX()};
+    result.shellFrames = {{}, flat, flat, standing, flat};
+    return patch;
+}
+
+// The piece of the one file of `patch`.
+XmlNode pieceOf(const ShellPatch& patch, std::vector<setup::SurfaceGroup> surfaces = {})
+{
+    setup::AnalysisResult result;
+    result.mesh = patch.mesh;
+    result.data = patch.result;
+    VtuExport what;
+    what.results = {&result};
+    what.current = {true};
+    what.names = {"Q"};
+    what.units = setup::UnitSystem::KilonewtonMetre;
+    if (!surfaces.empty()) {
+        what.surfaces = {std::move(surfaces)};
+    }
+    const ScratchFolder folder;
+    REQUIRE(exportVtu(what, folder.path() / "s.vtu").has_value());
+    return readXml(folder.path() / "s_0.vtu").child("UnstructuredGrid").child("Piece");
+}
+
+} // namespace
+
+TEST_CASE("REQ-035-15: the forces of the shells go to the .vtu, per cell and per node",
+          "[io][vtu][shell]")
+{
+    const XmlNode piece = pieceOf(shellPatch());
+    const XmlNode& cells = piece.child("CellData");
+    const XmlNode& points = piece.child("PointData");
+    struct Column
+    {
+        const char* name;
+        double first; // of element 1; element k has k times it
+    };
+    for (const Column& column :
+         {Column{"Nx [kN/m]", 8.0}, Column{"Ny [kN/m]", -4.0}, Column{"Nxy [kN/m]", 2.0},
+          Column{"Mx [kN·m/m]", 0.5}, Column{"My [kN·m/m]", 0.25}, Column{"Mxy [kN·m/m]", -0.125},
+          Column{"Vx [kN/m]", 16.0}, Column{"Vy [kN/m]", -32.0}}) {
+        INFO(column.name);
+        const auto cell = valuesOf<double>(cells.array(column.name));
+        REQUIRE(cell.size() == 5);
+        CHECK(std::isnan(cell[0]));
+        for (std::size_t k = 1; k <= 4; ++k) {
+            CHECK(cell[k] == static_cast<double>(k) * column.first);
+        }
+        const auto node =
+            valuesOf<double>(points.array(std::string(column.name) + " (nodal average)"));
+        REQUIRE(node.size() == 12);
+        // The nodes of elements 1 and 2: their average.
+        CHECK(node[1] == 1.5 * column.first);
+        CHECK(node[2] == 1.5 * column.first);
+        // Of one element only.
+        CHECK(node[6] == 3.0 * column.first);
+        CHECK(node[7] == 3.0 * column.first);
+        CHECK(node[8] == 4.0 * column.first);
+        CHECK(node[9] == 4.0 * column.first);
+        // The edge of the two assignments (0, 3) and the fold (4, 5) have two
+        // values, and the line has none.
+        for (const std::size_t n : {0U, 3U, 4U, 5U, 10U, 11U}) {
+            INFO("node " << n);
+            CHECK(std::isnan(node[n]));
+        }
+    }
+}
+
+TEST_CASE("REQ-035-15: the stresses of the shells go to the .vtu at the top, middle and bottom",
+          "[io][vtu][shell]")
+{
+    const ShellPatch patch = shellPatch();
+    const XmlNode piece = pieceOf(patch);
+    const XmlNode& cells = piece.child("CellData");
+    const XmlNode& points = piece.child("PointData");
+    struct Side
+    {
+        const char* name;
+        double sign; // z / (t / 2)
+    };
+    for (const Side& side : {Side{"top", 1.0}, Side{"middle", 0.0}, Side{"bottom", -1.0}}) {
+        INFO(side.name);
+        const auto name = [&side](const char* what) {
+            return std::string(what) + " " + side.name + " [kN/m²]";
+        };
+        // sigma = N / t + 12 M z / t^3 = N / t +- 6 M / t^2, by hand.
+        const auto stressOf = [&](std::size_t e) {
+            const core::ShellTensor f =
+                patch.result.shells.centroidOf(static_cast<core::ElementIndex>(e));
+            const double t = patch.result.shellThickness[e];
+            const auto at = [&](double n, double m) {
+                return (n / t) + (side.sign * 6.0 * m / (t * t));
+            };
+            return core::PlaneTensor{
+                .xx = at(f.nxx, f.mxx), .yy = at(f.nyy, f.myy), .xy = at(f.nxy, f.mxy), .zz = 0.0};
+        };
+        const auto checkColumn = [&](const char* what, auto quantity) {
+            INFO(what);
+            const auto isNear = [](double a, double b) {
+                return std::abs(a - b) <= 1e-6 * (1.0 + std::abs(b));
+            };
+            const auto cell = valuesOf<double>(cells.array(name(what)));
+            REQUIRE(cell.size() == 5);
+            CHECK(std::isnan(cell[0]));
+            for (std::size_t e = 1; e <= 4; ++e) {
+                CHECK(isNear(cell[e], quantity(stressOf(e))));
+            }
+            const auto node = valuesOf<double>(points.array(name(what) + " (nodal average)"));
+            REQUIRE(node.size() == 12);
+            CHECK(isNear(node[1], (quantity(stressOf(1)) + quantity(stressOf(2))) / 2.0));
+            CHECK(isNear(node[7], quantity(stressOf(3))));
+            CHECK(isNear(node[8], quantity(stressOf(4))));
+            CHECK(std::isnan(node[11]));
+        };
+        checkColumn("stress xx", [](const core::PlaneTensor& t) { return t.xx; });
+        checkColumn("stress yy", [](const core::PlaneTensor& t) { return t.yy; });
+        checkColumn("stress xy", [](const core::PlaneTensor& t) { return t.xy; });
+        checkColumn("principal stress 1",
+                    [](const core::PlaneTensor& t) { return core::principal(t).s1; });
+        checkColumn("principal stress 2",
+                    [](const core::PlaneTensor& t) { return core::principal(t).s2; });
+        checkColumn("principal stress 3",
+                    [](const core::PlaneTensor& t) { return core::principal(t).s3; });
+        checkColumn("von Mises", [](const core::PlaneTensor& t) { return core::vonMises(t); });
+    }
+    // Element 1 at the top: 8 / 0.5 + 6 * 0.5 / 0.25 = 28.
+    CHECK(valuesOf<double>(cells.array("stress xx top [kN/m²]"))[1] == 28.0);
+    CHECK(valuesOf<double>(cells.array("stress xx bottom [kN/m²]"))[1] == 4.0);
+    // The columns of the 2D and 3D elements are not there.
+    CHECK_FALSE(cells.hasArray("stress xx [kN/m²]"));
+}
+
+TEST_CASE("REQ-035-15: the local x and the normal of the shells go to the .vtu, per cell",
+          "[io][vtu][shell]")
+{
+    // With a surface group: its cell, after the elements, has no value.
+    const ShellPatch patch = shellPatch(true);
+    setup::SurfaceGroup group;
+    group.name = "base";
+    group.faces = {{.element = 5, .face = 0}};
+    const XmlNode piece = pieceOf(patch, {group});
+    const XmlNode& cells = piece.child("CellData");
+    CHECK(piece.attributes.at("NumberOfCells") == "7");
+    constexpr std::size_t kCount = 7;
+    const XmlNode& array = cells.array("shell normal");
+    CHECK(array.attributes.at("NumberOfComponents") == "3");
+    const auto normal = valuesOf<double>(array);
+    const auto localX = valuesOf<double>(cells.array("shell local x"));
+    REQUIRE(normal.size() == 3 * kCount);
+    REQUIRE(localX.size() == 3 * kCount);
+    CHECK(valuesOf<double>(cells.array("Nx [kN/m]")).size() == kCount);
+    for (std::size_t e = 0; e < kCount; ++e) {
+        INFO("cell " << e);
+        const bool shell = e >= 1 && e <= 4;
+        for (std::size_t k = 0; k < 3; ++k) {
+            const auto axis = static_cast<Eigen::Index>(k);
+            CHECK(localX[(3 * e) + k] == (shell ? patch.result.shellFrames[e].x(axis) : 0.0));
+            CHECK(normal[(3 * e) + k] == (shell ? patch.result.shellFrames[e].normal(axis) : 0.0));
+        }
+    }
+}
+
+TEST_CASE("REQ-035-15: a result without shells has no columns of them", "[io][vtu][shell]")
+{
+    ShellPatch patch = shellPatch();
+    patch.result.shells.clear();
+    const XmlNode piece = pieceOf(patch);
+    CHECK_FALSE(piece.child("CellData").hasArray("Nx [kN/m]"));
+    CHECK_FALSE(piece.child("CellData").hasArray("shell normal"));
+    CHECK_FALSE(piece.child("PointData").hasArray("Nx [kN/m] (nodal average)"));
 }

@@ -5,8 +5,12 @@
 #include <fem/core/modal_analysis.hpp>
 #include <fem/core/plane.hpp>
 #include <fem/core/plane_element.hpp>
+#include <fem/core/plane_fields.hpp>
+#include <fem/core/result_sampling.hpp>
+#include <fem/core/shell.hpp>
 #include <fem/core/solid.hpp>
 #include <fem/core/solid_element.hpp>
+#include <fem/core/static_analysis.hpp>
 #include <fem/core/transient_analysis.hpp>
 #include <fem/io/vtu_export.hpp>
 #include <fem/setup/surface_groups.hpp>
@@ -279,6 +283,7 @@ struct Fields
     std::optional<double> time = std::nullopt;
     std::span<const Eigen::Vector3d> velocities; // with `time`
     std::span<const Eigen::Vector3d> accelerations;
+    const core::StaticResult* shells = nullptr; // REQ-035-15: the one with them; may be absent
 };
 
 // REQ-024-21 (design 024 §5.7), REQ-025-25 (design 025 §5.6): the stress
@@ -403,6 +408,173 @@ std::optional<StressColumns> stressColumnsOf(const core::Mesh& mesh,
     return columns;
 }
 
+// REQ-035-15: a number per cell and per node of the shells.
+struct ShellColumn
+{
+    std::string name; // with its unit
+    std::vector<double> cells;
+    std::vector<double> nodes;
+};
+
+struct ShellColumns
+{
+    std::vector<ShellColumn> numbers;
+    // Per cell, 3 components; 0 on the cells that are not shells.
+    std::vector<double> localX;
+    std::vector<double> normal;
+};
+
+struct ShellForce
+{
+    std::string_view name;
+    core::ResultQuantity quantity;
+    double core::ShellTensor::* member;
+};
+constexpr std::array<ShellForce, 8> kShellForces{
+    {{"Nx", core::ResultQuantity::Nxx, &core::ShellTensor::nxx},
+     {"Ny", core::ResultQuantity::Nyy, &core::ShellTensor::nyy},
+     {"Nxy", core::ResultQuantity::Nxy, &core::ShellTensor::nxy},
+     {"Mx", core::ResultQuantity::Mxx, &core::ShellTensor::mxx},
+     {"My", core::ResultQuantity::Myy, &core::ShellTensor::myy},
+     {"Mxy", core::ResultQuantity::Mxy, &core::ShellTensor::mxy},
+     {"Vx", core::ResultQuantity::Vxz, &core::ShellTensor::vxz},
+     {"Vy", core::ResultQuantity::Vyz, &core::ShellTensor::vyz}}};
+
+constexpr std::array<std::pair<std::string_view, core::ShellSide>, 3> kShellSides{
+    {{"top", core::ShellSide::Top},
+     {"middle", core::ShellSide::Middle},
+     {"bottom", core::ShellSide::Bottom}}};
+
+// In the order of shellStresses.
+constexpr std::array<std::pair<std::string_view, core::ResultQuantity>, 7> kShellStresses{
+    {{"stress xx", core::ResultQuantity::Sxx},
+     {"stress yy", core::ResultQuantity::Syy},
+     {"stress xy", core::ResultQuantity::Sxy},
+     {"principal stress 1", core::ResultQuantity::S1},
+     {"principal stress 2", core::ResultQuantity::S2},
+     {"principal stress 3", core::ResultQuantity::S3},
+     {"von Mises", core::ResultQuantity::VonMises}}};
+
+std::array<double, 7> shellStresses(const core::PlaneTensor& t)
+{
+    const auto p = core::principal(t);
+    return {t.xx, t.yy, t.xy, p.s1, p.s2, p.s3, core::vonMises(t)};
+}
+
+// The averages of core::planeField, which are per assignment and per side of
+// a fold, as one value per node: that of the shells touching it, or NaN where
+// they have more than one (the edge of two assignments, a fold: their axes
+// and their faces are not the same, and a point has room for one value).
+std::vector<double> shellNodes(const core::StaticResult& result, const core::PlaneCorners& corners,
+                               core::ResultQuantity quantity, core::ShellSide side,
+                               std::size_t nodeCount)
+{
+    const core::PlaneField field =
+        core::planeField(result, corners, quantity, core::Averaging::Nodal, 0, side);
+    std::vector<double> nodes(nodeCount, kNaN);
+    std::vector<bool> severalValues(nodeCount, false);
+    for (std::size_t i = 0; i < corners.elements.size(); ++i) {
+        if (result.shells.count(corners.elements[i]) == 0) {
+            continue; // a 2D element: in the columns of its own
+        }
+        for (std::size_t c = corners.offsets[i]; c < corners.offsets[i + 1]; ++c) {
+            const auto value = static_cast<double>(field.values[c]);
+            const auto node = static_cast<std::size_t>(corners.nodes[c]);
+            if (std::isnan(value)) {
+                continue;
+            }
+            if (std::isnan(nodes[node])) {
+                nodes[node] = value;
+            } else if (nodes[node] != value) {
+                severalValues[node] = true;
+            }
+        }
+    }
+    for (std::size_t n = 0; n < nodeCount; ++n) {
+        if (severalValues[n]) {
+            nodes[n] = kNaN;
+        }
+    }
+    return nodes;
+}
+
+// REQ-035-15: the forces per length and the stresses at the top, the middle
+// and the bottom of the shells, in their local axes: at the centroid (per
+// cell, NaN on the other cells) and averaged at the nodes (shellNodes); and
+// the local x and the normal. No name is that of a column of the bars ("Vy
+// start") or of the 2D and 3D elements ("stress xx").
+std::optional<ShellColumns> shellColumnsOf(const core::Mesh& mesh, const core::StaticResult* result,
+                                           setup::UnitSystem units)
+{
+    if (result == nullptr || !result->shells.any()) {
+        return std::nullopt;
+    }
+    const auto cells = static_cast<std::size_t>(mesh.elementCount());
+    const auto nodeCount = static_cast<std::size_t>(mesh.nodeCount());
+    const core::PlaneCorners corners = core::planeCorners(*result);
+    const std::string length = setup::unitLabel(units, setup::quantity::kLength);
+    const std::string force =
+        " [" + setup::unitLabel(units, setup::quantity::kForcePerLength) + "]";
+    const std::string moment =
+        " [" + setup::unitLabel(units, setup::quantity::kMoment) + "/" + length + "]";
+    const std::string stress = " [" + setup::unitLabel(units, setup::quantity::kStress) + "]";
+
+    std::vector<std::size_t> shells;
+    for (std::size_t e = 0; e < cells; ++e) {
+        if (result->shells.count(static_cast<core::ElementIndex>(e)) != 0) {
+            shells.push_back(e);
+        }
+    }
+
+    ShellColumns columns;
+    for (std::size_t k = 0; k < kShellForces.size(); ++k) {
+        const ShellForce& what = kShellForces.at(k);
+        const bool isMoment = k >= 3 && k < 6;
+        ShellColumn column{.name = std::string(what.name) + (isMoment ? moment : force),
+                           .cells = std::vector<double>(cells, kNaN),
+                           .nodes = shellNodes(*result, corners, what.quantity,
+                                               core::ShellSide::Middle, nodeCount)};
+        for (const std::size_t e : shells) {
+            column.cells[e] =
+                result->shells.centroidOf(static_cast<core::ElementIndex>(e)).*what.member;
+        }
+        columns.numbers.push_back(std::move(column));
+    }
+    for (const auto& [sideName, side] : kShellSides) {
+        const std::size_t first = columns.numbers.size();
+        for (const auto& [name, quantity] : kShellStresses) {
+            columns.numbers.push_back(
+                {.name = std::string(name) + " " + std::string(sideName) + stress,
+                 .cells = std::vector<double>(cells, kNaN),
+                 .nodes = shellNodes(*result, corners, quantity, side, nodeCount)});
+        }
+        for (const std::size_t e : shells) {
+            if (e >= result->shellThickness.size()) {
+                continue;
+            }
+            const std::array<double, 7> values = shellStresses(
+                core::surfaceStress(result->shells.centroidOf(static_cast<core::ElementIndex>(e)),
+                                    result->shellThickness[e], side));
+            for (std::size_t k = 0; k < values.size(); ++k) {
+                columns.numbers[first + k].cells[e] = values.at(k);
+            }
+        }
+    }
+    columns.localX.assign(3 * cells, 0.0);
+    columns.normal.assign(3 * cells, 0.0);
+    for (const std::size_t e : shells) {
+        if (e >= result->shellFrames.size()) {
+            continue;
+        }
+        const core::ShellFrame& frame = result->shellFrames[e];
+        for (std::size_t k = 0; k < 3; ++k) {
+            columns.localX[(3 * e) + k] = frame.x(static_cast<Eigen::Index>(k));
+            columns.normal[(3 * e) + k] = frame.normal(static_cast<Eigen::Index>(k));
+        }
+    }
+    return columns;
+}
+
 // Per node, 3 components; 0 where the vector is shorter than the mesh.
 std::vector<double> vectorsOf(std::span<const Eigen::Vector3d> values, int nodeCount)
 {
@@ -458,6 +630,8 @@ std::string vtuOf(const core::Mesh& mesh, const Fields& fields, setup::UnitSyste
     const std::string stress = " [" + setup::unitLabel(units, setup::quantity::kStress) + "]";
     const std::optional<StressColumns> stressColumns =
         fields.result ? stressColumnsOf(mesh, fields.planes, fields.solids) : std::nullopt;
+    std::optional<ShellColumns> shellColumns =
+        fields.result ? shellColumnsOf(mesh, fields.shells, units) : std::nullopt;
 
     std::string xml = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
                       "<VTKFile type=\"UnstructuredGrid\" version=\"1.0\" "
@@ -532,6 +706,12 @@ std::string vtuOf(const core::Mesh& mesh, const Fields& fields, setup::UnitSyste
                                   1, stressColumns->nodes[k]);
             }
         }
+        if (shellColumns) {
+            for (const ShellColumn& column : shellColumns->numbers) {
+                dataArray<double>(xml, "Float64", column.name + " (nodal average)", 1,
+                                  column.nodes);
+            }
+        }
     }
     xml += "      </PointData>\n";
 
@@ -594,6 +774,16 @@ std::string vtuOf(const core::Mesh& mesh, const Fields& fields, setup::UnitSyste
                 dataArray<double>(xml, "Float64", std::string(stressColumns->names[k]) + stress, 1,
                                   values);
             }
+        }
+        if (shellColumns) {
+            for (ShellColumn& column : shellColumns->numbers) {
+                column.cells.resize(cells + extra, kNaN);
+                dataArray<double>(xml, "Float64", column.name, 1, column.cells);
+            }
+            shellColumns->localX.resize(3 * (cells + extra), 0.0);
+            shellColumns->normal.resize(3 * (cells + extra), 0.0);
+            dataArray<double>(xml, "Float64", "shell local x", 3, shellColumns->localX);
+            dataArray<double>(xml, "Float64", "shell normal", 3, shellColumns->normal);
         }
     }
     xml += "      </CellData>\n";
@@ -788,7 +978,8 @@ Fields fieldsOf(const core::StaticResult& result)
             .name = {},
             .planes = &result.planes,
             .springForces = result.springForces,
-            .solids = &result.solids};
+            .solids = &result.solids,
+            .shells = &result};
 }
 
 // REQ-034-18: "ULS, t = 0.125 s", with " (out of date)" when it is.
