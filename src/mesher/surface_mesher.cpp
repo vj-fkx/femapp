@@ -980,6 +980,9 @@ private:
             summary.minAngle = 180.0;
             summary.minQuality = 1.0;
             bool allStructured = true;
+            // REQ-035-06: the nodes the faces added on each edge, with its t.
+            std::vector<std::vector<std::pair<double, std::int32_t>>> split(
+                item.shell->edges.size());
             for (std::size_t t = m_firstTask[i]; t < m_firstTask[i + 1]; ++t) {
                 FaceTask& task = m_tasks[t];
                 SurfaceFaceElements faceElements{.item = i, .face = task.face, .elements = {}};
@@ -1034,6 +1037,10 @@ private:
                     detail::SurfaceFaceMesh& mesh = *task.result;
                     const auto firstNew = static_cast<std::int32_t>(nodes.size());
                     for (const detail::SurfaceFaceNode& n : mesh.nodes) {
+                        if (n.edge >= 0 && ix(n.edge) < split.size()) {
+                            split[ix(n.edge)].emplace_back(
+                                n.t, m_fixedCount + static_cast<std::int32_t>(nodes.size()));
+                        }
                         nodes.push_back(n.point);
                     }
                     summary.minAngle = std::min(summary.minAngle, mesh.minAngle);
@@ -1058,6 +1065,7 @@ private:
                 }
                 out.faces.push_back(std::move(faceElements));
             }
+            addEdges(i, split, out);
             summary.method =
                 allStructured ? geom::RegionMethod::Structured : geom::RegionMethod::Free;
             if (summary.minAngle > 179.0) {
@@ -1085,11 +1093,57 @@ private:
                 n = m_fixedCount + renumber[ix(n - m_fixedCount)];
             }
         }
+        for (SurfaceEdgeNodes& edge : out.edges) {
+            std::erase_if(edge.nodes, [&](std::int32_t n) {
+                return n >= m_fixedCount && renumber[ix(n - m_fixedCount)] < 0;
+            });
+            for (std::int32_t& n : edge.nodes) {
+                if (n >= m_fixedCount) {
+                    n = m_fixedCount + renumber[ix(n - m_fixedCount)];
+                }
+            }
+        }
         out.types = std::move(types);
         out.connectivity = std::move(connectivity);
         out.offsets = std::move(offsets);
         out.warnings = std::move(m_warnings);
         return out;
+    }
+
+    // REQ-035-06: the edges of item i, the nodes of the division and the ones
+    // that its faces added in between, in the order of t.
+    void addEdges(std::size_t i,
+                  const std::vector<std::vector<std::pair<double, std::int32_t>>>& split,
+                  SurfaceMesh& out) const
+    {
+        const std::vector<geom::TopoEdge>& edges = m_items[i].shell->edges;
+        const auto& divided = m_division.edges[i];
+        for (std::size_t e = 0; e < edges.size() && e < divided.size(); ++e) {
+            if (edges[e].degenerate || edges[e].faces.empty() || divided[e].nodes.size() < 2) {
+                continue;
+            }
+            std::vector<std::pair<double, std::int32_t>> along;
+            along.reserve(divided[e].nodes.size() + split[e].size());
+            for (const detail::FaceNode& n : divided[e].nodes) {
+                along.emplace_back(n.t, n.node);
+            }
+            if (!split[e].empty()) {
+                // Strictly between two nodes of the division: the ends stay.
+                along.insert(along.end(), split[e].begin(), split[e].end());
+                const bool rising = divided[e].nodes.back().t >= divided[e].nodes.front().t;
+                std::ranges::stable_sort(along, [rising](const auto& a, const auto& b) {
+                    return rising ? a.first < b.first : a.first > b.first;
+                });
+            }
+            SurfaceEdgeNodes edge{.item = i, .edge = static_cast<int>(e), .nodes = {}};
+            edge.nodes.reserve(along.size());
+            for (const auto& [t, node] : along) {
+                if (edge.nodes.empty() || edge.nodes.back() != node) {
+                    edge.nodes.push_back(node);
+                }
+            }
+            out.edges.push_back(std::move(edge));
+        }
     }
 
     std::span<const SurfaceItem> m_items;

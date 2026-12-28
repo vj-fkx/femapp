@@ -132,6 +132,16 @@ struct SurfaceFaceElements
     std::vector<std::int32_t> elements{}; // NOLINT(readability-redundant-member-init)
 };
 
+// REQ-035-06: the global nodes on edge `edge` of the shell of item `item`,
+// from TopoEdge::first to last (a closed edge has its first node again at
+// the end).
+struct SurfaceEdgeNodes
+{
+    std::size_t item = 0;
+    int edge = -1;
+    std::vector<std::int32_t> nodes{}; // NOLINT(readability-redundant-member-init)
+};
+
 struct SurfaceMesh
 {
     // NOLINTBEGIN(readability-redundant-member-init): designated initializers.
@@ -145,6 +155,7 @@ struct SurfaceMesh
     // The elements of item i: [firstElement[i], firstElement[i + 1]).
     std::vector<std::int32_t> firstElement{0};
     std::vector<SurfaceFaceElements> faces{}; // by item, then by face
+    std::vector<SurfaceEdgeNodes> edges{};    // by item, then by edge; no poles
     std::vector<SurfaceSummary> summaries{};  // the items meshed, in order
     std::vector<SurfaceLeftOut> leftOut{};
     std::vector<SurfaceWarning> warnings{};

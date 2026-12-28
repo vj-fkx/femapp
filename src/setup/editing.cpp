@@ -132,6 +132,7 @@ public:
         m_edges = t.regionEdges;
         m_faces = t.faces;
         m_solidFaces = t.solidFaces;
+        m_surfaceEdges = t.surfaceEdges;
     }
 
     // `t` without these targets; picked elements and nodes only from the
@@ -179,6 +180,12 @@ public:
                 out.solidFaces.push_back(f);
             }
         }
+        // REQ-035-06: and the edges of surfaces.
+        for (const SurfaceEdgeTarget& e : t.surfaceEdges) {
+            if (std::ranges::find(m_surfaceEdges, e) == m_surfaceEdges.end()) {
+                out.surfaceEdges.push_back(e);
+            }
+        }
         return out;
     }
 
@@ -190,6 +197,7 @@ private:
     std::vector<RegionEdgeTarget> m_edges;
     std::vector<FaceTarget> m_faces;
     std::vector<SolidFaceTarget> m_solidFaces;
+    std::vector<SurfaceEdgeTarget> m_surfaceEdges;
     std::uint64_t m_generation = 0;
 };
 
@@ -303,6 +311,15 @@ EditResult changeItem(const Document& document, const Item& item)
                 edit.added.emplace_back(std::move(renamed));
                 continue;
             }
+            // REQ-035-03: and the shells.
+            if (const auto* shell = std::get_if<ShellAssignmentItem>(&other);
+                shell != nullptr && material && shell->data.material == before) {
+                ShellAssignmentItem renamed = *shell;
+                renamed.data.material = after;
+                edit.removed.push_back(other);
+                edit.added.emplace_back(std::move(renamed));
+                continue;
+            }
             const auto* bars = std::get_if<BarAssignment>(&other);
             if (bars == nullptr ||
                 (material ? bars->data.material : bars->data.section) != before) {
@@ -338,6 +355,10 @@ EditResult removeItem(const Document& document, ItemId id)
         } else if (const auto* solid = std::get_if<SolidAssignmentItem>(&other)) {
             if (std::holds_alternative<MaterialItem>(*item) && solid->data.material == name) {
                 uses.push_back(solid->id);
+            }
+        } else if (const auto* shell = std::get_if<ShellAssignmentItem>(&other)) {
+            if (std::holds_alternative<MaterialItem>(*item) && shell->data.material == name) {
+                uses.push_back(shell->id);
             }
         } else if (const auto* combination = std::get_if<Combination>(&other)) {
             if (std::holds_alternative<LoadCase>(*item) &&

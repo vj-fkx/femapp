@@ -347,3 +347,60 @@ TEST_CASE("a mirrored swept region renumbers its walls", "[setup][follow][solid-
     c.document.apply(g.edit);
     CHECK(facesOf(c.document, id) == onFaces({{1, 2}, {2, 5}}).solidFaces);
 }
+
+// REQ-035-06 (design 035 §4.6): the edges of surfaces.
+TEST_CASE("REQ-035-06: the edges of surfaces follow copies and are lost with the faces",
+          "[setup][follow][shell]")
+{
+    using fem::geom::SolidEntity;
+    using fem::geom::SurfaceEntity;
+    const auto onEdges = [](std::initializer_list<std::pair<std::uint64_t, int>> edges) {
+        s::Targets t;
+        for (const auto& [surface, edge] : edges) {
+            t.surfaceEdges.push_back({.surface = EntityId{surface}, .edge = edge});
+        }
+        return t;
+    };
+    const auto edgesOf = [](const Document& document, ItemId id) {
+        const s::Item* item = document.find(id);
+        REQUIRE(item != nullptr);
+        return s::targetsOf(*item)->surfaceEdges;
+    };
+    Model m;
+    const ItemId held = m.add(supportOn(onEdges({{1, 0}, {2, 3}, {1, 4}})));
+    const ItemId shell =
+        m.add(s::ShellAssignmentItem{.id = {}, .targets = on({1}), .data = {.elements = {}}});
+    const ItemId pressed = m.add(loadOn(onFaces({{1, 1}})));
+
+    SECTION("a copy of a surface takes the items, the faces and the edges")
+    {
+        const fem::geom::Drawing drawing =
+            drawn({SurfaceEntity{}, SolidEntity{}, SurfaceEntity{}, SolidEntity{}});
+        const std::vector<std::pair<EntityId, EntityId>> copies{{EntityId{1}, EntityId{3}},
+                                                                {EntityId{2}, EntityId{4}}};
+        const s::Followed f = s::followEntities(m.document, {}, &drawing, copies);
+        CHECK(f.report.empty());
+        m.document.apply(f.edit);
+        CHECK(edgesOf(m.document, held) ==
+              onEdges({{1, 0}, {2, 3}, {1, 4}, {3, 0}, {3, 4}, {4, 3}}).surfaceEdges);
+        CHECK(targetsOf(m.document, shell) == entities({1, 3}));
+        CHECK(facesOf(m.document, pressed) == onFaces({{1, 1}, {3, 1}}).solidFaces);
+        // Again: nothing new.
+        CHECK(s::followEntities(m.document, {}, &drawing, copies).edit.empty());
+    }
+    SECTION("an edit of the entity loses its edges, told once")
+    {
+        const std::vector<Derivation> derived{facesDerived(1, 1, {{0, 0}, {1, 1}})};
+        const s::Followed f = s::followEntities(m.document, derived);
+        CHECK(f.report.lostFaces == entities({1}));
+        m.document.apply(f.edit);
+        CHECK(edgesOf(m.document, held) == onEdges({{1, s::kLostEdge}, {2, 3}}).surfaceEdges);
+        CHECK(facesOf(m.document, pressed) == onFaces({{1, 1}}).solidFaces);
+        // The next edit has nothing more to tell.
+        const s::Followed again = s::followEntities(m.document, derived);
+        CHECK(again.report.empty());
+        CHECK(again.edit.empty());
+        m.document.revert(f.edit);
+        CHECK(edgesOf(m.document, held) == onEdges({{1, 0}, {2, 3}, {1, 4}}).surfaceEdges);
+    }
+}
