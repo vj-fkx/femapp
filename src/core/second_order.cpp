@@ -352,6 +352,10 @@ Expected<SecondOrderResult> runSecondOrderStatic(const Model& model,
         return makeError("Second-order and buckling analyses of 3D elements are not available "
                          "yet.");
     }
+    // REQ-035-08
+    if (!model.shellAssignments.empty()) {
+        return makeError("Second-order and buckling analyses of shells are not available yet.");
+    }
     auto result = secondOrder(model, options);
     if (!result && options.base.control.cancelled()) {
         return makeCancelled();

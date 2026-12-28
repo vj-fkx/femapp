@@ -86,8 +86,8 @@ superfície, ou numa que não tem casca.
 ### 4.7 Resultados (REQ-035-10 a 12)
 
 `planeCorners` passa a incluir as cascas, e `planeField` e `cornerValue` recebem
-o lado. A média usa grupos de elementos ligados por normais a menos de 20° entre
-si em cada nó, na ordem dos elementos (o mesmo para qualquer número de threads).
+o lado. A média usa grupos de elementos ligados por normais e eixos x a menos de
+20° entre si em cada nó, na ordem dos elementos (o mesmo para qualquer número de threads).
 As cenas, a consulta e os extremos seguem sem mudar de forma.
 
 ### 4.8 Projeto (REQ-035-14)

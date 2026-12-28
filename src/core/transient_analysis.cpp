@@ -162,6 +162,9 @@ Model withLoads(const Model& structure, const Model& loads)
     model.planeInitialStrains = loads.planeInitialStrains;
     model.faceLoads = loads.faceLoads;
     model.solidInitialStrains = loads.solidInitialStrains;
+    model.shellLoads = loads.shellLoads;
+    model.shellEdgeLoads = loads.shellEdgeLoads;
+    model.shellGradients = loads.shellGradients;
     return model;
 }
 

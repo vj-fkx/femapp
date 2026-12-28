@@ -329,6 +329,89 @@ std::vector<SolidData> solidData(const Model& model, const detail::ValidationTab
     return solids;
 }
 
+// Design 035 §4.4: what each shell needs, from its ShellAssignment, its
+// material and its loads and springs; nothing without shells.
+std::vector<ShellData> shellData(const Model& model, const detail::ValidationTables& tables)
+{
+    const Mesh& mesh = *model.mesh;
+    std::vector<ShellData> shells;
+    if (!tables.hasShells) {
+        return shells;
+    }
+    shells.resize(static_cast<std::size_t>(mesh.elementCount()));
+    std::vector<double> expansion(shells.size(), 0.0);
+    for (std::size_t e = 0; e < shells.size(); ++e) {
+        const int owner = tables.shellOwner[e];
+        if (owner == kNoAssignment) {
+            continue;
+        }
+        const ShellAssignment& shell = model.shellAssignments[static_cast<std::size_t>(owner)];
+        const Material& material = *model.findMaterial(shell.material);
+        ShellData& data = shells[e];
+        data.youngsModulus = material.youngsModulus.value_or(0.0);
+        data.poissonsRatio = material.poissonsRatio.value_or(0.0);
+        data.density = material.density.value_or(0.0);
+        data.thickness = shell.thickness;
+        data.reference = shell.reference;
+        data.flip = shell.flip;
+        expansion[e] = material.thermalExpansion.value_or(0.0);
+        if (model.gravity) {
+            data.bodyForce = data.density * *model.gravity;
+        }
+    }
+    const auto apply = [&](const std::vector<ElementIndex>& elements, const auto& body) {
+        for (const ElementIndex element : elements) {
+            if (const auto e = static_cast<std::size_t>(element);
+                tables.shellOwner[e] != kNoAssignment) {
+                body(shells[e], expansion[e]);
+            }
+        }
+    };
+    const auto surfacesOf = [&mesh](const ElementTarget& target) {
+        return resolve(mesh, target, 2).value_or(std::vector<ElementIndex>{});
+    };
+    for (const TemperatureChange& change : model.temperatureChanges) {
+        apply(
+            detail::resolveBarsAndPlanes(mesh, change.elements)
+                .value_or(std::vector<ElementIndex>{}),
+            [&change](ShellData& data, double alpha) { data.freeStrain += alpha * change.deltaT; });
+    }
+    for (const ShellGradient& gradient : model.shellGradients) {
+        apply(surfacesOf(gradient.elements), [&gradient](ShellData& data, double alpha) {
+            data.freeCurvature += alpha * gradient.alongNormal;
+        });
+    }
+    for (const ShellLoad& load : model.shellLoads) {
+        apply(surfacesOf(load.elements), [&load](ShellData& data, double /*alpha*/) {
+            if (load.kind == FaceLoad::Kind::Pressure) {
+                data.pressure += load.value.x();
+            } else {
+                data.traction += load.value;
+            }
+        });
+    }
+    for (const ShellSpring& spring : model.shellSprings) {
+        apply(surfacesOf(spring.elements), [&spring](ShellData& data, double /*alpha*/) {
+            data.springAxes = spring.axes;
+            data.spring += spring.stiffness;
+        });
+    }
+    for (const ShellEdgeLoad& load : model.shellEdgeLoads) {
+        for (const ElementSide& item : load.sides) {
+            const auto element = mesh.findElement(item.element);
+            if (!element) {
+                continue;
+            }
+            ShellData& data = shells[static_cast<std::size_t>(*element)];
+            ShellEdge& edge = data.edges.at(static_cast<std::size_t>(item.side));
+            (load.axes == ShellEdgeAxes::Global ? edge.global : edge.local) += load.force;
+            edge.moment += load.moment;
+            data.hasEdges = data.hasEdges || edge.loaded();
+        }
+    }
+    return shells;
+}
+
 // REQ-008d-03 (design 008d Â§5.2): the warping of each end of the beams with
 // warping. By default continuous between ends whose tangents at a node are
 // collinear, free otherwise; the WarpingEnd items override it.
@@ -685,6 +768,18 @@ StaticProblem::prepare(const Model& model, const StaticOptions& options, bool se
         p.m_sets.push_back(
             {.elements = p.m_solidMembers, .formulation = p.m_formulations.back().get()});
     }
+    // Feature 035: the shells, one set.
+    p.m_shells = shellData(model, tables);
+    for (ElementIndex element = 0; element < mesh.elementCount(); ++element) {
+        if (tables.shellOwner[static_cast<std::size_t>(element)] != kNoAssignment) {
+            p.m_shellMembers.push_back(element);
+        }
+    }
+    if (!p.m_shellMembers.empty()) {
+        p.m_formulations.push_back(std::make_unique<ShellElement>(p.m_shells));
+        p.m_sets.push_back(
+            {.elements = p.m_shellMembers, .formulation = p.m_formulations.back().get()});
+    }
     p.m_exactMembers.reserve(exactMembers.size());
     for (auto& [key, elements] : exactMembers) {
         p.m_exactMembers.push_back(std::move(elements));
@@ -823,6 +918,8 @@ std::vector<ElementRole> StaticProblem::roles() const
             roles[e] = ElementRole::Plane;
         } else if (tables.solidOwner[e] != kNoAssignment) {
             roles[e] = ElementRole::Solid;
+        } else if (tables.shellOwner[e] != kNoAssignment) {
+            roles[e] = ElementRole::Shell;
         }
     }
     return roles;
@@ -844,6 +941,7 @@ Expected<void> StaticProblem::checkMass() const
     std::vector<bool> bars(m_model.assignments.size(), false);
     std::vector<bool> planes(m_model.planeAssignments.size(), false);
     std::vector<bool> solids(m_model.solidAssignments.size(), false);
+    std::vector<bool> shells(m_model.shellAssignments.size(), false);
     const auto mark = [](std::vector<bool>& used, const std::vector<int>& owners) {
         for (const int owner : owners) {
             if (owner != kNoAssignment) {
@@ -854,6 +952,7 @@ Expected<void> StaticProblem::checkMass() const
     mark(bars, tables.owner);
     mark(planes, tables.planeOwner);
     mark(solids, tables.solidOwner);
+    mark(shells, tables.shellOwner);
     const auto lookAll = [&look](const std::vector<bool>& used, const auto& assignments) {
         for (std::size_t i = 0; i < used.size(); ++i) {
             if (used[i]) {
@@ -864,6 +963,7 @@ Expected<void> StaticProblem::checkMass() const
     lookAll(bars, m_model.assignments);
     lookAll(planes, m_model.planeAssignments);
     lookAll(solids, m_model.solidAssignments);
+    lookAll(shells, m_model.shellAssignments);
     std::string message;
     for (const std::string& name : missing) {
         message += (message.empty() ? "" : "\n") + ("Material " + detail::quoted(name)) +
@@ -1411,6 +1511,16 @@ void StaticProblem::combineLoads(const std::vector<std::unique_ptr<StaticProblem
             face.pressure = 0.0;
         }
     }
+    for (const ElementIndex element : m_shellMembers) {
+        ShellData& data = m_shells[static_cast<std::size_t>(element)];
+        data.freeStrain = 0.0;
+        data.freeCurvature = 0.0;
+        data.bodyForce.setZero();
+        data.pressure = 0.0;
+        data.traction.setZero();
+        data.edges = {};
+        data.hasEdges = false;
+    }
     for (std::size_t i = 0; i < parts.size(); ++i) {
         const double f = factors[i];
         if (f == 0.0) {
@@ -1454,6 +1564,21 @@ void StaticProblem::combineLoads(const std::vector<std::unique_ptr<StaticProblem
             for (std::size_t k = 0; k < data.faces.size(); ++k) {
                 data.faces.at(k).traction += f * from.faces.at(k).traction;
                 data.faces.at(k).pressure += f * from.faces.at(k).pressure;
+            }
+        }
+        for (const ElementIndex element : m_shellMembers) {
+            ShellData& data = m_shells[static_cast<std::size_t>(element)];
+            const ShellData& from = part.m_shells[static_cast<std::size_t>(element)];
+            data.freeStrain += f * from.freeStrain;
+            data.freeCurvature += f * from.freeCurvature;
+            data.bodyForce += f * from.bodyForce;
+            data.pressure += f * from.pressure;
+            data.traction += f * from.traction;
+            for (std::size_t k = 0; from.hasEdges && k < data.edges.size(); ++k) {
+                data.edges.at(k).global += f * from.edges.at(k).global;
+                data.edges.at(k).local += f * from.edges.at(k).local;
+                data.edges.at(k).moment += f * from.edges.at(k).moment;
+                data.hasEdges = true;
             }
         }
     }
@@ -1500,6 +1625,10 @@ std::int64_t StaticProblem::resultBytes() const
     };
     tables(m_planeMembers, sizeof(PlaneTensor));
     tables(m_solidMembers, sizeof(SolidTensor));
+    tables(m_shellMembers, sizeof(ShellTensor));
+    if (!m_shellMembers.empty()) {
+        bytes += elements * (sizeof(std::int32_t) + sizeof(double) + sizeof(ShellFrame));
+    }
     for (std::size_t e = 0; e < m_beams.data.size(); ++e) {
         const SpanLoads& loads = m_beams.loads[e];
         if (m_beams.isIso[e]) {
@@ -1707,6 +1836,53 @@ Expected<StaticResult> StaticProblem::recover(const Eigen::VectorXd& values, boo
             faceForces[e] = faceSpringForces(nodes, data, displacements);
         }
     };
+    // Feature 035: the shells, and the forces of the springs on their faces.
+    const bool withShells = !shapeOnly && !m_shellMembers.empty();
+    if (withShells) {
+        tableOf(m_shellMembers, result.shells);
+        result.shellGroup.assign(elementCount, -1);
+        result.shellThickness.assign(elementCount, 0.0);
+        result.shellFrames.assign(elementCount, ShellFrame{});
+    }
+    const bool sprungShells = withShells && !model.shellSprings.empty();
+    std::vector<std::vector<Eigen::Vector3d>> shellForces(sprungShells ? elementCount : 0U);
+    std::optional<std::string> shellError;
+    const auto shellOf = [&](std::size_t e) {
+        const auto element = static_cast<ElementIndex>(e);
+        const auto ids = mesh.elementNodes(element);
+        ElementNodes nodes;
+        nodes.type = mesh.elementType(element);
+        nodes.count = static_cast<int>(ids.size());
+        std::array<ShellMotion, 4> motions{};
+        std::array<Eigen::Vector3d, 4> u{};
+        for (std::size_t k = 0; k < ids.size(); ++k) {
+            const auto node = static_cast<std::size_t>(ids[k]);
+            nodes.x.at(k) = mesh.nodeCoordinates(ids[k]);
+            u.at(k) = result.displacements[node];
+            motions.at(k) << result.displacements[node], result.rotations[node];
+        }
+        const ShellData& data = m_shells[e];
+        thread_local ShellTensors scratch;
+        scratch.clear();
+        auto frame = appendShellResult(nodes, data, std::span(motions).first(ids.size()), scratch);
+        if (frame && !store(scratch, result.shells, e)) {
+            frame = makeError("The element type has no recovery of shell forces.");
+        }
+        if (!frame) {
+            const std::scoped_lock lock(failure);
+            if (!shellError) {
+                shellError = "The element " + std::to_string(mesh.elementId(element)) + ": " +
+                             frame.error().message;
+            }
+            return;
+        }
+        result.shellGroup[e] = tables.shellOwner[e];
+        result.shellThickness[e] = data.thickness;
+        result.shellFrames[e] = *frame;
+        if (sprungShells && !data.spring.isZero(0.0)) {
+            shellForces[e] = shellSpringForces(nodes, data, std::span(u).first(ids.size()));
+        }
+    };
     // Each element writes only its own entries: in parallel, as the assembly.
     const auto resultOf = [&](std::size_t e) {
         if (shapeOnly && tables.owner[e] == kNoAssignment) {
@@ -1718,6 +1894,10 @@ Expected<StaticResult> StaticProblem::recover(const Eigen::VectorXd& values, boo
         }
         if (tables.solidOwner[e] != kNoAssignment) {
             solidOf(e);
+            return;
+        }
+        if (tables.shellOwner[e] != kNoAssignment) {
+            shellOf(e);
             return;
         }
         const int owner = tables.owner[e];
@@ -1838,6 +2018,9 @@ Expected<StaticResult> StaticProblem::recover(const Eigen::VectorXd& values, boo
     if (solidError) {
         return makeError(*solidError);
     }
+    if (shellError) {
+        return makeError(*shellError);
+    }
     // REQ-024-14: the forces on the springs, in a fixed order (the same for
     // any number of threads). The reactions of the supports do not include
     // them: the springs are part of the stiffness.
@@ -1856,6 +2039,15 @@ Expected<StaticResult> StaticProblem::recover(const Eigen::VectorXd& values, boo
             const auto ids = mesh.elementNodes(element);
             for (std::size_t k = 0; k < faceForces[e].size(); ++k) {
                 result.springForces[static_cast<std::size_t>(ids[k])] += faceForces[e][k];
+            }
+        }
+    }
+    if (sprungShells) {
+        for (const ElementIndex element : m_shellMembers) {
+            const auto e = static_cast<std::size_t>(element);
+            const auto ids = mesh.elementNodes(element);
+            for (std::size_t k = 0; k < shellForces[e].size(); ++k) {
+                result.springForces[static_cast<std::size_t>(ids[k])] += shellForces[e][k];
             }
         }
     }
