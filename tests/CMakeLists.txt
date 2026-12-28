@@ -64,6 +64,7 @@ femapp_add_test(core SOURCES
     test_plane_element.cpp
     test_plane_fields.cpp
     test_shell_analysis.cpp
+    test_shell_solutions.cpp
     test_plane_patch.cpp
     test_plane_tensor.cpp
     test_elasticity_2d_benchmarks.cpp

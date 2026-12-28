@@ -51,7 +51,7 @@ casca com 6 GDL por nó, sem travamento, com esforços e tensões nas duas faces
 | NFR-035-01 | Malhas distorcidas passam nos testes de membrana, flexão e torção constantes a 1e-9 relativo; um elemento livre tem exatamente 6 modos de energia nula, também empenado. | Testes |
 | NFR-035-02 | Placas quadradas apoiadas e engastadas, 16×16: flecha a 2% da solução de referência com `Quad4` e 3% com `Tri3`, de t/L = 1/100 a 1/10000, sem variar mais de 1% entre as duas. | Testes |
 | NFR-035-03 | Cobertura de Scordelis-Lo, cilindro pinçado com diafragmas, hemisfério com furo e viga torcida (MacNeal-Harder), com 32 divisões: a 3% da referência com `Quad4` e 5% com `Tri3`. | Testes |
-| NFR-035-04 | Membrana de Cook com cascas, 16×16: a 2% da referência com `Quad4` e 3% com `Tri3`. Cinco frequências de uma placa apoiada a 2% da exata. | Testes |
+| NFR-035-04 | Membrana de Cook com cascas, 16×16: a 2% da referência com `Quad4` e 3% com `Tri3`. Cinco frequências de uma placa apoiada, 32×32, a 2% da exata. | Testes |
 | NFR-035-05 | Uma casca de 100 mil GDL em até 15 s, pico < 4 GB. | `bench_shell` em Release |
 | NFR-035-06 | O mesmo resultado com 1 ou várias threads. | Teste |
 
