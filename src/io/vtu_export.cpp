@@ -431,14 +431,14 @@ struct ShellForce
     double core::ShellTensor::* member;
 };
 constexpr std::array<ShellForce, 8> kShellForces{
-    {{"Nx", core::ResultQuantity::Nxx, &core::ShellTensor::nxx},
-     {"Ny", core::ResultQuantity::Nyy, &core::ShellTensor::nyy},
-     {"Nxy", core::ResultQuantity::Nxy, &core::ShellTensor::nxy},
-     {"Mx", core::ResultQuantity::Mxx, &core::ShellTensor::mxx},
-     {"My", core::ResultQuantity::Myy, &core::ShellTensor::myy},
-     {"Mxy", core::ResultQuantity::Mxy, &core::ShellTensor::mxy},
-     {"Vx", core::ResultQuantity::Vxz, &core::ShellTensor::vxz},
-     {"Vy", core::ResultQuantity::Vyz, &core::ShellTensor::vyz}}};
+    {{.name = "Nx", .quantity = core::ResultQuantity::Nxx, .member = &core::ShellTensor::nxx},
+     {.name = "Ny", .quantity = core::ResultQuantity::Nyy, .member = &core::ShellTensor::nyy},
+     {.name = "Nxy", .quantity = core::ResultQuantity::Nxy, .member = &core::ShellTensor::nxy},
+     {.name = "Mx", .quantity = core::ResultQuantity::Mxx, .member = &core::ShellTensor::mxx},
+     {.name = "My", .quantity = core::ResultQuantity::Myy, .member = &core::ShellTensor::myy},
+     {.name = "Mxy", .quantity = core::ResultQuantity::Mxy, .member = &core::ShellTensor::mxy},
+     {.name = "Vx", .quantity = core::ResultQuantity::Vxz, .member = &core::ShellTensor::vxz},
+     {.name = "Vy", .quantity = core::ResultQuantity::Vyz, .member = &core::ShellTensor::vyz}}};
 
 constexpr std::array<std::pair<std::string_view, core::ShellSide>, 3> kShellSides{
     {{"top", core::ShellSide::Top},
@@ -776,9 +776,9 @@ std::string vtuOf(const core::Mesh& mesh, const Fields& fields, setup::UnitSyste
             }
         }
         if (shellColumns) {
-            for (ShellColumn& column : shellColumns->numbers) {
-                column.cells.resize(cells + extra, kNaN);
-                dataArray<double>(xml, "Float64", column.name, 1, column.cells);
+            for (ShellColumn& shellColumn : shellColumns->numbers) {
+                shellColumn.cells.resize(cells + extra, kNaN);
+                dataArray<double>(xml, "Float64", shellColumn.name, 1, shellColumn.cells);
             }
             shellColumns->localX.resize(3 * (cells + extra), 0.0);
             shellColumns->normal.resize(3 * (cells + extra), 0.0);
@@ -963,7 +963,7 @@ Fields fieldsOfMode(const Mode& mode)
     return fields;
 }
 
-Fields fieldsOf(const core::StaticResult& result)
+Fields fieldsOfStatic(const core::StaticResult& result)
 {
     return {.result = true,
             .displacements = result.displacements,
@@ -1095,7 +1095,7 @@ tl::expected<std::vector<VtuWarning>, ProjectError> exportVtu(const VtuExport& w
             Collection& collection = sharedFree ? shared : own;
             for (std::size_t i = 0; i < transient.frames.size(); ++i) {
                 const core::TransientFrame& frame = transient.frames[i];
-                Fields fields = fieldsOf(frame.state);
+                Fields fields = fieldsOfStatic(frame.state);
                 fields.current = current;
                 fields.name = name;
                 fields.time = frame.time;
@@ -1155,7 +1155,7 @@ tl::expected<std::vector<VtuWarning>, ProjectError> exportVtu(const VtuExport& w
                     std::holds_alternative<core::StaticResult>(result.data)
                         ? std::get<core::StaticResult>(result.data)
                         : std::get<core::SecondOrderResult>(result.data).result;
-                Fields fields = fieldsOf(data);
+                Fields fields = fieldsOfStatic(data);
                 fields.current = current;
                 fields.name = name;
                 error = put(mesh, fields, surfacesOf(r), name + outOfDate);

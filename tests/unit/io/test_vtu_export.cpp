@@ -1334,9 +1334,12 @@ TEST_CASE("REQ-035-15: the forces of the shells go to the .vtu, per cell and per
         double first; // of element 1; element k has k times it
     };
     for (const Column& column :
-         {Column{"Nx [kN/m]", 8.0}, Column{"Ny [kN/m]", -4.0}, Column{"Nxy [kN/m]", 2.0},
-          Column{"Mx [kN·m/m]", 0.5}, Column{"My [kN·m/m]", 0.25}, Column{"Mxy [kN·m/m]", -0.125},
-          Column{"Vx [kN/m]", 16.0}, Column{"Vy [kN/m]", -32.0}}) {
+         {Column{.name = "Nx [kN/m]", .first = 8.0}, Column{.name = "Ny [kN/m]", .first = -4.0},
+          Column{.name = "Nxy [kN/m]", .first = 2.0}, Column{.name = "Mx [kN·m/m]", .first = 0.5},
+          Column{.name = "My [kN·m/m]", .first = 0.25},
+          Column{.name = "Mxy [kN·m/m]", .first = -0.125},
+          Column{.name = "Vx [kN/m]", .first = 16.0},
+          Column{.name = "Vy [kN/m]", .first = -32.0}}) {
         INFO(column.name);
         const auto cell = valuesOf<double>(cells.array(column.name));
         REQUIRE(cell.size() == 5);
@@ -1376,7 +1379,8 @@ TEST_CASE("REQ-035-15: the stresses of the shells go to the .vtu at the top, mid
         const char* name;
         double sign; // z / (t / 2)
     };
-    for (const Side& side : {Side{"top", 1.0}, Side{"middle", 0.0}, Side{"bottom", -1.0}}) {
+    for (const Side& side : {Side{.name = "top", .sign = 1.0}, Side{.name = "middle", .sign = 0.0},
+                             Side{.name = "bottom", .sign = -1.0}}) {
         INFO(side.name);
         const auto name = [&side](const char* what) {
             return std::string(what) + " " + side.name + " [kN/m²]";
