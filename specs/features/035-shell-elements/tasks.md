@@ -27,7 +27,7 @@ Design: [design.md](design.md) · Requisitos: [requirements.md](requirements.md)
   Cobre: 03 a 05, 07, 08, 10, 11, NFR-06.
 - [x] **T04** [P] `mesher` e `setup`: bordas de superfície, alvos, atribuição,
   cargas, unidades, seguimento. Cobre: 03 a 07, 13.
-- [ ] **T05** [P] `io`: projeto e `.vtu`. Cobre: 14, 15.
+- [x] **T05** [P] `io`: projeto e `.vtu`. Cobre: 14, 15.
 - [ ] **T06** [P] `app` e `render`: atribuição, cargas, escolha de bordas,
   símbolos, resultados. Cobre: 06, 10, 12, 16.
 - [ ] **T07** Do desenho ao projeto salvo e reaberto; `bench_shell`. Cobre: AC-1

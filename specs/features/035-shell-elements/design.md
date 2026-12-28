@@ -92,7 +92,9 @@ As cenas, a consulta e os extremos seguem sem mudar de forma.
 
 ### 4.8 Projeto (REQ-035-14)
 
-Versão 16. O que é novo só é gravado quando existe.
+Versão 16. O que é novo só é gravado quando existe. No `.vtu`, um ponto guarda um
+só valor: nas dobras e entre atribuições a média no nó não existe (NaN), e os
+valores por célula são os completos.
 
 ## 5. Testes
 
