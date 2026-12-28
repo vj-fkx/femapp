@@ -80,6 +80,8 @@ struct ResultDisplaySettings
 [[nodiscard]] bool isAxisymmetric(const setup::AnalysisResult& result);
 // REQ-025-21: a static result with 3D elements (they add Syz..Gzx).
 [[nodiscard]] bool hasSolids(const setup::AnalysisResult& result);
+// Feature 035: whether some shell has forces.
+[[nodiscard]] bool hasShells(const setup::AnalysisResult& result);
 [[nodiscard]] std::vector<core::ResultQuantity> quantitiesOf(const setup::AnalysisResult& result);
 [[nodiscard]] core::ResultQuantity shownQuantity(const setup::AnalysisResult& result,
                                                  core::ResultQuantity wanted);

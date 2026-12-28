@@ -23,7 +23,8 @@ bool hasUnits(const Item& item)
                    std::is_same_v<T, ConnectionItem> || std::is_same_v<T, OffsetItem> ||
                    std::is_same_v<T, FoundationItem> || std::is_same_v<T, WarpingEndItem> ||
                    std::is_same_v<T, LoadItem> || std::is_same_v<T, PlaneAssignmentItem> ||
-                   std::is_same_v<T, SpringItem> || std::is_same_v<T, NodalMassItem>;
+                   std::is_same_v<T, SpringItem> || std::is_same_v<T, NodalMassItem> ||
+                   std::is_same_v<T, ShellAssignmentItem>;
         },
         item);
 }
@@ -91,7 +92,8 @@ bool assignable(const Item& item)
            std::holds_alternative<PlaneAssignmentItem>(item) ||
            std::holds_alternative<SpringItem>(item) ||
            std::holds_alternative<SolidAssignmentItem>(item) ||
-           std::holds_alternative<NodalMassItem>(item);
+           std::holds_alternative<NodalMassItem>(item) ||
+           std::holds_alternative<ShellAssignmentItem>(item);
 }
 
 // Whether `existing` competes with `fresh` for the same targets: the same

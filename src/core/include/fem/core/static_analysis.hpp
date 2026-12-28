@@ -71,6 +71,14 @@ struct StaticResult
     // others).
     SolidTensors solids;
     std::vector<std::int32_t> solidGroup;
+    // Feature 035: per element, the internal forces (`stress`) and the
+    // generalized strains of the shells at all their nodes; the index of its
+    // ShellAssignment (-1 for the others); its thickness and its axes at the
+    // centre. The last three are empty without shells.
+    ShellTensors shells;
+    std::vector<std::int32_t> shellGroup;
+    std::vector<double> shellThickness;
+    std::vector<ShellFrame> shellFrames;
     // REQ-025-20: the solver used and the time of each stage.
     struct SolverReport
     {

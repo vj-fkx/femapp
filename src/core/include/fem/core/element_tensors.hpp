@@ -2,6 +2,7 @@
 
 #include <fem/core/mesh.hpp>
 #include <fem/core/plane.hpp>
+#include <fem/core/shell.hpp>
 #include <fem/core/solid.hpp>
 
 #include <cstddef>
@@ -100,5 +101,8 @@ private:
 
 using PlaneTensors = ElementTensors<PlaneTensor>;
 using SolidTensors = ElementTensors<SolidTensor>;
+// REQ-035-09: `stress` holds the forces per length, `strain` the generalized
+// strains.
+using ShellTensors = ElementTensors<ShellTensor>;
 
 } // namespace fem::core

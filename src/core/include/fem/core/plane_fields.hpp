@@ -32,7 +32,7 @@ struct PlaneCorners
     }
 };
 
-// The elements with values in result.planes (a non-empty range).
+// The elements with values in result.planes or in result.shells (REQ-035-12).
 [[nodiscard]] PlaneCorners planeCorners(const StaticResult& result);
 
 struct PlaneExtreme
@@ -56,11 +56,13 @@ struct PlaneField
 // von Mises, Tresca) computed per element before any averaging; forces and
 // rotations are NaN. The same for any number of threads.
 [[nodiscard]] PlaneField planeField(const StaticResult& result, const PlaneCorners& corners,
-                                    ResultQuantity quantity, Averaging averaging, int threads = 0);
+                                    ResultQuantity quantity, Averaging averaging, int threads = 0,
+                                    ShellSide side = ShellSide::Top);
 
 // The quantity of one element at one of its corners, without averaging.
+// REQ-035-10: `side` is that of the shells, for their stresses and strains.
 [[nodiscard]] double cornerValue(const StaticResult& result, ElementIndex element, int corner,
-                                 ResultQuantity quantity);
+                                 ResultQuantity quantity, ShellSide side = ShellSide::Top);
 
 // REQ-024-19: the value inside a 2D element at the reference point xi (Tri3:
 // the reference coordinates u, v; Quad4: in [-1, 1]^2) from the values at

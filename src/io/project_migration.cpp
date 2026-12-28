@@ -238,6 +238,11 @@ void fromVersion13(Json& /*tree*/)
 void fromVersion14(Json& /*tree*/)
 {}
 
+// REQ-035-14: version 16 only adds the shells (their assignments, loads,
+// targets, edges in the map and results), absent before.
+void fromVersion15(Json& /*tree*/)
+{}
+
 } // namespace
 
 void migrate(Json& tree, int from)
@@ -246,7 +251,7 @@ void migrate(Json& tree, int from)
     // One step per version, in order, each changing the tree in place. A
     // new version must add its step here, and the frame_v1 to frame_v4
     // files of the tests must keep opening.
-    static_assert(kProjectFormatVersion == 15, "add the step to the new version below");
+    static_assert(kProjectFormatVersion == 16, "add the step to the new version below");
     if (from < 2) {
         fromVersion1(tree);
     }
@@ -288,6 +293,9 @@ void migrate(Json& tree, int from)
     }
     if (from < 15) {
         fromVersion14(tree);
+    }
+    if (from < 16) {
+        fromVersion15(tree);
     }
 }
 

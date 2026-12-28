@@ -1103,6 +1103,8 @@ BuildResult buildModel(const Document& document, const geom::Drawing& drawing,
                             if (!e.faces.empty()) {
                                 model.faceLoads.push_back(std::move(e));
                             }
+                        } else if constexpr (std::is_same_v<A, ShellEdgeLoad>) {
+                            // 035 T04
                         } else {
                             constexpr Use kUse =
                                 std::is_same_v<A, core::PlaneInitialStrain> ? Use::Plane : Use::Any;

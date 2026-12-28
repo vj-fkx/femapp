@@ -174,6 +174,12 @@ void convertAction(Action& action, const Converter& c)
             } else if constexpr (std::is_same_v<T, FaceLoad>) {
                 // REQ-025-11: a pressure or a traction, force per area.
                 c(a.value, q::kStress);
+            } else if constexpr (std::is_same_v<T, ShellEdgeLoad>) {
+                // REQ-035-04: F / L; a moment per length, F L / L.
+                c(a.force, q::kForcePerLength);
+                c(a.moment, q::kForce);
+            } else if constexpr (std::is_same_v<T, core::ShellGradient>) {
+                c(a.alongNormal, q::kGradient);
             } else if constexpr (std::is_same_v<T, Settlement>) {
                 switch (a.dof) {
                 case core::DofType::U:
@@ -240,6 +246,8 @@ void convertItem(Item& item, UnitSystem from, UnitSystem to)
             } else if constexpr (std::is_same_v<T, PlaneAssignmentItem>) {
                 // REQ-024-06: the thickness (plane stress).
                 c(i.data.thickness, q::kLength);
+            } else if constexpr (std::is_same_v<T, ShellAssignmentItem>) {
+                c(i.data.thickness, q::kLength); // REQ-035-03
             } else if constexpr (std::is_same_v<T, SpringItem>) {
                 // REQ-024-14: on edges F / L / L; on nodes F / L and F L / rad.
                 // REQ-025-13, REQ-026-21: on faces (picked, of solids, or

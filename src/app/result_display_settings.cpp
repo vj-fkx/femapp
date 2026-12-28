@@ -57,7 +57,15 @@ constexpr std::array<const char*, core::kResultQuantityCount> kNames = {
     QT_TRANSLATE_NOOP("fem::app::ResultDisplay", "τyz"),
     QT_TRANSLATE_NOOP("fem::app::ResultDisplay", "τzx"),
     QT_TRANSLATE_NOOP("fem::app::ResultDisplay", "γyz"),
-    QT_TRANSLATE_NOOP("fem::app::ResultDisplay", "γzx")};
+    QT_TRANSLATE_NOOP("fem::app::ResultDisplay", "γzx"),
+    "Nx",
+    "Ny",
+    "Nxy",
+    "Mx",
+    "My",
+    "Mxy",
+    "Vx",
+    "Vy"};
 
 // REQ-024-17, 23: the axisymmetric names of Sxx..Ezz (x = r, y = z,
 // zz = theta); the derived ones keep theirs.
@@ -437,6 +445,12 @@ bool hasSolids(const setup::AnalysisResult& result)
     return solved != nullptr && solved->solids.any();
 }
 
+bool hasShells(const setup::AnalysisResult& result)
+{
+    const core::StaticResult* solved = staticOf(result);
+    return solved != nullptr && solved->shells.any();
+}
+
 bool isAxisymmetric(const setup::AnalysisResult& result)
 {
     const core::StaticResult* solved = staticOf(result);
@@ -448,12 +462,14 @@ std::vector<ResultQuantity> quantitiesOf(const setup::AnalysisResult& result)
     const bool modeShape = isModeShape(result);
     const bool solids = !modeShape && hasSolids(result);
     // REQ-024-17, 025-21: the continuum quantities with 2D or 3D elements;
-    // Syz..Gzx with 3D elements only.
-    const bool planes = solids || (!modeShape && hasPlanes(result));
+    // Syz..Gzx with 3D elements only. REQ-035-09: those of the shells too.
+    const bool shells = !modeShape && hasShells(result);
+    const bool planes = solids || shells || (!modeShape && hasPlanes(result));
     std::vector<ResultQuantity> out;
     for (int q = 0; q < core::kResultQuantityCount; ++q) {
         const auto quantity = static_cast<ResultQuantity>(q);
-        const bool offered = core::isSolidQuantity(quantity) ? solids
+        const bool offered = core::isShellQuantity(quantity)   ? shells
+                             : core::isSolidQuantity(quantity) ? solids
                              : core::isPlaneQuantity(quantity)
                                  ? planes
                                  : !modeShape || !core::isForce(quantity);
@@ -473,7 +489,12 @@ ResultQuantity shownQuantity(const setup::AnalysisResult& result, ResultQuantity
     // without 3D elements.
     if (core::isPlaneQuantity(wanted) && !isModeShape(result)) {
         const bool solids = hasSolids(result);
-        if (core::isSolidQuantity(wanted) ? !solids : !solids && !hasPlanes(result)) {
+        const bool shells = hasShells(result);
+        const bool offered = core::isShellQuantity(wanted) ? shells
+                             : core::isSolidQuantity(wanted)
+                                 ? solids
+                                 : solids || shells || hasPlanes(result);
+        if (!offered) {
             return ResultQuantity::UMagnitude;
         }
     } else if (core::isPlaneQuantity(wanted)) {

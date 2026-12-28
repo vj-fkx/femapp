@@ -40,6 +40,8 @@ femapp_add_module(core
         model_validation.cpp
         plane.cpp
         plane_element.cpp
+        shell.cpp
+        shell_element.cpp
         plane_fields.cpp
         iterative_solver.cpp
         solid.cpp

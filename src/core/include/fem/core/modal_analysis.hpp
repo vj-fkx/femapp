@@ -46,7 +46,7 @@ struct VibrationMode
 };
 
 // What an element was in the analysis (REQ-033-12: what the view draws).
-enum class ElementRole : std::uint8_t { None, Truss, Beam, Plane, Solid };
+enum class ElementRole : std::uint8_t { None, Truss, Beam, Plane, Solid, Shell };
 
 struct ModalResult
 {

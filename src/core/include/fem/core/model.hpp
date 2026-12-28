@@ -7,6 +7,7 @@
 #include <fem/core/mesh.hpp>
 #include <fem/core/plane.hpp>
 #include <fem/core/plane_element.hpp>
+#include <fem/core/shell_element.hpp>
 #include <fem/core/solid.hpp>
 #include <fem/core/solid_element.hpp>
 
@@ -327,6 +328,62 @@ struct SolidInitialStrain
     SolidTensor strain;
 };
 
+// Feature 035 (shells).
+
+// REQ-035-03: what shell elements (Tri3, Quad4, anywhere in space) are made
+// of.
+struct ShellAssignment
+{
+    ElementTarget elements; // groups of dimension 2
+    std::string material;
+    double thickness = 0.0;
+    // The local x is this vector projected on the surface (default: global
+    // X; design 035 §4.2).
+    std::optional<Eigen::Vector3d> reference = std::nullopt;
+    bool flip = false; // the normal opposite to the elements' own
+};
+
+// REQ-035-04: a uniform load on the face of shells, force per area: a
+// pressure (value.x(), positive against the normal) or a traction in global
+// axes.
+struct ShellLoad
+{
+    ElementTarget elements;
+    FaceLoad::Kind kind = FaceLoad::Kind::Pressure;
+    Eigen::Vector3d value = Eigen::Vector3d::Zero();
+};
+
+// The axes of a load on the sides of shells: global, or those of the side
+// (x outward in the plane of the shell, y along the side, z the normal).
+enum class ShellEdgeAxes : std::uint8_t { Global, Local };
+
+// REQ-035-04: a uniform load on sides of shells, per length: a force and a
+// moment about the direction of the side (from its vertex to the next).
+struct ShellEdgeLoad
+{
+    std::vector<ElementSide> sides;
+    ShellEdgeAxes axes = ShellEdgeAxes::Global;
+    Eigen::Vector3d force = Eigen::Vector3d::Zero();
+    double moment = 0.0;
+};
+
+// REQ-035-05: a distributed spring on the face of shells, force per area per
+// displacement (NormalTangent: x normal, y tangential).
+struct ShellSpring
+{
+    ElementTarget elements;
+    FaceAxes axes = FaceAxes::Global;
+    Eigen::Vector3d stiffness = Eigen::Vector3d::Zero();
+};
+
+// REQ-035-04: a temperature that varies across the thickness, dT/dz along
+// the normal, zero at the middle surface.
+struct ShellGradient
+{
+    ElementTarget elements;
+    double alongNormal = 0.0;
+};
+
 // REQ-007-03: the document of an analysis. A value type: copies share the
 // immutable mesh. Materials and sections are referred to by name; nothing is
 // checked on edit (see validate() in static_analysis.hpp).
@@ -362,6 +419,12 @@ struct Model
     std::vector<FaceLoad> faceLoads;
     std::vector<FaceSpring> faceSprings;
     std::vector<SolidInitialStrain> solidInitialStrains;
+    // Feature 035: shells (nodalSprings, temperatureChanges are shared).
+    std::vector<ShellAssignment> shellAssignments;
+    std::vector<ShellLoad> shellLoads;
+    std::vector<ShellEdgeLoad> shellEdgeLoads;
+    std::vector<ShellSpring> shellSprings;
+    std::vector<ShellGradient> shellGradients;
     // REQ-024-10: elements that take no part in the analysis (the lines
     // without a bar assignment on region borders): no assignment needed.
     ElementIds inactive;

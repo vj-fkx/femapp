@@ -382,7 +382,12 @@ bool isPlaneQuantity(ResultQuantity quantity) noexcept
 
 bool isSolidQuantity(ResultQuantity quantity) noexcept
 {
-    return quantity >= ResultQuantity::Syz;
+    return quantity >= ResultQuantity::Syz && quantity <= ResultQuantity::Gzx;
+}
+
+bool isShellQuantity(ResultQuantity quantity) noexcept
+{
+    return quantity >= ResultQuantity::Nxx;
 }
 
 DiagramAxis diagramAxis(ResultQuantity force) noexcept

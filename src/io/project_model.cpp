@@ -1728,6 +1728,15 @@ Json writeAction(const setup::Action& action)
             },
             [](const core::SolidInitialStrain& a) {
                 return writeVariant("solidInitialStrain", {{"strain", writeSolidTensor(a.strain)}});
+            },
+            // REQ-035-14.
+            [](const setup::ShellEdgeLoad& a) {
+                return writeVariant("shellEdgeLoad", {{"axes", writeEnum(a.axes)},
+                                                      {"force", writeVector<3>(a.force)},
+                                                      {"moment", writeNumber(a.moment)}});
+            },
+            [](const core::ShellGradient& a) {
+                return writeVariant("shellGradient", {{"alongNormal", writeNumber(a.alongNormal)}});
             }},
         action);
 }
@@ -2049,6 +2058,17 @@ Json writeItemBody(const setup::Item& item)
                 Json data{{"material", i.data.material}, {"hex", writeEnum(i.data.hex)}};
                 putIntegration(data, i.data.integration);
                 return writeVariant("solidAssignment", {{"targets", writeTargets(i.targets)},
+                                                        {"data", std::move(data)}});
+            },
+            // REQ-035-14.
+            [](const setup::ShellAssignmentItem& i) {
+                Json data{{"material", i.data.material},
+                          {"thickness", writeNumber(i.data.thickness)},
+                          {"flip", i.data.flip}};
+                if (i.data.reference) {
+                    data["reference"] = writeVector<3>(*i.data.reference);
+                }
+                return writeVariant("shellAssignment", {{"targets", writeTargets(i.targets)},
                                                         {"data", std::move(data)}});
             }},
         item);

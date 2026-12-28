@@ -91,6 +91,14 @@ constexpr std::array<std::pair<ResultQuantity, std::string_view>, core::kResultQ
         {ResultQuantity::Szx, "Szx"},
         {ResultQuantity::Gyz, "Gyz"},
         {ResultQuantity::Gzx, "Gzx"},
+        {ResultQuantity::Nxx, "Nxx"},
+        {ResultQuantity::Nyy, "Nyy"},
+        {ResultQuantity::Nxy, "Nxy"},
+        {ResultQuantity::Mxx, "Mxx"},
+        {ResultQuantity::Myy, "Myy"},
+        {ResultQuantity::Mxy, "Mxy"},
+        {ResultQuantity::Vxz, "Vxz"},
+        {ResultQuantity::Vyz, "Vyz"},
     }};
 
 template <typename E>

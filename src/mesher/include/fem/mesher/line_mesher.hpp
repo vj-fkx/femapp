@@ -100,6 +100,18 @@ struct SurfaceFaceOrigin
     friend bool operator==(const SurfaceFaceOrigin&, const SurfaceFaceOrigin&) = default;
 };
 
+// REQ-035-06: the nodes on an edge of a surface or of the skin of a solid of
+// kind Surface (the edges of geom::shellTopology), in order along the edge;
+// the first is also the last on a closed one.
+struct SurfaceEdgeOrigin
+{
+    geom::EntityId entity{};
+    int edge = 0;
+    std::vector<core::NodeIndex> nodes{}; // NOLINT(readability-redundant-member-init)
+
+    friend bool operator==(const SurfaceEdgeOrigin&, const SurfaceEdgeOrigin&) = default;
+};
+
 struct LineMeshMap
 {
     std::vector<ElementOrigin> elements; // per element (internal index)
@@ -114,6 +126,8 @@ struct LineMeshMap
     // Feature 027: every face of the surfaces (and skins) meshed, in the order
     // of the drawing and of the faces.
     std::vector<SurfaceFaceOrigin> surfaceFaces;
+    // Feature 035: every edge of them (the poles apart), in the same order.
+    std::vector<SurfaceEdgeOrigin> surfaceEdges;
 };
 
 // REQ-009-11

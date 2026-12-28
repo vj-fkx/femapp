@@ -69,6 +69,18 @@ struct SolidFaceTarget
 };
 inline constexpr int kLostFace = -1;
 
+// REQ-035-06: an edge of a surface of the drawing, or of a solid meshed as a
+// surface (geom::shellTopology numbers them), kept by its id: resolved on the
+// mesh of each analysis (mesher::LineMeshMap::surfaceEdges).
+struct SurfaceEdgeTarget
+{
+    geom::EntityId surface{};
+    int edge = 0; // kLostEdge: an edit of the surface numbered its edges anew
+
+    friend bool operator==(const SurfaceEdgeTarget&, const SurfaceEdgeTarget&) = default;
+};
+inline constexpr int kLostEdge = -1;
+
 // REQ-010-11, 12: what an item acts on, never mesh numbers alone:
 // drawing entities, mesh groups, and elements and nodes picked in the mesh
 // of `meshGeneration` (REQ-010-13).
@@ -79,14 +91,15 @@ struct Targets
     std::vector<core::ExternalId> elements;
     std::vector<core::ExternalId> nodes;
     std::uint64_t meshGeneration = 0;
-    std::vector<RegionEdgeTarget> regionEdges; // REQ-024-10
-    std::vector<FaceTarget> faces;             // REQ-025-09
-    std::vector<SolidFaceTarget> solidFaces;   // REQ-026-22
+    std::vector<RegionEdgeTarget> regionEdges;   // REQ-024-10
+    std::vector<FaceTarget> faces;               // REQ-025-09
+    std::vector<SolidFaceTarget> solidFaces;     // REQ-026-22; of surfaces too (REQ-035-04)
+    std::vector<SurfaceEdgeTarget> surfaceEdges; // REQ-035-06
 
     [[nodiscard]] bool empty() const noexcept
     {
         return entities.empty() && groups.empty() && elements.empty() && nodes.empty() &&
-               regionEdges.empty() && faces.empty() && solidFaces.empty();
+               regionEdges.empty() && faces.empty() && solidFaces.empty() && surfaceEdges.empty();
     }
     friend bool operator==(const Targets&, const Targets&) = default;
 };
@@ -183,6 +196,15 @@ struct SolidAssignmentItem
     core::SolidAssignment data;
 };
 
+// REQ-035-03: the shell that regions, surfaces, solids meshed as surfaces,
+// groups of dimension 2 and picked elements are made of.
+struct ShellAssignmentItem
+{
+    ItemId id{};
+    Targets targets;
+    core::ShellAssignment data;
+};
+
 // REQ-024-14: springs to the ground, like a support (not in a load case):
 // on nodes (points, nodes, the nodes of entities), force per length and
 // moment per radian; on region edges, force per length per length, in
@@ -249,6 +271,17 @@ struct EdgeLoad
     friend bool operator==(const EdgeLoad&, const EdgeLoad&) = default;
 };
 
+// REQ-035-04: a load per length on edges of shells: region edges and surface
+// edges. A pressure or a traction on their faces is a FaceLoad.
+struct ShellEdgeLoad
+{
+    core::ShellEdgeAxes axes = core::ShellEdgeAxes::Global;
+    Eigen::Vector3d force = Eigen::Vector3d::Zero();
+    double moment = 0.0; // about the edge's direction
+
+    friend bool operator==(const ShellEdgeLoad&, const ShellEdgeLoad&) = default;
+};
+
 // REQ-010-16: the actions of a load case.
 struct Settlement
 {
@@ -264,7 +297,7 @@ struct SelfWeight
 using Action = std::variant<core::NodalForce, core::DistributedLoad, core::ConcentratedLoad,
                             SelfWeight, core::TemperatureChange, core::TemperatureGradient,
                             core::InitialStrain, Settlement, EdgeLoad, core::PlaneInitialStrain,
-                            FaceLoad, core::SolidInitialStrain>;
+                            FaceLoad, core::SolidInitialStrain, ShellEdgeLoad, core::ShellGradient>;
 
 struct LoadCase
 {
@@ -294,10 +327,10 @@ struct Combination
     std::vector<std::pair<ItemId, double>> terms;
 };
 
-using Item =
-    std::variant<MaterialItem, SectionItem, BarAssignment, ConnectionItem, OffsetItem,
-                 FoundationItem, WarpingEndItem, SupportItem, LoadCase, LoadItem, Combination,
-                 PlaneAssignmentItem, SpringItem, SolidAssignmentItem, NodalMassItem>;
+using Item = std::variant<MaterialItem, SectionItem, BarAssignment, ConnectionItem, OffsetItem,
+                          FoundationItem, WarpingEndItem, SupportItem, LoadCase, LoadItem,
+                          Combination, PlaneAssignmentItem, SpringItem, SolidAssignmentItem,
+                          NodalMassItem, ShellAssignmentItem>;
 
 [[nodiscard]] ItemId idOf(const Item& item);
 // The targets of an item, or null for items without (materials, sections,

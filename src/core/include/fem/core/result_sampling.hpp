@@ -55,14 +55,27 @@ enum class ResultQuantity : std::uint8_t {
     Szx,
     Gyz,
     Gzx,
+    // REQ-035-09: the forces of shells per length, local axes (NaN on the
+    // other elements).
+    Nxx,
+    Nyy,
+    Nxy,
+    Mxx,
+    Myy,
+    Mxy,
+    Vxz,
+    Vyz,
 };
-inline constexpr int kResultQuantityCount = 30;
+inline constexpr int kResultQuantityCount = 38;
 // N, Vy, Vz, T, My, Mz.
 [[nodiscard]] bool isForce(ResultQuantity quantity) noexcept;
-// Sxx to Gzx: the quantities of 2D and 3D elements (continuum), not of bars.
+// Sxx to Vyz: the quantities of 2D and 3D elements and of shells, not of bars.
 [[nodiscard]] bool isPlaneQuantity(ResultQuantity quantity) noexcept;
 // REQ-025-21: Syz, Szx, Gyz, Gzx: of 3D elements only.
 [[nodiscard]] bool isSolidQuantity(ResultQuantity quantity) noexcept;
+// REQ-035-09: Nxx to Vyz: of shells only. They do not depend on the side of
+// the shell; Sxx to Ezz do (REQ-035-10).
+[[nodiscard]] bool isShellQuantity(ResultQuantity quantity) noexcept;
 
 // REQ-013-02: the principal local axis (1: y, 2: z) the diagram of a force
 // is drawn along, and its sign: Vy, N, T: +y; Vz: +z; Mz: -y and My: +z,

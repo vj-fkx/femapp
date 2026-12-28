@@ -123,6 +123,13 @@ struct EnumNames<core::EdgeAxes>
 };
 
 template <>
+struct EnumNames<core::ShellEdgeAxes>
+{
+    static constexpr std::array kNames{std::pair{core::ShellEdgeAxes::Global, "Global"},
+                                       std::pair{core::ShellEdgeAxes::Local, "Local"}};
+};
+
+template <>
 struct EnumNames<setup::EdgeLoad::Kind>
 {
     static constexpr std::array kNames{std::pair{setup::EdgeLoad::Kind::Pressure, "Pressure"},

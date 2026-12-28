@@ -123,7 +123,7 @@ PlaneCorners planeCorners(const StaticResult& result)
 }
 
 double cornerValue(const StaticResult& result, ElementIndex element, int corner,
-                   ResultQuantity quantity)
+                   ResultQuantity quantity, ShellSide /*side*/)
 {
     if (!result.mesh || corner < 0 ||
         std::cmp_greater_equal(corner, result.planes.count(element))) {
@@ -144,7 +144,7 @@ double cornerValue(const StaticResult& result, ElementIndex element, int corner,
 }
 
 PlaneField planeField(const StaticResult& result, const PlaneCorners& corners,
-                      ResultQuantity quantity, Averaging averaging, int threads)
+                      ResultQuantity quantity, Averaging averaging, int threads, ShellSide side)
 {
     PlaneField field;
     field.quantity = quantity;
@@ -157,7 +157,7 @@ PlaneField planeField(const StaticResult& result, const PlaneCorners& corners,
         const std::uint32_t first = corners.offsets[i];
         const std::uint32_t last = corners.offsets[i + 1];
         for (std::uint32_t c = first; c < last; ++c) {
-            raw[c] = cornerValue(result, element, static_cast<int>(c - first), quantity);
+            raw[c] = cornerValue(result, element, static_cast<int>(c - first), quantity, side);
         }
     });
 

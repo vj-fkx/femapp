@@ -218,7 +218,7 @@ TEST_CASE("the 3D quantities of a result", "[solid][solid_results]")
     const s::AnalysisResult solid = analysisOf(solidResult());
     CHECK(fem::app::hasSolids(solid));
     const auto quantities = fem::app::quantitiesOf(solid);
-    CHECK(quantities.size() == static_cast<std::size_t>(c::kResultQuantityCount));
+    CHECK(quantities.size() == static_cast<std::size_t>(c::kResultQuantityCount) - 8);
     CHECK(std::ranges::count_if(quantities,
                                 [](ResultQuantity q) { return c::isSolidQuantity(q); }) == 4);
     CHECK(fem::app::shownQuantity(solid, ResultQuantity::Syz) == ResultQuantity::Syz);
