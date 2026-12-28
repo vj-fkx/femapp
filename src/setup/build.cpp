@@ -269,6 +269,7 @@ public:
             }
             for (const mesher::SurfaceEdgeOrigin& e : context.map->surfaceEdges) {
                 m_surfaceEdges[{static_cast<std::uint64_t>(e.entity), e.edge}] = &e.nodes;
+                m_onSurfaceEdge.insert(e.nodes.begin(), e.nodes.end());
             }
         }
     }
@@ -352,15 +353,16 @@ public:
         return std::nullopt;
     }
 
-    // Whether node n lies on a region border.
+    // Whether node n lies on a region border or on an edge of a surface.
     [[nodiscard]] bool onBorder(core::NodeIndex n) const
     {
         if (!m_context.map) {
             return false;
         }
         const auto& borders = m_context.map->borders;
-        return static_cast<std::size_t>(n) < borders.size() &&
-               !borders[static_cast<std::size_t>(n)].empty();
+        return (static_cast<std::size_t>(n) < borders.size() &&
+                !borders[static_cast<std::size_t>(n)].empty()) ||
+               m_onSurfaceEdge.contains(n);
     }
 
     // REQ-024-10: the sides of the 2D elements of `region` that no other of
@@ -406,6 +408,7 @@ private:
     std::map<std::pair<std::uint64_t, int>, const std::vector<core::FaceRef>*> m_solidFaces;
     std::map<std::pair<std::uint64_t, int>, const std::vector<core::ElementIndex>*> m_surfaceFaces;
     std::map<std::pair<std::uint64_t, int>, const std::vector<core::NodeIndex>*> m_surfaceEdges;
+    std::unordered_set<core::NodeIndex> m_onSurfaceEdge;
     mutable std::unordered_map<std::uint64_t, std::vector<BorderSide>> m_borderSides;
     std::unordered_map<std::uint64_t, std::vector<core::ExternalId>> m_elements;
     std::unordered_map<std::uint64_t, std::vector<core::ExternalId>> m_nodes;
@@ -1692,9 +1695,9 @@ BuildResult buildModel(const Document& document, const geom::Drawing& drawing,
     }
 
     // REQ-024-10: the line elements without a bar assignment whose nodes
-    // are all on region borders take no part (no stiffness, no error).
-    // REQ-025-07 (design §5.3): in a mesh with 3D elements, the 2D and line
-    // elements without an assignment only carry targets.
+    // are all on region borders or edges of surfaces (REQ-035-13) take no part (no stiffness, no
+    // error). REQ-025-07 (design §5.3): in a mesh with 3D elements, the 2D and line elements
+    // without an assignment only carry targets.
     if (index.hasSolids()) {
         const core::Mesh& m = *mesh.mesh;
         for (core::ElementIndex e = 0; e < m.elementCount(); ++e) {

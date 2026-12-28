@@ -11,6 +11,7 @@
 #include <fem/core/plane_element.hpp>
 #include <fem/core/quadrature.hpp>
 #include <fem/core/shape_functions.hpp>
+#include <fem/core/shell_element.hpp>
 #include <fem/core/solid_element.hpp>
 #include <fem/core/truss_element.hpp>
 
@@ -301,5 +302,47 @@ TEST_CASE("the mass of the continuum elements does not allocate", "[core][alloca
             CHECK(again);
             CHECK(gAllocations == 0);
         }
+    }
+}
+
+// Feature 035: the shell element, with its springs and every load, and its
+// mass.
+TEST_CASE("the shell element does not allocate", "[core][allocations]")
+{
+    std::array<fem::core::ShellData, 1> shells{};
+    fem::core::ShellData& shell = shells[0];
+    shell.youngsModulus = 1000.0;
+    shell.poissonsRatio = 0.3;
+    shell.thickness = 0.1;
+    shell.density = 1.0;
+    shell.freeStrain = 1e-3;
+    shell.freeCurvature = 1e-3;
+    shell.pressure = 1.0;
+    shell.springAxes = fem::core::FaceAxes::NormalTangent;
+    shell.spring = Eigen::Vector3d(1.0, 2.0, 0.0);
+    shell.hasEdges = true;
+    shell.edges[1].local = Eigen::Vector3d(1.0, 2.0, 3.0);
+    shell.edges[2].moment = 1.0;
+    const fem::core::ShellElement element(shells);
+    fem::core::ElementNodes nodes;
+    nodes.x[0] = Eigen::Vector3d(0.0, 0.0, 0.0);
+    nodes.x[1] = Eigen::Vector3d(1.0, 0.0, 0.2);
+    nodes.x[2] = Eigen::Vector3d(1.1, 1.0, 0.0);
+    nodes.x[3] = Eigen::Vector3d(0.0, 0.9, 0.1);
+    for (const int count : {3, 4}) {
+        nodes.type = count == 3 ? fem::core::ElementType::Tri3 : fem::core::ElementType::Quad4;
+        nodes.count = count;
+        const Eigen::Index size = Eigen::Index{6} * count;
+        Eigen::MatrixXd matrix = Eigen::MatrixXd::Zero(size, size);
+        Eigen::VectorXd vector = Eigen::VectorXd::Zero(size);
+        gAllocations = 0;
+        gCounting = true;
+        const bool computed = element.compute(nodes, 0, matrix, vector).has_value();
+        const bool weighed =
+            element.mass(nodes, 0, fem::core::MassKind::Consistent, matrix).has_value();
+        gCounting = false;
+        CHECK(computed);
+        CHECK(weighed);
+        CHECK(gAllocations == 0);
     }
 }

@@ -64,6 +64,7 @@ femapp_add_test(core SOURCES
     test_plane_element.cpp
     test_plane_fields.cpp
     test_shell_analysis.cpp
+    test_shell_solutions.cpp
     test_plane_patch.cpp
     test_plane_tensor.cpp
     test_elasticity_2d_benchmarks.cpp
@@ -85,6 +86,9 @@ femapp_add_test(core SOURCES
     test_result_sampling.cpp
     test_run_control.cpp
     test_second_order_analysis.cpp
+    test_shell_benchmarks.cpp
+    test_shell_element.cpp
+    test_shell_patch.cpp
     test_section.cpp
     test_section_mesh.cpp
     test_section_solid.cpp
@@ -279,6 +283,7 @@ femapp_add_test(io SOURCES
     test_project_v13.cpp
     test_project_v14.cpp
     test_project_v15.cpp
+    test_project_v16.cpp
     test_surface_of_samples.cpp
     test_text_format.cpp
     test_vtu_export.cpp)

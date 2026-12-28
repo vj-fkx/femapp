@@ -39,7 +39,10 @@ namespace fem::io {
 // surfaces and the mesh type of the solids (REQ-027-29); 12: the order of
 // the elements of the drawing, the integration of the 2D and 3D assignments
 // and the 2D and 3D results at every node of the elements (REQ-028-24);
-// 13: the family of the quadratic elements of the drawing (REQ-029-17).
+// 13: the family of the quadratic elements of the drawing (REQ-029-17); 14
+// and 15: the modal and the transient analyses (REQ-033-13, REQ-034-17); 16:
+// the shells: their assignments, loads, edge targets, the surface edges of
+// the mesh map and their results (REQ-035-14).
 inline constexpr int kProjectFormatVersion = 16;
 
 // REQ-014-04, 19: the default binary file and the readable text one.

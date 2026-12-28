@@ -14,6 +14,7 @@
 #include <fem/core/mesh_surface.hpp>
 #include <fem/core/modal_analysis.hpp>
 #include <fem/core/shape_functions.hpp>
+#include <fem/core/shell.hpp>
 #include <fem/core/stability_analysis.hpp>
 #include <fem/core/static_analysis.hpp>
 #include <fem/core/transient_analysis.hpp>
@@ -180,6 +181,25 @@ Json writeMap(const mesher::LineMeshMap& map)
                                   {"offsets", writeBlob<std::uint64_t>(surfaceOffsets)},
                                   {"element", writeBlob<std::int32_t>(element)}};
     }
+
+    // REQ-035-14 (version 16): the nodes of each edge of the surfaces, in
+    // order along it; absent when empty.
+    if (!map.surfaceEdges.empty()) {
+        std::vector<std::uint64_t> surfaceEntity;
+        std::vector<std::int32_t> edge;
+        std::vector<std::uint64_t> edgeOffsets{0};
+        std::vector<std::int32_t> node;
+        for (const mesher::SurfaceEdgeOrigin& origin : map.surfaceEdges) {
+            surfaceEntity.push_back(static_cast<std::uint64_t>(origin.entity));
+            edge.push_back(origin.edge);
+            node.insert(node.end(), origin.nodes.begin(), origin.nodes.end());
+            edgeOffsets.push_back(node.size());
+        }
+        object["surfaceEdges"] = {{"entity", writeBlob<std::uint64_t>(surfaceEntity)},
+                                  {"edge", writeBlob<std::int32_t>(edge)},
+                                  {"offsets", writeBlob<std::uint64_t>(edgeOffsets)},
+                                  {"node", writeBlob<std::int32_t>(node)}};
+    }
     return object;
 }
 
@@ -324,6 +344,44 @@ Decoded<void> readSurfaceFaces(const JsonReader& value, const core::Mesh& mesh,
     return {};
 }
 
+// The surface edges of `map` from "surfaceEdges" (version 16, REQ-035-14);
+// none before.
+Decoded<void> readSurfaceEdges(const JsonReader& value, const core::Mesh& mesh,
+                               mesher::LineMeshMap& map)
+{
+    if (!value.has("surfaceEdges")) {
+        return {};
+    }
+    FEM_IO_ASSIGN(table, value.at("surfaceEdges"));
+    FEM_IO_ASSIGN(entity, blobAt<std::uint64_t>(table, "entity"));
+    const std::size_t count = entity.size();
+    FEM_IO_ASSIGN(edge, blobAt<std::int32_t>(table, "edge", count));
+    FEM_IO_ASSIGN(offsets, blobAt<std::uint64_t>(table, "offsets", count + 1));
+    FEM_IO_ASSIGN(node, blobAt<std::int32_t>(table, "node"));
+    FEM_IO_TRY(checkOffsets(table, offsets, node.size(), "the offsets do not cover the nodes"));
+    map.surfaceEdges.reserve(count);
+    for (std::size_t i = 0; i < count; ++i) {
+        if (entity[i] == 0) {
+            return tl::unexpected(table.errorAt("entity", Kind::Inconsistent, "id 0 is not used"));
+        }
+        if (edge[i] < 0) {
+            return tl::unexpected(
+                table.errorAt("edge", Kind::Inconsistent, "an edge must not be negative"));
+        }
+        mesher::SurfaceEdgeOrigin origin{.entity = geom::EntityId{entity[i]}, .edge = edge[i]};
+        for (std::uint64_t k = offsets[i]; k < offsets[i + 1]; ++k) {
+            if (node[k] < 0 || node[k] >= mesh.nodeCount()) {
+                return tl::unexpected(
+                    table.errorAt("node", Kind::Inconsistent,
+                                  "node index " + std::to_string(node[k]) + " outside the mesh"));
+            }
+            origin.nodes.push_back(node[k]);
+        }
+        map.surfaceEdges.push_back(std::move(origin));
+    }
+    return {};
+}
+
 // The ones left out, from "solidsLeftOut" (version 10); none before.
 Decoded<void> readSolidsLeftOut(const JsonReader& value, mesher::LineMeshMap& map)
 {
@@ -389,6 +447,7 @@ Decoded<mesher::LineMeshMap> readMap(const JsonReader& value, const core::Mesh& 
     FEM_IO_TRY(readSolidFaces(value, mesh, map));
     FEM_IO_TRY(readSolidsLeftOut(value, map));
     FEM_IO_TRY(readSurfaceFaces(value, mesh, map));
+    FEM_IO_TRY(readSurfaceEdges(value, mesh, map));
     return map;
 }
 
@@ -603,6 +662,10 @@ struct EnumNames<setup::IssueKind>
         std::pair{setup::IssueKind::IgnoredBySweep, "IgnoredBySweep"},
         std::pair{setup::IssueKind::IgnoredSurfaces, "IgnoredSurfaces"}, // REQ-027-28
         std::pair{setup::IssueKind::SurfaceTarget, "SurfaceTarget"},
+        std::pair{setup::IssueKind::UnknownSurfaceEdge, "UnknownSurfaceEdge"}, // feature 035
+        std::pair{setup::IssueKind::NoShell, "NoShell"},
+        std::pair{setup::IssueKind::ShellEdgeTraction, "ShellEdgeTraction"},
+        std::pair{setup::IssueKind::ShellEdgeSpringAxes, "ShellEdgeSpringAxes"},
         std::pair{setup::IssueKind::Core, "Core"}};
 };
 
@@ -1431,6 +1494,27 @@ core::SolidTensor solidTensorAt(const double* values)
             .zx = values[5]};
 }
 
+// REQ-035-14 (version 16): the forces of a shell, or its generalized strains,
+// as doubles nxx, nyy, nxy, mxx, myy, mxy, vxz, vyz.
+constexpr std::size_t kShellSize = 8;
+
+void appendTensor(std::vector<double>& values, const core::ShellTensor& t)
+{
+    values.insert(values.end(), {t.nxx, t.nyy, t.nxy, t.mxx, t.myy, t.mxy, t.vxz, t.vyz});
+}
+
+core::ShellTensor shellTensorAt(const double* values)
+{
+    return {.nxx = values[0],
+            .nyy = values[1],
+            .nxy = values[2],
+            .mxx = values[3],
+            .myy = values[4],
+            .mxy = values[5],
+            .vxz = values[6],
+            .vyz = values[7]};
+}
+
 // REQ-028-24 (version 12, ADR 0027): the values at the nodes of each
 // element, as the table holds them: "offsets" (per element, its first node,
 // and one more), "stress" and "strain" (per element node, in the local order
@@ -1645,6 +1729,77 @@ Decoded<void> readSolidResults(const JsonReader& value, const core::Mesh& mesh,
     return {};
 }
 
+// REQ-035-14 (version 16): the axes of a shell as doubles: its x, its normal.
+constexpr std::size_t kFrameSize = 6;
+
+// The forces and strains of the shells, their groups, thicknesses and axes:
+// all absent in a result without shells.
+void writeShellResults(Json& object, const core::StaticResult& result)
+{
+    if (!result.shells.any()) {
+        return;
+    }
+    object["shells"] = writeTensorTable(result.shells);
+    object["shellGroup"] = writeBlob<std::int32_t>(result.shellGroup);
+    object["shellThickness"] = writeBlob<double>(result.shellThickness);
+    std::vector<double> frames;
+    frames.reserve(kFrameSize * result.shellFrames.size());
+    for (const core::ShellFrame& frame : result.shellFrames) {
+        frames.insert(frames.end(), {frame.x.x(), frame.x.y(), frame.x.z(), frame.normal.x(),
+                                     frame.normal.y(), frame.normal.z()});
+    }
+    object["shellFrames"] = writeBlob<double>(frames);
+}
+
+// Whether the axes are unit vectors square to each other.
+bool isFrame(const core::ShellFrame& frame)
+{
+    constexpr double kTolerance = 1e-6;
+    // Written so that NaN is not.
+    return std::abs(frame.x.norm() - 1.0) <= kTolerance &&
+           std::abs(frame.normal.norm() - 1.0) <= kTolerance &&
+           std::abs(frame.x.dot(frame.normal)) <= kTolerance;
+}
+
+Decoded<void> readShellResults(const JsonReader& value, const core::Mesh& mesh,
+                               core::StaticResult& result)
+{
+    if (!value.has("shells")) {
+        return {};
+    }
+    const auto elements = static_cast<std::size_t>(mesh.elementCount());
+    FEM_IO_ASSIGN(shells, value.at("shells"));
+    FEM_IO_ASSIGN(table, readTensorTable(shells, mesh, 2, kShellSize, &shellTensorAt));
+    FEM_IO_ASSIGN(group, blobAt<std::int32_t>(value, "shellGroup", elements));
+    FEM_IO_ASSIGN(thickness, blobAt<double>(value, "shellThickness", elements));
+    FEM_IO_ASSIGN(axes, blobAt<double>(value, "shellFrames", kFrameSize * elements));
+    std::vector<core::ShellFrame> frames;
+    frames.reserve(elements);
+    for (std::size_t e = 0; e < elements; ++e) {
+        const double* at = axes.data() + (kFrameSize * e);
+        frames.push_back({.x = Eigen::Vector3d(at[0], at[1], at[2]),
+                          .normal = Eigen::Vector3d(at[3], at[4], at[5])});
+        if (table.count(static_cast<core::ElementIndex>(e)) == 0) {
+            continue;
+        }
+        if (!std::isfinite(thickness[e]) || !(thickness[e] > 0.0)) {
+            return tl::unexpected(value.errorAt("shellThickness", Kind::Inconsistent,
+                                                "element " + std::to_string(e) +
+                                                    " must have a finite positive thickness"));
+        }
+        if (!isFrame(frames.back())) {
+            return tl::unexpected(value.errorAt("shellFrames", Kind::Inconsistent,
+                                                "the axes of element " + std::to_string(e) +
+                                                    " are not unit vectors at right angles"));
+        }
+    }
+    result.shells = std::move(table);
+    result.shellGroup = std::move(group);
+    result.shellThickness = std::move(thickness);
+    result.shellFrames = std::move(frames);
+    return {};
+}
+
 Json writeStatic(const core::StaticResult& result, ReferenceWriter& references, IsoWriter& isoBeams)
 {
     Json applied = Json::array();
@@ -1664,6 +1819,7 @@ Json writeStatic(const core::StaticResult& result, ReferenceWriter& references, 
                 {"beams", writeBeams(result.beams, references, isoBeams)}};
     writePlaneResults(object, result);
     writeSolidResults(object, result);
+    writeShellResults(object, result);
     return object;
 }
 
@@ -1704,6 +1860,7 @@ Decoded<core::StaticResult> readStatic(const JsonReader& value, const SavedMesh&
     result.beams = std::move(beams);
     FEM_IO_TRY(readPlaneResults(value, *mesh.mesh, result));
     FEM_IO_TRY(readSolidResults(value, *mesh.mesh, result));
+    FEM_IO_TRY(readShellResults(value, *mesh.mesh, result));
     return result;
 }
 
@@ -1843,11 +2000,11 @@ Decoded<core::ModalResult> readModal(const JsonReader& value, const core::Mesh& 
     }
     result.roles.reserve(roles.size());
     for (const std::uint8_t role : roles) {
-        if (role > static_cast<std::uint8_t>(core::ElementRole::Solid)) {
+        if (role > static_cast<std::uint8_t>(core::ElementRole::Shell)) {
             return tl::unexpected(value.errorAt("roles", Kind::Inconsistent, "an unknown role"));
         }
         // Each role is of elements of one dimension.
-        constexpr std::array<int, 5> kDimension{-1, 1, 1, 2, 3};
+        constexpr std::array<int, 6> kDimension{-1, 1, 1, 2, 3, 2};
         const auto e = static_cast<core::ElementIndex>(result.roles.size());
         if (role != 0 &&
             core::elementTypeInfo(mesh.elementType(e)).dimension != kDimension.at(role)) {

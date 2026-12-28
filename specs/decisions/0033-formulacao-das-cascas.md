@@ -15,9 +15,14 @@ que se ligue às vigas sem casos especiais.
 - `Quad4`: MITC4 (Dvorkin-Bathe) sobre a superfície bilinear, exata para
   quadriláteros empenados. A membrana leva os modos incompatíveis do QM6,
   corrigidos para passar no teste da malha. O giro em torno da normal é ligado à
-  rotação média da membrana por uma penalidade.
+  rotação média da membrana por uma penalidade (γ = 0,1). A membrana leva também o
+  termo de curvatura dos lados do triângulo de Felippa (α_b = 3/2): sem ele, uma
+  malha mista de `Tri3` e `Quad4` não passa no teste da membrana, porque só o
+  triângulo poria momentos em torno da normal nos nós.
 - `Tri3`: flexão e cortante do MITC3+ (Lee, Lee e Bathe, 2014), com a bolha
   condensada; membrana ótima de Felippa (ANDES/OPT), que usa o giro.
+- Uma força de borda para fora, no plano, leva por isso um par de momentos ±qL²/8
+  em torno da normal, que se anula entre lados iguais vizinhos.
 - O `core` guarda esforços por comprimento; as tensões nas faces saem deles e da
   espessura.
 
@@ -25,7 +30,9 @@ que se ligue às vigas sem casos especiais.
 
 - Uma dobra ou uma junção em T não precisa de tratamento: cada elemento usa a sua
   normal.
-- Uma casca curva é aproximada por facetas: converge com o refinamento.
+- Uma casca curva é aproximada por facetas: converge com o refinamento. Malhas
+  grossas de `Tri3` em cascas de dupla curvatura são rígidas demais (hemisfério com
+  8 divisões: 0,49 da referência; com 32: 0,99).
 - O nó tem sempre os 6 GDL, e uma viga ligada à placa pode torcer em torno da
   normal dela.
 

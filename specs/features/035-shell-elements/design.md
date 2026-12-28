@@ -37,7 +37,7 @@ verificada contra solução exata ou publicada.
 
 `u(ξ,η,ζ) = Σ Nᵢ (uᵢ + ζ t/2 θᵢ × nᵢ)`. As deformações covariantes da superfície
 média são levadas ao triedro local de cada ponto; a parte linear em ζ inclui a
-curvatura do quadrilátero empenado. Integração 2×2 (`Quad4`) e 3 pontos (`Tri3`),
+curvatura do quadrilátero empenado. Integração 2×2 (`Quad4`) e 7 pontos (`Tri3`, por causa da bolha cúbica),
 analítica em ζ. A penalidade do giro, γ G t, usa o γ escolhido na T02 por medida:
 o menor que não altera o teste da malha, não trava a membrana de Cook e não
 enfraquece uma casca torcida; o valor e a medida vão no código. O pivô da
@@ -92,7 +92,9 @@ As cenas, a consulta e os extremos seguem sem mudar de forma.
 
 ### 4.8 Projeto (REQ-035-14)
 
-Versão 16. O que é novo só é gravado quando existe.
+Versão 16. O que é novo só é gravado quando existe. No `.vtu`, um ponto guarda um
+só valor: nas dobras e entre atribuições a média no nó não existe (NaN), e os
+valores por célula são os completos.
 
 ## 5. Testes
 

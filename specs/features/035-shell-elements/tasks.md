@@ -5,18 +5,36 @@ Design: [design.md](design.md) · Requisitos: [requirements.md](requirements.md)
 
 - [x] **T01** O esqueleto comum: os tipos de `core`, `mesher` e `setup`, a versão
   16 do projeto. Cobre: partes de 03 a 06, 09 e 14.
-- [ ] **T02** [P] `core`: `ShellElement` (rigidez, cargas, molas, massa,
+- [x] **T02** [P] `core`: `ShellElement` (rigidez, cargas, molas, massa,
   recuperação), testes de malha e benchmarks. Cobre: 01, 02, 04, 05, 08, 09,
   NFR-01 a 04.
-- [ ] **T03** [P] `core`: validação, `StaticProblem`, campos e médias, análises.
+  - Calculado / referência:
+
+    | Caso | `Quad4` | `Tri3` |
+    |---|---|---|
+    | Placa apoiada 16×16, t/L 1e-2 / 1e-3 / 1e-4 | 0,9993 / 0,9987 / 0,9987 | 0,9900 / 0,9894 / 0,9893 |
+    | Placa engastada 16×16, idem | 0,9991 / 0,9971 / 0,9971 | 0,9847 / 0,9821 / 0,9820 |
+    | Scordelis-Lo, 8 / 16 / 32 | 1,012 / 0,999 / 0,997 | 1,014 / 1,000 / 0,997 |
+    | Cilindro pinçado, 8 / 16 / 32 | 0,763 / 0,933 / 0,989 | 0,742 / 0,915 / 0,980 |
+    | Hemisfério com furo, 8 / 16 / 32 | 0,887 / 0,988 / 0,994 | 0,492 / 0,926 / 0,990 |
+    | Viga torcida, no plano, 8 / 16 / 32 | 0,989 / 0,996 / 0,998 | 0,994 / 0,996 / 0,998 |
+    | Viga torcida, fora dele, 8 / 16 / 32 | 0,970 / 0,992 / 0,998 | 1,003 / 1,000 / 0,999 |
+    | Cook, 4 / 8 / 16 | 1,035 / 1,000 / 0,996 | 0,880 / 0,946 / 0,979 |
+  - Pior de cinco frequências, massa consistente / concentrada: 32×32, 0,97% / 0,21%
+    (`Quad4`) e 1,10% / 0,29% (`Tri3`); 16×16, 3,98% / 0,84% e 4,50% / 1,22%.
+  - O cortante transversal constante passa no `Quad4`, não no `Tri3`.
+- [x] **T03** [P] `core`: validação, `StaticProblem`, campos e médias, análises.
   Cobre: 03 a 05, 07, 08, 10, 11, NFR-06.
-- [ ] **T04** [P] `mesher` e `setup`: bordas de superfície, alvos, atribuição,
+- [x] **T04** [P] `mesher` e `setup`: bordas de superfície, alvos, atribuição,
   cargas, unidades, seguimento. Cobre: 03 a 07, 13.
-- [ ] **T05** [P] `io`: projeto e `.vtu`. Cobre: 14, 15.
+- [x] **T05** [P] `io`: projeto e `.vtu`. Cobre: 14, 15.
 - [ ] **T06** [P] `app` e `render`: atribuição, cargas, escolha de bordas,
   símbolos, resultados. Cobre: 06, 10, 12, 16.
 - [ ] **T07** Do desenho ao projeto salvo e reaberto; `bench_shell`. Cobre: AC-1
   a AC-6, NFR-05.
+  - `bench_shell`, Release, com outras compilações em curso (2026-12-28): cobertura de
+    99 329 GDL, `Quad4` 10,0 s e `Tri3` 7,6 s, quase tudo na fatoração; pico de
+    0,44 GB. Limites: 15 s e 4 GB.
 - [ ] **T08** `architecture.md`, `roadmap.md`, `README.md`.
 - [ ] **T09** [M] O roteiro do AC-7.
 - [ ] **T90** Build e testes nas três plataformas (CI).
