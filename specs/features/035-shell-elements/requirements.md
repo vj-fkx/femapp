@@ -39,7 +39,7 @@ casca com 6 GDL por nó, sem travamento, com esforços e tensões nas duas faces
 | REQ-035-10 | O usuário DEVE escolher o topo, o meio ou a base para as tensões (Sxx, Syy, Sxy, principais, von Mises, Tresca) e as deformações; o topo é o lado da normal. | US-3 |
 | REQ-035-11 | A média nos nós NÃO DEVE misturar atribuições nem elementos cujas normais ou eixos x difiram de mais de 20°. | US-3 |
 | REQ-035-12 | A vista DEVE mostrar as cascas deformadas e coloridas por esforço ou tensão, com a legenda, os extremos, a consulta de um ponto e as tabelas; a normal e o eixo x da atribuição escolhida DEVEM ser desenhados. | US-3 |
-| REQ-035-13 | As superfícies sem atribuição de casca DEVEM continuar fora da análise, com o aviso da 027. | US-1 |
+| REQ-035-13 | As superfícies sem atribuição de casca DEVEM continuar fora da análise, com o aviso da 027; as linhas sem atribuição de barra sobre as bordas de uma superfície ficam fora sem aviso, como nas bordas das regiões. | US-1 |
 | REQ-035-14 | O projeto DEVE guardar as atribuições, os alvos, as cargas e os resultados (versão 16); um projeto da versão 15 DEVE abrir igual. | US-5 |
 | REQ-035-15 | A exportação `.vtu` DEVE gravar os esforços, e as tensões no topo, no meio e na base. | US-5 |
 | REQ-035-16 | Toda edição DEVE poder ser desfeita, e os textos novos DEVEM passar por `tr()`, com o pt_BR. | US-1 |

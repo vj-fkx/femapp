@@ -949,3 +949,22 @@ TEST_CASE("REQ-035-06: surfaces moved, turned, mirrored and saved keep their edg
         }
     }
 }
+
+TEST_CASE("REQ-035-13: a line without a bar on the edge of a shell takes no part",
+          "[setup][build][shell]")
+{
+    Scene m;
+    const EntityId surface = add(m.drawing, angle());
+    // The curve the surface may have been drawn from.
+    add(m.drawing, fem::geom::LineEntity{.start = Vec3(0, 0, 0), .end = Vec3(1, 0, 0)});
+    m.mesh = meshed(m.drawing, 0.5);
+    m.shell(entities({surface}));
+    const s::BuildResult built = m.build();
+    CHECK(built.issues.empty());
+    CHECK(built.model.inactive.ids.size() == 2);
+    for (const c::ExternalId id : built.model.inactive.ids) {
+        CHECK(
+            c::elementTypeInfo(m.mesh.mesh->elementType(*m.mesh.mesh->findElement(id))).dimension ==
+            1);
+    }
+}
