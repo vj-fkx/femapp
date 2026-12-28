@@ -2,7 +2,11 @@
 
 #include "plane_text.hpp"
 
+#include <fem/geom/drawing.hpp>
+
 #include <QCoreApplication>
+
+#include <variant>
 
 namespace fem::app {
 
@@ -97,6 +101,17 @@ QString pickEdgesPrompt()
 {
     return ShellText::tr("Click edges of regions or of surfaces (Shift or Ctrl adds to them); "
                          "Enter to confirm, Esc to cancel.");
+}
+
+bool takesShells(const geom::Entity& entity)
+{
+    if (const auto* region = std::get_if<geom::RegionEntity>(&entity.shape)) {
+        return !region->mesh.sweep;
+    }
+    if (const auto* solid = std::get_if<geom::SolidEntity>(&entity.shape)) {
+        return solid->mesh.kind == geom::SolidMeshKind::Surface;
+    }
+    return geom::isSurface(entity);
 }
 
 } // namespace fem::app

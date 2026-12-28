@@ -128,10 +128,6 @@ inline constexpr std::array<LoadKind, 14> kLoadKinds{
 // of dimension 2 (surface groups of a mesh with 3D elements).
 [[nodiscard]] bool springOnFaces(const setup::SpringItem& spring);
 
-// REQ-035-03: whether MESH gives surface elements that a shell can be assigned
-// to for `entity`: a region without a sweep, a surface, or a solid whose mesh
-// type is Surface.
-[[nodiscard]] bool takesShells(const geom::Entity& entity);
 // REQ-035-05: whether a spring acts on edges of shells: of surfaces, or of a
 // region that a shell assignment of `document` names.
 [[nodiscard]] bool springOnShellEdges(const setup::SpringItem& spring,

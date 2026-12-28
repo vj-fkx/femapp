@@ -66,12 +66,15 @@ TEST_CASE("the texts of 3D elasticity are translated", "[solid][solid_ui][i18n]"
 
 TEST_CASE("the texts of the swept mesh are translated", "[sweep_ui][i18n]")
 {
+    // A long source, apart so that its two literals are not taken for a
+    // missing comma in the list.
+    constexpr const char* kLostFaces =
+        "Assigned faces or edges of %n solid(s) or surface(s) no longer exist: assign them "
+        "again: %1";
     checkTranslated({
         {"fem::app::DraftingController",
          {"Select solids", "Grading (G)", "sWeep (W)", "Choose the sweep &lt;exit&gt;",
-          "Mesh options of %n solid(s) set.", "Sweep of %n region(s) set.",
-          "Assigned faces or edges of %n solid(s) or surface(s) no longer exist: assign them "
-          "again: %1"}},
+          "Mesh options of %n solid(s) set.", "Sweep of %n region(s) set.", kLostFaces}},
         {"fem::app::MainWindow",
          {"Solid &amp;Mesh Options", "Region S&amp;weep",
           "There are no solids, surfaces nor 3D elements to pick faces of."}},

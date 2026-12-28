@@ -450,17 +450,6 @@ bool springOnFaces(const setup::SpringItem& spring)
            });
 }
 
-bool takesShells(const geom::Entity& entity)
-{
-    if (const auto* region = std::get_if<geom::RegionEntity>(&entity.shape)) {
-        return !region->mesh.sweep;
-    }
-    if (const auto* solid = std::get_if<geom::SolidEntity>(&entity.shape)) {
-        return solid->mesh.kind == geom::SolidMeshKind::Surface;
-    }
-    return geom::isSurface(entity);
-}
-
 bool springOnShellEdges(const setup::SpringItem& spring, const setup::Document& document)
 {
     const setup::Targets& t = spring.targets;

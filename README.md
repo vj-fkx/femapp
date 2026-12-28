@@ -352,7 +352,7 @@ chapas (estado plano de tensão, com a espessura), seções longas (estado plano
 de deformação) ou peças de revolução (axissimétrico: x é o raio, y o eixo).
 Model ▸ Assign Plane Regions… dá o material, o estado, a espessura e a
 formulação do quadrilátero (modos incompatíveis, o padrão, ou bilinear). Model
-▸ Pick Region Edges escolhe bordas de região no viewport (Shift ou Ctrl
+▸ Pick Region or Surface Edges escolhe bordas de região no viewport (Shift ou Ctrl
 acrescenta; Enter confirma), onde entram a pressão e a tração (Add load ▸ Edge
 Pressure/Edge Traction, uniformes ou lineares), os apoios e as molas de borda
 (Springs ▸ Edge Spring); Springs ▸ Nodal Spring põe molas em pontos e nós. A
@@ -453,6 +453,36 @@ viram avisos no relatório. Esses elementos ainda não entram na análise (as
 cascas são da feature 035): ela os deixa de fora com um aviso. Os projetos
 passam à versão 11 do formato. O `bench_surface` mede a malha:
 `build/release/bin/bench_surface`.
+
+### Placas e cascas
+
+Desde a feature 035, as regiões e as superfícies são analisadas como placas e
+cascas, em qualquer posição do espaço, com flexão, membrana e cortante.
+
+- **Atribuir:** selecione regiões, superfícies ou sólidos malhados como
+  superfície e use Model ▸ **Assign Shells…**: material, espessura, a direção do
+  eixo x local (automática: X global) e a inversão da normal. Com a atribuição
+  escolhida na árvore, o viewport desenha a normal e os eixos. A malha tem de ser
+  de ordem linear (Tools ▸ Mesh Order).
+- **Bordas:** Model ▸ **Pick Region or Surface Edges** escolhe bordas no viewport;
+  apoios, recalques, molas, massas e forças nodais vão para elas e continuam
+  valendo depois de um novo `MESH`. Uma edição que renumera as bordas da
+  superfície as perde, com aviso.
+- **Cargas** (Add load): **Face Pressure** (positiva contra a normal) e **Face
+  Traction**; **Shell Edge Load**, força e momento por comprimento; a variação de
+  temperatura e **Shell Thickness Temperature Gradient**. Springs ▸ **Face
+  Spring** faz a base elástica de um radier.
+- **Vigas e treliças** que partilham nós com a casca trabalham com ela, sem
+  excentricidade. Cascas com elementos 2D ou 3D no mesmo modelo ficam para a 036.
+- **Resultados:** Nx, Ny, Nxy, Mx, My, Mxy, Vx e Vy por comprimento, e as tensões
+  no topo, no meio ou na base (o topo é o lado da normal; M positivo traciona o
+  topo). A média nos nós para nas dobras e entre atribuições.
+- **A malha:** prefira quadriláteros. Triângulos em malha grossa são rígidos
+  demais em cascas de dupla curvatura (cúpulas), e as frequências mais altas pedem
+  malha fina.
+
+Valem as análises estática, modal e transiente; segunda ordem e flambagem de
+cascas, não. O `bench_shell` mede uma cobertura de 100 mil graus de liberdade.
 
 ### Elementos quadráticos
 

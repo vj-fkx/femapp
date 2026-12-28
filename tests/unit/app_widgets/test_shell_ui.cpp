@@ -4,6 +4,7 @@
 // targets of every kind of item, their highlight, the axes of the assignment
 // chosen in the tree, the undo, and the translations.
 
+#include "analysis_job.hpp"
 #include "command_line_widget.hpp"
 #include "drafting_controller.hpp"
 #include "fields.hpp"
@@ -15,8 +16,11 @@
 
 #include <fem/geom/drawing.hpp>
 #include <fem/geom/mesh_options.hpp>
+#include <fem/io/project.hpp>
+#include <fem/io/vtu_export.hpp>
 #include <fem/mesher/drawing_mesher.hpp>
 #include <fem/render/viewport.hpp>
+#include <fem/setup/analysis.hpp>
 #include <fem/setup/document.hpp>
 #include <fem/setup/editing.hpp>
 
@@ -24,6 +28,7 @@
 #include <QApplication>
 #include <QCoreApplication>
 #include <QDialog>
+#include <QElapsedTimer>
 #include <QEvent>
 #include <QFile>
 #include <QKeyEvent>
@@ -31,6 +36,7 @@
 #include <QMenu>
 #include <QStatusBar>
 #include <QString>
+#include <QTemporaryDir>
 #include <QTimer>
 #include <QTreeView>
 #include <QUndoStack>
@@ -39,6 +45,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <functional>
 #include <initializer_list>
 #include <memory>
@@ -498,4 +505,89 @@ TEST_CASE("REQ-035-16: the texts of the shells are translated", "[app][shell][sh
                                 QStringLiteral("</source>")));
         }
     }
+}
+
+// AC-4, AC-5: the way of the user, from the drawing to the files.
+TEST_CASE("REQ-035-04, 06, 12, 14, 15: a plate from the menus, solved, saved, opened, exported",
+          "[app][shell][shell_ui]")
+{
+    const Window w;
+    // A load case first: the loads of the menu go to the active one.
+    s::Document& d = w.model->documentForIds();
+    w.model->push(s::addItem(d, s::LoadCase{.id = {}, .name = "G", .standard = {}, .category = {}}),
+                  QStringLiteral("case"));
+    w.drafting->enterText(QStringLiteral("MESH"));
+    w.drafting->enterText(QStringLiteral("0.5"));
+    const auto until = [](const std::function<bool()>& done) {
+        QElapsedTimer timer;
+        timer.start();
+        while (!done() && timer.elapsed() < 60000) {
+            QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
+        }
+        return done();
+    };
+    REQUIRE(until([&] { return w.model->mesh().mesh != nullptr; }));
+
+    // The box stays out: only the plate has shells.
+    s::ShellAssignmentItem shell{.id = {}, .targets = {}, .data = {}};
+    shell.targets.entities = {w.plate};
+    shell.data.material = "concrete";
+    shell.data.thickness = 0.2;
+    w.model->push(s::assign(d, shell), QStringLiteral("shell"));
+    w.pickEdges({0, 1, 2, 3});
+    acceptNextDialog();
+    w.trigger("&Supports", "&Fixed...");
+    REQUIRE(itemsOf<s::SupportItem>(*w.model).size() == 1);
+    CHECK(itemsOf<s::SupportItem>(*w.model).front().targets.surfaceEdges.size() == 4);
+    s::LoadItem load{.id = {},
+                     .loadCase = itemsOf<s::LoadCase>(*w.model).front().id,
+                     .targets = {},
+                     .action = s::FaceLoad{.value = Eigen::Vector3d(5.0, 0.0, 0.0)}};
+    load.targets.entities = {w.plate};
+    w.model->push(s::addItem(d, load), QStringLiteral("load"));
+
+    auto* job = w.window->findChild<fem::app::AnalysisJob*>();
+    REQUIRE(job != nullptr);
+    w.trigger("&Analysis", "&Run analysis");
+    REQUIRE(until(
+        [&] { return w.model->results().find(load.loadCase) != nullptr && !job->isRunning(); }));
+    const auto result = w.model->results().share(load.loadCase);
+    REQUIRE(result != nullptr);
+    const c::StaticResult* solved = s::staticOf(*result);
+    REQUIRE(solved != nullptr);
+    double reaction = 0.0;
+    for (const Eigen::Vector3d& r : solved->reactions) {
+        reaction += r.z();
+    }
+    CHECK(std::abs(std::abs(reaction) - 60.0) < 1e-6); // 5 x 4 x 3
+
+    fem::io::Project project;
+    project.document = w.model->document();
+    project.meshes.push_back({.mesh = result->mesh, .map = w.model->mesh().map});
+    project.mesh = 0;
+    project.meshGeneration = w.model->mesh().generation;
+    project.results.push_back({.result = result, .current = true});
+    for (const auto format : {fem::io::ProjectFormat::Binary, fem::io::ProjectFormat::Text}) {
+        const auto read = fem::io::readProject(fem::io::writeProject(project, "test", format));
+        REQUIRE(read.has_value());
+        REQUIRE(read->results.size() == 1);
+        const c::StaticResult* opened = s::staticOf(*read->results[0].result);
+        REQUIRE(opened != nullptr);
+        CHECK(opened->shells.stress == solved->shells.stress);
+        CHECK(opened->shellThickness == solved->shellThickness);
+        CHECK(opened->rotations == solved->rotations);
+        REQUIRE(read->meshes.size() == 1);
+        CHECK(read->meshes[0].map->surfaceEdges == w.model->mesh().map->surfaceEdges);
+    }
+
+    const QTemporaryDir folder;
+    REQUIRE(folder.isValid());
+    const fem::io::VtuExport what{.mesh = nullptr,
+                                  .results = {result.get()},
+                                  .current = {true},
+                                  .names = {"plate"},
+                                  .units = w.model->document().units(),
+                                  .surfaces = {}};
+    REQUIRE(fem::io::exportVtu(what, folder.filePath(QStringLiteral("plate")).toStdU16String())
+                .has_value());
 }

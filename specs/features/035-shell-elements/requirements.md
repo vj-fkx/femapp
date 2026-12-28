@@ -57,12 +57,12 @@ casca com 6 GDL por nó, sem travamento, com esforços e tensões nas duas faces
 
 ## 5. Critérios de aceite
 
-- [ ] **AC-1** (REQ-035-01, 02, 07 a 11, NFR-035-01, 06) Testes de `core`.
-- [ ] **AC-2** (NFR-035-02 a 04) Os benchmarks com os números em `tasks.md`.
-- [ ] **AC-3** (REQ-035-03 a 07, 13) Testes de `setup` e `mesher`.
-- [ ] **AC-4** (REQ-035-10, 12, 16) Testes de `app` e `render`.
-- [ ] **AC-5** (REQ-035-14, 15) Testes de `io`.
-- [ ] **AC-6** (NFR-035-05) `bench_shell`, com os números em `tasks.md`.
+- [x] **AC-1** (REQ-035-01, 02, 07 a 11, NFR-035-01, 06) Testes de `core`.
+- [x] **AC-2** (NFR-035-02 a 04) Os benchmarks com os números em `tasks.md`.
+- [x] **AC-3** (REQ-035-03 a 07, 13) Testes de `setup` e `mesher`.
+- [x] **AC-4** (REQ-035-10, 12, 16) Testes de `app` e `render`.
+- [x] **AC-5** (REQ-035-14, 15) Testes de `io`.
+- [x] **AC-6** (NFR-035-05) `bench_shell`, com os números em `tasks.md`.
 - [ ] **AC-7** [M] Roteiro manual: uma laje com pressão e bordas apoiadas, uma
   cobertura cilíndrica enrijecida por vigas, os esforços, topo e base, salvar,
   reabrir e o ParaView.

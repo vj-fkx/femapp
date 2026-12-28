@@ -1,7 +1,7 @@
 #include "model_controller.hpp"
 
-#include "fields.hpp"
 #include "section_geometry.hpp"
+#include "shell_text.hpp"
 
 #include <fem/core/element_type.hpp>
 #include <fem/setup/editing.hpp>

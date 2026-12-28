@@ -8,6 +8,7 @@
 #include <fem/core/model.hpp>
 #include <fem/core/result_sampling.hpp>
 #include <fem/core/shell.hpp>
+#include <fem/geom/drawing.hpp>
 
 #include <QString>
 #include <QStringList>
@@ -39,5 +40,10 @@ namespace fem::app {
 // The prompt of the status bar while edges of regions and of surfaces are
 // picked.
 [[nodiscard]] QString pickEdgesPrompt();
+
+// REQ-035-03: whether MESH gives surface elements that a shell can be assigned
+// to for `entity`: a region without a sweep, a surface, or a solid whose mesh
+// type is Surface.
+[[nodiscard]] bool takesShells(const geom::Entity& entity);
 
 } // namespace fem::app
