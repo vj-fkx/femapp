@@ -494,15 +494,16 @@ std::vector<ResultQuantity> quantitiesOf(const setup::AnalysisResult& result)
     const bool solids = !modeShape && hasSolids(result);
     // REQ-024-17, 025-21: the continuum quantities with 2D or 3D elements;
     // Syz..Gzx with 3D elements only. REQ-035-09: those of the shells too.
+    // They have no strain across their thickness (Ezz).
     const bool shells = !modeShape && hasShells(result);
-    const bool planes = solids || shells || (!modeShape && hasPlanes(result));
+    const bool planes = solids || (!modeShape && hasPlanes(result));
     std::vector<ResultQuantity> out;
     for (int q = 0; q < core::kResultQuantityCount; ++q) {
         const auto quantity = static_cast<ResultQuantity>(q);
         const bool offered = core::isShellQuantity(quantity)   ? shells
                              : core::isSolidQuantity(quantity) ? solids
                              : core::isPlaneQuantity(quantity)
-                                 ? planes
+                                 ? planes || (shells && quantity != ResultQuantity::Ezz)
                                  : !modeShape || !core::isForce(quantity);
         if (offered) {
             out.push_back(quantity);
@@ -521,10 +522,11 @@ ResultQuantity shownQuantity(const setup::AnalysisResult& result, ResultQuantity
     if (core::isPlaneQuantity(wanted) && !isModeShape(result)) {
         const bool solids = hasSolids(result);
         const bool shells = hasShells(result);
-        const bool offered = core::isShellQuantity(wanted) ? shells
-                             : core::isSolidQuantity(wanted)
-                                 ? solids
-                                 : solids || shells || hasPlanes(result);
+        const bool offered =
+            core::isShellQuantity(wanted) ? shells
+            : core::isSolidQuantity(wanted)
+                ? solids
+                : solids || hasPlanes(result) || (shells && wanted != ResultQuantity::Ezz);
         if (!offered) {
             return ResultQuantity::UMagnitude;
         }

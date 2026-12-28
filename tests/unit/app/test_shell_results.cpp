@@ -151,7 +151,11 @@ TEST_CASE("REQ-035-09, 12: the quantities of the shells beside those of the bars
                                    ResultQuantity::Nxx, ResultQuantity::Vyz}) {
         CHECK(std::ranges::find(offered, q) != offered.end());
     }
+    // Neither those of 3D elements nor the strain across the thickness.
     CHECK(std::ranges::find(offered, ResultQuantity::Syz) == offered.end());
+    CHECK(std::ranges::find(offered, ResultQuantity::Ezz) == offered.end());
+    CHECK(fem::app::shownQuantity(result, ResultQuantity::Ezz) == ResultQuantity::UMagnitude);
+    CHECK(fem::app::shownQuantity(result, ResultQuantity::Mxx) == ResultQuantity::Mxx);
 
     // The moment of a bar and that of a shell have different names.
     CHECK(fem::app::quantityName(ResultQuantity::My) == QStringLiteral("My"));
