@@ -1,5 +1,7 @@
 #include "detail/model_validation.hpp"
 
+#include "detail/solid_ties.hpp"
+
 #include <fem/core/beam_iso.hpp>
 #include <fem/core/beam_state.hpp>
 #include <fem/core/element_integration.hpp>
@@ -166,6 +168,7 @@ public:
         checkShellEdgeLoads();
         checkShellSprings();
         checkShellGradients();
+        checkSolidConnections();
         return std::move(m_tables);
     }
 
@@ -518,7 +521,59 @@ private:
                  beamsOf(itemLabel("Rigid offset", i), offsets[i].elements)) {
                 claim(m_tables.offsetOf[static_cast<std::size_t>(element)], i, element,
                       "rigid offsets");
+                if (offsets[i].alongNormal != 0.0) {
+                    checkOffsetFromShell(i, element);
+                }
             }
+        }
+    }
+
+    // REQ-036-07: a straight 3D beam with both nodes on shells.
+    void checkOffsetFromShell(std::size_t item, ElementIndex element)
+    {
+        const std::string label = itemLabel("Rigid offset", item);
+        if (m_tables.shellNormals.empty()) {
+            findShellNormals();
+        }
+        if (assignmentOf(element)->kind != ElementKind::Beam3D ||
+            m_mesh.elementType(element) != ElementType::Line2) {
+            addOnce(label + ": only straight 3D beams can be moved along the normal of a shell.");
+            return;
+        }
+        for (const NodeIndex node : m_mesh.elementNodes(element)) {
+            if (m_tables.shellNormals[static_cast<std::size_t>(node)].isZero(0.0)) {
+                add(label + ": the " + nodeName(node) + " of the " + elementName(element) +
+                    " is on no shell, so there is no normal to move the beam along.");
+                return;
+            }
+        }
+    }
+
+    // The mean normal of the shells at each node, as their assignments turn it.
+    void findShellNormals()
+    {
+        auto& normals = m_tables.shellNormals;
+        normals.assign(static_cast<std::size_t>(m_mesh.nodeCount()), Eigen::Vector3d::Zero());
+        for (ElementIndex element = 0; element < m_mesh.elementCount(); ++element) {
+            const int owner = m_tables.shellOwner[static_cast<std::size_t>(element)];
+            if (owner == kNoAssignment) {
+                continue;
+            }
+            const auto nodes = m_mesh.elementNodes(element);
+            const std::size_t last = nodes.size() - 1;
+            // Twice the area, along the normal: the diagonals of a Quad4.
+            const Eigen::Vector3d across =
+                (m_mesh.nodeCoordinates(nodes[last == 3 ? 2 : 1]) -
+                 m_mesh.nodeCoordinates(nodes[0]))
+                    .cross(m_mesh.nodeCoordinates(nodes[last]) -
+                           m_mesh.nodeCoordinates(nodes[last == 3 ? 1 : 0]));
+            const bool flip = m_model.shellAssignments[static_cast<std::size_t>(owner)].flip;
+            for (const NodeIndex node : nodes) {
+                normals[static_cast<std::size_t>(node)] += flip ? (-across).eval() : across;
+            }
+        }
+        for (Eigen::Vector3d& normal : normals) {
+            normal = normal.norm() > 0.0 ? normal.normalized() : Eigen::Vector3d::Zero();
         }
     }
 
@@ -1350,36 +1405,126 @@ private:
         }
     }
 
-    // REQ-025-01, 15: the nodes of the 3D elements get u, v and w; trusses
-    // may share them, beams may not (their rotations would be free).
+    // REQ-025-01, 15: the nodes of the 3D elements get u, v and w.
     void checkSolids()
     {
         if (!m_tables.hasSolids) {
             return;
         }
         const DofMask dofs = mask(DofType::U) | mask(DofType::V) | mask(DofType::W);
-        std::vector<std::uint8_t> solidNode(static_cast<std::size_t>(m_mesh.nodeCount()), 0);
         for (ElementIndex element = 0; element < m_mesh.elementCount(); ++element) {
             if (m_tables.solidOwner[static_cast<std::size_t>(element)] == kNoAssignment) {
                 continue;
             }
             for (const NodeIndex node : m_mesh.elementNodes(element)) {
                 m_tables.nodeDofs[static_cast<std::size_t>(node)] |= dofs;
-                solidNode[static_cast<std::size_t>(node)] = 1;
+            }
+        }
+    }
+
+    // Feature 036 (design 036 §4.1).
+
+    // REQ-036-02 to 06: the ties, in a model without other problems.
+    void checkSolidConnections()
+    {
+        const auto& connections = m_model.solidConnections;
+        for (std::size_t i = 0; i < connections.size(); ++i) {
+            const std::string label = itemLabel("Connection to solids", i);
+            if (!(connections[i].reach >= 0.0) || !std::isfinite(connections[i].reach)) {
+                add(label + ": the reach must not be negative.");
+            }
+            if (!connections[i].all) {
+                if (const auto nodes = resolve(m_mesh, connections[i].nodes); !nodes) {
+                    add(label + ": " + nodes.error().message);
+                }
+            }
+            if (!m_tables.hasSolids) {
+                add(label + ": the model has no 3D elements to connect to.");
+            }
+        }
+        if (std::ranges::any_of(m_issues, [](const ModelIssue& issue) { return !issue.warning; })) {
+            return;
+        }
+        std::vector<std::uint8_t> joined(static_cast<std::size_t>(m_mesh.nodeCount()), 0);
+        if (!connections.empty()) {
+            SolidTies found = solidTies(m_model, m_tables);
+            for (std::size_t k = 0; k < found.errors.size(); ++k) {
+                add(itemLabel("Connection to solids",
+                              static_cast<std::size_t>(found.errorItems[k])) +
+                    ": " + found.errors[k]);
+            }
+            joined = std::move(found.joined);
+            m_tables.ties = std::move(found.ties);
+            for (std::size_t n = 0; n < joined.size(); ++n) {
+                if (joined[n] != 0) {
+                    m_tables.connected.push_back(static_cast<NodeIndex>(n));
+                }
+            }
+            warnSupportedTies();
+        }
+        warnFreeTurning(joined);
+    }
+
+    // REQ-036-05: a support wins over the connection.
+    void warnSupportedTies()
+    {
+        std::set<std::pair<NodeIndex, DofType>> held;
+        for (const Restraint& restraint : m_model.restraints) {
+            for (const NodeIndex node :
+                 resolve(m_mesh, restraint.nodes).value_or(std::vector<NodeIndex>{})) {
+                held.emplace(node, restraint.dof);
+            }
+        }
+        const auto wins = [&held](const NodeTie& tie) {
+            return held.contains({tie.node, tie.dof});
+        };
+        const auto first = std::ranges::find_if(m_tables.ties, wins);
+        if (first == m_tables.ties.end()) {
+            return;
+        }
+        warn("The " + nodeName(first->node) + " is supported in " +
+             std::string(dofName(first->dof)) +
+             " and connected to 3D elements: the support holds it there, not the 3D elements" +
+             (std::ranges::count_if(m_tables.ties, wins) > 1 ? " (and at other places)." : "."));
+    }
+
+    // REQ-036-06: a beam, or the side of a shell, on nodes of 3D elements
+    // without a connection.
+    void warnFreeTurning(const std::vector<std::uint8_t>& joined)
+    {
+        if (!m_tables.hasSolids) {
+            return;
+        }
+        std::vector<std::uint8_t> solidNode(joined.size(), 0);
+        for (ElementIndex element = 0; element < m_mesh.elementCount(); ++element) {
+            if (m_tables.solidOwner[static_cast<std::size_t>(element)] != kNoAssignment) {
+                for (const NodeIndex node : m_mesh.elementNodes(element)) {
+                    solidNode[static_cast<std::size_t>(node)] = 1;
+                }
             }
         }
         for (ElementIndex element = 0; element < m_mesh.elementCount(); ++element) {
+            const auto e = static_cast<std::size_t>(element);
             const Assignment* assignment = assignmentOf(element);
-            if (assignment == nullptr || !isBeam(assignment->kind) ||
-                m_tables.inactive[static_cast<std::size_t>(element)] != 0) {
+            const bool beam = assignment != nullptr && isBeam(assignment->kind);
+            if (m_tables.inactive[e] != 0 || (!beam && m_tables.shellOwner[e] == kNoAssignment)) {
                 continue;
             }
-            for (const NodeIndex node : m_mesh.elementNodes(element)) {
-                if (solidNode[static_cast<std::size_t>(node)] != 0) {
-                    addOnce("The " + nodeName(node) + " joins the beam " + elementName(element) +
-                            " to 3D elements: beams cannot be connected to 3D elements yet "
-                            "(their rotations come with feature 036); truss bars can.");
-                }
+            const auto nodes = m_mesh.elementNodes(element);
+            const auto shared = [&](NodeIndex node) {
+                return solidNode[static_cast<std::size_t>(node)] != 0;
+            };
+            if (!beam && std::ranges::all_of(nodes, shared)) {
+                continue; // a skin: its translations bend it
+            }
+            const auto free = std::ranges::find_if(nodes, [&](NodeIndex node) {
+                return shared(node) && joined[static_cast<std::size_t>(node)] == 0;
+            });
+            if (free != nodes.end()) {
+                warn("The " + elementName(element) + " shares the " + nodeName(*free) +
+                     " with 3D elements without a connection: beams and shells turn freely "
+                     "there. Connect them to the solids to pass moments.");
+                return; // said once
             }
         }
     }
@@ -1753,12 +1898,8 @@ private:
             }
         }
         if (!shells.empty() && !m_model.planeAssignments.empty()) {
-            add("Shells and 2D elements cannot be in the same model yet: joining them comes with "
-                "feature 036.");
-        }
-        if (!shells.empty() && !m_model.solidAssignments.empty()) {
-            add("Shells and 3D elements cannot be in the same model yet: joining them comes with "
-                "feature 036.");
+            add("Shells and 2D elements cannot be in the same model: 2D elements only move in "
+                "their plane. Make them shells too.");
         }
     }
 
@@ -2112,6 +2253,13 @@ Expected<BeamSetup> beamSetup(const Model& model, ElementIndex element,
     if (const int offset = tables.offsetOf[e]; offset != kNoItem) {
         const RigidOffset& o = model.rigidOffsets[static_cast<std::size_t>(offset)];
         beam.offsets = {o.start, o.end};
+        if (o.alongNormal != 0.0 && !tables.shellNormals.empty()) {
+            const auto ends = mesh.elementNodes(element);
+            for (std::size_t k = 0; k < 2; ++k) {
+                beam.offsets.at(k) +=
+                    o.alongNormal * tables.shellNormals[static_cast<std::size_t>(ends[k])];
+            }
+        }
     }
     const auto nodes = mesh.elementNodes(element);
     const Eigen::Vector3d p = mesh.nodeCoordinates(nodes[0]) + beam.offsets[0];

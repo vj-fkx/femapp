@@ -2028,10 +2028,13 @@ Json writeItemBody(const setup::Item& item)
                      {"data", {{"end", writeEnum(i.data.end)}, {"stiffness", stiffness}}}});
             },
             [](const setup::OffsetItem& i) {
-                return writeVariant("offset", {{"targets", writeTargets(i.targets)},
-                                               {"data",
-                                                {{"start", writeVector<3>(i.data.start)},
-                                                 {"end", writeVector<3>(i.data.end)}}}});
+                Json data{{"start", writeVector<3>(i.data.start)},
+                          {"end", writeVector<3>(i.data.end)}};
+                if (i.data.alongNormal != 0.0) { // REQ-036-09
+                    data["alongNormal"] = writeNumber(i.data.alongNormal);
+                }
+                return writeVariant(
+                    "offset", {{"targets", writeTargets(i.targets)}, {"data", std::move(data)}});
             },
             [](const setup::FoundationItem& i) {
                 return writeVariant("foundation",
@@ -2114,6 +2117,14 @@ Json writeItemBody(const setup::Item& item)
                 }
                 return writeVariant("shellAssignment", {{"targets", writeTargets(i.targets)},
                                                         {"data", std::move(data)}});
+            },
+            // REQ-036-09.
+            [](const setup::SolidConnectionItem& i) {
+                return writeVariant("solidConnection", {{"targets", writeTargets(i.targets)},
+                                                        {"data",
+                                                         {{"all", i.data.all},
+                                                          {"kind", writeEnum(i.data.kind)},
+                                                          {"reach", writeNumber(i.data.reach)}}}});
             }},
         item);
 }
@@ -2209,7 +2220,7 @@ Decoded<setup::Item> readItem(const JsonReader& value)
                             kind == "foundation" || kind == "warpingEnd" || kind == "support" ||
                             kind == "load" || kind == "planeAssignment" || kind == "spring" ||
                             kind == "solidAssignment" || kind == "nodalMass" ||
-                            kind == "shellAssignment";
+                            kind == "shellAssignment" || kind == "solidConnection";
     if (!hasTargets) {
         return tl::unexpected(unknownKind(value, kind));
     }
@@ -2268,6 +2279,10 @@ Decoded<setup::Item> readItem(const JsonReader& value)
         FEM_IO_ASSIGN(end, vectorAt<3>(data, "end"));
         item.data.start = start;
         item.data.end = end;
+        if (data.value().contains("alongNormal")) { // version 17 (REQ-036-09)
+            FEM_IO_ASSIGN(alongNormal, numberAt(data, "alongNormal"));
+            item.data.alongNormal = alongNormal;
+        }
         return item;
     }
     if (kind == "foundation") {
@@ -2395,6 +2410,23 @@ Decoded<setup::Item> readItem(const JsonReader& value)
         item.data.thickness = thickness;
         item.data.flip = flip;
         item.data.reference = reference;
+        return item;
+    }
+    if (kind == "solidConnection") { // version 17 (REQ-036-09)
+        setup::SolidConnectionItem item;
+        item.id = id;
+        item.targets = std::move(targets);
+        FEM_IO_ASSIGN(data, body.at("data"));
+        FEM_IO_ASSIGN(all, booleanAt(data, "all"));
+        FEM_IO_ASSIGN(connection, enumAt<core::ConnectionKind>(data, "kind"));
+        FEM_IO_ASSIGN(reach, numberAt(data, "reach"));
+        if (!std::isfinite(reach) || !(reach >= 0.0)) {
+            return tl::unexpected(
+                data.errorAt("reach", Kind::Inconsistent, "a reach must not be negative"));
+        }
+        item.data.all = all;
+        item.data.kind = connection;
+        item.data.reach = reach;
         return item;
     }
     return tl::unexpected(unknownKind(value, kind));

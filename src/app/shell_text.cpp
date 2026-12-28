@@ -40,6 +40,33 @@ QString shellGradientText()
     return ShellText::tr("Temperature gradient through the thickness");
 }
 
+QString solidConnectionText()
+{
+    return ShellText::tr("Connection to solids");
+}
+
+QString solidConnectionsGroupText()
+{
+    return ShellText::tr("Connections to solids");
+}
+
+QString connectionKindName(core::ConnectionKind kind)
+{
+    switch (kind) {
+    case core::ConnectionKind::Rigid:
+        return ShellText::tr("Rigid (forces and moments)");
+    case core::ConnectionKind::Hinge:
+        return ShellText::tr("Hinge (forces only)");
+    }
+    return {};
+}
+
+QStringList connectionKindNames()
+{
+    return {connectionKindName(core::ConnectionKind::Rigid),
+            connectionKindName(core::ConnectionKind::Hinge)};
+}
+
 QString shellEdgeAxesName(core::ShellEdgeAxes axes)
 {
     switch (axes) {

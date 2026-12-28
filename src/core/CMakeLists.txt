@@ -21,6 +21,8 @@ femapp_add_module(core
         detail/modal_step.cpp
         detail/quadratic_continuum.cpp
         detail/shell_points.cpp
+        detail/solid_locator.cpp
+        detail/solid_ties.cpp
         detail/vibration.cpp
         dof_map.cpp
         element_integration.cpp

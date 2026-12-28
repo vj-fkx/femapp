@@ -770,6 +770,8 @@ void MainWindow::createModelMenu()
     // REQ-025-06, 09: the 3D elements of volume groups, and the faces of 3D
     // elements, the targets of face loads, springs and supports.
     menu->addAction(tr("Assign Sol&ids..."), this, &MainWindow::assignSolids);
+    // REQ-036-02: the bars and shells that touch them.
+    menu->addAction(tr("Connec&t to Solids..."), this, &MainWindow::connectToSolids);
     menu->addAction(tr("Pick Mesh &Faces"), this, [this] { startFacePick(); });
     m_extendFaces = menu->addAction(tr("E&xtend Face Pick by Angle"));
     m_extendFaces->setCheckable(true);
@@ -1835,6 +1837,27 @@ void MainWindow::assignShells()
     setup::ShellAssignmentItem item = newShellAssignment(m_model->document());
     item.targets = selectedTargets(true, false, true);
     assignItem(tr("Assign shells"), std::move(item), 2, tr("assign shells"));
+}
+
+void MainWindow::connectToSolids()
+{
+    // REQ-036-02: the edges chosen or what is selected; everything without.
+    setup::SolidConnectionItem item{.id = {}, .targets = {}, .data = {}};
+    const bool onEdges = hasChosenEdges() && !m_pickingEdges;
+    item.targets = onEdges ? edgeTargets() : selectedTargets(true, false, true);
+    if (!item.targets.empty()) {
+        assignItem(tr("Connect to solids"), std::move(item), kNodeGroups, tr("connect to solids"));
+        if (onEdges) {
+            clearChosenEdges();
+        }
+        return;
+    }
+    item.data.all = true;
+    auto choice = chooseDetail(this, tr("Connect all bars and shells to solids"), item,
+                               m_model->document(), {}, {}, false);
+    if (choice) {
+        m_model->add(std::move(choice->item), tr("connect to solids"));
+    }
 }
 
 void MainWindow::onRegionEdges(const std::function<void()>& command, bool surfaces)

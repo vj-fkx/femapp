@@ -62,11 +62,14 @@ struct SymbolSet
     std::vector<MomentSymbol> reactionMoments;
     // REQ-033-09: the nodal masses, a filled ball at each node.
     std::vector<Eigen::Vector3d> masses;
+    // REQ-036-10: the nodes joined to 3D elements, a smaller ball at each.
+    std::vector<Eigen::Vector3d> connections;
 
     [[nodiscard]] bool empty() const noexcept
     {
         return supports.empty() && forces.empty() && moments.empty() && distributed.empty() &&
-               axes.empty() && reactionForces.empty() && reactionMoments.empty() && masses.empty();
+               axes.empty() && reactionForces.empty() && reactionMoments.empty() &&
+               masses.empty() && connections.empty();
     }
 };
 

@@ -43,7 +43,7 @@ livre, ou nem divide nós com eles, porque o gerador de malha não os une.
 | NFR-036-02 | Um balanço metade sólido e metade viga, e metade sólido e metade casca: flecha na ponta a 2% da solução de viga, com malhas que não casam. | Testes |
 | NFR-036-03 | Viga T (casca com nervura afastada): flecha a 2% da seção composta, com 20 divisões. | Testes |
 | NFR-036-04 | O mesmo resultado com 1 ou várias threads. | Teste |
-| NFR-036-05 | Um modelo misto de 100 mil GDL em até 60 s, pico < 6 GB. | `bench_mixed` em Release |
+| NFR-036-05 | Um modelo misto de 100 mil GDL, com o solver direto, em até 150 s, pico < 6 GB (eram 60 s; o mantenedor aceitou o tempo do direto em 2026-12-28). | `bench_mixed` em Release |
 
 ## 5. Critérios de aceite
 

@@ -1480,6 +1480,17 @@ BuildResult buildModel(const Document& document, const geom::Drawing& drawing,
                         m.nodes = nodeIds(std::move(ids));
                         model.nodalMasses.push_back(std::move(m));
                     }
+                } else if constexpr (std::is_same_v<T, SolidConnectionItem>) {
+                    // REQ-036-02: the core finds which nodes touch the solids.
+                    core::SolidConnection connection = i.data;
+                    if (!connection.all) {
+                        auto ids = resolve.nodes(i.targets, i.id);
+                        if (ids.empty()) {
+                            return;
+                        }
+                        connection.nodes = nodeIds(std::move(ids));
+                    }
+                    model.solidConnections.push_back(std::move(connection));
                 } else if constexpr (std::is_same_v<T, SupportItem>) {
                     for (const core::ExternalId node : resolve.nodes(i.targets, i.id)) {
                         for (int d = 0; d < core::kDofTypeCount; ++d) {

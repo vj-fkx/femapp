@@ -5,6 +5,7 @@
 #include <bit>
 #include <cstddef>
 #include <string>
+#include <utility>
 
 namespace fem::core {
 
@@ -112,6 +113,27 @@ double DofMap::prescribedValue(DofIndex dof) const
     return m_values.at(static_cast<std::size_t>(dof));
 }
 
+void DofMap::tie(DofIndex dof, std::vector<DofTerm> terms)
+{
+    if (isPrescribed(dof)) {
+        return;
+    }
+    if (m_tieOf.empty()) {
+        m_tieOf.assign(m_fixed.size(), -1);
+    }
+    m_tieOf.at(static_cast<std::size_t>(dof)) = static_cast<std::int32_t>(m_ties.size());
+    m_ties.push_back(std::move(terms));
+    m_numbered = false;
+}
+
+std::span<const DofTerm> DofMap::termsOf(DofIndex dof) const
+{
+    if (!isTied(dof)) {
+        return {};
+    }
+    return m_ties[static_cast<std::size_t>(m_tieOf[static_cast<std::size_t>(dof)])];
+}
+
 std::int32_t DofMap::equation(DofIndex dof) const
 {
     numberEquations();
@@ -133,7 +155,8 @@ void DofMap::numberEquations() const
     m_equation.resize(m_fixed.size());
     std::int32_t next = 0;
     for (std::size_t d = 0; d < m_fixed.size(); ++d) {
-        m_equation[d] = m_fixed[d] != 0 ? -1 : next++;
+        const bool tied = !m_tieOf.empty() && m_tieOf[d] >= 0;
+        m_equation[d] = m_fixed[d] != 0 || tied ? -1 : next++;
     }
     m_freeCount = next;
 }

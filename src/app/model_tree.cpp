@@ -24,10 +24,10 @@ namespace {
 
 using Group = ModelTree::Group;
 
-constexpr std::array<Group, 14> kGroups{
-    Group::Units,  Group::Materials, Group::Sections,     Group::Bars,     Group::Planes,
-    Group::Solids, Group::Shells,    Group::Details,      Group::Supports, Group::Springs,
-    Group::Masses, Group::LoadCases, Group::Combinations, Group::Mesh};
+constexpr std::array<Group, 15> kGroups{
+    Group::Units,   Group::Materials, Group::Sections,    Group::Bars,         Group::Planes,
+    Group::Solids,  Group::Shells,    Group::Connections, Group::Details,      Group::Supports,
+    Group::Springs, Group::Masses,    Group::LoadCases,   Group::Combinations, Group::Mesh};
 
 // The group of the tree an item goes in.
 Group groupOf(const setup::Item& item)
@@ -53,6 +53,8 @@ Group groupOf(const setup::Item& item)
                 return Group::Solids;
             } else if constexpr (std::is_same_v<T, setup::ShellAssignmentItem>) {
                 return Group::Shells;
+            } else if constexpr (std::is_same_v<T, setup::SolidConnectionItem>) {
+                return Group::Connections;
             } else if constexpr (std::is_same_v<T, setup::LoadCase> ||
                                  std::is_same_v<T, setup::LoadItem>) {
                 return Group::LoadCases;
@@ -256,6 +258,8 @@ QString ModelTree::groupName(Group group) const
         return solidsGroupText();
     case Group::Shells:
         return shellsGroupText();
+    case Group::Connections:
+        return solidConnectionsGroupText();
     case Group::Springs:
         return springsGroupText();
     case Group::Masses:
@@ -392,6 +396,11 @@ QString ModelTree::label(const setup::Item& item) const
                 }
                 return tr("%1: %2, %3 (%4)")
                     .arg(shellAssignmentText(), text(i.data.material), how, targets(i.targets));
+            } else if constexpr (std::is_same_v<T, setup::SolidConnectionItem>) {
+                // REQ-036-10: what it passes, and to whom.
+                return tr("%1: %2 (%3)")
+                    .arg(solidConnectionText(), connectionKindName(i.data.kind),
+                         i.data.all ? tr("all bars and shells") : targets(i.targets));
             } else if constexpr (std::is_same_v<T, setup::LoadCase>) {
                 QString named =
                     i.standard.empty()

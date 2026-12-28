@@ -321,8 +321,10 @@ void appendSweeps(QStringList& lines, const mesher::SweepReport& report, int max
     appendLeftOut(lines, report.leftOut, max, drawing);
     if (!report.touching.empty()) {
         const auto shown = firstOf(report.touching, max);
-        lines.append(LineMeshText::tr("Touching a solid but not tied to it: entities %1.")
-                         .arg(ids({shown.begin(), shown.end()})));
+        lines.append(
+            LineMeshText::tr("Touching a solid without sharing nodes: entities %1. Join them with "
+                             "Model > Connect to Solids.")
+                .arg(ids({shown.begin(), shown.end()})));
         appendMore(lines, report.touching.size(), max);
     }
 }

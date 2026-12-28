@@ -91,7 +91,8 @@ T& part(setup::Item& item)
                   std::is_same_v<T, setup::PlaneAssignmentItem> ||
                   std::is_same_v<T, setup::SpringItem> || std::is_same_v<T, setup::NodalMassItem> ||
                   std::is_same_v<T, setup::SolidAssignmentItem> ||
-                  std::is_same_v<T, setup::ShellAssignmentItem>) {
+                  std::is_same_v<T, setup::ShellAssignmentItem> ||
+                  std::is_same_v<T, setup::SolidConnectionItem>) {
         return std::get<T>(item);
     } else {
         return std::get<T>(std::get<setup::LoadItem>(item).action);
@@ -674,6 +675,9 @@ void detailFields(std::vector<Field>& out, const setup::Item& item)
                  [](auto& o) -> Eigen::Vector3d& { return o.data.start; });
         f.vector(FieldText::tr("End"), q::kLength,
                  [](auto& o) -> Eigen::Vector3d& { return o.data.end; });
+        // REQ-036-07
+        f.number(FieldText::tr("Along the shell normal"), q::kLength, Range::Any,
+                 [](auto& o) -> double& { return o.data.alongNormal; });
     } else if (std::holds_alternative<setup::FoundationItem>(item)) {
         Fields<setup::FoundationItem> f(out);
         f.vector(FieldText::tr("kx, ky, kz"), q::kSpringPerLength,
@@ -1147,6 +1151,18 @@ void nodalMassFields(std::vector<Field>& out)
              [](auto& m) -> double& { return m.data.inertia.z(); });
 }
 
+// REQ-036-02 to 04: what the connection passes, and how far it reaches.
+void solidConnectionFields(std::vector<Field>& out)
+{
+    Fields<setup::SolidConnectionItem> f(out);
+    f.choice(
+        FieldText::tr("Kind"), connectionKindNames(),
+        [](const auto& c) { return static_cast<int>(c.data.kind); },
+        [](auto& c, int i) { c.data.kind = static_cast<core::ConnectionKind>(i); });
+    f.number(FieldText::tr("Reach (0: automatic)"), q::kLength, Range::NonNegative,
+             [](auto& c) -> double& { return c.data.reach; });
+}
+
 } // namespace
 
 std::vector<Field> fieldsOf(const setup::Item& item, const setup::Document& document,
@@ -1178,6 +1194,8 @@ std::vector<Field> fieldsOf(const setup::Item& item, const setup::Document& docu
                 solidFields(out, i, document);
             } else if constexpr (std::is_same_v<T, setup::ShellAssignmentItem>) {
                 shellFields(out, i, document);
+            } else if constexpr (std::is_same_v<T, setup::SolidConnectionItem>) {
+                solidConnectionFields(out);
             } else if constexpr (std::is_same_v<T, setup::Combination>) {
                 Fields<setup::Combination> f(out);
                 f.name(FieldText::tr("Name"), [](auto& c) -> std::string& { return c.name; });

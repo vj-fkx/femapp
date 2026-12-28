@@ -43,7 +43,7 @@ namespace fem::io {
 // and 15: the modal and the transient analyses (REQ-033-13, REQ-034-17); 16:
 // the shells: their assignments, loads, edge targets, the surface edges of
 // the mesh map and their results (REQ-035-14).
-inline constexpr int kProjectFormatVersion = 16;
+inline constexpr int kProjectFormatVersion = 17;
 
 // REQ-014-04, 19: the default binary file and the readable text one.
 enum class ProjectFormat : std::uint8_t { Binary, Text };

@@ -141,6 +141,9 @@ struct RigidOffset
     ElementTarget elements;
     Eigen::Vector3d start = Eigen::Vector3d::Zero();
     Eigen::Vector3d end = Eigen::Vector3d::Zero();
+    // REQ-036-07: of a 3D beam on a shell, added at both ends: this length
+    // along the normal of the shell at the node (that of its assignment).
+    double alongNormal = 0.0;
 };
 
 // REQ-008-15: Winkler springs per length, in local axes.
@@ -384,6 +387,23 @@ struct ShellGradient
     double alongNormal = 0.0;
 };
 
+// Feature 036 (bars, shells and 3D elements in one model).
+
+// REQ-036-03: Rigid passes forces and moments; Hinge only forces.
+enum class ConnectionKind : std::uint8_t { Rigid, Hinge };
+
+// REQ-036-02, 04 (ADR 0034): the nodes of bars and shells, among `nodes` or of
+// the whole model with `all`, that lie on or in the 3D elements follow them.
+// `reach`: how far from them a node may be; 0 for a small part of the size of
+// the element.
+struct SolidConnection
+{
+    NodeTarget nodes;
+    bool all = false;
+    ConnectionKind kind = ConnectionKind::Rigid;
+    double reach = 0.0;
+};
+
 // REQ-007-03: the document of an analysis. A value type: copies share the
 // immutable mesh. Materials and sections are referred to by name; nothing is
 // checked on edit (see validate() in static_analysis.hpp).
@@ -425,6 +445,7 @@ struct Model
     std::vector<ShellEdgeLoad> shellEdgeLoads;
     std::vector<ShellSpring> shellSprings;
     std::vector<ShellGradient> shellGradients;
+    std::vector<SolidConnection> solidConnections; // Feature 036
     // REQ-024-10: elements that take no part in the analysis (the lines
     // without a bar assignment on region borders): no assignment needed.
     ElementIds inactive;

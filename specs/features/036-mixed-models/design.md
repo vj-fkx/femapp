@@ -46,8 +46,9 @@ vários membros no nó, as pegadas somam-se.
 
 As direções em que os pontos não se espalham saem da base. Com três direções, o
 giro é ½ rot u; com duas, os giros no plano vêm da derivada de u na normal ao
-plano, e o giro em torno dela é ½ rot; com uma, o giro em torno dela fica livre.
-Sem nenhuma, a ligação rígida é recusada: o nó só toca o sólido num ponto.
+plano, e o giro em torno dela é ½ rot.
+Com menos de duas (a pegada quase toda fora do sólido), os pontos passam a ser os
+que cercam o nó, a um quarto do tamanho do elemento.
 
 ### 4.4 Montagem
 
@@ -56,8 +57,11 @@ GDL ligado entram como k c cᵀ. Um apoio num GDL ligado desfaz a ligação dele
 
 ### 4.5 Solver
 
-`Auto` usa o direto nos modelos com vigas ou cascas ligadas até um limite medido
-na `bench_mixed`; os giros condicionam mal o iterativo.
+O mantenedor decidiu em 2026-12-28: a convergência vale mais que o tempo. `Auto`
+usa sempre o direto nos modelos com vigas ou cascas. Medido na `bench_mixed`, o
+iterativo é mais rápido acima de 30 mil GDL, mas não converge com cascas finas. Nos
+modelos só de sólidos, `Auto` segue com o iterativo acima de 5000 GDL e, na
+estática linear, passa ao direto se ele não convergir.
 
 ### 4.6 Afastamento (REQ-036-07)
 

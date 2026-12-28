@@ -123,6 +123,13 @@ struct EnumNames<core::EdgeAxes>
 };
 
 template <>
+struct EnumNames<core::ConnectionKind>
+{
+    static constexpr std::array kNames{std::pair{core::ConnectionKind::Rigid, "Rigid"},
+                                       std::pair{core::ConnectionKind::Hinge, "Hinge"}};
+};
+
+template <>
 struct EnumNames<core::ShellEdgeAxes>
 {
     static constexpr std::array kNames{std::pair{core::ShellEdgeAxes::Global, "Global"},

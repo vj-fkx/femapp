@@ -243,6 +243,11 @@ void fromVersion14(Json& /*tree*/)
 void fromVersion15(Json& /*tree*/)
 {}
 
+// REQ-036-09: version 17 only adds the connections to solids and the offset of
+// a beam along the normal of a shell, absent before.
+void fromVersion16(Json& /*tree*/)
+{}
+
 } // namespace
 
 void migrate(Json& tree, int from)
@@ -251,7 +256,7 @@ void migrate(Json& tree, int from)
     // One step per version, in order, each changing the tree in place. A
     // new version must add its step here, and the frame_v1 to frame_v4
     // files of the tests must keep opening.
-    static_assert(kProjectFormatVersion == 16, "add the step to the new version below");
+    static_assert(kProjectFormatVersion == 17, "add the step to the new version below");
     if (from < 2) {
         fromVersion1(tree);
     }
@@ -296,6 +301,9 @@ void migrate(Json& tree, int from)
     }
     if (from < 16) {
         fromVersion15(tree);
+    }
+    if (from < 17) {
+        fromVersion16(tree);
     }
 }
 

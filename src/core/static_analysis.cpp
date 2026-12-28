@@ -802,6 +802,20 @@ StaticProblem::prepare(const Model& model, const StaticOptions& options, bool se
             }
         }
     }
+    // Feature 036 (ADR 0034): the dofs that follow the 3D elements; a support
+    // of the same dof wins (DofMap::tie).
+    for (const NodeTie& tie : tables.ties) {
+        std::vector<DofTerm> terms;
+        terms.reserve(tie.terms.size());
+        for (const TieTerm& term : tie.terms) {
+            if (const auto dof = p.m_dofs.find(term.node, term.dof)) {
+                terms.push_back({.dof = *dof, .factor = term.factor});
+            }
+        }
+        if (const auto dof = p.m_dofs.find(tie.node, tie.dof)) {
+            p.m_dofs.tie(*dof, std::move(terms));
+        }
+    }
     // REQ-024-13: in an axisymmetric model the nodes on the axis cannot
     // move radially; not a support of the user.
     if (tables.planeState == PlaneState::Axisymmetric) {
@@ -887,6 +901,42 @@ StaticProblem::prepare(const Model& model, const StaticOptions& options, bool se
     return problem;
 }
 
+namespace {
+
+// Feature 036: `value` on the diagonal at a tied dof, over the dofs it
+// follows: calls add(i, j, part) for every pair.
+template <typename Add>
+void overTerms(const DofMap& dofs, DofIndex dof, double value, const Add& add)
+{
+    const auto terms = dofs.termsOf(dof);
+    for (const DofTerm& a : terms) {
+        for (const DofTerm& b : terms) {
+            add(a.dof, b.dof, value * a.factor * b.factor);
+        }
+    }
+}
+
+// The same, on the free part of a matrix (its lower triangle), with what the
+// prescribed dofs give to `rhs`, if any.
+void addTied(const DofMap& dofs, DofIndex dof, double value, SparseMatrix& matrix,
+             Eigen::VectorXd* rhs)
+{
+    overTerms(dofs, dof, value, [&](DofIndex a, DofIndex b, double part) {
+        const std::int32_t row = dofs.equation(a);
+        const std::int32_t column = dofs.equation(b);
+        if (row < 0) {
+            return;
+        }
+        if (column >= 0 && row >= column) {
+            matrix.coeffRef(row, column) += part;
+        } else if (column < 0 && rhs != nullptr) {
+            (*rhs)[row] -= part * dofs.prescribedValue(b);
+        }
+    });
+}
+
+} // namespace
+
 Expected<AssembledSystem> StaticProblem::assemble() const
 {
     std::ranges::fill(m_negative, 0);
@@ -901,8 +951,11 @@ Expected<AssembledSystem> StaticProblem::assemble() const
         const double k = m_springs[static_cast<std::size_t>(d)];
         if (const std::int32_t eq = m_dofs.equation(d); k != 0.0 && eq >= 0) {
             system->matrix.coeffRef(eq, eq) += k;
+        } else if (k != 0.0 && m_dofs.isTied(d)) {
+            addTied(m_dofs, d, k, system->matrix, &system->rhs);
         }
     }
+    system->matrix.makeCompressed();
     return system;
 }
 
@@ -997,8 +1050,11 @@ Expected<SparseMatrix> StaticProblem::assembleMass(MassKind kind) const
         const double m = m_masses[static_cast<std::size_t>(d)];
         if (const std::int32_t eq = m_dofs.equation(d); m != 0.0 && eq >= 0) {
             matrix->coeffRef(eq, eq) += m; // the diagonal is always stored
+        } else if (m != 0.0 && m_dofs.isTied(d)) {
+            addTied(m_dofs, d, m, *matrix, nullptr);
         }
     }
+    matrix->makeCompressed();
     return matrix;
 }
 
@@ -1009,7 +1065,14 @@ Expected<Eigen::MatrixXd> StaticProblem::massTimes(MassKind kind,
                                    &m_options.control);
     if (product) {
         for (DofIndex d = 0; d < m_dofs.size(); ++d) {
-            product->row(d) += m_masses[static_cast<std::size_t>(d)] * values.row(d);
+            const double m = m_masses[static_cast<std::size_t>(d)];
+            if (!m_dofs.isTied(d)) {
+                product->row(d) += m * values.row(d);
+                continue;
+            }
+            for (const DofTerm& term : m_dofs.termsOf(d)) {
+                product->row(term.dof) += m * term.factor * values.row(d);
+            }
         }
     }
     return product;
@@ -1097,6 +1160,15 @@ Eigen::VectorXd StaticProblem::valuesOf(const Eigen::VectorXd& free, bool prescr
             values[d] = free[eq];
         } else {
             values[d] = prescribed ? m_dofs.prescribedValue(d) : 0.0;
+        }
+    }
+    // Feature 036: the tied dofs, from the ones they follow (never tied).
+    for (DofIndex d = 0; m_dofs.hasTies() && d < m_dofs.size(); ++d) {
+        if (m_dofs.isTied(d)) {
+            values[d] = 0.0;
+            for (const DofTerm& term : m_dofs.termsOf(d)) {
+                values[d] += term.factor * values[term.dof];
+            }
         }
     }
     return values;
@@ -1389,14 +1461,28 @@ Expected<Eigen::VectorXd> StaticProblem::loadVector() const
 Expected<RowMatrix> StaticProblem::supportRows(std::optional<MassKind> mass) const
 {
     auto rows = prescribedRows(mesh(), m_dofs, m_sets, mass, &m_options.control);
-    if (rows && mass) {
-        for (DofIndex d = 0; d < m_dofs.size(); ++d) {
-            const double m = m_masses[static_cast<std::size_t>(d)];
-            if (m != 0.0 && m_dofs.isPrescribed(d)) {
-                rows->coeffRef(d, d) += m;
-            }
+    if (!rows) {
+        return rows;
+    }
+    const std::vector<double>& values = mass ? m_masses : m_springs;
+    for (DofIndex d = 0; d < m_dofs.size(); ++d) {
+        const double value = values[static_cast<std::size_t>(d)];
+        if (value == 0.0) {
+            continue;
+        }
+        // The springs of a prescribed dof push the ground, not the support;
+        // those of a dof that follows it push the support.
+        if (mass && m_dofs.isPrescribed(d)) {
+            rows->coeffRef(d, d) += value;
+        } else if (m_dofs.isTied(d)) {
+            overTerms(m_dofs, d, value, [&](DofIndex a, DofIndex b, double part) {
+                if (m_dofs.isPrescribed(a)) {
+                    rows->coeffRef(a, b) += part;
+                }
+            });
         }
     }
+    rows->makeCompressed();
     return rows;
 }
 
@@ -1667,6 +1753,15 @@ Expected<StaticResult> StaticProblem::recover(const Eigen::VectorXd& values, boo
     }
     if (!forces) {
         return tl::unexpected(forces.error());
+    }
+    // Feature 036: the springs of the dofs that follow a prescribed one.
+    for (DofIndex d = 0; known == nullptr && dofs.hasTies() && d < dofs.size(); ++d) {
+        const double k = m_springs[static_cast<std::size_t>(d)];
+        if (k != 0.0 && dofs.isTied(d)) {
+            for (const DofTerm& term : dofs.termsOf(d)) {
+                (*forces)[term.dof] += k * term.factor * values[d];
+            }
+        }
     }
 
     // Results per node and per bar.
@@ -2103,6 +2198,12 @@ tl::unexpected<Error> withReducedHint(const Model& model, tl::unexpected<Error> 
     if (const std::string hint = detail::reducedIntegrationHint(model); !hint.empty()) {
         failure.value().message += " " + hint;
     }
+    // Feature 036: bars and shells only touch the solids of the drawing.
+    if (!model.solidAssignments.empty() && model.solidConnections.empty() &&
+        (!model.assignments.empty() || !model.shellAssignments.empty())) {
+        failure.value().message += " Bars and shells are joined to the 3D elements only by a "
+                                   "connection to solids; this model has none.";
+    }
     return failure;
 }
 
@@ -2120,7 +2221,9 @@ bool useIterative(const StaticProblem& problem, const StaticOptions& options)
     case SolverKind::Auto:
         break;
     }
-    return problem.hasSolids() && problem.dofs().freeCount() >= kIterativeThreshold;
+    // Feature 036: with beams or shells always the direct one.
+    return problem.hasSolids() && !problem.hasRotations() &&
+           problem.dofs().freeCount() >= kIterativeThreshold;
 }
 
 Expected<std::unique_ptr<LinearSolver>> factorizeStatic(const Model& model,
@@ -2189,27 +2292,45 @@ Expected<StaticResult> runLinearStatic(const Model& model, const StaticOptions& 
     }
     report.assembly = secondsSince(clock);
     report.dofs = problem.dofs().freeCount();
-    report.iterative = detail::useIterative(problem, options);
-    control.report({.stage = RunStage::Factorization, .fraction = -1.0, .iteration = 0});
-    if (control.cancelled()) {
-        return makeCancelled();
+    StaticOptions chosen = options;
+    // The iterative solver that Auto takes for a large model of 3D elements
+    // only: when it does not converge, the direct one follows, which needs no
+    // convergence (design 036 §4.5).
+    const bool tried = options.solver == SolverKind::Auto && detail::useIterative(problem, options);
+    Expected<std::unique_ptr<LinearSolver>> solver = std::unique_ptr<LinearSolver>();
+    Expected<Eigen::VectorXd> free = Eigen::VectorXd();
+    for (int attempt = 0; attempt < 2; ++attempt) {
+        report.iterative = detail::useIterative(problem, chosen);
+        control.report({.stage = RunStage::Factorization, .fraction = -1.0, .iteration = 0});
+        if (control.cancelled()) {
+            return makeCancelled();
+        }
+        // REQ-025-16, 18, 19: direct, or the preconditioned conjugate gradients,
+        // which report the Solution stage with the iteration and the residual.
+        clock = std::chrono::steady_clock::now();
+        solver = detail::factorizeStatic(model, problem, system->matrix, chosen);
+        report.factorization = secondsSince(clock);
+        if (solver) {
+            if (!report.iterative) {
+                control.report({.stage = RunStage::Solution, .fraction = -1.0, .iteration = 0});
+            }
+            if (control.cancelled()) {
+                return makeCancelled();
+            }
+            clock = std::chrono::steady_clock::now();
+            free = detail::solveStatic(model, problem, **solver, system->rhs);
+        }
+        const bool diverged =
+            solver && !free && !free.error().cancelled &&
+            free.error().message.starts_with("The iterative solver did not converge");
+        if (!tried || !diverged) {
+            break;
+        }
+        chosen.solver = SolverKind::Direct;
     }
-    // REQ-025-16, 18, 19: direct, or the preconditioned conjugate gradients,
-    // which report the Solution stage with the iteration and the residual.
-    clock = std::chrono::steady_clock::now();
-    const auto solver = detail::factorizeStatic(model, problem, system->matrix, options);
     if (!solver) {
         return tl::unexpected(solver.error());
     }
-    report.factorization = secondsSince(clock);
-    if (!report.iterative) {
-        control.report({.stage = RunStage::Solution, .fraction = -1.0, .iteration = 0});
-    }
-    if (control.cancelled()) {
-        return makeCancelled();
-    }
-    clock = std::chrono::steady_clock::now();
-    const auto free = detail::solveStatic(model, problem, **solver, system->rhs);
     if (!free) {
         return tl::unexpected(free.error());
     }
@@ -2234,6 +2355,17 @@ Expected<StaticResult> runLinearStatic(const Model& model, const StaticOptions& 
     report.recovery = secondsSince(clock);
     result->solver = report;
     return result;
+}
+
+std::vector<NodeIndex> connectedNodes(const Model& model)
+{
+    if (!model.mesh || model.solidConnections.empty()) {
+        return {};
+    }
+    detail::Validation validation = detail::validateModel(model);
+    const bool solvable =
+        std::ranges::all_of(validation.issues, [](const ModelIssue& i) { return i.warning; });
+    return solvable ? std::move(validation.tables.connected) : std::vector<NodeIndex>{};
 }
 
 std::vector<ModelIssue> validate(const Model& model)

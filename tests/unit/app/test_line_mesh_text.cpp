@@ -199,7 +199,9 @@ TEST_CASE("the report of the solids and swept regions", "[app][mesh][sweep]")
           "  Entity 99 not meshed: it is neither a straight extrusion nor a "
           "revolution; cut it with SLICE into parts that are, or set its mesh type "
           "to Surface.");
-    CHECK(text(lines[5]) == "Touching a solid but not tied to it: entities 7, 8.");
+    CHECK(text(lines[5]) ==
+          "Touching a solid without sharing nodes: entities 7, 8. Join them with Model > "
+          "Connect to Solids.");
 
     // Without the drawing the names are neutral.
     CHECK(text(fem::app::meshReportLines(report).at(before + 2)).starts_with("  Entity "));

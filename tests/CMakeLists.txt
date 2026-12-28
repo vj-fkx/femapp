@@ -65,6 +65,8 @@ femapp_add_test(core SOURCES
     test_plane_fields.cpp
     test_shell_analysis.cpp
     test_shell_solutions.cpp
+    test_mixed_models.cpp
+    test_solid_ties.cpp
     test_plane_patch.cpp
     test_plane_tensor.cpp
     test_elasticity_2d_benchmarks.cpp
@@ -238,6 +240,7 @@ target_include_directories(test_mesher PRIVATE "${PROJECT_SOURCE_DIR}/src/mesher
 femapp_add_test(setup SOURCES
     test_build_plane.cpp
     test_build_shell.cpp
+    test_build_mixed.cpp
     test_build_quadratic.cpp
     test_build_solid.cpp
     test_build_surface.cpp
@@ -284,6 +287,7 @@ femapp_add_test(io SOURCES
     test_project_v14.cpp
     test_project_v15.cpp
     test_project_v16.cpp
+    test_project_v17.cpp
     test_surface_of_samples.cpp
     test_text_format.cpp
     test_vtu_export.cpp)
@@ -490,6 +494,11 @@ femapp_set_warnings(bench_modal)
 add_executable(bench_shell perf/bench_shell.cpp)
 target_link_libraries(bench_shell PRIVATE fem::core)
 femapp_set_warnings(bench_shell)
+
+# NFR-036-05: bars, shells and 3D elements joined, run by hand on a Release build.
+add_executable(bench_mixed perf/bench_mixed.cpp)
+target_link_libraries(bench_mixed PRIVATE fem::core)
+femapp_set_warnings(bench_mixed)
 
 # NFR-034-03: the transient analysis, run by hand on a Release build.
 add_executable(bench_transient perf/bench_transient.cpp)
@@ -704,6 +713,7 @@ add_executable(test_app_widgets
     unit/app_widgets/test_nodal_mass_ui.cpp
     unit/app_widgets/test_solid_ui.cpp
     unit/app_widgets/test_shell_ui.cpp
+    unit/app_widgets/test_mixed_ui.cpp
     unit/app_widgets/test_sweep_ui.cpp
     unit/app_widgets/test_solid_i18n.cpp
     unit/app_widgets/test_cad_import.cpp

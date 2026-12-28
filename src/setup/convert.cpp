@@ -235,6 +235,7 @@ void convertItem(Item& item, UnitSystem from, UnitSystem to)
             } else if constexpr (std::is_same_v<T, OffsetItem>) {
                 c(i.data.start, q::kLength);
                 c(i.data.end, q::kLength);
+                c(i.data.alongNormal, q::kLength); // REQ-036-07
             } else if constexpr (std::is_same_v<T, FoundationItem>) {
                 // Winkler per length: F / L / L; torsional: F L / rad / L.
                 c(i.data.translational, q::kSpringPerLength);
@@ -260,6 +261,8 @@ void convertItem(Item& item, UnitSystem from, UnitSystem to)
                                                 : q::kForcePerLength);
                 // REQ-035-05: on edges F L / rad / L.
                 c(i.rotational, !faces && onEdges(i) ? q::kForce : q::kRotationalSpring);
+            } else if constexpr (std::is_same_v<T, SolidConnectionItem>) {
+                c(i.data.reach, q::kLength); // REQ-036-04
             } else if constexpr (std::is_same_v<T, NodalMassItem>) {
                 // REQ-033-09
                 c(i.data.mass, q::kMass);

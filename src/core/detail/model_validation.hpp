@@ -10,6 +10,7 @@
 #include <fem/core/section.hpp>
 #include <fem/core/static_analysis.hpp>
 
+#include <Eigen/Core>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -23,6 +24,21 @@ namespace fem::core::detail {
 
 inline constexpr int kNoAssignment = -1;
 inline constexpr int kNoItem = -1;
+
+// Feature 036 (ADR 0034): the dof `dof` of `node`, of a bar or a shell, is the
+// sum of `terms`, each `factor` times a dof of a node of a 3D element.
+struct TieTerm
+{
+    NodeIndex node = 0;
+    DofType dof = DofType::U;
+    double factor = 0.0;
+};
+struct NodeTie
+{
+    NodeIndex node = 0;
+    DofType dof = DofType::U;
+    std::vector<TieTerm> terms;
+};
 
 // What validation learns about the model, reused by the analysis.
 struct ValidationTables
@@ -47,6 +63,11 @@ struct ValidationTables
     // Feature 035: per element, its ShellAssignment or kNoAssignment.
     std::vector<int> shellOwner;
     bool hasShells = false;
+    // Feature 036: the ties of the solid connections; per node, the unit
+    // normal of its shells (zero without any), only when an offset needs it.
+    std::vector<NodeTie> ties;
+    std::vector<NodeIndex> connected; // the nodes on them, increasing
+    std::vector<Eigen::Vector3d> shellNormals;
     // Per section of the model: solved once (design 008b §5.7), null when
     // invalid or unused.
     std::vector<std::shared_ptr<const SectionSolution>> sections;

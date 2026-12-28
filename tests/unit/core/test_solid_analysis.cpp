@@ -348,7 +348,8 @@ TEST_CASE("the validation of solid models", "[solid][solid_analysis]")
     }
     SECTION("a beam sharing a node with 3D elements")
     {
-        // REQ-025-15: refused naming the node; a truss is allowed.
+        // REQ-036-06: it turns freely there, with a warning; a truss does
+        // not turn.
         Box framed = box;
         framed.mesh.nodes.emplace_back(3.0, 0.5, 0.5);
         const int outside = static_cast<int>(framed.mesh.nodes.size()) - 1;
@@ -364,7 +365,8 @@ TEST_CASE("the validation of solid models", "[solid][solid_analysis]")
                                      .material = "Steel",
                                      .section = "Rod"});
         const ExternalId joint = framed.mesh.nodeId(framed.node(2, 1, 1));
-        CHECK(hasPart(messages(model), "The node " + std::to_string(joint) + " joins the beam"));
+        CHECK(hasPart(messages(model), "shares the node " + std::to_string(joint) +
+                                           " with 3D elements without a connection"));
         model.assignments[0].kind = ElementKind::Truss3D;
         for (const DofType dof : {DofType::U, DofType::V, DofType::W}) {
             restrain(model, {framed.mesh.nodeId(outside)}, dof);

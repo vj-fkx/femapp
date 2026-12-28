@@ -4,6 +4,22 @@
 <context>
     <name>fem::app::MainWindow</name>
     <message>
+        <source>Connec&amp;t to Solids...</source>
+        <translation>&amp;Ligar a Sólidos...</translation>
+    </message>
+    <message>
+        <source>Connect to solids</source>
+        <translation>Ligar a sólidos</translation>
+    </message>
+    <message>
+        <source>connect to solids</source>
+        <translation>ligar a sólidos</translation>
+    </message>
+    <message>
+        <source>Connect all bars and shells to solids</source>
+        <translation>Ligar todas as barras e cascas aos sólidos</translation>
+    </message>
+    <message>
         <source>&amp;File</source>
         <translation>&amp;Arquivo</translation>
     </message>
@@ -2103,8 +2119,8 @@
         <translation>Sólidos e regiões com varredura: %1 com malha, %2 sem malha.</translation>
     </message>
     <message>
-        <source>Touching a solid but not tied to it: entities %1.</source>
-        <translation>Tocam um sólido, mas não estão ligadas a ele: entidades %1.</translation>
+        <source>Touching a solid without sharing nodes: entities %1. Join them with Model &gt; Connect to Solids.</source>
+        <translation>Tocam um sólido sem dividir nós com ele: entidades %1. Ligue-as com Model &gt; Ligar a Sólidos.</translation>
     </message>
     <message>
         <source>Worst scaled Jacobian of them: %1, in %2.</source>
@@ -2268,6 +2284,14 @@
 </context>
 <context>
     <name>fem::app::FieldText</name>
+    <message>
+        <source>Along the shell normal</source>
+        <translation>Ao longo da normal da casca</translation>
+    </message>
+    <message>
+        <source>Reach (0: automatic)</source>
+        <translation>Alcance (0: automático)</translation>
+    </message>
     <message>
         <source>None (holes)</source>
         <translation>Nenhum (furos)</translation>
@@ -2935,6 +2959,14 @@ Ruins: %4, invertidos: %5</translation>
 </context>
 <context>
     <name>fem::app::ModelTree</name>
+    <message>
+        <source>all bars and shells</source>
+        <translation>todas as barras e cascas</translation>
+    </message>
+    <message>
+        <source>%1: %2 (%3)</source>
+        <translation>%1: %2 (%3)</translation>
+    </message>
     <message>
         <source>%1: %2%3 (%4)</source>
         <translation>%1: %2%3 (%4)</translation>
@@ -4317,6 +4349,22 @@ Ruins: %4, invertidos: %5</translation>
 </context>
 <context>
     <name>fem::app::ShellText</name>
+    <message>
+        <source>Connection to solids</source>
+        <translation>Ligação com sólidos</translation>
+    </message>
+    <message>
+        <source>Connections to solids</source>
+        <translation>Ligações com sólidos</translation>
+    </message>
+    <message>
+        <source>Rigid (forces and moments)</source>
+        <translation>Rígida (forças e momentos)</translation>
+    </message>
+    <message>
+        <source>Hinge (forces only)</source>
+        <translation>Rótula (só forças)</translation>
+    </message>
     <message>
         <source>Shell elements</source>
         <translation>Elementos de casca</translation>

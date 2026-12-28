@@ -315,7 +315,7 @@ std::string asVersion15(const Project& project, ProjectFormat format)
 {
     if (format == ProjectFormat::Text) {
         Json tree = treeOf(project);
-        CHECK(tree.at("formatVersion") == 16);
+        CHECK(tree.at("formatVersion") == fem::io::kProjectFormatVersion);
         tree.at("formatVersion") = 15;
         return detail::writeText(tree);
     }

@@ -511,6 +511,10 @@ render::SymbolSet onMesh(const setup::Document& document, const geom::Drawing& d
             }
         }
     }
+    // REQ-036-10: the nodes that follow the solids.
+    for (const core::NodeIndex n : core::connectedNodes(model)) {
+        out.set.connections.push_back(mesh.nodeCoordinates(n));
+    }
     for (const core::NodalForce& f : model.nodalForces) {
         if (const auto nodes = core::resolve(mesh, f.nodes)) {
             for (const core::NodeIndex n : *nodes) {
@@ -825,6 +829,7 @@ render::SymbolSet withResults(const render::SymbolSet& base, const SymbolOptions
     render::SymbolSet set;
     set.supports = base.supports;
     set.masses = base.masses;
+    set.connections = base.connections;
     set.axes = base.axes;
     if (options.loadsShown) {
         set.forces = base.forces;

@@ -33,6 +33,10 @@ struct ModelIssue
 // need no assignment: they only define groups of nodes.
 [[nodiscard]] std::vector<ModelIssue> validate(const Model& model);
 
+// REQ-036-02, 10: the nodes of bars and shells that the solid connections of
+// the model join to 3D elements, increasing; none when it cannot be solved.
+[[nodiscard]] std::vector<NodeIndex> connectedNodes(const Model& model);
+
 // REQ-007-12, 008-21: displacements and reactions per node, forces per bar.
 struct StaticResult
 {
@@ -100,6 +104,10 @@ enum class SolverKind : std::uint8_t { Auto, Direct, Iterative };
 // iterative solver is faster from about 1000 free dofs on; below 5000 the
 // direct one takes under 0.3 s and is the more robust, so it keeps them.
 inline constexpr std::int64_t kIterativeThreshold = 5000;
+// Feature 036: Auto takes the direct one for every model that also has beams
+// or shells, however large. The conjugate gradients may be faster there
+// (bench_mixed, 97 000 free dofs: 12 s against 95 s), but do not converge with
+// a thin shell.
 
 struct StaticOptions
 {

@@ -28,9 +28,10 @@ public:
         Materials,
         Sections,
         Bars,
-        Planes, // REQ-024-07: the 2D assignments
-        Solids, // REQ-025-06: the 3D assignments
-        Shells, // REQ-035-03: the shell assignments
+        Planes,      // REQ-024-07: the 2D assignments
+        Solids,      // REQ-025-06: the 3D assignments
+        Shells,      // REQ-035-03: the shell assignments
+        Connections, // REQ-036-10: to solids
         Details,
         Supports,
         Springs, // REQ-024-14

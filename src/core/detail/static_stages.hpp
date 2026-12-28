@@ -78,6 +78,11 @@ public:
     [[nodiscard]] int threads() const { return m_options.threads; }
     // Feature 025: whether some 3D element takes part (REQ-025-17).
     [[nodiscard]] bool hasSolids() const { return !m_solidMembers.empty(); }
+    // Feature 036: whether some beam or shell does.
+    [[nodiscard]] bool hasRotations() const
+    {
+        return m_validation.tables.hasBeams || !m_shellMembers.empty();
+    }
 
     // REQ-033-12: what each element is in the analysis.
     [[nodiscard]] std::vector<ElementRole> roles() const;

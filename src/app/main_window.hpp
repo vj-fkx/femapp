@@ -266,6 +266,7 @@ private:
     // REQ-035-03: the shells of the regions, surfaces and solids meshed as
     // surfaces selected, of the 2D elements picked, or of 2D groups.
     void assignShells();
+    void connectToSolids(); // REQ-036-02
     // An assignment of `item` (its targets already set, or else the groups
     // of `dimension` checked in the dialog) as one step of the undo.
     // REQ-025-13: `faceSpring` shows the fields of a face spring.

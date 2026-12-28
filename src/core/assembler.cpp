@@ -32,7 +32,99 @@ struct Workspace
     Eigen::VectorXd vector = Eigen::VectorXd::Zero(kMaxElementDofs);
     std::array<DofIndex, kMaxElementDofs> dofs{};
     ElementNodes nodes;
+    // Feature 036: the same over the dofs that the tied ones follow.
+    std::vector<DofIndex> tiedDofs;
+    Eigen::MatrixXd tiedMatrix;
+    Eigen::VectorXd tiedVector;
 };
+
+// The matrix, the vector and the dofs of an element as they go into the
+// system.
+struct Local
+{
+    std::span<const DofIndex> dofs;
+    Eigen::Ref<const Eigen::MatrixXd> matrix;
+    Eigen::Ref<const Eigen::VectorXd> vector;
+
+    [[nodiscard]] int size() const { return static_cast<int>(dofs.size()); }
+};
+
+// The dofs that `local` goes to: itself, or what the tied ones follow, once
+// each.
+void followedDofs(const DofMap& dofs, std::span<const DofIndex> local, std::vector<DofIndex>& out)
+{
+    out.clear();
+    for (const DofIndex d : local) {
+        if (d < 0) {
+            continue;
+        }
+        if (dofs.isTied(d)) {
+            for (const DofTerm& term : dofs.termsOf(d)) {
+                out.push_back(term.dof);
+            }
+        } else {
+            out.push_back(d);
+        }
+    }
+    std::ranges::sort(out);
+    const auto rest = std::ranges::unique(out);
+    out.erase(rest.begin(), rest.end());
+}
+
+bool anyTied(const DofMap& dofs, std::span<const DofIndex> local)
+{
+    return dofs.hasTies() &&
+           std::ranges::any_of(local, [&dofs](DofIndex d) { return d >= 0 && dofs.isTied(d); });
+}
+
+// ADR 0034: T^t K T and T^t f of the first `size` dofs of the workspace, with
+// T the combinations of the tied ones; as they are without any.
+Local withTies(const DofMap& dofs, int size, Workspace& ws)
+{
+    const auto count = static_cast<std::size_t>(size);
+    const std::span<const DofIndex> local(ws.dofs.data(), count);
+    if (!anyTied(dofs, local)) {
+        return {.dofs = local,
+                .matrix = ws.matrix.topLeftCorner(size, size),
+                .vector = ws.vector.head(size)};
+    }
+    followedDofs(dofs, local, ws.tiedDofs);
+    Eigen::MatrixXd t = Eigen::MatrixXd::Zero(size, static_cast<Eigen::Index>(ws.tiedDofs.size()));
+    const auto place = [&ws](DofIndex d) {
+        return static_cast<Eigen::Index>(std::ranges::lower_bound(ws.tiedDofs, d) -
+                                         ws.tiedDofs.begin());
+    };
+    for (std::size_t a = 0; a < count; ++a) {
+        const DofIndex d = local[a];
+        const auto row = static_cast<Eigen::Index>(a);
+        if (d < 0) {
+            continue;
+        }
+        if (!dofs.isTied(d)) {
+            t(row, place(d)) = 1.0;
+            continue;
+        }
+        for (const DofTerm& term : dofs.termsOf(d)) {
+            t(row, place(term.dof)) += term.factor;
+        }
+    }
+    ws.tiedMatrix.noalias() = t.transpose() * (ws.matrix.topLeftCorner(size, size) * t);
+    ws.tiedVector.noalias() = t.transpose() * ws.vector.head(size);
+    return {.dofs = ws.tiedDofs, .matrix = ws.tiedMatrix, .vector = ws.tiedVector};
+}
+
+// `value` at `dof`, or shared among the dofs it follows.
+template <typename Put>
+void putAt(const DofMap& dofs, DofIndex dof, double value, const Put& put)
+{
+    if (!dofs.isTied(dof)) {
+        put(dof, value);
+        return;
+    }
+    for (const DofTerm& term : dofs.termsOf(dof)) {
+        put(term.dof, term.factor * value);
+    }
+}
 
 // Global dofs of an element, in local order; returns the count.
 int elementDofs(const Mesh& mesh, const DofMap& dofs, const ElementFormulation& formulation,
@@ -137,11 +229,29 @@ Expected<Colouring> colour(const Mesh& mesh, const std::vector<Item>& items)
 // colour. Stops at the first element error. With a control (REQ-011-09),
 // each block checks the cancel flag first and reports the fraction of
 // elements done in `stage` after its work.
+// Feature 036: the elements with tied dofs go last, one after the other: they
+// write to the nodes that those follow, which the colours do not know.
 template <typename Work>
-Expected<void> forEachElement(const Mesh& mesh, std::span<const ElementSet> sets, int threads,
+Expected<void> forEachElement(const Mesh& mesh, const DofMap& dofs,
+                              std::span<const ElementSet> sets, int threads,
                               const RunControl* control, RunStage stage, Work&& work)
 {
-    const auto coloured = colour(mesh, itemsOf(sets));
+    std::vector<Item> items = itemsOf(sets);
+    std::vector<Item> tied;
+    if (dofs.hasTies()) {
+        std::array<DofIndex, kMaxElementDofs> local{};
+        const auto hasTied = [&](const Item& item) {
+            const int size =
+                elementDofs(mesh, dofs, *sets[static_cast<std::size_t>(item.set)].formulation,
+                            item.element, local);
+            return anyTied(dofs, std::span(local).first(static_cast<std::size_t>(size)));
+        };
+        const auto last = std::ranges::stable_partition(
+            items, [&hasTied](const Item& item) { return !hasTied(item); });
+        tied.assign(last.begin(), last.end());
+        items.erase(last.begin(), last.end());
+    }
+    const auto coloured = colour(mesh, items);
     if (!coloured) {
         return tl::unexpected(coloured.error());
     }
@@ -200,6 +310,17 @@ Expected<void> forEachElement(const Mesh& mesh, std::span<const ElementSet> sets
     if (firstError) {
         return tl::unexpected(*firstError);
     }
+    Workspace ws;
+    for (const Item& item : tied) {
+        if (watched && control->cancelled()) {
+            return makeCancelled();
+        }
+        if (auto result = work(sets[static_cast<std::size_t>(item.set)], item.element, ws);
+            !result) {
+            return makeError("Element " + std::to_string(mesh.elementId(item.element)) + ": " +
+                             result.error().message);
+        }
+    }
     if (watched && control->cancelled()) {
         return makeCancelled();
     }
@@ -246,30 +367,53 @@ SparseMatrix pattern(const Mesh& mesh, const DofMap& dofs, std::span<const Eleme
 {
     std::vector<std::uint64_t> pairs;
     std::array<DofIndex, kMaxElementDofs> local{};
-    for (const ElementSet& set : sets) {
-        for (const ElementIndex e : set.elements) {
-            const int size = elementDofs(mesh, dofs, *set.formulation, e, local);
-            for (int a = 0; a < size; ++a) {
-                const DofIndex da = local.at(static_cast<std::size_t>(a));
-                const std::int32_t row = da < 0 ? -1 : dofs.equation(da);
-                if (row < 0) {
-                    continue;
-                }
-                for (int b = 0; b < size; ++b) {
-                    const DofIndex db = local.at(static_cast<std::size_t>(b));
-                    const std::int32_t column = db < 0 ? -1 : dofs.equation(db);
-                    if (column >= 0 && row >= column &&
-                        (!nodeBlocks || dofs.nodeOf(da) == dofs.nodeOf(db))) {
-                        pairs.push_back((static_cast<std::uint64_t>(column) << 32U) |
-                                        static_cast<std::uint32_t>(row));
-                    }
+    std::vector<DofIndex> followed;
+    std::vector<std::uint64_t> tiedPairs;
+    std::size_t tiedLimit = std::size_t{1} << 22U;
+    const auto unique = [](std::vector<std::uint64_t>& all) {
+        tbb::parallel_sort(all.begin(), all.end());
+        const auto rest = std::ranges::unique(all);
+        all.erase(rest.begin(), rest.end());
+    };
+    // `blocks`: only between dofs of one node.
+    const auto addPairs = [&dofs](std::span<const DofIndex> of, bool blocks,
+                                  std::vector<std::uint64_t>& out) {
+        for (const DofIndex da : of) {
+            const std::int32_t row = da < 0 ? -1 : dofs.equation(da);
+            if (row < 0) {
+                continue;
+            }
+            for (const DofIndex db : of) {
+                const std::int32_t column = db < 0 ? -1 : dofs.equation(db);
+                if (column >= 0 && row >= column &&
+                    (!blocks || dofs.nodeOf(da) == dofs.nodeOf(db))) {
+                    out.push_back((static_cast<std::uint64_t>(column) << 32U) |
+                                  static_cast<std::uint32_t>(row));
                 }
             }
         }
+    };
+    for (const ElementSet& set : sets) {
+        for (const ElementIndex e : set.elements) {
+            const int size = elementDofs(mesh, dofs, *set.formulation, e, local);
+            const std::span<const DofIndex> own(local.data(), static_cast<std::size_t>(size));
+            if (!anyTied(dofs, own)) {
+                addPairs(own, nodeBlocks, pairs);
+                continue;
+            }
+            // A tied dof couples the nodes it follows, in a lumped mass too.
+            // Many elements follow the same ones: made unique on the way.
+            followedDofs(dofs, own, followed);
+            addPairs(followed, false, tiedPairs);
+            if (tiedPairs.size() > tiedLimit) {
+                unique(tiedPairs);
+                tiedLimit = std::max(tiedLimit, 2 * tiedPairs.size());
+            }
+        }
     }
-    tbb::parallel_sort(pairs.begin(), pairs.end());
-    const auto duplicates = std::ranges::unique(pairs);
-    pairs.erase(duplicates.begin(), duplicates.end());
+    pairs.insert(pairs.end(), tiedPairs.begin(), tiedPairs.end());
+    tiedPairs = {};
+    unique(pairs);
 
     const std::int32_t n = dofs.freeCount();
     SparseMatrix matrix(n, n);
@@ -313,27 +457,28 @@ Expected<AssembledSystem> assemble(const Mesh& mesh, const DofMap& dofs,
     system.rhs = Eigen::VectorXd::Zero(n);
 
     auto done = forEachElement(
-        mesh, sets, threads, control, RunStage::Assembly,
+        mesh, dofs, sets, threads, control, RunStage::Assembly,
         [&](const ElementSet& set, ElementIndex element, Workspace& ws) -> Expected<void> {
             const auto size = computeLocal(mesh, dofs, set, element, ws);
             if (!size) {
                 return tl::unexpected(size.error());
             }
-            for (int a = 0; a < *size; ++a) {
-                const DofIndex da = ws.dofs.at(static_cast<std::size_t>(a));
+            const Local local = withTies(dofs, *size, ws);
+            for (int a = 0; a < local.size(); ++a) {
+                const DofIndex da = local.dofs[static_cast<std::size_t>(a)];
                 const std::int32_t row = dofs.equation(da);
                 if (row < 0) {
                     continue;
                 }
-                system.rhs[row] += ws.vector[a];
-                for (int b = 0; b < *size; ++b) {
-                    const DofIndex db = ws.dofs.at(static_cast<std::size_t>(b));
+                system.rhs[row] += local.vector[a];
+                for (int b = 0; b < local.size(); ++b) {
+                    const DofIndex db = local.dofs[static_cast<std::size_t>(b)];
                     const std::int32_t column = dofs.equation(db);
                     if (column < 0) {
                         // REQ-006-10: settlements on the right side.
-                        system.rhs[row] -= ws.matrix(a, b) * dofs.prescribedValue(db);
+                        system.rhs[row] -= local.matrix(a, b) * dofs.prescribedValue(db);
                     } else if (row >= column) {
-                        entry(system.matrix, row, column) += ws.matrix(a, b);
+                        entry(system.matrix, row, column) += local.matrix(a, b);
                     }
                 }
             }
@@ -350,10 +495,11 @@ Expected<AssembledSystem> assemble(const Mesh& mesh, const DofMap& dofs,
             return makeError("Node " + std::to_string(mesh.nodeId(load.node)) + " has no dof " +
                              std::string(dofName(load.type)) + " for a load.");
         }
-        const std::int32_t row = dofs.equation(*dof);
-        if (row >= 0) {
-            system.rhs[row] += load.value;
-        }
+        putAt(dofs, *dof, load.value, [&](DofIndex d, double value) {
+            if (const std::int32_t row = dofs.equation(d); row >= 0) {
+                system.rhs[row] += value;
+            }
+        });
     }
     return system;
 }
@@ -366,22 +512,22 @@ Expected<SparseMatrix> assembleMass(const Mesh& mesh, const DofMap& dofs,
     const bool lumped = kind == MassKind::Lumped;
     SparseMatrix matrix = pattern(mesh, dofs, sets, lumped);
     auto done = forEachElement(
-        mesh, sets, threads, control, RunStage::Assembly,
+        mesh, dofs, sets, threads, control, RunStage::Assembly,
         [&](const ElementSet& set, ElementIndex element, Workspace& ws) -> Expected<void> {
             const auto size = computeMass(mesh, dofs, set, element, kind, ws);
             if (!size) {
                 return tl::unexpected(size.error());
             }
-            for (int a = 0; a < *size; ++a) {
-                const DofIndex da = ws.dofs.at(static_cast<std::size_t>(a));
-                const std::int32_t row = dofs.equation(da);
+            const Local local = withTies(dofs, *size, ws);
+            for (int a = 0; a < local.size(); ++a) {
+                const std::int32_t row = dofs.equation(local.dofs[static_cast<std::size_t>(a)]);
                 if (row < 0) {
                     continue;
                 }
-                for (int b = 0; b < *size; ++b) {
-                    const double value = ws.matrix(a, b);
+                for (int b = 0; b < local.size(); ++b) {
+                    const double value = local.matrix(a, b);
                     const std::int32_t column =
-                        dofs.equation(ws.dofs.at(static_cast<std::size_t>(b)));
+                        dofs.equation(local.dofs[static_cast<std::size_t>(b)]);
                     if (value != 0.0 && column >= 0 && row >= column) {
                         entry(matrix, row, column) += value;
                     }
@@ -406,18 +552,19 @@ Expected<Eigen::MatrixXd> massTimes(const Mesh& mesh, const DofMap& dofs,
 {
     Eigen::MatrixXd result = Eigen::MatrixXd::Zero(values.rows(), values.cols());
     auto done = forEachElement(
-        mesh, sets, threads, control, RunStage::Assembly,
+        mesh, dofs, sets, threads, control, RunStage::Assembly,
         [&](const ElementSet& set, ElementIndex element, Workspace& ws) -> Expected<void> {
             const auto size = computeMass(mesh, dofs, set, element, kind, ws);
             if (!size) {
                 return tl::unexpected(size.error());
             }
-            for (int a = 0; a < *size; ++a) {
-                const DofIndex da = ws.dofs.at(static_cast<std::size_t>(a));
-                for (int b = 0; b < *size; ++b) {
+            const Local local = withTies(dofs, *size, ws);
+            for (int a = 0; a < local.size(); ++a) {
+                const DofIndex da = local.dofs[static_cast<std::size_t>(a)];
+                for (int b = 0; b < local.size(); ++b) {
                     // Colours: no other element writes to this row now.
                     result.row(da) +=
-                        ws.matrix(a, b) * values.row(ws.dofs.at(static_cast<std::size_t>(b)));
+                        local.matrix(a, b) * values.row(local.dofs[static_cast<std::size_t>(b)]);
                 }
             }
             return {};
@@ -435,7 +582,7 @@ Expected<MassMoments> massMoments(const Mesh& mesh, const DofMap& dofs,
     std::vector<Eigen::Vector4d> parts(static_cast<std::size_t>(mesh.elementCount()),
                                        Eigen::Vector4d::Zero());
     auto done = forEachElement(
-        mesh, sets, threads, nullptr, RunStage::Assembly,
+        mesh, dofs, sets, threads, nullptr, RunStage::Assembly,
         [&](const ElementSet& set, ElementIndex element, Workspace& ws) -> Expected<void> {
             const auto size = computeMass(mesh, dofs, set, element, MassKind::Consistent, ws);
             if (!size) {
@@ -499,23 +646,24 @@ Expected<Eigen::VectorXd> reactions(const Mesh& mesh, const DofMap& dofs,
         *applied = Eigen::VectorXd::Zero(dofs.size());
     }
     auto done = forEachElement(
-        mesh, sets, threads, control, RunStage::Recovery,
+        mesh, dofs, sets, threads, control, RunStage::Recovery,
         [&](const ElementSet& set, ElementIndex element, Workspace& ws) -> Expected<void> {
             const auto size = computeLocal(mesh, dofs, set, element, ws);
             if (!size) {
                 return tl::unexpected(size.error());
             }
-            for (int a = 0; a < *size; ++a) {
-                const DofIndex da = ws.dofs.at(static_cast<std::size_t>(a));
+            const Local local = withTies(dofs, *size, ws);
+            for (int a = 0; a < local.size(); ++a) {
+                const DofIndex da = local.dofs[static_cast<std::size_t>(a)];
                 if (applied != nullptr) {
-                    (*applied)[da] += ws.vector[a]; // colours: no other element writes here
+                    (*applied)[da] += local.vector[a]; // colours: no other element writes here
                 }
                 if (!dofs.isPrescribed(da)) {
                     continue;
                 }
-                double force = -ws.vector[a];
-                for (int b = 0; b < *size; ++b) {
-                    force += ws.matrix(a, b) * values[ws.dofs.at(static_cast<std::size_t>(b))];
+                double force = -local.vector[a];
+                for (int b = 0; b < local.size(); ++b) {
+                    force += local.matrix(a, b) * values[local.dofs[static_cast<std::size_t>(b)]];
                 }
                 result[da] += force;
             }
@@ -526,12 +674,17 @@ Expected<Eigen::VectorXd> reactions(const Mesh& mesh, const DofMap& dofs,
     }
     for (const NodalLoad& load : loads) {
         const auto dof = dofs.find(load.node, load.type);
-        if (dof && applied != nullptr) {
-            (*applied)[*dof] += load.value;
+        if (!dof) {
+            continue;
         }
-        if (dof && dofs.isPrescribed(*dof)) {
-            result[*dof] -= load.value;
-        }
+        putAt(dofs, *dof, load.value, [&](DofIndex d, double value) {
+            if (applied != nullptr) {
+                (*applied)[d] += value;
+            }
+            if (dofs.isPrescribed(d)) {
+                result[d] -= value;
+            }
+        });
     }
     return result;
 }
@@ -546,8 +699,9 @@ Expected<RowMatrix> prescribedRows(const Mesh& mesh, const DofMap& dofs,
         // Few elements touch a support: one after the other.
         const ElementSet& set = sets[static_cast<std::size_t>(item.set)];
         const int count = elementDofs(mesh, dofs, *set.formulation, item.element, ws.dofs);
-        if (std::none_of(ws.dofs.begin(), ws.dofs.begin() + count,
-                         [&dofs](DofIndex d) { return dofs.isPrescribed(d); })) {
+        followedDofs(dofs, std::span(ws.dofs).first(static_cast<std::size_t>(count)), ws.tiedDofs);
+        if (std::ranges::none_of(ws.tiedDofs,
+                                 [&dofs](DofIndex d) { return dofs.isPrescribed(d); })) {
             continue;
         }
         if (control != nullptr && control->cancelled()) {
@@ -559,14 +713,15 @@ Expected<RowMatrix> prescribedRows(const Mesh& mesh, const DofMap& dofs,
             return makeError("Element " + std::to_string(mesh.elementId(item.element)) + ": " +
                              size.error().message);
         }
-        for (int a = 0; a < *size; ++a) {
-            const DofIndex da = ws.dofs.at(static_cast<std::size_t>(a));
+        const Local local = withTies(dofs, *size, ws);
+        for (int a = 0; a < local.size(); ++a) {
+            const DofIndex da = local.dofs[static_cast<std::size_t>(a)];
             if (!dofs.isPrescribed(da)) {
                 continue;
             }
-            for (int b = 0; b < *size; ++b) {
-                if (const double value = ws.matrix(a, b); value != 0.0) {
-                    entries.emplace_back(da, ws.dofs.at(static_cast<std::size_t>(b)), value);
+            for (int b = 0; b < local.size(); ++b) {
+                if (const double value = local.matrix(a, b); value != 0.0) {
+                    entries.emplace_back(da, local.dofs[static_cast<std::size_t>(b)], value);
                 }
             }
         }
@@ -582,7 +737,7 @@ Expected<std::vector<double>> elementEnergies(const Mesh& mesh, const DofMap& do
 {
     std::vector<double> energies(static_cast<std::size_t>(mesh.elementCount()), 0.0);
     auto done = forEachElement(
-        mesh, sets, threads, nullptr, RunStage::Recovery,
+        mesh, dofs, sets, threads, nullptr, RunStage::Recovery,
         [&](const ElementSet& set, ElementIndex element, Workspace& ws) -> Expected<void> {
             const auto size = computeLocal(mesh, dofs, set, element, ws);
             if (!size) {

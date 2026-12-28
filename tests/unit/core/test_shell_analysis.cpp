@@ -166,7 +166,7 @@ TEST_CASE("REQ-035-03: the problems of a shell assignment, by name", "[shell][va
         model.planeAssignments.push_back(
             {.elements = fem::core::ElementIds{{2}}, .material = "steel"});
         CHECK(errorsWith(model, "has a plane assignment (1) and a shell assignment (1)") == 1);
-        CHECK(errorsWith(model, "Shells and 2D elements cannot be in the same model yet") == 1);
+        CHECK(errorsWith(model, "Shells and 2D elements cannot be in the same model") == 1);
     }
     SECTION("no expansion for a temperature")
     {

@@ -65,6 +65,7 @@ constexpr float kMomentSize = 40.0F;
 constexpr float kDistributedSize = 44.0F;
 constexpr float kAxesSize = 44.0F;
 constexpr float kMassSize = 14.0F;
+constexpr float kConnectionSize = 8.0F;
 constexpr int kDistributedArrows = 8;
 
 constexpr Rgba kSupportColor = rgb(60, 200, 120);
@@ -72,6 +73,7 @@ constexpr Rgba kForceColor = rgb(235, 80, 60);
 constexpr Rgba kMomentColor = rgb(225, 90, 210);
 constexpr Rgba kDistributedColor = rgb(245, 160, 50);
 constexpr Rgba kMassColor = rgb(70, 190, 230);
+constexpr Rgba kConnectionColor = rgb(230, 120, 200);
 
 struct Builder
 {
@@ -348,6 +350,11 @@ SymbolInstances instancesOf(const SymbolSet& set, const Eigen::Vector3d& origin)
         out.at(index(Mold::Mass))
             .push_back(instance(at - origin, Eigen::Matrix3d::Identity(), kMassSize, kMassColor));
     }
+    for (const Eigen::Vector3d& at : set.connections) {
+        out.at(index(Mold::Mass))
+            .push_back(instance(at - origin, Eigen::Matrix3d::Identity(), kConnectionSize,
+                                kConnectionColor));
+    }
     for (const AxesSymbol& a : set.axes) {
         out.at(index(Mold::Triad))
             .push_back(instance(a.at - origin, a.axes, kAxesSize, kSupportColor));
@@ -505,6 +512,9 @@ bool SymbolLayer::prepare(QRhiResourceUpdateBatch* updates, const SymbolFrame& f
                 box.extend(l.to);
             }
             for (const auto& at : d.set->masses) {
+                box.extend(at);
+            }
+            for (const auto& at : d.set->connections) {
                 box.extend(at);
             }
             for (const auto& a : d.set->axes) {

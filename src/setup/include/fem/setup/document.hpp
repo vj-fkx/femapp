@@ -205,6 +205,15 @@ struct ShellAssignmentItem
     core::ShellAssignment data;
 };
 
+// REQ-036-02: the bars and shells of the targets (their nodes), or all of the
+// model with data.all, joined to the 3D elements they touch.
+struct SolidConnectionItem
+{
+    ItemId id{};
+    Targets targets;
+    core::SolidConnection data;
+};
+
 // REQ-024-14: springs to the ground, like a support (not in a load case):
 // on nodes (points, nodes, the nodes of entities), force per length and
 // moment per radian; on region edges, force per length per length, in
@@ -335,7 +344,7 @@ struct Combination
 using Item = std::variant<MaterialItem, SectionItem, BarAssignment, ConnectionItem, OffsetItem,
                           FoundationItem, WarpingEndItem, SupportItem, LoadCase, LoadItem,
                           Combination, PlaneAssignmentItem, SpringItem, SolidAssignmentItem,
-                          NodalMassItem, ShellAssignmentItem>;
+                          NodalMassItem, ShellAssignmentItem, SolidConnectionItem>;
 
 [[nodiscard]] ItemId idOf(const Item& item);
 // The targets of an item, or null for items without (materials, sections,

@@ -21,6 +21,12 @@ namespace fem::app {
 [[nodiscard]] QString shellEdgeLoadText();   // "Shell edge load"
 [[nodiscard]] QString shellGradientText();   // "Temperature gradient through the thickness"
 
+// Feature 036: the connections of bars and shells to solids.
+[[nodiscard]] QString solidConnectionText();                         // "Connection to solids"
+[[nodiscard]] QString solidConnectionsGroupText();                   // "Connections to solids"
+[[nodiscard]] QString connectionKindName(core::ConnectionKind kind); // "Rigid", "Hinge"
+[[nodiscard]] QStringList connectionKindNames();                     // in the order of the enum
+
 // "Global (x, y, z)", "Local (outward, along the edge, normal)"; in the order
 // of core::ShellEdgeAxes.
 [[nodiscard]] QString shellEdgeAxesName(core::ShellEdgeAxes axes);

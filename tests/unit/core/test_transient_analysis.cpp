@@ -727,7 +727,7 @@ TEST_CASE("NFR-034-02: the energy stays without damping nor load", "[core][trans
 namespace {
 
 // A brick on springs with a tie, and beside it a post on a foundation with a
-// mass on its top (beams cannot join 3D elements before the feature 036).
+// mass on its top (not joined to the brick).
 std::pair<Model, ExternalId> solidsAndBars()
 {
     auto box = fem::core::test::brick(3, 2, 1, 0.6, 0.4, 0.2);
