@@ -7,6 +7,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -424,4 +425,134 @@ TEST_CASE("the predicates agree with the exact signs on random points", "[mesher
         }
     }
     CHECK(wrong == 0);
+}
+
+// --- Feature 037: the 3D predicates -----------------------------------------
+
+namespace {
+
+using fem::mesher::detail::insphere;
+using fem::mesher::detail::orient3d;
+using fem::mesher::detail::Vec3;
+
+using Big3 = std::array<Big, 3>;
+
+std::vector<Big3> integersOf(std::initializer_list<Vec3> points)
+{
+    int emin = std::numeric_limits<int>::max();
+    for (const Vec3& p : points) {
+        for (int k = 0; k < 3; ++k) {
+            if (p(k) != 0.0) {
+                emin = std::min(emin, exponentOf(p(k)));
+            }
+        }
+    }
+    std::vector<Big3> out;
+    for (const Vec3& p : points) {
+        out.push_back({integerOf(p.x(), emin), integerOf(p.y(), emin), integerOf(p.z(), emin)});
+    }
+    return out;
+}
+
+Big3 minus(const Big3& a, const Big3& b)
+{
+    return {a[0] - b[0], a[1] - b[1], a[2] - b[2]};
+}
+
+Big determinant(const Big3& a, const Big3& b, const Big3& c)
+{
+    return a[0] * (b[1] * c[2] - b[2] * c[1]) - a[1] * (b[0] * c[2] - b[2] * c[0]) +
+           a[2] * (b[0] * c[1] - b[1] * c[0]);
+}
+
+Big squared(const Big3& a)
+{
+    return a[0] * a[0] + a[1] * a[1] + a[2] * a[2];
+}
+
+int exactOrient(const Vec3& a, const Vec3& b, const Vec3& c, const Vec3& d)
+{
+    const auto v = integersOf({a, b, c, d});
+    return determinant(minus(v[1], v[0]), minus(v[2], v[0]), minus(v[3], v[0])).sign;
+}
+
+int exactInsphere(const Vec3& a, const Vec3& b, const Vec3& c, const Vec3& d, const Vec3& e)
+{
+    const auto v = integersOf({a, b, c, d, e});
+    const Big3 ae = minus(v[0], v[4]);
+    const Big3 be = minus(v[1], v[4]);
+    const Big3 ce = minus(v[2], v[4]);
+    const Big3 de = minus(v[3], v[4]);
+    const Big det = squared(ae) * determinant(be, ce, de) - squared(be) * determinant(ae, ce, de) +
+                    squared(ce) * determinant(ae, be, de) - squared(de) * determinant(ae, be, ce);
+    return det.sign;
+}
+
+} // namespace
+
+TEST_CASE("REQ-037-08: orient3d and insphere give the side of easy points",
+          "[mesher][predicates][tetra]")
+{
+    const Vec3 o(0, 0, 0);
+    const Vec3 x(1, 0, 0);
+    const Vec3 y(0, 1, 0);
+    const Vec3 z(0, 0, 1);
+    CHECK(orient3d(o, x, y, z) > 0.0);
+    CHECK(orient3d(o, y, x, z) < 0.0);
+    CHECK(orient3d(o, x, y, Vec3(5, 7, 0)) == 0.0);
+    CHECK(insphere(o, x, y, z, Vec3(0.5, 0.5, 0.5)) > 0.0);
+    CHECK(insphere(o, x, y, z, Vec3(2, 0, 0)) < 0.0);
+    CHECK(insphere(o, x, y, z, Vec3(1, 1, 1)) == 0.0);
+}
+
+TEST_CASE("REQ-037-08: orient3d and insphere are exact near a plane and a sphere",
+          "[mesher][predicates][tetra]")
+{
+    std::mt19937_64 random(37);
+    std::uniform_real_distribution<double> coordinate(-1.0, 1.0);
+    std::uniform_int_distribution<int> grid(-2, 2);
+    int wrong = 0;
+    int zeros = 0;
+    for (int k = 0; k < 3000; ++k) {
+        const double offset = k % 3 == 0 ? 1e5 : 0.0;
+        // Rounded points, and points of a grid of 0.1, many of them cospherical.
+        const auto point = [&] {
+            if (k % 2 == 0) {
+                return Vec3(0.1 * grid(random), 0.1 * grid(random), 0.1 * grid(random));
+            }
+            return Vec3(offset + coordinate(random), offset + coordinate(random),
+                        offset + coordinate(random));
+        };
+        const Vec3 a = point();
+        Vec3 b = point();
+        const Vec3 c = point();
+        Vec3 d = point();
+        if (k % 2 != 0) {
+            d = a + 0.3 * (b - a) + 0.4 * (c - a); // on the plane, rounded
+        }
+        const int side = exactOrient(a, b, c, d);
+        zeros += side == 0 ? 1 : 0;
+        wrong += signOf(orient3d(a, b, c, d)) != side ? 1 : 0;
+        wrong += signOf(orient3d(b, a, c, d)) != -side ? 1 : 0;
+
+        d = point();
+        Vec3 e = point();
+        if (k % 2 != 0) {
+            // On the sphere about a of radius |b - a|, rounded.
+            const double r = (b - a).norm();
+            b = a + r * (point() - a).normalized();
+            const Vec3 f = a + r * (point() - a).normalized();
+            e = a + r * (point() - a).normalized();
+            d = a + r * (point() - a).normalized();
+            wrong += signOf(insphere(b, f, d, e, a + r * Vec3::UnitX())) !=
+                             exactInsphere(b, f, d, e, a + r * Vec3::UnitX())
+                         ? 1
+                         : 0;
+        }
+        const int inside = exactInsphere(a, b, c, d, e);
+        zeros += inside == 0 ? 1 : 0;
+        wrong += signOf(insphere(a, b, c, d, e)) != inside ? 1 : 0;
+    }
+    CHECK(wrong == 0);
+    CHECK(zeros > 100);
 }

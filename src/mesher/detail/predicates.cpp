@@ -19,6 +19,7 @@
 #include <cstddef>
 #include <limits>
 #include <utility>
+#include <vector>
 
 #if defined(__clang__)
 #pragma STDC FP_CONTRACT OFF
@@ -42,6 +43,8 @@ constexpr double kCcwErrBoundC = (9.0 + 64.0 * kEpsilon) * kEpsilon * kEpsilon;
 constexpr double kIccErrBoundA = (10.0 + 96.0 * kEpsilon) * kEpsilon;
 constexpr double kIccErrBoundB = (4.0 + 48.0 * kEpsilon) * kEpsilon;
 constexpr double kIccErrBoundC = (44.0 + 576.0 * kEpsilon) * kEpsilon * kEpsilon;
+constexpr double kO3dErrBoundA = (7.0 + 56.0 * kEpsilon) * kEpsilon;
+constexpr double kIspErrBoundA = (16.0 + 224.0 * kEpsilon) * kEpsilon;
 
 // x + y == a + b exactly, |a| >= |b|.
 inline void fastTwoSum(double a, double b, double& x, double& y)
@@ -468,7 +471,199 @@ double incircleAdapt(const Vec2& pa, const Vec2& pb, const Vec2& pc, const Vec2&
     return incircleExact(pa, pb, pc, pd);
 }
 
+// Feature 037: the exact stages of the 3D predicates, the determinants of the
+// exact differences. The expansions grow with the bits of the input only, so
+// that points on a grid stay short; their longest (insphere) are too long for
+// the stack.
+using Terms = std::vector<double>;
+
+Terms sumOf(const Terms& e, const Terms& f)
+{
+    Terms h(e.size() + f.size());
+    h.resize(static_cast<std::size_t>(fastExpansionSumZeroelim(
+        static_cast<int>(e.size()), e.data(), static_cast<int>(f.size()), f.data(), h.data())));
+    return h;
+}
+
+Terms productOf(const Terms& e, const Terms& f)
+{
+    const Terms& shorter = e.size() < f.size() ? e : f;
+    const Terms& longer = e.size() < f.size() ? f : e;
+    Terms sum{0.0};
+    Terms part;
+    for (const double x : shorter) {
+        part.resize(2 * longer.size());
+        part.resize(static_cast<std::size_t>(scaleExpansionZeroelim(
+            static_cast<int>(longer.size()), longer.data(), x, part.data())));
+        sum = sumOf(sum, part);
+    }
+    return sum;
+}
+
+Terms negated(Terms e)
+{
+    for (double& x : e) {
+        x = -x;
+    }
+    return e;
+}
+
+Terms differenceTerms(double a, double b)
+{
+    double x = 0.0;
+    double y = 0.0;
+    twoDiff(a, b, x, y);
+    return y != 0.0 ? Terms{y, x} : Terms{x};
+}
+
+struct ExactVector
+{
+    Terms x;
+    Terms y;
+    Terms z;
+};
+
+ExactVector differenceTerms(const Vec3& a, const Vec3& b)
+{
+    return {.x = differenceTerms(a.x(), b.x()),
+            .y = differenceTerms(a.y(), b.y()),
+            .z = differenceTerms(a.z(), b.z())};
+}
+
+// a.x * b.y - b.x * a.y
+Terms minorOf(const ExactVector& a, const ExactVector& b)
+{
+    return sumOf(productOf(a.x, b.y), negated(productOf(b.x, a.y)));
+}
+
+// det [a; b; c]
+Terms determinantOf(const ExactVector& a, const ExactVector& b, const ExactVector& c)
+{
+    return sumOf(sumOf(productOf(a.z, minorOf(b, c)), productOf(b.z, minorOf(c, a))),
+                 productOf(c.z, minorOf(a, b)));
+}
+
+Terms liftOf(const ExactVector& a)
+{
+    return sumOf(sumOf(productOf(a.x, a.x), productOf(a.y, a.y)), productOf(a.z, a.z));
+}
+
+double orient3dExact(const Vec3& a, const Vec3& b, const Vec3& c, const Vec3& d)
+{
+    return determinantOf(differenceTerms(a, d), differenceTerms(b, d), differenceTerms(c, d))
+        .back();
+}
+
+double insphereExact(const Vec3& a, const Vec3& b, const Vec3& c, const Vec3& d, const Vec3& e)
+{
+    const ExactVector ae = differenceTerms(a, e);
+    const ExactVector be = differenceTerms(b, e);
+    const ExactVector ce = differenceTerms(c, e);
+    const ExactVector de = differenceTerms(d, e);
+    const Terms abc = productOf(liftOf(de), determinantOf(ae, be, ce));
+    const Terms bcd = productOf(liftOf(ae), determinantOf(be, ce, de));
+    const Terms acd = productOf(liftOf(be), determinantOf(ae, ce, de));
+    const Terms abd = productOf(liftOf(ce), determinantOf(ae, be, de));
+    return sumOf(sumOf(abc, negated(abd)), sumOf(acd, negated(bcd))).back();
+}
+
 } // namespace
+
+double orient3d(const Vec3& a, const Vec3& b, const Vec3& c, const Vec3& d) noexcept
+{
+    const double adx = a.x() - d.x();
+    const double bdx = b.x() - d.x();
+    const double cdx = c.x() - d.x();
+    const double ady = a.y() - d.y();
+    const double bdy = b.y() - d.y();
+    const double cdy = c.y() - d.y();
+    const double adz = a.z() - d.z();
+    const double bdz = b.z() - d.z();
+    const double cdz = c.z() - d.z();
+
+    const double bdxcdy = bdx * cdy;
+    const double cdxbdy = cdx * bdy;
+    const double cdxady = cdx * ady;
+    const double adxcdy = adx * cdy;
+    const double adxbdy = adx * bdy;
+    const double bdxady = bdx * ady;
+    const double det = adz * (bdxcdy - cdxbdy) + bdz * (cdxady - adxcdy) + cdz * (adxbdy - bdxady);
+    const double permanent = (std::abs(bdxcdy) + std::abs(cdxbdy)) * std::abs(adz) +
+                             (std::abs(cdxady) + std::abs(adxcdy)) * std::abs(bdz) +
+                             (std::abs(adxbdy) + std::abs(bdxady)) * std::abs(cdz);
+    const double errbound = kO3dErrBoundA * permanent;
+    // det [a - d; b - d; c - d] is minus the volume of the header.
+    if (det > errbound || -det > errbound) {
+        return -det;
+    }
+    return -orient3dExact(a, b, c, d);
+}
+
+double insphere(const Vec3& a, const Vec3& b, const Vec3& c, const Vec3& d, const Vec3& e) noexcept
+{
+    const double aex = a.x() - e.x();
+    const double bex = b.x() - e.x();
+    const double cex = c.x() - e.x();
+    const double dex = d.x() - e.x();
+    const double aey = a.y() - e.y();
+    const double bey = b.y() - e.y();
+    const double cey = c.y() - e.y();
+    const double dey = d.y() - e.y();
+    const double aez = a.z() - e.z();
+    const double bez = b.z() - e.z();
+    const double cez = c.z() - e.z();
+    const double dez = d.z() - e.z();
+
+    const double aexbey = aex * bey;
+    const double bexaey = bex * aey;
+    const double ab = aexbey - bexaey;
+    const double bexcey = bex * cey;
+    const double cexbey = cex * bey;
+    const double bc = bexcey - cexbey;
+    const double cexdey = cex * dey;
+    const double dexcey = dex * cey;
+    const double cd = cexdey - dexcey;
+    const double dexaey = dex * aey;
+    const double aexdey = aex * dey;
+    const double da = dexaey - aexdey;
+    const double aexcey = aex * cey;
+    const double cexaey = cex * aey;
+    const double ac = aexcey - cexaey;
+    const double bexdey = bex * dey;
+    const double dexbey = dex * bey;
+    const double bd = bexdey - dexbey;
+
+    const double abc = aez * bc - bez * ac + cez * ab;
+    const double bcd = bez * cd - cez * bd + dez * bc;
+    const double cda = cez * da + dez * ac + aez * cd;
+    const double dab = dez * ab + aez * bd + bez * da;
+
+    const double alift = aex * aex + aey * aey + aez * aez;
+    const double blift = bex * bex + bey * bey + bez * bez;
+    const double clift = cex * cex + cey * cey + cez * cez;
+    const double dlift = dex * dex + dey * dey + dez * dez;
+    const double det = (dlift * abc - clift * dab) + (blift * cda - alift * bcd);
+
+    const double az = std::abs(aez);
+    const double bz = std::abs(bez);
+    const double cz = std::abs(cez);
+    const double dz = std::abs(dez);
+    const double pab = std::abs(aexbey) + std::abs(bexaey);
+    const double pbc = std::abs(bexcey) + std::abs(cexbey);
+    const double pcd = std::abs(cexdey) + std::abs(dexcey);
+    const double pda = std::abs(dexaey) + std::abs(aexdey);
+    const double pac = std::abs(aexcey) + std::abs(cexaey);
+    const double pbd = std::abs(bexdey) + std::abs(dexbey);
+    const double permanent =
+        (pcd * bz + pbd * cz + pbc * dz) * alift + (pda * cz + pac * dz + pcd * az) * blift +
+        (pab * dz + pbd * az + pda * bz) * clift + (pbc * az + pac * bz + pab * cz) * dlift;
+    const double errbound = kIspErrBoundA * permanent;
+    // Negated, as orient3d: for a, b, c, d the other way round.
+    if (det > errbound || -det > errbound) {
+        return -det;
+    }
+    return -insphereExact(a, b, c, d, e);
+}
 
 double orient2d(const Vec2& a, const Vec2& b, const Vec2& c) noexcept
 {

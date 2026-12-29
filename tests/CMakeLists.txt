@@ -233,6 +233,7 @@ femapp_add_test(mesher SOURCES
     test_curved_placement.cpp
     test_curving_fix.cpp
     test_drawing_curving.cpp
+    test_tetra_mesher.cpp
     test_curved_convergence.cpp)
 # 021: the anchors of the bars (src/mesher/detail/line_anchors.hpp).
 target_include_directories(test_mesher PRIVATE "${PROJECT_SOURCE_DIR}/src/mesher")

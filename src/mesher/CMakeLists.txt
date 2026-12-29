@@ -18,12 +18,16 @@ femapp_add_module(mesher
         detail/sweep_check.cpp
         detail/sweep_plan.cpp
         detail/sweep_volume.cpp
+        detail/tetra_complex.cpp
+        detail/tetra_recovery.cpp
+        detail/tetra_refine.cpp
         drawing_mesher.cpp
         free_mesher.cpp
         line_mesher.cpp
         mesh_quality.cpp
         surface_mesher.cpp
         sweep_mesher.cpp
+        tetra_mesher.cpp
         transfinite_mesher.cpp
     PUBLIC_DEPS
         fem::core
