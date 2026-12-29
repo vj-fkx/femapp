@@ -204,7 +204,7 @@ TEST_CASE("REQ-036-02, 10: connections to solids from the menu", "[app][mixed][m
         if (const auto* tree = qobject_cast<const fem::app::ModelTree*>(view->model())) {
             const QModelIndex row = tree->indexOf(connections.back().id);
             REQUIRE(row.isValid());
-            CHECK(tree->data(row).toString() ==
+            CHECK(tree->data(row, Qt::DisplayRole).toString() ==
                   QStringLiteral("Connection to solids: Rigid (forces and moments) "
                                  "(all bars and shells)"));
         }

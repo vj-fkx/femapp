@@ -201,7 +201,8 @@ Conceitos principais:
   pelos elementos conectados; trata restrições e a compatibilização entre barras,
   cascas e sólidos (REQ-G-13). *Feito na 006:* máscara por nó vinda das
   `ElementFormulation`, numeração determinística, apoios e recalques por
-  eliminação; vínculos multiponto ficam para as features 008 e 036.
+  eliminação. *Na 036:* GDL ligados (`tie`, `termsOf`), sem equação própria, cada
+  um uma combinação dos GDL de um sólido.
 - **`Assembler`** — monta matrizes esparsas e vetores; paralelo por coloração
   de elementos (oneTBB, ADR 0004). *Feito na 006:* padrão do triângulo
   inferior montado uma vez a partir dos GDL dos elementos e preenchido direto,
@@ -233,6 +234,14 @@ Conceitos principais:
   no meio e na base. `planeCorners` e `planeField` as incluem, e a média nos nós
   para nas dobras e entre atribuições. `detail/shell_points` tem as deformações por
   ponto e o fator do giro em torno da normal, com as medidas que o escolheram.
+- **Modelos mistos** (feitos na 036, ADR 0034) — uma `SolidConnection` liga os nós
+  de barras e cascas ao elemento 3D que tocam, com ou sem nós em comum.
+  `detail/solid_locator` acha o ponto no elemento e `detail/solid_ties` ajusta um
+  campo linear aos deslocamentos do sólido na pegada do membro (a seção da barra,
+  a espessura da casca); dele saem as translações e os giros. O `Assembler` monta
+  os elementos com GDL ligados em sequência, depois dos coloridos. Um apoio
+  prevalece sobre a ligação. `RigidOffset::alongNormal` afasta uma viga pela normal
+  da casca. O projeto passa à versão 17.
 - **`Analysis`** (interface) — `StaticAnalysis`,
   `ModalAnalysis`, `TransientAnalysis`; orquestram montagem → solução →
   recuperação de resultados, reportam progresso e aceitam cancelamento por
@@ -325,8 +334,9 @@ sobre CSR cheio com Jacobi por blocos nodais 3×3, em TBB, com a redução em
 blocos fixos (o resultado não depende das threads), progresso com o resíduo,
 cancelamento a cada iteração e a parada por curvatura não positiva
 (mecanismo) ou estagnação. `StaticOptions::solver` escolhe Auto, direto ou
-iterativo; o Auto usa o iterativo com elementos 3D e GDL livres ≥
-`kIterativeThreshold`. O `StaticResult` ganha `solids` (cantos e tensões),
+iterativo; o Auto usa o iterativo só em modelos de elementos 3D sem vigas nem
+cascas, com GDL livres ≥ `kIterativeThreshold`, e na estática linear passa ao
+direto se ele não convergir (036). O `StaticResult` ganha `solids` (cantos e tensões),
 `solidGroup` e o `SolverReport` (solver, GDL, iterações, resíduo, tempo de
 cada etapa). `solid_fields.hpp` dá os valores por canto (`solidField`), e
 `ResultQuantity` ganha `Syz`, `Szx`, `Gyz`, `Gzx`. No `render`, a superfície

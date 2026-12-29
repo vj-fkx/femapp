@@ -382,10 +382,11 @@ da malha, entram a pressão e a tração uniformes (Add load ▸ Face
 Pressure/Face Traction), as molas de face (Springs ▸ Face Spring, em eixos
 globais ou normal e tangente, por área), os apoios, os recalques e as
 forças nos nós; Add load ▸ Solid Initial Strain dá as seis componentes.
-Treliças podem partilhar nós com os sólidos; vigas não.
+Para ligar barras e cascas aos sólidos, veja Modelos mistos.
 
 Analysis ▸ Settings… escolhe o **solver**: Automatic (o iterativo para
-modelos 3D grandes, o direto nos demais), Direct ou Iterative, com a
+modelos grandes só de elementos 3D, o direto nos demais; na estática linear,
+se o iterativo não convergir, o direto assume), Direct ou Iterative, com a
 tolerância e o máximo de iterações do iterativo. Durante a solução
 iterativa a barra de status mostra a iteração e o resíduo, e o Cancel
 interrompe na hora; o resumo no console diz o solver, os GDL, as iterações,
@@ -473,7 +474,8 @@ cascas, em qualquer posição do espaço, com flexão, membrana e cortante.
   temperatura e **Shell Thickness Temperature Gradient**. Springs ▸ **Face
   Spring** faz a base elástica de um radier.
 - **Vigas e treliças** que partilham nós com a casca trabalham com ela, sem
-  excentricidade. Cascas com elementos 2D ou 3D no mesmo modelo ficam para a 036.
+  excentricidade, a menos que se dê um afastamento (veja Modelos mistos). Cascas e
+  elementos 2D de elasticidade não entram no mesmo modelo.
 - **Resultados:** Nx, Ny, Nxy, Mx, My, Mxy, Vx e Vy por comprimento, e as tensões
   no topo, no meio ou na base (o topo é o lado da normal; M positivo traciona o
   topo). A média nos nós para nas dobras e entre atribuições.
@@ -483,6 +485,27 @@ cascas, em qualquer posição do espaço, com flexão, membrana e cortante.
 
 Valem as análises estática, modal e transiente; segunda ordem e flambagem de
 cascas, não. O `bench_shell` mede uma cobertura de 100 mil graus de liberdade.
+
+### Modelos mistos: barras, cascas e sólidos
+
+Desde a feature 036, barras, cascas e elementos 3D trabalham no mesmo modelo, nas
+análises estática linear, modal e transiente, sem precisar casar as malhas.
+
+- **Ligar:** Model ▸ **Connect to Solids...** com pontos, linhas, regiões,
+  superfícies ou bordas selecionados; sem seleção, liga todas as barras e cascas.
+  Os nós que tocam um sólido passam a segui-lo. **Rigid** passa forças e momentos;
+  **Hinge**, só forças. O alcance (**Reach**) aceita uma folga; 0 é o automático.
+- **Sem ligação,** uma viga ou casca que divide nós com um sólido gira livre ali,
+  e o programa avisa.
+- **Viga abaixo ou acima da casca:** no comando **Offsets...** das barras, **Along
+  the shell normal** move a viga pela normal da casca.
+- **Pilar sobre casca:** os dois dividem um só nó, e o programa não conhece ali a
+  largura do pilar. A força axial muda pouco com a malha, mas os giros por momento
+  e, sobretudo, por torção em torno da normal crescem quando ela é refinada.
+- **Tensões:** as das cascas estão nos eixos locais delas; as dos sólidos, nos
+  globais. Não compare componente a componente na junção.
+- **Solver:** o Automatic usa sempre o direto quando há vigas ou cascas. O
+  `bench_mixed` mede um modelo de 97 mil graus de liberdade (cerca de 95 s).
 
 ### Elementos quadráticos
 

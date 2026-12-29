@@ -142,6 +142,9 @@ tarefas da feature indicada (ou de uma nova) quando ela for especificada.
 | 033 | Roteiro manual da análise modal (033 T08, AC-7): um pórtico com uma massa pontual e uma peça 3D, os modos animados, salvar, reabrir e abrir os `.vtu` no ParaView. O CI (T90) também falta. A feature só passa a `concluída` depois deles | Uma sessão de testes manuais, antes de fechar a v0.8 |
 | 034 | Roteiro manual da análise transiente (034 T08, AC-6): um pórtico com carga súbita e outro sacudido pela base, a animação, o gráfico de um nó, salvar, reabrir e o ParaView. O CI (T90) também falta. A feature só passa a `concluída` depois deles | Uma sessão de testes manuais, antes de fechar a v0.8 |
 | 035 | Roteiro manual das cascas (035 T09, AC-7): uma laje com pressão e bordas apoiadas, uma cobertura cilíndrica enrijecida por vigas, os esforços, topo e base, salvar, reabrir e o ParaView. O CI (T90) também falta. A feature só passa a `concluída` depois deles | Uma sessão de testes manuais, antes de fechar a v0.9 |
+| 036 | Roteiro manual dos modelos mistos (036 T09, AC-6): um pilar de barra e uma parede de casca sobre um bloco, uma laje com vigas afastadas, salvar, reabrir e o ParaView. O CI (T90) também falta. A feature só passa a `concluída` depois deles | Uma sessão de testes manuais, antes de fechar a v0.9 |
+| 036 | Espalhar a carga de um pilar pela sua seção na casca. Hoje os dois dividem um nó, e os giros por momento e torção dependem da malha. O mantenedor deixou para depois (2026-12-28) | A decidir pelo mantenedor |
+| 036 | O solver direto quando o iterativo não converge na modal e na transiente de modelos só de sólidos (a estática linear já o faz) | 038 |
 | 035 | A espessura das cascas desenhada em 3D (opcional na `architecture.md`) | A definir |
 | 034 | Salvar monta o arquivo inteiro na memória: um resultado transiente perto do limite de 4 GB pediria duas a três vezes isso | 038 |
 
