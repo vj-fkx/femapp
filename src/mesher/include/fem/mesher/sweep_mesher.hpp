@@ -33,6 +33,10 @@ enum class SweepLeftOut : std::uint8_t {
     SectionFailed = 7, // the 2D mesh of the section failed
     Inverted = 8,      // an element without a positive Jacobian
     SurfaceOnly = 9,   // REQ-027-13, 28: a solid of kind Surface (only its faces are meshed)
+    // REQ-037-09: of a solid to fill with tetrahedra.
+    SkinFailed = 10,       // a face of it could not be meshed
+    SkinCrosses = 11,      // its skin cuts itself: a wall too thin for the size
+    TetrahedraFailed = 12, // the inside could not be filled
 };
 [[nodiscard]] SweepLeftOut leftOutOf(geom::SweepRefusal refusal) noexcept;
 

@@ -403,6 +403,7 @@ enum class OptionId : std::uint8_t {
     MeshKind,
     KindSweep,
     KindSurface,
+    KindTetrahedra, // REQ-037-01: Tetrahedra (T)
     // REQ-028-13: MESHORDER Linear (L) and Quadratic (Q).
     OrderLinear,
     OrderQuadratic,

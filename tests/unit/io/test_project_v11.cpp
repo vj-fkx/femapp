@@ -321,5 +321,5 @@ TEST_CASE("REQ-027-29: bad surfaces and mesh types are refused where they are", 
     refused("/meshes/0/map/surfaceFaces/offsets/3", 2, kBad, "/meshes/0/map/surfaceFaces/offsets");
     refused("/meshes/0/map/surfaceFaces/entity/0", 0, kBad, "/meshes/0/map/surfaceFaces/entity");
     refused("/meshes/0/map/surfaceFaces/face/0", -1, kBad, "/meshes/0/map/surfaceFaces/face");
-    refused("/meshes/0/map/solidsLeftOut/0/1", 10, kBad, "/meshes/0/map/solidsLeftOut/0");
+    refused("/meshes/0/map/solidsLeftOut/0/1", 13, kBad, "/meshes/0/map/solidsLeftOut/0");
 }

@@ -55,9 +55,11 @@ struct ElementOrigin
     // The piece of the entity (016 §5.8): of a polyline, its piece (as
     // geom::segmentsOf when straight); of a swept solid or region (ADR 0028),
     // the index of the sweep it was meshed by in geom::allowedSweeps of the
-    // solid (SweepItem::modes; 0 for a region); 0 for the other entities.
+    // solid (SweepItem::modes; 0 for a region); of a solid filled with
+    // tetrahedra (037), kTetrahedraSegment; 0 for the other entities.
     int segment = 0;
 };
+inline constexpr int kTetrahedraSegment = -1;
 
 // REQ-009-10: where a node comes from.
 struct NodeOrigin

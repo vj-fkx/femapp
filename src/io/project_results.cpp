@@ -399,8 +399,8 @@ Decoded<void> readSolidsLeftOut(const JsonReader& value, mesher::LineMeshMap& ma
         FEM_IO_ASSIGN(id, idValue.integer<std::uint64_t>());
         FEM_IO_ASSIGN(reasonValue, entry.at(std::size_t{1}));
         FEM_IO_ASSIGN(reason, reasonValue.integer<std::uint32_t>());
-        // REQ-027-28 (version 11): SurfaceOnly is the last.
-        constexpr auto kLast = static_cast<std::uint32_t>(mesher::SweepLeftOut::SurfaceOnly);
+        // REQ-037-12 (version 18): TetrahedraFailed is the last.
+        constexpr auto kLast = static_cast<std::uint32_t>(mesher::SweepLeftOut::TetrahedraFailed);
         if (id == 0 || reason > kLast) {
             return tl::unexpected(entry.error(
                 Kind::Inconsistent, "a solid id and a reason from 0 to " + std::to_string(kLast)));

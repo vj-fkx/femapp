@@ -1533,6 +1533,10 @@
         <translation>Malha de superfície (SU)</translation>
     </message>
     <message>
+        <source>Tetrahedra (T)</source>
+        <translation>Tetraedros (T)</translation>
+    </message>
+    <message>
         <source>Choose the element order (Enter keeps it)</source>
         <translation>Escolha a ordem dos elementos (Enter mantém)</translation>
     </message>
@@ -2107,6 +2111,18 @@
         <translation>A malha foi definida por um vizinho.</translation>
     </message>
     <message>
+        <source>  %1: tetrahedra, %2, worst scaled Jacobian %3.</source>
+        <translation>  %1: tetraedros, %2, pior jacobiano escalado %3.</translation>
+    </message>
+    <message>
+        <source>No sweep makes it.</source>
+        <translation>Nenhuma varredura o gera.</translation>
+    </message>
+    <message>
+        <source>Its mesh size was reduced: a wall is thin for it.</source>
+        <translation>O tamanho da malha foi reduzido: uma parede é fina para ele.</translation>
+    </message>
+    <message>
         <source>Region %1</source>
         <translation>Região %1</translation>
     </message>
@@ -2549,6 +2565,10 @@
         <translation>Superfície</translation>
     </message>
     <message>
+        <source>Tetrahedra</source>
+        <translation>Tetraedros</translation>
+    </message>
+    <message>
         <source>Mesh type</source>
         <translation>Tipo de malha</translation>
     </message>
@@ -2698,6 +2718,10 @@
     <message>
         <source>Placing nodes on the geometry…</source>
         <translation>Colocando os nós sobre a geometria…</translation>
+    </message>
+    <message>
+        <source>Filling solids with tetrahedra %1 of %2…</source>
+        <translation>Enchendo sólidos com tetraedros %1 de %2…</translation>
     </message>
 </context>
 <context>
@@ -4127,8 +4151,8 @@ Ruins: %4, invertidos: %5</translation>
         <translation>não pode ser varrido no modo ou na direção escolhidos; volte-os para Auto ou corte com o SLICE</translation>
     </message>
     <message>
-        <source>it is neither a straight extrusion nor a revolution; cut it with SLICE into parts that are, or set its mesh type to Surface</source>
-        <translation>não é uma extrusão reta nem uma revolução; corte com o SLICE em partes que sejam, ou mude o tipo de malha dele para Superfície</translation>
+        <source>it is neither a straight extrusion nor a revolution; set its sweep mode to Auto to fill it with tetrahedra, or cut it with SLICE</source>
+        <translation>não é uma extrusão reta nem uma revolução; mude o modo de varredura dele para Auto para enchê-lo com tetraedros ou corte com o SLICE</translation>
     </message>
     <message>
         <source>its geometry could not be read; cut it with SLICE into simpler parts</source>
@@ -4137,6 +4161,18 @@ Ruins: %4, invertidos: %5</translation>
     <message>
         <source>its start face could not be meshed; change the mesh size</source>
         <translation>não foi possível malhar a face de partida; mude o tamanho da malha</translation>
+    </message>
+    <message>
+        <source>one of its faces could not be meshed; change the mesh size</source>
+        <translation>não foi possível malhar uma das suas faces; mude o tamanho da malha</translation>
+    </message>
+    <message>
+        <source>the mesh of its faces crosses itself, at a wall too thin for the mesh size; use a smaller size</source>
+        <translation>a malha das suas faces se cruza, numa parede fina demais para o tamanho da malha; use um tamanho menor</translation>
+    </message>
+    <message>
+        <source>it could not be filled with tetrahedra; change the mesh size, or cut it with SLICE</source>
+        <translation>não foi possível enchê-lo com tetraedros; mude o tamanho da malha ou corte com o SLICE</translation>
     </message>
     <message>
         <source>its sweep direction is in its own plane</source>

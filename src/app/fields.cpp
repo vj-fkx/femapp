@@ -1786,7 +1786,8 @@ void surfaceMeshFields(std::vector<EntityField>& out,
 // REQ-026-17: the mesh options of solids. The direction is shown and typed
 // in the axes of `ucs`. REQ-027-13: first the mesh type; when all are of
 // type Surface, only the size, the element and the method of the mesh of
-// their faces (the sweep options do not apply).
+// their faces (the sweep options do not apply). REQ-037-01: when all are of
+// type Tetrahedra, only the size.
 void solidMeshFields(std::vector<EntityField>& out, const std::vector<const geom::Entity*>& solids,
                      const geom::Ucs& ucs)
 {
@@ -1798,14 +1799,19 @@ void solidMeshFields(std::vector<EntityField>& out, const std::vector<const geom
     }
     const bool allSurface = std::ranges::all_of(
         options, [](const O& o) { return o.kind == geom::SolidMeshKind::Surface; });
+    const bool allTetrahedra = std::ranges::all_of(
+        options, [](const O& o) { return o.kind == geom::SolidMeshKind::Tetrahedra; });
     MeshOptionFields<O> f(std::move(options), out);
+    // In the order of SolidMeshKind.
     f.choice(
-        FieldText::tr("Mesh type"), {FieldText::tr("Sweep"), FieldText::tr("Surface")},
-        [](const O& o) { return o.kind == geom::SolidMeshKind::Sweep ? 0 : 1; },
-        [](O& o, int index) {
-            o.kind = index == 0 ? geom::SolidMeshKind::Sweep : geom::SolidMeshKind::Surface;
-        });
+        FieldText::tr("Mesh type"),
+        {FieldText::tr("Sweep"), FieldText::tr("Surface"), FieldText::tr("Tetrahedra")},
+        [](const O& o) { return static_cast<int>(o.kind); },
+        [](O& o, int index) { o.kind = static_cast<geom::SolidMeshKind>(index); });
     meshSizeField<O>(f);
+    if (allTetrahedra) {
+        return;
+    }
     if (allSurface) {
         faceMeshFields<O>(f);
         return;

@@ -556,7 +556,7 @@ TEST_CASE("bad records of version 10 are refused where they are", "[io][sweep]")
     SECTION("the solids left out")
     {
         checkRefused(good, "/meshes/0/map/solidsLeftOut",
-                     {{"/0", list("[2, 10]"), kBad, "/0"},
+                     {{"/0", list("[2, 13]"), kBad, "/0"},
                       {"/0", list("[0, 1]"), kBad, "/0"},
                       {"/0", list("[2]"), kType, "/0"},
                       {"/0", list("[2, -1]"), kType, "/0/1"}});

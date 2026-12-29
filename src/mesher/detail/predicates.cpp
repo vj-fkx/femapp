@@ -599,6 +599,7 @@ double orient3d(const Vec3& a, const Vec3& b, const Vec3& c, const Vec3& d) noex
     return -orient3dExact(a, b, c, d);
 }
 
+// NOLINTNEXTLINE(bugprone-exception-escape): only allocation failures can escape.
 double insphere(const Vec3& a, const Vec3& b, const Vec3& c, const Vec3& d, const Vec3& e) noexcept
 {
     const double aex = a.x() - e.x();

@@ -429,6 +429,8 @@ Json writeSolidMesh(const geom::SolidMeshOptions& mesh)
     putOptional<3>(object, "direction", mesh.direction);
     if (mesh.kind == geom::SolidMeshKind::Surface) {
         object["kind"] = "surface"; // REQ-027-29 (version 11)
+    } else if (mesh.kind == geom::SolidMeshKind::Tetrahedra) {
+        object["kind"] = "tetrahedra"; // REQ-037-12 (version 18)
     }
     return object;
 }
@@ -1054,9 +1056,11 @@ Decoded<geom::SolidMeshOptions> readSolidMesh(const JsonReader& value)
         FEM_IO_ASSIGN(kind, stringAt(value, "kind"));
         if (kind == "surface") {
             mesh.kind = geom::SolidMeshKind::Surface;
+        } else if (kind == "tetrahedra") { // REQ-037-12 (version 18)
+            mesh.kind = geom::SolidMeshKind::Tetrahedra;
         } else if (kind != "sweep") {
-            return tl::unexpected(
-                value.errorAt("kind", Kind::Inconsistent, R"(expected "sweep" or "surface")"));
+            return tl::unexpected(value.errorAt("kind", Kind::Inconsistent,
+                                                R"(expected "sweep", "surface" or "tetrahedra")"));
         }
     }
     return mesh;

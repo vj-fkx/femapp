@@ -694,10 +694,10 @@ bool TetraComplex::triangulate(const std::stop_token& stop)
     }
     const Vec3 centre = 0.5 * (low + high);
     const double reach = 16.0 * std::max((high - low).norm(), 1e-300);
-    points.push_back(centre + (reach * Vec3(1.0, 1.0, 1.0)));
-    points.push_back(centre + (reach * Vec3(1.0, -1.0, -1.0)));
-    points.push_back(centre + (reach * Vec3(-1.0, 1.0, -1.0)));
-    points.push_back(centre + (reach * Vec3(-1.0, -1.0, 1.0)));
+    points.emplace_back(centre + (reach * Vec3(1.0, 1.0, 1.0)));
+    points.emplace_back(centre + (reach * Vec3(1.0, -1.0, -1.0)));
+    points.emplace_back(centre + (reach * Vec3(-1.0, 1.0, -1.0)));
+    points.emplace_back(centre + (reach * Vec3(-1.0, -1.0, 1.0)));
     m_tetOf.assign(points.size(), -1);
     const auto far = static_cast<std::int32_t>(n);
     TetraNodes first{far, far + 1, far + 2, far + 3};
@@ -722,7 +722,8 @@ bool TetraComplex::triangulate(const std::stop_token& stop)
     std::int32_t last = 0;
     std::size_t done = 0;
     for (const auto& [key, node] : order) {
-        if (++done % 1024 == 0 && stop.stop_requested()) {
+        // Often: with points on one sphere each insertion takes exact arithmetic.
+        if (++done % 16 == 0 && stop.stop_requested()) {
             return false;
         }
         const Vec3 p = points[ix(node)];

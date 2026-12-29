@@ -6,6 +6,7 @@
 #include "detail/size_field.hpp"
 #include "detail/sweep_check.hpp"
 #include "detail/sweep_volume.hpp"
+#include "detail/tetra_solids.hpp"
 
 #include <fem/core/element_type.hpp>
 #include <fem/core/mesh_builder.hpp>
@@ -24,6 +25,7 @@
 #include <fem/mesher/free_mesher.hpp>
 #include <fem/mesher/surface_mesher.hpp>
 #include <fem/mesher/sweep_mesher.hpp>
+#include <fem/mesher/tetra_mesher.hpp>
 
 #include <Eigen/Core>
 #include <algorithm>
@@ -1346,15 +1348,18 @@ MeshProgress partOf(const MeshProgress& whole, double from, double to)
 }
 
 // REQ-026-16, 22, 27: the elements of `sweeps` after the ones of `flat`, the
-// nodes apart; one group per entity, in drawing order; the map.
-void join(DrawingMeshResult& flat, SweepMesh sweeps, const std::vector<SweepItem>& items,
-          const geom::Drawing& drawing)
+// nodes apart; one group per entity (`items`, by item), in drawing order; the
+// map. REQ-037-04: when `shared`, the connectivity has the nodes of `flat`,
+// then the new ones.
+void join(DrawingMeshResult& flat, SweepMesh sweeps, const std::vector<EntityId>& items,
+          const geom::Drawing& drawing, bool shared)
 {
     using LocalCounts = std::array<core::ElementIndex, core::kElementTypeCount>;
     const auto typeIndex = [](core::ElementType t) { return static_cast<std::size_t>(t); };
     const auto flatNodes = static_cast<std::size_t>(flat.mesh.nodeCount());
     const auto flatElements = static_cast<std::size_t>(flat.mesh.elementCount());
     const std::size_t nodeCount = flatNodes + sweeps.nodes.size();
+    const std::size_t offset = shared ? 0 : flatNodes;
 
     core::MeshBuilder builder;
     builder.reserveNodes(nodeCount);
@@ -1415,7 +1420,7 @@ void join(DrawingMeshResult& flat, SweepMesh sweeps, const std::vector<SweepItem
         nodeIds.clear();
         for (std::size_t k = sweeps.offsets[e]; k < sweeps.offsets[e + 1]; ++k) {
             nodeIds.push_back(
-                externalId(flatNodes + static_cast<std::size_t>(sweeps.connectivity[k])));
+                externalId(offset + static_cast<std::size_t>(sweeps.connectivity[k])));
         }
         handles.push_back(
             check(builder.addElement(sweeps.types[e], externalId(flatElements + e), nodeIds)));
@@ -1424,8 +1429,8 @@ void join(DrawingMeshResult& flat, SweepMesh sweeps, const std::vector<SweepItem
         const auto from = handles.begin() + sweeps.firstElement[i];
         const auto to = handles.begin() + sweeps.firstElement[i + 1];
         if (from != to) {
-            groups[static_cast<std::uint64_t>(items[i].id)] = {
-                .id = items[i].id, .dimension = 3, .handles = std::vector(from, to)};
+            groups[static_cast<std::uint64_t>(items[i])] = {
+                .id = items[i], .dimension = 3, .handles = std::vector(from, to)};
         }
     }
     for (const geom::Entity& entity : drawing.entities()) {
@@ -1449,9 +1454,29 @@ void join(DrawingMeshResult& flat, SweepMesh sweeps, const std::vector<SweepItem
     for (std::size_t e = 0; e < flatElements; ++e) {
         origins[static_cast<std::size_t>(indexOf(flatHandles[e]))] = flat.map.elements[e];
     }
+    for (SolidFaceOrigin& origin : flat.map.solidFaces) {
+        for (core::FaceRef& ref : origin.faces) {
+            ref.element = indexOf(flatHandles[static_cast<std::size_t>(ref.element)]);
+        }
+    }
+    for (SurfaceFaceOrigin& origin : flat.map.surfaceFaces) {
+        for (core::ElementIndex& e : origin.elements) {
+            e = indexOf(flatHandles[static_cast<std::size_t>(e)]);
+        }
+    }
+    std::unordered_map<std::uint64_t, std::size_t> drawingOrder;
+    if (shared) {
+        for (std::size_t k = 0; k < drawing.entities().size(); ++k) {
+            drawingOrder.emplace(static_cast<std::uint64_t>(drawing.entities()[k].id), k);
+        }
+    }
+    const auto orderOf = [&](EntityId id) {
+        const auto found = drawingOrder.find(static_cast<std::uint64_t>(id));
+        return found == drawingOrder.end() ? drawingOrder.size() : found->second;
+    };
     flat.map.nodes.resize(nodeCount);
     flat.map.borders.resize(nodeCount);
-    std::vector<std::int32_t> last(sweeps.nodes.size(), -1); // the last item on each node
+    std::vector<std::int32_t> last(nodeCount, -1); // the last item on each node
     // ADR 0028: the sweep each item was meshed by, its index in
     // SweepItem::modes (geom::allowedSweeps of a solid; 0 for a region).
     std::unordered_map<std::uint64_t, int> modeOf;
@@ -1459,17 +1484,21 @@ void join(DrawingMeshResult& flat, SweepMesh sweeps, const std::vector<SweepItem
         modeOf.emplace(static_cast<std::uint64_t>(summary.id), static_cast<int>(summary.mode));
     }
     for (std::size_t i = 0; i < items.size(); ++i) {
-        const auto mode = modeOf.find(static_cast<std::uint64_t>(items[i].id));
-        const int segment = mode == modeOf.end() ? 0 : mode->second;
+        const auto mode = modeOf.find(static_cast<std::uint64_t>(items[i]));
+        const int segment = shared ? kTetrahedraSegment : mode == modeOf.end() ? 0 : mode->second;
         for (auto e = static_cast<std::size_t>(sweeps.firstElement[i]);
              e < static_cast<std::size_t>(sweeps.firstElement[i + 1]); ++e) {
-            origins[static_cast<std::size_t>(indexOf(handles[e]))] = {.entity = items[i].id,
+            origins[static_cast<std::size_t>(indexOf(handles[e]))] = {.entity = items[i],
                                                                       .segment = segment};
             for (std::size_t k = sweeps.offsets[e]; k < sweeps.offsets[e + 1]; ++k) {
-                const auto n = static_cast<std::size_t>(sweeps.connectivity[k]);
+                const std::size_t n = offset + static_cast<std::size_t>(sweeps.connectivity[k]);
                 if (last[n] != static_cast<std::int32_t>(i)) {
                     last[n] = static_cast<std::int32_t>(i);
-                    flat.map.nodes[flatNodes + n].entities.push_back(items[i].id);
+                    std::vector<EntityId>& through = flat.map.nodes[n].entities;
+                    through.insert(
+                        shared ? std::ranges::upper_bound(through, orderOf(items[i]), {}, orderOf)
+                               : through.end(),
+                        items[i]);
                 }
             }
         }
@@ -1477,13 +1506,18 @@ void join(DrawingMeshResult& flat, SweepMesh sweeps, const std::vector<SweepItem
     flat.map.elements = std::move(origins);
     flat.map.solidFaces.reserve(sweeps.faces.size());
     for (const SweepFace& face : sweeps.faces) {
-        SolidFaceOrigin origin{.solid = items[face.item].id, .face = face.face};
+        SolidFaceOrigin origin{.solid = items[face.item], .face = face.face};
         origin.faces.reserve(face.elements.size());
         for (const auto& [element, local] : face.elements) {
             origin.faces.push_back(
                 {.element = indexOf(handles[static_cast<std::size_t>(element)]), .face = local});
         }
         flat.map.solidFaces.push_back(std::move(origin));
+    }
+    if (shared) {
+        std::ranges::stable_sort(flat.map.solidFaces, {}, [&](const SolidFaceOrigin& origin) {
+            return orderOf(origin.solid);
+        });
     }
 }
 
@@ -1559,6 +1593,124 @@ SurfaceItem surfaceItem(const geom::Entity& entity, const std::optional<double>&
         item.size = *meshSize;
     }
     return item;
+}
+
+// --- Feature 037 (design §4.5) ------------------------------------------------
+
+constexpr int kFinerSkins = 2; // REQ-037-09
+
+// A solid to fill with tetrahedra.
+struct TetraItem
+{
+    const geom::Entity* entity = nullptr;
+    bool automatic = false; // REQ-037-02
+    double size = 1.0;
+    int finer = 0;
+};
+
+TetraItem tetraItem(const geom::Entity& entity, bool automatic,
+                    const std::optional<double>& meshSize)
+{
+    TetraItem item{.entity = &entity, .automatic = automatic};
+    const auto& solid = std::get<geom::SolidEntity>(entity.shape);
+    if (solid.mesh.size && *solid.mesh.size > 0.0) {
+        item.size = *solid.mesh.size;
+    } else if (meshSize && *meshSize > 0.0) {
+        item.size = *meshSize;
+    } else if (solid.shape) {
+        const geom::Box box = geom::solidBox(solid);
+        item.size = (box.max - box.min).norm() / 20.0;
+    }
+    return item;
+}
+
+// REQ-037-06: the bars, points and regions with a node on or in one of the
+// solids that is not a node of it.
+std::vector<EntityId> touchingTetrahedra(const DrawingMeshResult& result,
+                                         const geom::Drawing& drawing,
+                                         const std::vector<EntityId>& solids)
+{
+    const core::Mesh& mesh = result.mesh;
+    const double tolerance = drawing.tolerance();
+    const auto at = [&](core::NodeIndex n) { return Vec3(mesh.nodeCoordinates(n)); };
+    std::vector<EntityId> out;
+    for (const EntityId id : solids) {
+        std::vector<core::ElementIndex> elements;
+        std::vector<bool> own(static_cast<std::size_t>(mesh.nodeCount()), false);
+        geom::Box whole{.min = Vec3::Constant(std::numeric_limits<double>::infinity()),
+                        .max = Vec3::Constant(-std::numeric_limits<double>::infinity())};
+        for (const core::ElementType type :
+             {core::ElementType::Tet4, core::ElementType::Pyramid5}) {
+            for (const core::ElementBlock& block : mesh.blocks()) {
+                for (int e = 0; block.type == type && e < block.elementCount(); ++e) {
+                    const core::ElementIndex index = block.firstElement + e;
+                    if (result.map.elements[static_cast<std::size_t>(index)].entity != id) {
+                        continue;
+                    }
+                    elements.push_back(index);
+                    for (const core::NodeIndex n : mesh.elementNodes(index)) {
+                        own[static_cast<std::size_t>(n)] = true;
+                        whole = joined(whole, {.min = at(n), .max = at(n)});
+                    }
+                }
+            }
+        }
+        whole = geom::grown(whole, tolerance);
+        const auto isIn = [](const geom::Box& box, const Vec3& p) {
+            return (p.array() >= box.min.array()).all() && (p.array() <= box.max.array()).all();
+        };
+        // The nodes of the others in its box.
+        std::vector<std::pair<core::NodeIndex, EntityId>> near;
+        for (core::NodeIndex n = 0; n < mesh.nodeCount(); ++n) {
+            if (own[static_cast<std::size_t>(n)] || !isIn(whole, at(n))) {
+                continue;
+            }
+            for (const EntityId other : result.map.nodes[static_cast<std::size_t>(n)].entities) {
+                const geom::Entity* e = drawing.find(other);
+                if (e != nullptr && !geom::isSolid(*e) && !geom::isSurface(*e) && !isSwept(*e)) {
+                    near.emplace_back(n, other);
+                }
+            }
+        }
+        if (near.empty()) {
+            continue;
+        }
+        std::vector<geom::Box> boxes;
+        boxes.reserve(elements.size());
+        for (const core::ElementIndex e : elements) {
+            geom::Box box{.min = at(mesh.elementNodes(e)[0]), .max = at(mesh.elementNodes(e)[0])};
+            for (const core::NodeIndex n : mesh.elementNodes(e)) {
+                box = joined(box, {.min = at(n), .max = at(n)});
+            }
+            boxes.push_back(geom::grown(box, tolerance));
+        }
+        const geom::BoxTree tree(boxes);
+        std::vector<std::int32_t> found;
+        for (const auto& [n, other] : near) {
+            if (std::ranges::find(out, other) != out.end()) {
+                continue;
+            }
+            const Vec3 p = at(n);
+            tree.query({.min = p, .max = p}, found);
+            const bool inside = std::ranges::any_of(found, [&](std::int32_t k) {
+                const core::ElementIndex e = elements[static_cast<std::size_t>(k)];
+                const auto nodes = mesh.elementNodes(e);
+                return std::ranges::all_of(
+                    core::elementFaces(core::elementTypeInfo(mesh.elementType(e)).family),
+                    [&](const core::LocalFace& face) {
+                        // The normals of core::elementFaces point outwards.
+                        const Vec3 a = at(nodes[face.vertices[0]]);
+                        const Vec3 b = at(nodes[face.vertices[1]]);
+                        const Vec3 c = at(nodes[face.vertices[2]]);
+                        return (b - a).cross(c - a).normalized().dot(p - a) <= tolerance;
+                    });
+            });
+            if (inside) {
+                out.push_back(other);
+            }
+        }
+    }
+    return out;
 }
 
 // Design §5.7: the nodes of the mesh so far, the node chains of its bars and
@@ -1875,8 +2027,8 @@ std::vector<SurfaceWarning> contactWarnings(const geom::Drawing& drawing,
     return out;
 }
 
-// The mesh of linear elements: the bars, the regions, the sweeps and the
-// surfaces, joined.
+// The mesh of linear elements: the bars, the regions, the sweeps, the surfaces
+// and the tetrahedra, joined.
 tl::expected<DrawingMeshResult, DrawingMeshError> meshLinear(const geom::Drawing& drawing,
                                                              const DrawingMeshOptions& options,
                                                              const MeshProgress& progress)
@@ -1885,17 +2037,21 @@ tl::expected<DrawingMeshResult, DrawingMeshError> meshLinear(const geom::Drawing
     const std::vector<const geom::Entity*> chosen = chosenEntities(drawing, options);
     std::vector<const geom::Entity*> swept;
     std::vector<const geom::Entity*> surfaced; // 027: surfaces and solids of kind Surface
+    std::vector<TetraItem> filled;             // 037
     bool anyFlat = false;
     for (const geom::Entity* e : chosen) {
+        const auto* solid = std::get_if<geom::SolidEntity>(&e->shape);
         if (isSurfaceItem(*e)) {
             surfaced.push_back(e);
+        } else if (solid != nullptr && solid->mesh.kind == geom::SolidMeshKind::Tetrahedra) {
+            filled.push_back(tetraItem(*e, false, options.lines.defaults.length));
         } else if (geom::isSolid(*e) || isSwept(*e)) {
             swept.push_back(e);
         } else {
             anyFlat = anyFlat || !geom::isDimension(*e);
         }
     }
-    if (swept.empty() && surfaced.empty()) {
+    if (swept.empty() && surfaced.empty() && filled.empty()) {
         return meshFlat(drawing, options, progress);
     }
 
@@ -1919,7 +2075,8 @@ tl::expected<DrawingMeshResult, DrawingMeshError> meshLinear(const geom::Drawing
         return tl::unexpected(errorOf(DrawingMeshError::Kind::Cancelled));
     }
     const double sweepsStart = flatEnd + 0.03;
-    const double sweepsEnd = surfaced.empty() ? 0.9 : (swept.empty() ? sweepsStart : 0.6);
+    const bool more = !surfaced.empty() || !filled.empty() || !leftOut.empty();
+    const double sweepsEnd = !more ? 0.9 : (items.empty() ? sweepsStart : 0.6);
     report(progress, sweepsStart);
     SweepMesh sweeps;
     if (!items.empty()) {
@@ -1937,23 +2094,25 @@ tl::expected<DrawingMeshResult, DrawingMeshError> meshLinear(const geom::Drawing
         return tl::unexpected(errorOf(DrawingMeshError::Kind::Cancelled));
     }
     leftOut.insert(leftOut.end(), sweeps.leftOut.begin(), sweeps.leftOut.end());
+    // REQ-037-02: the solids that no sweep makes, unless one was asked for.
+    std::erase_if(leftOut, [&](const std::pair<EntityId, SweepLeftOut>& left) {
+        const geom::Entity* e = drawing.find(left.first);
+        const auto* solid = e != nullptr ? std::get_if<geom::SolidEntity>(&e->shape) : nullptr;
+        if (solid == nullptr || !solid->shape || solid->mesh.mode) {
+            return false;
+        }
+        filled.push_back(tetraItem(*e, true, options.lines.defaults.length));
+        return true;
+    });
     std::unordered_map<std::uint64_t, std::size_t> orderOf;
     for (std::size_t k = 0; k < chosen.size(); ++k) {
         orderOf.emplace(static_cast<std::uint64_t>(chosen[k]->id), k);
     }
-    const auto byOrder = [&](const auto& item) {
-        return orderOf.at(static_cast<std::uint64_t>(item.first));
-    };
+    const auto placeOf = [&](EntityId id) { return orderOf.at(static_cast<std::uint64_t>(id)); };
+    const auto byOrder = [&](const auto& item) { return placeOf(item.first); };
     std::ranges::sort(leftOut, {}, byOrder);
-    // REQ-027-13, 28: the solids of kind Surface have no 3D mesh.
-    SweepsLeftOut solidsLeftOut = leftOut;
-    for (const geom::Entity* e : surfaced) {
-        if (geom::isSolid(*e)) {
-            solidsLeftOut.emplace_back(e->id, SweepLeftOut::SurfaceOnly);
-        }
-    }
-    std::ranges::stable_sort(solidsLeftOut, {}, byOrder);
-    if (!haveFlat && sweeps.types.empty() && surfaced.empty()) {
+    std::ranges::sort(filled, {}, [&](const TetraItem& item) { return placeOf(item.entity->id); });
+    if (!haveFlat && sweeps.types.empty() && surfaced.empty() && filled.empty()) {
         DrawingMeshError e = errorOf(DrawingMeshError::Kind::Nothing);
         e.leftOut = std::move(result.report.regions.leftOut);
         e.sweepsLeftOut = std::move(leftOut);
@@ -1962,8 +2121,6 @@ tl::expected<DrawingMeshResult, DrawingMeshError> meshLinear(const geom::Drawing
 
     // 3. One mesh, one map, one report.
     SweepReport& sweepReport = result.report.sweeps;
-    sweepReport.leftOut = leftOut;
-    result.map.solidsLeftOut = std::move(solidsLeftOut);
     const bool haveSweeps = !sweeps.types.empty();
     if (haveSweeps) {
         sweepReport.meshed = std::move(sweeps.summaries);
@@ -1971,54 +2128,148 @@ tl::expected<DrawingMeshResult, DrawingMeshError> meshLinear(const geom::Drawing
             sweepReport.touching =
                 touchingOf(drawing, chosen, result.report.regions, items, sweepReport.meshed);
         }
-        report(progress, surfaced.empty() ? 0.93 : sweepsEnd);
-        join(result, std::move(sweeps), items, drawing);
+        report(progress, more ? sweepsEnd : 0.93);
+        std::vector<EntityId> ids;
+        ids.reserve(items.size());
+        for (const SweepItem& item : items) {
+            ids.push_back(item.id);
+        }
+        join(result, std::move(sweeps), ids, drawing, false);
     }
     if (stopped(progress)) {
         return tl::unexpected(errorOf(DrawingMeshError::Kind::Cancelled));
     }
 
-    // 4. The surfaces and the skins (027), on the nodes so far.
+    // 4. The surfaces and the skins (027), on the nodes so far, and the solids
+    // filled from theirs (037).
     bool haveSurfaces = false;
-    if (!surfaced.empty()) {
+    bool haveFilled = false;
+    if (!surfaced.empty() || !filled.empty()) {
         std::vector<SurfaceItem> surfaceItems;
-        surfaceItems.reserve(surfaced.size());
+        surfaceItems.reserve(surfaced.size() + filled.size());
         for (const geom::Entity* e : surfaced) {
             surfaceItems.push_back(surfaceItem(*e, options.lines.defaults.length));
         }
-        const SurfaceFixed fixed = fixedOf(result, drawing);
-        auto mesh =
-            meshSurfaces(surfaceItems, fixed, {.tolerance = tolerance, .threads = options.threads},
-                         partOf(progress, sweepsEnd, 0.97));
-        if (!mesh || stopped(progress)) {
-            return tl::unexpected(errorOf(DrawingMeshError::Kind::Cancelled));
+        const std::size_t firstVolume = surfaceItems.size();
+        for (const TetraItem& item : filled) {
+            const auto& solid = std::get<geom::SolidEntity>(item.entity->shape);
+            surfaceItems.push_back({.id = item.entity->id,
+                                    .shell = solid.shape ? &geom::shellTopology(solid) : nullptr,
+                                    .size = item.size,
+                                    .element = geom::RegionElement::Tri,
+                                    .method = geom::RegionMethod::Free,
+                                    .volume = true});
         }
+        const SurfaceFixed fixed = fixedOf(result, drawing);
+        const double skinsEnd = filled.empty() ? 0.97 : sweepsEnd + (0.3 * (0.93 - sweepsEnd));
+        SurfaceMesh surfaces;
+        detail::TetraSolids solids;
+        for (int attempt = 0;; ++attempt) {
+            std::vector<double> sizes;
+            for (std::size_t k = 0; k < filled.size(); ++k) {
+                surfaceItems[firstVolume + k].size = filled[k].size;
+                sizes.push_back(filled[k].size);
+            }
+            auto mesh = meshSurfaces(surfaceItems, fixed,
+                                     {.tolerance = tolerance, .threads = options.threads},
+                                     partOf(progress, sweepsEnd, skinsEnd));
+            if (!mesh || stopped(progress)) {
+                return tl::unexpected(errorOf(DrawingMeshError::Kind::Cancelled));
+            }
+            surfaces = std::move(*mesh);
+            if (filled.empty()) {
+                break;
+            }
+            solids = detail::fillSolids(surfaceItems, firstVolume, surfaces, fixed.nodes, sizes,
+                                        options.threads, partOf(progress, skinsEnd, 0.93));
+            if (solids.cancelled) {
+                return tl::unexpected(errorOf(DrawingMeshError::Kind::Cancelled));
+            }
+            if (solids.refused.empty() || attempt == kFinerSkins) {
+                break;
+            }
+            // REQ-037-09: again, finer.
+            for (const std::size_t k : solids.refused) {
+                filled[k].size *= 0.5;
+                ++filled[k].finer;
+            }
+        }
+        std::vector<EntityId> volumeIds;
+        volumeIds.reserve(filled.size());
+        for (const TetraItem& item : filled) {
+            volumeIds.push_back(item.entity->id);
+        }
+        const auto isVolume = [&](EntityId id) {
+            return std::ranges::find(volumeIds, id) != volumeIds.end();
+        };
+        if (!filled.empty()) {
+            detail::dropSkins(surfaces, firstVolume, fixed.nodes.size(), solids);
+        }
+        leftOut.insert(leftOut.end(), solids.mesh.leftOut.begin(), solids.mesh.leftOut.end());
+        std::ranges::sort(leftOut, {}, byOrder);
+        std::erase_if(surfaces.summaries, [&](const auto& s) { return isVolume(s.id); });
+        std::erase_if(surfaces.leftOut, [&](const auto& s) { return isVolume(s.id); });
         SurfaceReport& surfaceReport = result.report.surfaces;
-        surfaceReport.meshed = mesh->summaries;
-        surfaceReport.leftOut = mesh->leftOut;
-        for (const SurfaceSummary& s : mesh->summaries) {
+        surfaceReport.meshed = surfaces.summaries;
+        surfaceReport.leftOut = surfaces.leftOut;
+        for (const SurfaceSummary& s : surfaces.summaries) {
             for (const auto& [face, reason] : s.fellBack) {
                 surfaceReport.fellBack.push_back({.id = s.id, .face = face, .reason = reason});
             }
         }
         surfaceReport.warnings =
             contactWarnings(drawing, surfaceItems, result.report.sweeps.meshed);
-        surfaceReport.warnings.insert(surfaceReport.warnings.end(), mesh->warnings.begin(),
-                                      mesh->warnings.end());
-        haveSurfaces = !mesh->types.empty();
-        if (!haveFlat && !haveSweeps && !haveSurfaces) {
+        std::vector<EntityId> touching = sweepReport.touching;
+        for (const SurfaceWarning& w : surfaces.warnings) {
+            if (isVolume(w.first) && w.kind == SurfaceWarning::Kind::BarCrossing) {
+                touching.push_back(w.second); // REQ-037-06
+            } else {
+                surfaceReport.warnings.push_back(w);
+            }
+        }
+        haveSurfaces = !surfaces.types.empty();
+        haveFilled = !solids.mesh.types.empty();
+        if (!haveFlat && !haveSweeps && !haveSurfaces && !haveFilled) {
             DrawingMeshError e = errorOf(DrawingMeshError::Kind::Nothing);
             e.leftOut = std::move(result.report.regions.leftOut);
             e.sweepsLeftOut = std::move(leftOut);
-            e.surfacesLeftOut = std::move(mesh->leftOut);
+            e.surfacesLeftOut = std::move(surfaces.leftOut);
             return tl::unexpected(std::move(e));
         }
-        if (haveSurfaces) {
-            report(progress, 0.97);
-            joinSurfaces(result, *mesh, surfaceItems, drawing);
+        if (haveSurfaces || haveFilled) {
+            report(progress, filled.empty() ? 0.97 : 0.94);
+            surfaceItems.resize(firstVolume);
+            joinSurfaces(result, surfaces, surfaceItems, drawing);
+        }
+        if (haveFilled) {
+            for (TetraSummary& summary : solids.summaries) {
+                const auto item = std::ranges::find(volumeIds, summary.id) - volumeIds.begin();
+                summary.automatic = filled[static_cast<std::size_t>(item)].automatic;
+                summary.finer = filled[static_cast<std::size_t>(item)].finer;
+            }
+            sweepReport.tetrahedra = std::move(solids.summaries);
+            join(result, std::move(solids.mesh), volumeIds, drawing, true);
+            if (haveFlat) {
+                const auto found = touchingTetrahedra(result, drawing, volumeIds);
+                touching.insert(touching.end(), found.begin(), found.end());
+            }
+        }
+        std::ranges::sort(touching, {}, placeOf);
+        const auto rest = std::ranges::unique(touching);
+        touching.erase(rest.begin(), rest.end());
+        sweepReport.touching = std::move(touching);
+    }
+    // REQ-027-13, 28: the solids of kind Surface have no 3D mesh.
+    SweepsLeftOut solidsLeftOut = leftOut;
+    for (const geom::Entity* e : surfaced) {
+        if (geom::isSolid(*e)) {
+            solidsLeftOut.emplace_back(e->id, SweepLeftOut::SurfaceOnly);
         }
     }
-    if (haveSweeps || haveSurfaces) {
+    std::ranges::stable_sort(solidsLeftOut, {}, byOrder);
+    sweepReport.leftOut = std::move(leftOut);
+    result.map.solidsLeftOut = std::move(solidsLeftOut);
+    if (haveSweeps || haveSurfaces || haveFilled) {
         result.report.nodes = result.mesh.nodeCount();
         result.report.elements = result.mesh.elementCount();
         for (int t = 0; t < core::kElementTypeCount; ++t) {

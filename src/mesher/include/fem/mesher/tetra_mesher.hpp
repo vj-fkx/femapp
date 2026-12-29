@@ -4,6 +4,7 @@
 // with Tet4, and with a Pyramid5 on every quadrilateral of the skin.
 // meshDrawing (drawing_mesher.hpp) makes the skin with meshSurfaces.
 
+#include <fem/core/element_type.hpp>
 #include <fem/geom/drawing.hpp>
 #include <fem/mesher/mesh_progress.hpp>
 
@@ -50,6 +51,19 @@ struct TetraFailure
     };
     Kind kind = Kind::Failed;
     geom::Vec3 where = geom::Vec3::Zero();
+};
+
+// REQ-037-13: a solid of the drawing that was filled.
+struct TetraSummary
+{
+    geom::EntityId id{};
+    // REQ-037-02: it could not be swept, and no mode was chosen.
+    bool automatic = false;
+    int finer = 0; // REQ-037-09: the times its size was halved
+    std::array<int, core::kElementTypeCount> elementsByType{};
+    double minQuality = 0.0; // the least scaled Jacobian (023)
+
+    friend bool operator==(const TetraSummary&, const TetraSummary&) = default;
 };
 
 // REQ-037-03, 05, 07, 08: on one thread; the same for the same input.

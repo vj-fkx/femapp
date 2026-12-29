@@ -393,10 +393,17 @@ TEST_CASE("REQ-026-16: a box, bars and a region in one mesh, not tied", "[mesher
     CHECK(alone->report.sweeps.touching.empty());
 }
 
-TEST_CASE("REQ-026-04: a solid that cannot be swept stays out", "[mesher][drawing_sweep]")
+// REQ-037-02: only when a sweep was asked for; else tetrahedra
+// (test_drawing_mesher_tetra.cpp).
+TEST_CASE("REQ-026-04: a solid that cannot be swept as asked stays out", "[mesher][drawing_sweep]")
 {
+    const auto asked = [](const Vec3& corner) {
+        SolidEntity solid = unsweepable(corner);
+        solid.mesh.mode = fem::geom::SweepKind::Extrusion;
+        return solid;
+    };
     Drawing d;
-    const EntityId bad = add(d, unsweepable(Vec3(5, 0, 0)));
+    const EntityId bad = add(d, asked(Vec3(5, 0, 0)));
     const auto nothing = meshDrawing(d, sized(0.5));
     REQUIRE_FALSE(nothing.has_value());
     CHECK(nothing.error().kind == DrawingMeshError::Kind::Nothing);
@@ -414,7 +421,7 @@ TEST_CASE("REQ-026-04: a solid that cannot be swept stays out", "[mesher][drawin
 
     // With a bar only: the bar, and the reason.
     Drawing bars;
-    const EntityId again = add(bars, unsweepable(Vec3::Zero()));
+    const EntityId again = add(bars, asked(Vec3::Zero()));
     add(bars, LineEntity{.start = Vec3(5, 0, 0), .end = Vec3(6, 0, 0)});
     const auto lines = meshDrawing(bars, sized(0.5));
     REQUIRE(lines.has_value());
@@ -455,16 +462,17 @@ TEST_CASE("REQ-026-13, 15: an L bracket cut with SLICE", "[mesher][drawing_sweep
 
     Drawing uncut;
     add(uncut, whole);
-    const auto refused = meshDrawing(uncut, sized(0.5));
-    REQUIRE_FALSE(refused.has_value());
-    CHECK(refused.error().sweepsLeftOut.size() == 1);
+    const auto filled = meshDrawing(uncut, sized(0.5));
+    REQUIRE(filled.has_value());
+    CHECK(filled->report.sweeps.meshed.empty());
+    CHECK(filled->report.sweeps.tetrahedra.size() == 1); // REQ-037-02
 
     // An L of area 10 and perimeter 22, 4 wide, less and plus the two holes.
     const double volume = 40.0 - (2.0 * std::numbers::pi * 0.49);
     const double surface = 20.0 + 88.0 + (4.0 * std::numbers::pi * (0.7 - 0.49));
 
     // One cut: the base is meshed, but SLICE divides the side of the upright
-    // in two faces, so it has no whole end face (REQ-026-01): left out.
+    // in two faces, so it has no whole end face (REQ-026-01): tetrahedra.
     const std::vector<SolidEntity> halves = cut(whole, Vec3(1, 0, 0), Vec3::UnitX());
     Drawing two;
     for (const SolidEntity& piece : halves) {
@@ -473,8 +481,8 @@ TEST_CASE("REQ-026-13, 15: an L bracket cut with SLICE", "[mesher][drawing_sweep
     const auto once = meshDrawing(two, sized(0.5));
     REQUIRE(once.has_value());
     CHECK(once->report.sweeps.meshed.size() == 1);
-    REQUIRE(once->report.sweeps.leftOut.size() == 1);
-    CHECK(once->report.sweeps.leftOut[0].second == SweepLeftOut::NotSweepable);
+    REQUIRE(once->report.sweeps.tetrahedra.size() == 1);
+    CHECK(once->report.sweeps.tetrahedra[0].automatic);
 
     // A second cut along the contact, and the three share their nodes.
     Drawing d;

@@ -118,6 +118,8 @@ QString meshStageText(mesher::MeshStage stage, int done, int total)
         return QualityText::tr("Adding mid-edge nodes…");
     case mesher::MeshStage::Curving: // REQ-029-01 to 07
         return QualityText::tr("Placing nodes on the geometry…");
+    case mesher::MeshStage::Tetrahedra: // REQ-037-13: solids done of the total
+        return QualityText::tr("Filling solids with tetrahedra %1 of %2…").arg(done).arg(total);
     }
     return {};
 }

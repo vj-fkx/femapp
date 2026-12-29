@@ -551,6 +551,9 @@ struct FaceTask
     std::size_t item = 0;
     int face = -1;
     std::optional<std::size_t> swept; // into fixed.sweptFaces: taken from it
+    std::optional<std::size_t> same;  // REQ-037-04: the task it has the elements of
+    bool shared = false;              // another task has its elements
+    std::int32_t firstNode = -1;      // of its own nodes, once they are placed
     std::vector<std::vector<detail::FaceNode>> constraints;
     tl::expected<detail::SurfaceFaceMesh, detail::SurfaceFaceFailure> result =
         tl::unexpected(detail::SurfaceFaceFailure::Cancelled);
@@ -586,6 +589,7 @@ public:
         }
         tieBars();
         tieSwept();
+        tieSame();
         if (stopped(m_progress)) {
             return tl::unexpected(SurfaceError{});
         }
@@ -882,6 +886,56 @@ private:
         }
     }
 
+    // REQ-037-04: a face equal to one of a volume is meshed once, by the first
+    // volume that has it.
+    void tieSame()
+    {
+        std::vector<std::size_t> volumes;
+        std::vector<geom::Box> boxes;
+        for (std::size_t t = 0; t < m_tasks.size(); ++t) {
+            const FaceTask& task = m_tasks[t];
+            const auto& probe = m_probes[task.item][ix(task.face)];
+            if (m_items[task.item].volume && !task.swept && probe) {
+                volumes.push_back(t);
+                boxes.push_back(geom::grown(probe->box, m_tol));
+            }
+        }
+        if (volumes.empty() || m_items.size() < 2) {
+            return;
+        }
+        const geom::BoxTree tree(boxes);
+        parallel(m_tasks.size(), [&](std::size_t t) {
+            FaceTask& task = m_tasks[t];
+            const auto& probe = m_probes[task.item][ix(task.face)];
+            if (task.swept || !probe) {
+                return;
+            }
+            std::vector<std::int32_t> found;
+            tree.query(probe->box, found);
+            std::ranges::sort(found);
+            for (const std::int32_t v : found) {
+                const std::size_t other = volumes[ix(v)];
+                if (m_items[task.item].volume && other >= t) {
+                    break;
+                }
+                const FaceTask& o = m_tasks[other];
+                if (o.item != task.item && sameFace(*probe, *m_probes[o.item][ix(o.face)], m_tol)) {
+                    task.same = other;
+                    break;
+                }
+            }
+        });
+        // The first of a chain is meshed.
+        for (FaceTask& task : m_tasks) {
+            while (task.same && m_tasks[*task.same].same) {
+                task.same = m_tasks[*task.same].same;
+            }
+            if (task.same) {
+                m_tasks[*task.same].shared = true;
+            }
+        }
+    }
+
     void meshFaces()
     {
         std::atomic<int> done{0};
@@ -891,7 +945,7 @@ private:
         }
         parallel(m_tasks.size(), [&](std::size_t t) {
             FaceTask& task = m_tasks[t];
-            if (!task.swept) {
+            if (!task.swept && !task.same) {
                 task.result = meshOne(task);
             }
             const int now = ++done;
@@ -962,12 +1016,13 @@ private:
                 if (task.swept) {
                     continue;
                 }
-                if (!task.result) {
-                    if (task.result.error() == detail::SurfaceFaceFailure::Cancelled) {
+                const auto& result = task.same ? m_tasks[*task.same].result : task.result;
+                if (!result) {
+                    if (result.error() == detail::SurfaceFaceFailure::Cancelled) {
                         return tl::unexpected(SurfaceError{});
                     }
                     failed = SurfaceLeftOut{
-                        .id = item.id, .face = task.face, .reason = failureOf(task.result.error())};
+                        .id = item.id, .face = task.face, .reason = failureOf(result.error())};
                 }
             }
             if (failed) {
@@ -1007,17 +1062,47 @@ private:
                             .scaledJacobian;
                     summary.minQuality = q >= summary.minQuality ? summary.minQuality : q;
                 };
-                if (task.swept) {
+                // The nodes of a meshed task after those so far, once.
+                const auto place = [&](FaceTask& of) {
+                    if (of.firstNode < 0) {
+                        of.firstNode = m_fixedCount + static_cast<std::int32_t>(nodes.size());
+                        for (const detail::SurfaceFaceNode& n : of.result->nodes) {
+                            nodes.push_back(n.point);
+                        }
+                    }
+                };
+                const auto globalOf = [](const FaceTask& of, std::int32_t r) {
+                    return r >= 0 ? r
+                                  : of.firstNode + static_cast<std::int32_t>(detail::newNodeOf(r));
+                };
+                if (task.swept || task.same) {
                     allStructured = false;
-                    ++summary.sweptFaces;
+                    summary.sweptFaces += task.swept ? 1 : 0;
                     const geom::TopoFace& face = m_items[i].shell->faces[ix(task.face)];
-                    for (const auto& element : m_fixed.sweptFaces[*task.swept].elements) {
+                    std::vector<std::array<std::int32_t, 4>> taken;
+                    if (task.same) {
+                        FaceTask& of = m_tasks[*task.same];
+                        place(of);
+                        std::size_t at = 0;
+                        for (const core::ElementType type : of.result->types) {
+                            const std::size_t count = type == core::ElementType::Tri3 ? 3 : 4;
+                            std::array<std::int32_t, 4> refs{-1, -1, -1, -1};
+                            for (std::size_t k = 0; k < count; ++k) {
+                                refs[k] = globalOf(of, of.result->connectivity[at + k]);
+                            }
+                            at += count;
+                            taken.push_back(refs);
+                        }
+                    }
+                    for (const auto& element :
+                         task.swept ? m_fixed.sweptFaces[*task.swept].elements : taken) {
                         const std::size_t count = element[3] < 0 ? 3 : 4;
                         std::array<std::int32_t, 4> refs = element;
                         std::array<Vec3, 4> corners{};
                         Vec3 centre = Vec3::Zero();
                         for (std::size_t k = 0; k < count; ++k) {
-                            corners[k] = m_fixed.nodes[ix(refs[k])];
+                            corners[k] = refs[k] < m_fixedCount ? m_fixed.nodes[ix(refs[k])]
+                                                                : nodes[ix(refs[k] - m_fixedCount)];
                             centre += corners[k] / static_cast<double>(count);
                         }
                         const Vec3 normal =
@@ -1035,13 +1120,13 @@ private:
                     }
                 } else {
                     detail::SurfaceFaceMesh& mesh = *task.result;
-                    const auto firstNew = static_cast<std::int32_t>(nodes.size());
-                    for (const detail::SurfaceFaceNode& n : mesh.nodes) {
+                    place(task);
+                    for (std::size_t k = 0; k < mesh.nodes.size(); ++k) {
+                        const detail::SurfaceFaceNode& n = mesh.nodes[k];
                         if (n.edge >= 0 && ix(n.edge) < split.size()) {
-                            split[ix(n.edge)].emplace_back(
-                                n.t, m_fixedCount + static_cast<std::int32_t>(nodes.size()));
+                            split[ix(n.edge)].emplace_back(n.t, task.firstNode +
+                                                                    static_cast<std::int32_t>(k));
                         }
-                        nodes.push_back(n.point);
                     }
                     summary.minAngle = std::min(summary.minAngle, mesh.minAngle);
                     allStructured = allStructured && mesh.method == geom::RegionMethod::Structured;
@@ -1053,15 +1138,14 @@ private:
                     for (const core::ElementType type : mesh.types) {
                         const std::size_t count = type == core::ElementType::Tri3 ? 3 : 4;
                         for (std::size_t k = 0; k < count; ++k) {
-                            const std::int32_t r = mesh.connectivity[at + k];
-                            refs[k] = r >= 0 ? r
-                                             : m_fixedCount + firstNew +
-                                                   static_cast<std::int32_t>(detail::newNodeOf(r));
+                            refs[k] = globalOf(task, mesh.connectivity[at + k]);
                         }
                         at += count;
                         addElement(type, std::span(refs.data(), count));
                     }
-                    mesh = {};
+                    if (!task.shared) {
+                        mesh = {};
+                    }
                 }
                 out.faces.push_back(std::move(faceElements));
             }

@@ -4,6 +4,7 @@
 
 #include <Eigen/Geometry>
 #include <algorithm>
+#include <bit>
 #include <cmath>
 #include <cstddef>
 #include <limits>
@@ -53,14 +54,14 @@ class Improver
 {
 public:
     explicit Improver(TetraRefiner& refiner)
-        : r(refiner)
-        , m(refiner.complex)
+        : m_refiner(refiner)
+        , m_complex(refiner.complex)
     {}
 
     bool run()
     {
         for (int pass = 0; pass < kPasses; ++pass) {
-            if (!exchange(kGood) || !moveAll(false)) {
+            if (!exchange(kGood) || (pass == 1 && !openWedges()) || !moveAll(false)) {
                 return false;
             }
             progress(0.8 * (pass + 1) / kPasses);
@@ -70,7 +71,7 @@ public:
             if (!exchange(kPoor) || !movePoor()) {
                 return false;
             }
-            const double now = r.worst();
+            const double now = m_refiner.worst();
             if (now >= kPoor || (pass % 3 == 2 && now <= before * 1.02)) {
                 break;
             }
@@ -83,30 +84,93 @@ public:
     }
 
 private:
-    [[nodiscard]] const Vec3& x(std::int32_t node) const { return m.points[ix(node)]; }
+    [[nodiscard]] const Vec3& x(std::int32_t node) const { return m_complex.points[ix(node)]; }
     [[nodiscard]] double quality(const TetraNodes& v) const
     {
         return tetraQuality(x(v[0]), x(v[1]), x(v[2]), x(v[3]));
     }
     void progress(double f) const
     {
-        if (r.report) {
-            r.report(f);
+        if (m_refiner.report) {
+            m_refiner.report(f);
         }
     }
     [[nodiscard]] bool stopped(std::size_t k) const
     {
-        return k % 1024 == 0 && r.stop.stop_requested();
+        return k % 16 == 0 && m_refiner.stop.stop_requested();
     }
 
-    bool exchange(double below)
+    // A tetrahedron with two faces of the skin that make nearly a plane goes
+    // flat when the skin is curved (REQ-037-11), and is poor before: a node on
+    // its edge off them, which the moves take inwards.
+    bool openWedges()
     {
-        for (std::size_t t = 0; t < m.tets().size(); ++t) {
+        constexpr double kFlat = -0.6; // the cosine of the angle between them
+        for (std::size_t t = 0; t < m_complex.tets().size(); ++t) {
             if (stopped(t)) {
                 return false;
             }
             const auto at = static_cast<std::int32_t>(t);
-            if (m.alive(at) && quality(m.tet(at).v) < below) {
+            if (!m_complex.alive(at) || std::popcount(m_complex.tet(at).fixed) < 2) {
+                continue;
+            }
+            const Tetra x = m_complex.tet(at);
+            for (std::size_t i = 0; i < 4; ++i) {
+                for (std::size_t j = i + 1; j < 4; ++j) {
+                    if ((x.fixed >> i & 1U) == 0 || (x.fixed >> j & 1U) == 0) {
+                        continue;
+                    }
+                    const auto normal = [&](std::size_t f) {
+                        const auto& l = kTetraFace[f];
+                        const Vec3& a = this->x(x.v[ix(l[0])]);
+                        return Vec3((this->x(x.v[ix(l[1])]) - a)
+                                        .cross(this->x(x.v[ix(l[2])]) - a)
+                                        .normalized());
+                    };
+                    if (m_complex.alive(at) && m_complex.tet(at).v == x.v &&
+                        -normal(i).dot(normal(j)) < kFlat) {
+                        splitEdge(at, x.v[i], x.v[j]);
+                    }
+                }
+            }
+        }
+        return true;
+    }
+
+    void splitEdge(std::int32_t t, std::int32_t a, std::int32_t b)
+    {
+        m_complex.ring(t, a, b, m_ring);
+        if (!m_ring.closed) {
+            return;
+        }
+        const auto node = static_cast<std::int32_t>(m_complex.points.size());
+        m_complex.points.emplace_back(0.5 * (x(a) + x(b)));
+        std::vector<TetraNodes> made;
+        for (std::size_t k = 0; k < m_ring.tets.size(); ++k) {
+            const std::int32_t u = m_ring.link[k];
+            const std::int32_t w = m_ring.link[(k + 1) % m_ring.link.size()];
+            made.push_back({a, node, u, w});
+            made.push_back({node, b, u, w});
+        }
+        if (!std::ranges::all_of(made,
+                                 [this](const TetraNodes& v) { return m_complex.positive(v); })) {
+            m_complex.points.pop_back();
+            return;
+        }
+        m_complex.replace(m_ring.tets, made);
+        m_refiner.sizes.push_back(0.5 * (m_refiner.sizes[ix(a)] + m_refiner.sizes[ix(b)]));
+        m_refiner.pyramidOf.push_back(-1);
+        move(node, true);
+    }
+
+    bool exchange(double below)
+    {
+        for (std::size_t t = 0; t < m_complex.tets().size(); ++t) {
+            if (stopped(t)) {
+                return false;
+            }
+            const auto at = static_cast<std::int32_t>(t);
+            if (m_complex.alive(at) && quality(m_complex.tet(at).v) < below) {
                 (void)exchangeOne(at);
             }
         }
@@ -115,29 +179,29 @@ private:
 
     bool exchangeOne(std::int32_t t)
     {
-        const TetraNodes v = m.tet(t).v;
+        const TetraNodes v = m_complex.tet(t).v;
         for (std::size_t i = 0; i < 4; ++i) {
             for (std::size_t j = i + 1; j < 4; ++j) {
-                m.ring(t, v[i], v[j], m_ring);
+                m_complex.ring(t, v[i], v[j], m_ring);
                 if (!m_ring.closed || m_ring.link.size() > 8) {
                     continue;
                 }
                 double least = kInfinity;
                 for (const std::int32_t u : m_ring.tets) {
-                    least = std::min(least, quality(m.tet(u).v));
+                    least = std::min(least, quality(m_complex.tet(u).v));
                 }
-                if (m.removeEdge(m_ring, v[i], v[j], least + 1e-6)) {
+                if (m_complex.removeEdge(m_ring, v[i], v[j], least + 1e-6)) {
                     return true;
                 }
             }
         }
         for (int i = 0; i < 4; ++i) {
-            const std::int32_t other = m.tet(t).n[ix(i)];
+            const std::int32_t other = m_complex.tet(t).n[ix(i)];
             if (other < 0) {
                 continue;
             }
-            const double least = std::min(quality(v), quality(m.tet(other / 4).v));
-            if (m.openFace((4 * t) + i, least + 1e-6)) {
+            const double least = std::min(quality(v), quality(m_complex.tet(other / 4).v));
+            if (m_complex.openFace((4 * t) + i, least + 1e-6)) {
                 return true;
             }
         }
@@ -151,9 +215,9 @@ private:
         for (const auto& [a, b, c] : m_faces) {
             least = std::min(least, tetraQuality(x(a), x(b), x(c), p));
         }
-        const std::int32_t pyramid = r.pyramidOf[ix(node)];
+        const std::int32_t pyramid = m_refiner.pyramidOf[ix(node)];
         if (pyramid >= 0) {
-            const PyramidNodes& y = r.pyramids[ix(pyramid)];
+            const PyramidNodes& y = m_refiner.pyramids[ix(pyramid)];
             least = std::min(least, pyramidQuality({x(y[0]), x(y[1]), x(y[2]), x(y[3]), p}));
         }
         return least;
@@ -162,10 +226,10 @@ private:
     // The faces around the node, each with (face, node) positive.
     void look(std::int32_t node)
     {
-        m.star(node, m_star);
+        m_complex.star(node, m_star);
         m_faces.clear();
         for (const std::int32_t t : m_star) {
-            const TetraNodes& v = m.tet(t).v;
+            const TetraNodes& v = m_complex.tet(t).v;
             for (std::size_t i = 0; i < 4; ++i) {
                 if (v[i] == node) {
                     const auto& f = kTetraFace[i];
@@ -182,18 +246,18 @@ private:
                 return false;
             }
         }
-        m.points[ix(node)] = p;
+        m_complex.points[ix(node)] = p;
         return true;
     }
 
     bool moveAll(bool hard)
     {
-        const auto count = static_cast<std::int32_t>(m.points.size());
-        for (std::int32_t node = r.firstFree; node < count; ++node) {
+        const auto count = static_cast<std::int32_t>(m_complex.points.size());
+        for (std::int32_t node = m_refiner.firstFree; node < count; ++node) {
             if (stopped(ix(node))) {
                 return false;
             }
-            if (m.tetOf(node) >= 0) {
+            if (m_complex.tetOf(node) >= 0) {
                 move(node, hard);
             }
         }
@@ -203,12 +267,12 @@ private:
     bool movePoor()
     {
         std::vector<std::int32_t> nodes;
-        for (const Tetra& t : m.tets()) {
+        for (const Tetra& t : m_complex.tets()) {
             if (t.v[0] >= 0 && quality(t.v) < kPoor) {
                 nodes.insert(nodes.end(), t.v.begin(), t.v.end());
             }
         }
-        for (const PyramidNodes& p : r.pyramids) {
+        for (const PyramidNodes& p : m_refiner.pyramids) {
             if (pyramidQuality({x(p[0]), x(p[1]), x(p[2]), x(p[3]), x(p[4])}) < kPoor) {
                 nodes.push_back(p[4]);
             }
@@ -220,7 +284,7 @@ private:
             if (stopped(k)) {
                 return false;
             }
-            if (nodes[k] >= r.firstFree) {
+            if (nodes[k] >= m_refiner.firstFree) {
                 move(nodes[k], true);
             }
         }
@@ -271,7 +335,9 @@ private:
                 }
                 return ways;
             }();
-            for (double step = 0.3 * reach; step > 0.002 * reach; step *= 0.5) {
+            // Down to 0.3 / 2^7, about 0.002.
+            double step = 0.3 * reach;
+            for (int halving = 0; halving < 8; ++halving, step *= 0.5) {
                 for (int again = 0; again < 4; ++again) {
                     const Vec3 from = at;
                     bool better = false;
@@ -289,8 +355,8 @@ private:
         }
     }
 
-    TetraRefiner& r;
-    TetraComplex& m;
+    TetraRefiner& m_refiner;
+    TetraComplex& m_complex;
     EdgeRing m_ring;
     std::vector<std::int32_t> m_star;
     std::vector<std::array<std::int32_t, 3>> m_faces;
@@ -353,7 +419,7 @@ bool TetraRefiner::placePyramids(std::span<const std::array<std::int32_t, 4>> qu
     EdgeRing ring;
     std::vector<TetraNodes> made;
     for (std::size_t q = 0; q < quads.size(); ++q) {
-        if (q % 256 == 0 && stop.stop_requested()) {
+        if (q % 16 == 0 && stop.stop_requested()) {
             return true;
         }
         auto [a, b, c, d] = quads[q];
@@ -480,7 +546,7 @@ bool TetraRefiner::refine()
     }
     const double expected = std::max(1.0, volume / (0.12 * size * size * size));
     for (std::size_t step = 0; !queue.empty(); ++step) {
-        if (step % 256 == 0) {
+        if (step % 16 == 0) {
             if (stop.stop_requested()) {
                 return false;
             }

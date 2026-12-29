@@ -61,7 +61,7 @@ QString solidNotMeshedText(const QString& detail)
     }
     bool ok = false;
     const int reason = detail.section(QLatin1Char(':'), 1).toInt(&ok);
-    if (ok && reason >= 0 && reason <= static_cast<int>(mesher::SweepLeftOut::SurfaceOnly)) {
+    if (ok && reason >= 0 && reason <= static_cast<int>(mesher::SweepLeftOut::TetrahedraFailed)) {
         return CheckText::tr("The solid or swept region %1 has no mesh: %2.")
             .arg(id, sweepLeftOutText(static_cast<mesher::SweepLeftOut>(reason)));
     }
@@ -120,9 +120,9 @@ QString sweepLeftOutText(mesher::SweepLeftOut reason)
 {
     switch (reason) {
     case mesher::SweepLeftOut::NotSweepable:
-        // REQ-027-13: or mesh its faces only.
-        return CheckText::tr("it is neither a straight extrusion nor a revolution; cut it "
-                             "with SLICE into parts that are, or set its mesh type to Surface");
+        // REQ-037-02: only told when a sweep was asked for.
+        return CheckText::tr("it is neither a straight extrusion nor a revolution; set its sweep "
+                             "mode to Auto to fill it with tetrahedra, or cut it with SLICE");
     case mesher::SweepLeftOut::ModeNotAvailable:
         return CheckText::tr("it cannot be swept in the mode or direction chosen; set them "
                              "back to Auto, or cut it with SLICE");
@@ -145,6 +145,14 @@ QString sweepLeftOutText(mesher::SweepLeftOut reason)
     case mesher::SweepLeftOut::SurfaceOnly: // REQ-027-28
         return CheckText::tr("its mesh type is Surface, which gives only the elements of its "
                              "faces; set it to Sweep for 3D elements");
+    case mesher::SweepLeftOut::SkinFailed: // REQ-037-09
+        return CheckText::tr("one of its faces could not be meshed; change the mesh size");
+    case mesher::SweepLeftOut::SkinCrosses:
+        return CheckText::tr("the mesh of its faces crosses itself, at a wall too thin for the "
+                             "mesh size; use a smaller size");
+    case mesher::SweepLeftOut::TetrahedraFailed:
+        return CheckText::tr("it could not be filled with tetrahedra; change the mesh size, or "
+                             "cut it with SLICE");
     }
     return {};
 }

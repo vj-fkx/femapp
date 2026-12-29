@@ -167,7 +167,7 @@ AutoCAD:
 | `UNDO` / `REDO` | Ctrl+Z / Ctrl+Y | Desfaz e refaz um comando inteiro |
 | `MESH` | `ME` | Gera a malha de barras, regiões, sólidos e superfícies do desenho (features 009, 021, 026 e 027) |
 | `MESHREGION` | `MR` | Opções de malha das regiões: método (`M`: `F`ree ou `S`tructured), tamanho (`S`, ou `A`uto), cantos (`C`, ou `A` para os automáticos), divisões (`D`) e elemento (`T`: `Q`uad ou `T`ri) |
-| `MESHSOLID` | `MSO` | Opções de malha dos sólidos: tamanho (`S`), elemento (`E`: `H`exahedra ou `P`risms), método da face de partida (`M`), camadas (`L`), graduação (`G`), modo de varredura (`W`) e tipo (`T`: varredura ou só a pele, `Surface`) |
+| `MESHSOLID` | `MSO` | Opções de malha dos sólidos: tamanho (`S`), elemento (`E`: `H`exahedra ou `P`risms), método da face de partida (`M`), camadas (`L`), graduação (`G`), modo de varredura (`W`) e tipo (`T`: varredura, só a pele, `Surface`, ou tetraedros, `Tetrahedra`) |
 | `MESHORDER` | — | Ordem dos elementos do `MESH`: `L`inear ou `Q`uadrática (028); `F`amily: `S`erendipity ou `L`agrange (029) |
 | `MESHSURFACE` | `MSU` | Opções de malha das superfícies: tamanho (`S`, ou `A`uto), elemento (`E`: `T`ri ou `Q`uad) e método (`M`: `F`ree ou `S`tructured) |
 | `MESHSWEEP` | `MSW` | Varredura das regiões: extrusão (`E`), revolução (`R`), camadas (`L`), graduação (`G`) ou nenhuma (`X`) |
@@ -410,8 +410,8 @@ Desde a feature 026, o `MESH` também malha os sólidos do desenho, feitos no
 femapp ou importados de um STEP. Ele reconhece sozinho os que são uma extrusão
 reta (também oblíqua, com furos passantes) ou uma revolução, e os divide em
 hexaedros ou prismas, camada por camada. Um sólido que não é uma coisa nem
-outra fica de fora, com o motivo no relatório: corte-o com o `SLICE` em partes
-mais simples. Um corte pode não bastar: um suporte em L com furos nas duas abas
+outra é enchido com tetraedros (veja abaixo); para ter hexaedros, corte-o com o
+`SLICE` em partes mais simples. Um corte pode não bastar: um suporte em L com furos nas duas abas
 pede dois, um em cada lado do encontro. Os sólidos que se tocam numa face
 inteira partilham os nós dela, e as divisões passam de um ao outro; os que se
 tocam só em parte de uma face, ou se atravessam, são recusados com o lugar.
@@ -429,6 +429,24 @@ booleana, continuam nas faces que restaram, com um aviso das que se
 perderam. As barras e as regiões 2D não se ligam aos sólidos. Os projetos
 passam à versão 10 do formato. O `bench_sweep` mede a malha:
 `build/release/bin/bench_sweep`.
+
+### Sólidos em tetraedros
+
+Desde a feature 037, o `MESH` enche qualquer sólido com tetraedros: os que não se
+varrem, sozinho, e os que você marcar com o tipo **Tetrahedra** (`MESHSOLID` ▸ `T`,
+ou o painel de propriedades). Só o tamanho se aplica a eles.
+
+- **Vizinhos:** um sólido de tetraedros partilha os nós com o vizinho que toca numa
+  face inteira. Contra hexaedros, uma camada de pirâmides faz a passagem. As
+  superfícies iguais a uma face, e as barras sobre faces e arestas, também partilham
+  os nós. O que só encosta aparece no relatório: use **Connect to Solids...**.
+- **Paredes finas:** se a malha da pele se cruza, o programa tenta de novo com
+  metade e um quarto do tamanho, e o relatório avisa. Se ainda assim não couber, o
+  sólido fica de fora com o motivo: use um tamanho menor.
+- **Precisão:** o `Tet4` é rígido demais em flexão. Para tensões, use a ordem
+  quadrática (`MESHORDER`), que dá `Tet10`.
+- Os projetos passam à versão 18 do formato. O `bench_tetra` mede a malha:
+  `build/release/bin/bench_tetra [box|ball] [tamanho]`.
 
 ### Superfícies e malha de superfície
 

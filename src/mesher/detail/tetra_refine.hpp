@@ -26,9 +26,9 @@ struct TetraRefiner
     std::stop_token stop;
     std::function<void(double)> report; // 0 .. 1; may be empty
 
-    std::vector<double> sizes{};           // per node
-    std::vector<PyramidNodes> pyramids{};  // made by placePyramids
-    std::vector<std::int32_t> pyramidOf{}; // per node: the pyramid it is the apex of, or -1
+    std::vector<double> sizes;           // per node
+    std::vector<PyramidNodes> pyramids;  // made by placePyramids
+    std::vector<std::int32_t> pyramidOf; // per node: the pyramid it is the apex of, or -1
 
     // Design §4.1: at the nodes of the skin, the mean of its edges.
     void sizeSkin(std::span<const std::array<std::int32_t, 3>> triangles);

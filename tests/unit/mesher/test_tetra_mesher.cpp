@@ -64,20 +64,22 @@ struct Case
 std::vector<Case> shapes()
 {
     std::vector<Case> out;
-    out.push_back({"cube", box(Vec3(1, 1, 1), {6, 6, 6})});
-    out.push_back({"cube turned", turned(box(Vec3(1, 1, 1), {6, 6, 6}))});
-    out.push_back({"one cell", box(Vec3(1, 1, 1), {1, 1, 1})});
-    out.push_back({"bar", turned(box(Vec3(10, 1, 1), {40, 4, 4}))});
-    out.push_back({"plate one element thick", turned(box(Vec3(4, 4, 0.25), {16, 16, 1}))});
-    out.push_back({"sphere", sphere(1.0, 8)});
-    out.push_back({"torus", torus(2.0, 0.6, 36, 11)});
+    out.push_back({.name = "cube", .skin = box(Vec3(1, 1, 1), {6, 6, 6})});
+    out.push_back({.name = "cube turned", .skin = turned(box(Vec3(1, 1, 1), {6, 6, 6}))});
+    out.push_back({.name = "one cell", .skin = box(Vec3(1, 1, 1), {1, 1, 1})});
+    out.push_back({.name = "bar", .skin = turned(box(Vec3(10, 1, 1), {40, 4, 4}))});
+    out.push_back(
+        {.name = "plate one element thick", .skin = turned(box(Vec3(4, 4, 0.25), {16, 16, 1}))});
+    out.push_back({.name = "sphere", .skin = sphere(1.0, 8)});
+    out.push_back({.name = "torus", .skin = torus(2.0, 0.6, 36, 11)});
     SkinBuilder hollow;
     hollow.box(Vec3(0, 0, 0), Vec3(1, 1, 1), {7, 7, 7});
     hollow.box(Vec3(0.3, 0.3, 0.3), Vec3(0.7, 0.7, 0.7), {3, 3, 3}, true);
     hollow.skin.size = 0.15;
-    out.push_back({"void", turned(hollow.skin)});
-    out.push_back({"quads below", box(Vec3(1, 1, 1), {5, 5, 5}, 0b010000U)});
-    out.push_back({"quads all around", turned(box(Vec3(1, 1, 1), {5, 5, 5}, 0b111111U))});
+    out.push_back({.name = "void", .skin = turned(hollow.skin)});
+    out.push_back({.name = "quads below", .skin = box(Vec3(1, 1, 1), {5, 5, 5}, 0b010000U)});
+    out.push_back(
+        {.name = "quads all around", .skin = turned(box(Vec3(1, 1, 1), {5, 5, 5}, 0b111111U))});
     return out;
 }
 

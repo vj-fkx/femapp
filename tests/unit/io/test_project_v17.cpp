@@ -102,7 +102,7 @@ TEST_CASE("REQ-036-09: the connections and the offset are kept", "[io][project][
 TEST_CASE("REQ-036-09: a bad connection is refused where it is", "[io][project][mixed]")
 {
     const Json good = treeOf(mixedProject());
-    REQUIRE(good.at("formatVersion") == 17);
+    REQUIRE(good.at("formatVersion") == fem::io::kProjectFormatVersion);
     std::string at;
     const Json flat = good.flatten();
     for (const auto& [pointer, found] : flat.items()) {
@@ -143,5 +143,5 @@ TEST_CASE("REQ-036-09: a version 16 file opens the same", "[io][project][mixed]"
     const auto read = fem::io::readProject(detail::writeText(tree));
     REQUIRE(read.has_value());
     CHECK(itemOf<setup::OffsetItem>(*read, kOffset).data.end == offset.data.end);
-    CHECK(treeOf(*read).at("formatVersion") == 17);
+    CHECK(treeOf(*read).at("formatVersion") == fem::io::kProjectFormatVersion);
 }

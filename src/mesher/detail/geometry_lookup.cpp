@@ -34,6 +34,7 @@ constexpr std::size_t kGrain = 256;
 
 tbb::task_arena arenaFor(int threads)
 {
+    // NOLINTNEXTLINE(modernize-return-braced-init-list): the constructor is explicit.
     return tbb::task_arena(threads > 0 ? threads : tbb::task_arena::automatic);
 }
 
@@ -129,6 +130,13 @@ const T* findKey(const std::vector<T>& sorted, const Key& key)
     return it != sorted.end() && it->key == key ? &*it : nullptr;
 }
 
+// The corners of an element on a face.
+struct Corners
+{
+    std::array<NodeIndex, 4> nodes{};
+    int count = 0;
+};
+
 } // namespace
 
 std::optional<core::ElementType> linearTypeOf(core::ElementType type) noexcept
@@ -216,7 +224,7 @@ bool GeometryLookup::isCorner(core::NodeIndex node) const noexcept
 void GeometryLookup::buildRegions(const geom::Drawing& drawing, const core::Mesh& mesh,
                                   const LineMeshMap& map, const std::stop_token& stop)
 {
-    const std::size_t nodeCount = static_cast<std::size_t>(mesh.nodeCount());
+    const auto nodeCount = static_cast<std::size_t>(mesh.nodeCount());
     if (map.borders.size() != nodeCount) {
         return;
     }
@@ -297,13 +305,62 @@ void GeometryLookup::buildShells(const geom::Drawing& drawing, const core::Mesh&
                                  const LineMeshMap& map, const std::stop_token& stop)
 {
     m_elementShell.assign(static_cast<std::size_t>(mesh.elementCount()), -1);
+    // The faces of the surfaces, then those of the solids of tetrahedra.
+    std::vector<std::vector<Corners>> polygons(map.surfaceFaces.size());
     m_shellFaces.resize(map.surfaceFaces.size());
     for (std::size_t f = 0; f < map.surfaceFaces.size(); ++f) {
-        const SurfaceFaceOrigin& origin = map.surfaceFaces[f];
-        ShellFaceSource& source = m_shellFaces[f];
-        source.entity = origin.entity;
+        m_shellFaces[f].entity = map.surfaceFaces[f].entity;
+        m_shellFaces[f].face = map.surfaceFaces[f].face;
+        polygons[f].reserve(map.surfaceFaces[f].elements.size());
+        for (const core::ElementIndex e : map.surfaceFaces[f].elements) {
+            if (e < 0 || e >= mesh.elementCount()) {
+                continue;
+            }
+            const auto nodes = mesh.elementNodes(e);
+            Corners polygon{.count = std::min(cornerCount(mesh.elementType(e)), 4)};
+            std::copy_n(nodes.begin(), polygon.count, polygon.nodes.begin());
+            polygons[f].push_back(polygon);
+        }
+    }
+    for (const SolidFaceOrigin& origin : map.solidFaces) {
+        std::vector<Corners> faces;
+        for (const core::FaceRef& ref : origin.faces) {
+            if (ref.element < 0 || ref.element >= mesh.elementCount()) {
+                continue;
+            }
+            const auto family = core::elementTypeInfo(mesh.elementType(ref.element)).family;
+            const auto locals = core::elementFaces(family);
+            if (map.elements[static_cast<std::size_t>(ref.element)].segment != kTetrahedraSegment ||
+                ref.face >= locals.size()) {
+                continue;
+            }
+            const auto nodes = mesh.elementNodes(ref.element);
+            Corners polygon{.count = static_cast<int>(locals[ref.face].vertexCount)};
+            for (std::size_t k = 0; k < locals[ref.face].vertexCount; ++k) {
+                polygon.nodes[k] = nodes[locals[ref.face].vertices[k]];
+            }
+            faces.push_back(polygon);
+        }
+        if (faces.empty()) {
+            continue;
+        }
+        const auto f = static_cast<std::int32_t>(m_shellFaces.size());
+        ShellFaceSource& source = m_shellFaces.emplace_back();
+        source.entity = origin.solid;
         source.face = origin.face;
-        const geom::Entity* entity = drawing.find(origin.entity);
+        for (const Corners& c : faces) {
+            for (std::size_t k = 0; k < static_cast<std::size_t>(c.count); ++k) {
+                const NodeIndex a = c.nodes[k];
+                const NodeIndex b = c.nodes[(k + 1) % static_cast<std::size_t>(c.count)];
+                m_solidEdges.push_back({.nodes = {std::min(a, b), std::max(a, b)}, .face = f});
+            }
+        }
+        polygons.push_back(std::move(faces));
+    }
+    tbb::parallel_sort(m_solidEdges.begin(), m_solidEdges.end()); // values: the same order
+    for (std::size_t f = 0; f < m_shellFaces.size(); ++f) {
+        ShellFaceSource& source = m_shellFaces[f];
+        const geom::Entity* entity = drawing.find(source.entity);
         if (entity == nullptr) {
             continue;
         }
@@ -312,11 +369,11 @@ void GeometryLookup::buildShells(const geom::Drawing& drawing, const core::Mesh&
         } else if (const auto* solid = std::get_if<geom::SolidEntity>(&entity->shape)) {
             source.topology = &geom::shellTopology(*solid);
         }
-        if (source.topology == nullptr || origin.face < 0 ||
-            static_cast<std::size_t>(origin.face) >= source.topology->faces.size()) {
+        if (source.topology == nullptr || source.face < 0 ||
+            static_cast<std::size_t>(source.face) >= source.topology->faces.size()) {
             continue;
         }
-        const geom::TopoFace& face = source.topology->faces[static_cast<std::size_t>(origin.face)];
+        const geom::TopoFace& face = source.topology->faces[static_cast<std::size_t>(source.face)];
         source.surface = face.surface.get();
         for (const auto& loop : face.loops) {
             for (const geom::FaceEdgeUse& use : loop) {
@@ -334,7 +391,10 @@ void GeometryLookup::buildShells(const geom::Drawing& drawing, const core::Mesh&
         std::ranges::sort(source.edges);
         const auto [first, last] = std::ranges::unique(source.edges);
         source.edges.erase(first, last);
-        for (const core::ElementIndex e : origin.elements) {
+        if (f >= map.surfaceFaces.size()) {
+            continue;
+        }
+        for (const core::ElementIndex e : map.surfaceFaces[f].elements) {
             if (e >= 0 && e < mesh.elementCount() &&
                 m_elementShell[static_cast<std::size_t>(e)] < 0) {
                 m_elementShell[static_cast<std::size_t>(e)] = static_cast<std::int32_t>(f);
@@ -370,18 +430,15 @@ void GeometryLookup::buildShells(const geom::Drawing& drawing, const core::Mesh&
             // then those new in its element before it. The candidates come
             // earlier: by levels (one more than the deepest candidate) the
             // corners project in parallel with the same hints as one by one.
-            NodeSlots seen(map.surfaceFaces[f].elements.size(),
+            NodeSlots seen(polygons[f].size(),
                            static_cast<std::size_t>(mesh.nodeCount())); // into cache.uv
             std::vector<std::int32_t> candidateStart{0};
             std::vector<std::int32_t> candidates;
             std::vector<std::int32_t> level;
             std::vector<std::int32_t> before; // the corners of an element met before it
-            for (const core::ElementIndex e : map.surfaceFaces[f].elements) {
-                if (e < 0 || e >= mesh.elementCount()) {
-                    continue;
-                }
-                const auto nodes = mesh.elementNodes(e);
-                const int corners = cornerCount(mesh.elementType(e));
+            for (const Corners& polygon : polygons[f]) {
+                const auto& nodes = polygon.nodes;
+                const int corners = polygon.count;
                 before.clear();
                 for (int k = 0; k < corners; ++k) {
                     const std::int32_t slot = seen.find(nodes[static_cast<std::size_t>(k)]);
@@ -405,7 +462,7 @@ void GeometryLookup::buildShells(const geom::Drawing& drawing, const core::Mesh&
                     candidateStart.push_back(static_cast<std::int32_t>(candidates.size()));
                     level.push_back(depth);
                     seen.insert(n, index);
-                    cache.uv.push_back(UvEntry{.key = {key, n}});
+                    cache.uv.push_back(UvEntry{.key = {.source = key, .node = n}});
                     before.push_back(index);
                 }
             }
@@ -518,8 +575,9 @@ void GeometryLookup::buildShells(const geom::Drawing& drawing, const core::Mesh&
         m_uv.insert(m_uv.end(), caches[f].uv.begin(), caches[f].uv.end());
         auto& parameters = caches[f].parameters; // in node order, edges in order
         for (std::size_t i = 0; i < parameters.size();) {
-            ParametersEntry entry{.key = {static_cast<std::int32_t>(f), parameters[i].first},
-                                  .first = m_shellParameters.size()};
+            ParametersEntry entry{
+                .key = {.source = static_cast<std::int32_t>(f), .node = parameters[i].first},
+                .first = m_shellParameters.size()};
             for (; i < parameters.size() && parameters[i].first == entry.key.node; ++i) {
                 m_shellParameters.push_back(parameters[i].second);
             }
@@ -540,6 +598,16 @@ void GeometryLookup::buildShells(const geom::Drawing& drawing, const core::Mesh&
     for (std::size_t i = 0; i < m_uv.size(); ++i) {
         m_nodeUv[static_cast<std::size_t>(fill[static_cast<std::size_t>(m_uv[i].key.node)]++)] =
             static_cast<std::int32_t>(i);
+    }
+}
+
+void GeometryLookup::solidFacesOf(core::NodeIndex a, core::NodeIndex b, std::vector<int>& out) const
+{
+    out.clear();
+    const std::array<NodeIndex, 2> key{std::min(a, b), std::max(a, b)};
+    for (auto it = std::ranges::lower_bound(m_solidEdges, key, {}, &SolidEdge::nodes);
+         it != m_solidEdges.end() && it->nodes == key; ++it) {
+        out.push_back(it->face);
     }
 }
 
@@ -569,7 +637,8 @@ std::optional<geom::Vec2> GeometryLookup::faceUv(int shellFace, core::NodeIndex 
 std::span<const CurveParameter> GeometryLookup::shellEdgeParameters(int shellFace,
                                                                     core::NodeIndex node) const
 {
-    const ParametersEntry* entry = findKey(m_shellParameterIndex, NodeKey{shellFace, node});
+    const ParametersEntry* entry =
+        findKey(m_shellParameterIndex, NodeKey{.source = shellFace, .node = node});
     if (entry == nullptr) {
         return {};
     }
@@ -666,7 +735,7 @@ void GeometryLookup::buildSweeps(const geom::Drawing& drawing, const core::Mesh&
             std::int32_t& seen = lastSweep[static_cast<std::size_t>(n)];
             if (seen != s) {
                 seen = s;
-                cornerKeys.push_back({s, n});
+                cornerKeys.push_back({.source = s, .node = n});
             }
         }
     }

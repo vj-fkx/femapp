@@ -248,6 +248,11 @@ void fromVersion15(Json& /*tree*/)
 void fromVersion16(Json& /*tree*/)
 {}
 
+// REQ-037-12: version 18 only adds the mesh type Tetrahedra of a solid and the
+// reasons one was left out, absent before.
+void fromVersion17(Json& /*tree*/)
+{}
+
 } // namespace
 
 void migrate(Json& tree, int from)
@@ -256,7 +261,7 @@ void migrate(Json& tree, int from)
     // One step per version, in order, each changing the tree in place. A
     // new version must add its step here, and the frame_v1 to frame_v4
     // files of the tests must keep opening.
-    static_assert(kProjectFormatVersion == 17, "add the step to the new version below");
+    static_assert(kProjectFormatVersion == 18, "add the step to the new version below");
     if (from < 2) {
         fromVersion1(tree);
     }
@@ -304,6 +309,9 @@ void migrate(Json& tree, int from)
     }
     if (from < 17) {
         fromVersion16(tree);
+    }
+    if (from < 18) {
+        fromVersion17(tree);
     }
 }
 

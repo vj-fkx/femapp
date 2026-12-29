@@ -400,11 +400,16 @@ TEST_CASE("REQ-027-13: MESHSOLID sets the mesh type", "[geom][surface_commands]"
     run.start(CommandName::MeshSolid, {box});
     run.type({"T"});
     CHECK(run.prompt() == PromptId::MeshSolidKind);
-    CHECK(run.options() == std::vector{OptionId::KindSweep, OptionId::KindSurface});
+    CHECK(run.options() ==
+          std::vector{OptionId::KindSweep, OptionId::KindSurface, OptionId::KindTetrahedra});
     run.type({"SU"});
     CHECK(std::get<SolidEntity>(run.drawing.find(box)->shape).mesh.kind == SolidMeshKind::Surface);
     run.type({"T", "SW"});
     CHECK(std::get<SolidEntity>(run.drawing.find(box)->shape).mesh.kind == SolidMeshKind::Sweep);
+    // REQ-037-01
+    run.type({"T", "T"});
+    CHECK(std::get<SolidEntity>(run.drawing.find(box)->shape).mesh.kind ==
+          SolidMeshKind::Tetrahedra);
     run.enter();
-    CHECK(run.edits.size() == 2);
+    CHECK(run.edits.size() == 3);
 }

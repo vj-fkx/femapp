@@ -44,7 +44,7 @@ class Recovery
 public:
     Recovery(TetraComplex& complex, std::span<const Triangle> triangles,
              const std::stop_token& stop)
-        : m(complex)
+        : m_complex(complex)
         , m_triangles(triangles)
         , m_stop(stop)
         , m_first(static_cast<std::int32_t>(complex.points.size()))
@@ -71,7 +71,7 @@ private:
         std::vector<std::int32_t> chain; // from a to b
     };
 
-    [[nodiscard]] const Vec3& x(std::int32_t node) const { return m.points[ix(node)]; }
+    [[nodiscard]] const Vec3& x(std::int32_t node) const { return m_complex.points[ix(node)]; }
 
     bool fail(RecoveryFailure::Kind kind, const Vec3& where)
     {
@@ -112,7 +112,7 @@ private:
 
     bool stopped(std::size_t k)
     {
-        return k % 256 == 0 && m_stop.stop_requested() &&
+        return k % 16 == 0 && m_stop.stop_requested() &&
                !fail(RecoveryFailure::Kind::Cancelled, Vec3::Zero());
     }
 
@@ -125,7 +125,7 @@ private:
             if (stopped(e)) {
                 return false;
             }
-            if (m.findEdge(m_edges[e].a, m_edges[e].b) >= 0) {
+            if (m_complex.findEdge(m_edges[e].a, m_edges[e].b) >= 0) {
                 m_edges[e].chain = {m_edges[e].a, m_edges[e].b};
                 m_segments.insert(edgeKey(m_edges[e].a, m_edges[e].b));
             } else {
@@ -151,9 +151,9 @@ private:
 
     Exit exitOf(std::int32_t u, std::int32_t b)
     {
-        m.star(u, m_star);
+        m_complex.star(u, m_star);
         for (const std::int32_t t : m_star) {
-            const TetraNodes& v = m.tet(t).v;
+            const TetraNodes& v = m_complex.tet(t).v;
             for (std::size_t i = 0; i < 4; ++i) {
                 if (v[i] != u) {
                     continue;
@@ -182,16 +182,16 @@ private:
             if (exit.tet < 0) {
                 return false;
             }
-            const TetraNodes v = m.tet(exit.tet).v;
+            const TetraNodes v = m_complex.tet(exit.tet).v;
             const auto i = static_cast<int>(std::ranges::find(v, u) - v.begin());
             if (std::ranges::all_of(exit.side, [](int s) { return s > 0; })) {
                 const std::int32_t face = (4 * exit.tet) + i;
-                const std::int32_t other = m.tet(exit.tet).n[ix(i)];
+                const std::int32_t other = m_complex.tet(exit.tet).n[ix(i)];
                 if (other < 0) {
                     return false;
                 }
-                const std::int32_t w = m.tet(other / 4).v[ix(other % 4)];
-                if (m.openFace(face, 0.0)) {
+                const std::int32_t w = m_complex.tet(other / 4).v[ix(other % 4)];
+                if (m_complex.openFace(face, 0.0)) {
                     if (w == b) {
                         return true;
                     }
@@ -217,7 +217,7 @@ private:
                     return false;
                 }
             }
-            if (m.findEdge(u, b) >= 0) {
+            if (m_complex.findEdge(u, b) >= 0) {
                 return true;
             }
         }
@@ -230,19 +230,19 @@ private:
         if (m_segments.contains(edgeKey(p, q))) {
             return false;
         }
-        m.ring(t, p, q, m_ring);
-        return m_ring.link.size() <= 7 && m.removeEdge(m_ring, p, q, 0.0);
+        m_complex.ring(t, p, q, m_ring);
+        return m_ring.link.size() <= 7 && m_complex.removeEdge(m_ring, p, q, 0.0);
     }
 
     // Puts a point at p in place of the inside of some tetrahedra; -1 when one
     // of the new ones would not be positive.
     std::int32_t splitAt(const std::vector<std::int32_t>& set, const Vec3& p)
     {
-        const auto node = static_cast<std::int32_t>(m.points.size());
-        m.points.push_back(p);
+        const auto node = static_cast<std::int32_t>(m_complex.points.size());
+        m_complex.points.push_back(p);
         std::vector<TetraNodes> made;
         for (const std::int32_t t : set) {
-            const Tetra& y = m.tet(t);
+            const Tetra& y = m_complex.tet(t);
             for (std::size_t i = 0; i < 4; ++i) {
                 if (y.n[i] >= 0 && std::ranges::find(set, y.n[i] / 4) != set.end()) {
                     continue;
@@ -251,14 +251,15 @@ private:
                 made.push_back({y.v[ix(f[0])], y.v[ix(f[1])], y.v[ix(f[2])], node});
             }
         }
-        if (!std::ranges::all_of(made, [this](const TetraNodes& v) { return m.positive(v); })) {
-            m.points.pop_back();
+        if (!std::ranges::all_of(made,
+                                 [this](const TetraNodes& v) { return m_complex.positive(v); })) {
+            m_complex.points.pop_back();
             return -1;
         }
-        m.replace(set, made);
+        m_complex.replace(set, made);
         ++counts.steiner;
-        m_onEdge.resize(m.points.size() - ix(m_first), -1);
-        m_onFace.resize(m.points.size() - ix(m_first), -1);
+        m_onEdge.resize(m_complex.points.size() - ix(m_first), -1);
+        m_onFace.resize(m_complex.points.size() - ix(m_first), -1);
         return node;
     }
 
@@ -267,11 +268,11 @@ private:
         const std::int32_t a = m_edges[ix(e)].a;
         const std::int32_t b = m_edges[ix(e)].b;
         std::vector<std::int32_t> chain{a};
-        if (m.findEdge(a, b) < 0 && !flipTowards(a, b)) {
+        if (m_complex.findEdge(a, b) < 0 && !flipTowards(a, b)) {
             (void)flipTowards(b, a);
         }
         std::int32_t u = a;
-        while (m.findEdge(u, b) < 0) {
+        while (m_complex.findEdge(u, b) < 0) {
             if (flipTowards(u, b)) {
                 break;
             }
@@ -316,11 +317,11 @@ private:
         const double along = normal.dot(x(b) - x(u));
         const double f = along != 0.0 ? std::clamp(from / along, 0.0, 1.0) : 0.5;
         const Vec3 p = x(u) + (f * (x(b) - x(u)));
-        const TetraNodes v = m.tet(exit.tet).v;
+        const TetraNodes v = m_complex.tet(exit.tet).v;
         const auto i = static_cast<int>(std::ranges::find(v, u) - v.begin());
-        const std::int32_t other = m.tet(exit.tet).n[ix(i)];
+        const std::int32_t other = m_complex.tet(exit.tet).n[ix(i)];
         if (zeros == 0) {
-            if ((m.tet(exit.tet).fixed >> static_cast<unsigned>(i) & 1U) != 0) {
+            if ((m_complex.tet(exit.tet).fixed >> static_cast<unsigned>(i) & 1U) != 0) {
                 (void)fail(RecoveryFailure::Kind::Crosses, p);
                 return -1;
             }
@@ -346,7 +347,7 @@ private:
                     }
                     continue;
                 }
-                m.ring(exit.tet, c, d, m_ring);
+                m_complex.ring(exit.tet, c, d, m_ring);
                 if (!m_ring.closed) {
                     continue;
                 }
@@ -364,7 +365,7 @@ private:
 
     void addSkinFace(std::int32_t code, const Triangle& t)
     {
-        m.fix(code);
+        m_complex.fix(code);
         m_faces.push_back(t);
     }
 
@@ -379,7 +380,7 @@ private:
             const bool whole = std::ranges::all_of(std::array{0, 1, 2}, [&](int k) {
                 return edgeOf(t[ix(k)], t[ix((k + 1) % 3)]).chain.size() == 2;
             });
-            const std::int32_t code = whole ? m.findFace(t[0], t[1], t[2]) : -1;
+            const std::int32_t code = whole ? m_complex.findFace(t[0], t[1], t[2]) : -1;
             if (code >= 0) {
                 addSkinFace(code, t);
             } else {
@@ -427,11 +428,11 @@ private:
         int flips = 0;
         while (!open.empty()) {
             const auto [p, q] = open.back();
-            const std::int32_t at = m.findEdge(p, q);
+            const std::int32_t at = m_complex.findEdge(p, q);
             if (at < 0) {
                 return fail(RecoveryFailure::Kind::Failed, x(p));
             }
-            m.ring(at, p, q, m_ring);
+            m_complex.ring(at, p, q, m_ring);
             const Vec3 inward = normal.cross(x(q) - x(p));
             std::int32_t third = -1;
             for (const std::int32_t w : m_ring.link) {
@@ -440,7 +441,7 @@ private:
                 }
             }
             if (third >= 0) {
-                const std::int32_t code = m.findFace(p, q, third);
+                const std::int32_t code = m_complex.findFace(p, q, third);
                 addSkinFace(code, {p, q, third});
                 for (const auto& [u, w] :
                      {std::array{p, q}, std::array{q, third}, std::array{third, p}}) {
@@ -483,16 +484,16 @@ private:
             if (m_segments.contains(edgeKey(up, down))) {
                 return fail(RecoveryFailure::Kind::Crosses, cut);
             }
-            m.ring(between, up, down, m_ring);
+            m_complex.ring(between, up, down, m_ring);
             if (!m_ring.closed) {
                 return fail(RecoveryFailure::Kind::Failed, cut);
             }
             if (flips < kFlips && m_ring.link.size() <= 7) {
                 ++flips;
-                if (m.removeEdge(m_ring, up, down, 0.0)) {
+                if (m_complex.removeEdge(m_ring, up, down, 0.0)) {
                     continue;
                 }
-                m.ring(between, up, down, m_ring);
+                m_complex.ring(between, up, down, m_ring);
             }
             const std::int32_t node = splitAt(m_ring.tets, cut);
             if (node < 0) {
@@ -509,7 +510,7 @@ private:
     bool classify()
     {
         // 0: not reached, 1: inside, 2: outside.
-        std::vector<std::uint8_t> where(m.tets().size(), 0);
+        std::vector<std::uint8_t> where(m_complex.tets().size(), 0);
         std::vector<std::int32_t> queue;
         const auto reach = [&](std::int32_t t, std::uint8_t what) {
             if (where[ix(t)] == 0) {
@@ -519,27 +520,28 @@ private:
             return where[ix(t)] == what;
         };
         for (const Triangle& f : m_faces) {
-            const std::int32_t code = m.findFace(f[0], f[1], f[2]);
+            const std::int32_t code = m_complex.findFace(f[0], f[1], f[2]);
             if (code < 0) {
                 return fail(RecoveryFailure::Kind::Failed, x(f[0]));
             }
             // Seen from outside f runs counterclockwise; the face of a
             // tetrahedron, seen from inside it.
-            const TetraNodes& v = m.tet(code / 4).v;
+            const TetraNodes& v = m_complex.tet(code / 4).v;
             const auto& local = kTetraFace[ix(code % 4)];
             bool same = false;
             for (std::size_t k = 0; k < 3; ++k) {
                 same = same || (v[ix(local[k])] == f[0] && v[ix(local[(k + 1) % 3])] == f[1]);
             }
-            const std::int32_t other = m.tet(code / 4).n[ix(code % 4)];
+            const std::int32_t other = m_complex.tet(code / 4).n[ix(code % 4)];
             const std::uint8_t here = same ? 2 : 1;
             if (!reach(code / 4, here) ||
                 (other >= 0 && !reach(other / 4, static_cast<std::uint8_t>(3 - here)))) {
                 return fail(RecoveryFailure::Kind::Crosses, x(f[0]));
             }
         }
+        // NOLINTNEXTLINE(modernize-loop-convert): the queue grows in the loop.
         for (std::size_t k = 0; k < queue.size(); ++k) {
-            const Tetra& t = m.tet(queue[k]);
+            const Tetra& t = m_complex.tet(queue[k]);
             const std::uint8_t what = where[ix(queue[k])];
             for (std::size_t i = 0; i < 4; ++i) {
                 if (t.n[i] >= 0 && (t.fixed >> i & 1U) == 0 && !reach(t.n[i] / 4, what)) {
@@ -551,7 +553,7 @@ private:
         for (std::size_t t = 0; t < where.size(); ++t) {
             keep[t] = where[t] == 1 ? 1 : 0;
             if (keep[t] != 0) {
-                for (const std::int32_t node : m.tet(static_cast<std::int32_t>(t)).v) {
+                for (const std::int32_t node : m_complex.tet(static_cast<std::int32_t>(t)).v) {
                     if (node >= m_first - 4 && node < m_first) {
                         // One of the far points: inside out.
                         return fail(RecoveryFailure::Kind::Open, x(m_triangles[0][0]));
@@ -559,8 +561,8 @@ private:
                 }
             }
         }
-        m.keepOnly(keep);
-        return m.count() > 0 || fail(RecoveryFailure::Kind::Open, x(m_triangles[0][0]));
+        m_complex.keepOnly(keep);
+        return m_complex.count() > 0 || fail(RecoveryFailure::Kind::Open, x(m_triangles[0][0]));
     }
 
     // --- The points on the skin go inside ------------------------------------
@@ -589,12 +591,12 @@ private:
     // of its tetrahedra. On an edge, `before` and `after` are its neighbours.
     bool moveInside(std::int32_t node, std::int32_t before, std::int32_t after)
     {
-        m.star(node, m_star);
+        m_complex.star(node, m_star);
         std::unordered_map<std::int32_t, std::int32_t> next;
         double length = 0.0;
         std::size_t lengths = 0;
         for (const std::int32_t t : m_star) {
-            const Tetra& y = m.tet(t);
+            const Tetra& y = m_complex.tet(t);
             for (std::size_t i = 0; i < 4; ++i) {
                 if (y.v[i] == node) {
                     continue;
@@ -681,8 +683,9 @@ private:
             }
         }
         std::vector<TetraNodes> made;
+        made.reserve(m_star.size() + skin.size());
         for (const std::int32_t t : m_star) {
-            made.push_back(m.tet(t).v);
+            made.push_back(m_complex.tet(t).v);
         }
         for (const Triangle& s : skin) {
             made.push_back({s[0], s[2], s[1], node});
@@ -694,10 +697,10 @@ private:
         double bestStep = 0.0;
         double step = 0.7 * length;
         for (int k = 0; k < 60 && (best <= 0.0 || k < 12); ++k, step *= 0.6) {
-            m.points[ix(node)] = start + (step * inward);
+            m_complex.points[ix(node)] = start + (step * inward);
             double worst = std::numeric_limits<double>::infinity();
             for (const TetraNodes& v : made) {
-                if (!m.positive(v)) {
+                if (!m_complex.positive(v)) {
                     worst = 0.0;
                     break;
                 }
@@ -709,11 +712,11 @@ private:
             }
         }
         if (!(best > 0.0)) {
-            m.points[ix(node)] = start;
+            m_complex.points[ix(node)] = start;
             return fail(RecoveryFailure::Kind::Failed, start);
         }
-        m.points[ix(node)] = start + (bestStep * inward);
-        m.replace(m_star, made, node);
+        m_complex.points[ix(node)] = start + (bestStep * inward);
+        m_complex.replace(m_star, made, node);
         return true;
     }
 
@@ -721,7 +724,7 @@ private:
     bool check()
     {
         std::size_t border = 0;
-        for (const Tetra& t : m.tets()) {
+        for (const Tetra& t : m_complex.tets()) {
             for (std::size_t i = 0; t.v[0] >= 0 && i < 4; ++i) {
                 border += t.n[i] < 0 ? 1 : 0;
             }
@@ -730,15 +733,15 @@ private:
             return fail(RecoveryFailure::Kind::Failed, Vec3::Zero());
         }
         for (const Triangle& f : m_triangles) {
-            const std::int32_t code = m.findFace(f[0], f[1], f[2]);
-            if (code < 0 || m.tet(code / 4).n[ix(code % 4)] >= 0) {
+            const std::int32_t code = m_complex.findFace(f[0], f[1], f[2]);
+            if (code < 0 || m_complex.tet(code / 4).n[ix(code % 4)] >= 0) {
                 return fail(RecoveryFailure::Kind::Failed, x(f[0]));
             }
         }
         return true;
     }
 
-    TetraComplex& m;
+    TetraComplex& m_complex;
     std::span<const Triangle> m_triangles;
     const std::stop_token& m_stop;
     std::int32_t m_first = 0; // the first node added

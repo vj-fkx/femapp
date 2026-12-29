@@ -11,6 +11,7 @@
 #include <fem/mesher/mesh_progress.hpp>
 #include <fem/mesher/surface_mesher.hpp>
 #include <fem/mesher/sweep_mesher.hpp>
+#include <fem/mesher/tetra_mesher.hpp>
 #include <fem/mesher/transfinite_mesher.hpp>
 
 #include <tl/expected.hpp>
@@ -47,11 +48,13 @@ struct DrawingMeshMap : LineMeshMap
 {
 };
 
-// REQ-026-04, 16, 19: the solids and the swept regions.
+// REQ-026-04, 16, 19: the solids and the swept regions; REQ-037-02, 13: and the
+// solids of tetrahedra.
 struct SweepReport
 {
     // NOLINTBEGIN(readability-redundant-member-init): designated initializers.
     std::vector<SweepSummary> meshed{};
+    std::vector<TetraSummary> tetrahedra{};
     std::vector<std::pair<geom::EntityId, SweepLeftOut>> leftOut{};
     std::vector<geom::EntityId> touching{}; // bars, points and regions that touch one, not tied
     // NOLINTEND(readability-redundant-member-init)
@@ -136,6 +139,7 @@ struct DrawingMeshError
 // swept regions, in 3D elements, not tied to the others. REQ-027-13, 21 to
 // 26: and the surfaces and the skins of the solids of kind Surface, in Tri3
 // and Quad4, on the nodes of the bars and of the swept solids they touch.
+// REQ-037-01 to 09: and the solids of tetrahedra, on the nodes of all those.
 [[nodiscard]] tl::expected<DrawingMeshResult, DrawingMeshError>
 meshDrawing(const geom::Drawing& drawing, const DrawingMeshOptions& options,
             const MeshProgress& progress = {});

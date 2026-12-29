@@ -919,7 +919,12 @@ TEST_CASE("REQ-027-13: the mesh type of a solid", "[app][fields][surface]")
     g::Drawing drawing;
     const g::EntityId box = addBox(drawing, g::Vec3::Zero(), g::Vec3(4.0, 2.0, 3.0));
     const Panel panel{.drawing = drawing, .ids = {box}};
-    CHECK(entityField(panel.fields(), "Mesh type").choices == QStringList{"Sweep", "Surface"});
+    CHECK(entityField(panel.fields(), "Mesh type").choices ==
+          QStringList{"Sweep", "Surface", "Tetrahedra"});
+    // REQ-037-01: of type Tetrahedra, only the size.
+    CHECK(panel.choose("Mesh type", 2) == 1);
+    CHECK(solidMeshOf(drawing, box).kind == g::SolidMeshKind::Tetrahedra);
+    CHECK(labelsOf(panel.fields()).mid(7) == QStringList{"Mesh type", "Mesh size"});
     CHECK(panel.choose("Mesh type", 1) == 1);
     CHECK(solidMeshOf(drawing, box).kind == g::SolidMeshKind::Surface);
     // Of type Surface: the options of the mesh of its faces only.

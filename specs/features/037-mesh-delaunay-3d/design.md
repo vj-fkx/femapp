@@ -67,12 +67,12 @@ Versão 18: `kind: "tetrahedra"`.
 
 | Teste | Requisitos |
 |---|---|
-| `test_predicates_3d.cpp` | 08 |
+| `test_predicates.cpp` | 08 |
 | `test_tetra_mesher.cpp` | 03, 05, 07 a 09, NFR-01 a 03, 05 |
 | `test_drawing_mesher_tetra.cpp` | 02, 04, 05, 06, 09, 11 |
 | `test_build_tetra.cpp` | 10, NFR-06 |
 | `test_project_v18.cpp` | 12 |
-| `test_tetra_ui.cpp`, `test_mesh_options.cpp` | 01, 13 |
+| `test_surface_commands.cpp`, `test_fields.cpp`, `test_line_mesh_text.cpp`, `test_check_issues.cpp` | 01, 13 |
 | `bench_tetra` | NFR-04 |
 
 ## 6. Riscos

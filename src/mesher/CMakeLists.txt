@@ -21,6 +21,7 @@ femapp_add_module(mesher
         detail/tetra_complex.cpp
         detail/tetra_recovery.cpp
         detail/tetra_refine.cpp
+        detail/tetra_solids.cpp
         drawing_mesher.cpp
         free_mesher.cpp
         line_mesher.cpp

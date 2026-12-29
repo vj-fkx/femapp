@@ -234,6 +234,7 @@ femapp_add_test(mesher SOURCES
     test_curving_fix.cpp
     test_drawing_curving.cpp
     test_tetra_mesher.cpp
+    test_drawing_mesher_tetra.cpp
     test_curved_convergence.cpp)
 # 021: the anchors of the bars (src/mesher/detail/line_anchors.hpp).
 target_include_directories(test_mesher PRIVATE "${PROJECT_SOURCE_DIR}/src/mesher")
@@ -249,6 +250,7 @@ femapp_add_test(setup SOURCES
     test_analysis.cpp
     test_build.cpp
     test_convert.cpp
+    test_build_tetra.cpp
     test_curved_benchmarks.cpp
     test_curved_frame.cpp
     test_document.cpp
@@ -289,6 +291,7 @@ femapp_add_test(io SOURCES
     test_project_v15.cpp
     test_project_v16.cpp
     test_project_v17.cpp
+    test_project_v18.cpp
     test_surface_of_samples.cpp
     test_text_format.cpp
     test_vtu_export.cpp)
@@ -517,6 +520,11 @@ add_executable(bench_surface perf/bench_surface.cpp)
 target_link_libraries(bench_surface PRIVATE fem::mesher)
 target_include_directories(bench_surface PRIVATE "${PROJECT_SOURCE_DIR}/src/mesher")
 femapp_set_warnings(bench_surface)
+
+# NFR-037-04: the tetrahedral meshes, run by hand on a Release build.
+add_executable(bench_tetra perf/bench_tetra.cpp)
+target_link_libraries(bench_tetra PRIVATE fem::mesher)
+femapp_set_warnings(bench_tetra)
 
 # NFR-007-02: truss analysis benchmark, run by hand on a Release build.
 add_executable(bench_truss perf/bench_truss.cpp)

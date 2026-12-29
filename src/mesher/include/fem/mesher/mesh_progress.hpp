@@ -10,8 +10,8 @@
 namespace fem::mesher {
 
 // Surfaces (027) and Elevation (028, the mid-edge nodes of the quadratic
-// elements) and Curving (029, the nodes moved onto the geometry) last, so
-// that the values before keep their numbers.
+// elements), Curving (029, the nodes moved onto the geometry) and Tetrahedra
+// (037) last, so that the values before keep their numbers.
 enum class MeshStage : std::uint8_t {
     Bars,
     Regions,
@@ -20,7 +20,8 @@ enum class MeshStage : std::uint8_t {
     Scene,
     Surfaces,
     Elevation,
-    Curving
+    Curving,
+    Tetrahedra
 };
 
 struct MeshProgress
@@ -28,8 +29,8 @@ struct MeshProgress
     // NOLINTBEGIN(readability-redundant-member-init): designated initializers.
     std::function<void(double)> report{}; // 0..1, from any thread; may be empty
     std::stop_token stop{};
-    // The stage and, for Regions, Solids (026) and Surfaces (027, faces), those done of the total
-    // (0, 0 otherwise); from any thread; may be empty.
+    // The stage and, for Regions, Solids (026), Surfaces (027, faces) and Tetrahedra (037, solids),
+    // those done of the total (0, 0 otherwise); from any thread; may be empty.
     std::function<void(MeshStage, int, int)> stage{};
     // NOLINTEND(readability-redundant-member-init)
 };

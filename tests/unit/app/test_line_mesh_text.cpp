@@ -197,14 +197,41 @@ TEST_CASE("the report of the solids and swept regions", "[app][mesh][sweep]")
     CHECK(text(lines[3]).ends_with("worst scaled Jacobian 0.5. Its mesh was set by a neighbour."));
     CHECK(text(lines[4]) ==
           "  Entity 99 not meshed: it is neither a straight extrusion nor a "
-          "revolution; cut it with SLICE into parts that are, or set its mesh type "
-          "to Surface.");
+          "revolution; set its sweep mode to Auto to fill it with tetrahedra, or cut it "
+          "with SLICE.");
     CHECK(text(lines[5]) ==
           "Touching a solid without sharing nodes: entities 7, 8. Join them with Model > "
           "Connect to Solids.");
 
     // Without the drawing the names are neutral.
     CHECK(text(fem::app::meshReportLines(report).at(before + 2)).starts_with("  Entity "));
+}
+
+TEST_CASE("REQ-037-02, 09, 13: the report of the solids of tetrahedra", "[app][mesh][tetra]")
+{
+    const SolidAndRegion d;
+    fem::mesher::DrawingMeshReport report;
+    const auto before = fem::app::meshReportLines(report, 20, &d.drawing).size();
+    fem::mesher::TetraSummary asked{.id = d.solid, .minQuality = 0.31};
+    asked.elementsByType[static_cast<std::size_t>(fem::core::ElementType::Tet4)] = 50;
+    fem::mesher::TetraSummary automatic = asked;
+    automatic.id = EntityId{99};
+    automatic.automatic = true;
+    automatic.finer = 1;
+    automatic.minQuality = 0.25;
+    automatic.elementsByType[static_cast<std::size_t>(fem::core::ElementType::Pyramid5)] = 4;
+    report.sweeps.tetrahedra = {asked, automatic};
+    const QStringList lines = fem::app::meshReportLines(report, 20, &d.drawing).mid(before);
+    REQUIRE(lines.size() == 4);
+    CHECK(text(lines[0]) == "Solids and swept regions: 2 meshed, 0 not meshed.");
+    CHECK(text(lines[1]) == "Worst scaled Jacobian of them: 0.25, in Entity 99.");
+    CHECK(text(lines[2]) ==
+          "  " + d.solidName() + ": tetrahedra, 50 Tet4, worst scaled Jacobian 0.31.");
+    CHECK(text(lines[3]).starts_with("  Entity 99: tetrahedra, "));
+    CHECK(text(lines[3]).find("50 Tet4") != std::string::npos);
+    CHECK(text(lines[3]).find("4 Pyramid5") != std::string::npos);
+    CHECK(text(lines[3]).ends_with("worst scaled Jacobian 0.25. No sweep makes it. Its mesh size "
+                                   "was reduced: a wall is thin for it."));
 }
 
 TEST_CASE("the report of many solids is summarized", "[app][mesh][sweep]")

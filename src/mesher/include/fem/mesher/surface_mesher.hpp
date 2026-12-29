@@ -34,6 +34,9 @@ struct SurfaceItem
     double size = 0.0;
     geom::RegionElement element = geom::RegionElement::Tri;
     geom::RegionMethod method = geom::RegionMethod::Free;
+    // REQ-037-04: the skin of a solid to fill with tetrahedra. A face equal to
+    // one of another item has the elements of the first volume with it.
+    bool volume = false;
 };
 
 // REQ-027-24: a face of a swept solid with its mesh: the element faces on it

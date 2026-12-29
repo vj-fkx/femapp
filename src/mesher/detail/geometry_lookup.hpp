@@ -117,6 +117,9 @@ public:
         return m_shellFaces;
     }
     [[nodiscard]] int shellFaceOf(core::ElementIndex element) const noexcept;
+    // REQ-037-11: the faces of solids of tetrahedra (also in shellFaces) with
+    // the element edge a-b, once per element face on it.
+    void solidFacesOf(core::NodeIndex a, core::NodeIndex b, std::vector<int>& out) const;
     // The (u, v) of a corner node of an element of the face (FaceSurface::
     // project, hinted by a corner of the same element projected before).
     [[nodiscard]] std::optional<geom::Vec2> faceUv(int shellFace,
@@ -175,6 +178,13 @@ public:
         int curve = -1;
         friend auto operator<=>(const WallEdge&, const WallEdge&) = default;
     };
+    // An edge of an element face on a face of a solid of tetrahedra.
+    struct SolidEdge
+    {
+        std::array<core::NodeIndex, 2> nodes{}; // sorted
+        std::int32_t face = -1;                 // into shellFaces()
+        friend auto operator<=>(const SolidEdge&, const SolidEdge&) = default;
+    };
     struct WallFace
     {
         std::int32_t sweep = 0;
@@ -211,6 +221,7 @@ private:
 
     std::vector<ShellFaceSource> m_shellFaces;
     std::vector<std::int32_t> m_elementShell;
+    std::vector<SolidEdge> m_solidEdges;     // sorted
     std::vector<UvEntry> m_uv;               // sorted by key
     std::vector<std::int32_t> m_nodeUvStart; // per node + 1, into m_nodeUv
     std::vector<std::int32_t> m_nodeUv;      // into m_uv, by node

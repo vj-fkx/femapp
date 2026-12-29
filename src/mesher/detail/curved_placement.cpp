@@ -367,7 +367,33 @@ public:
         if (auto t = swept(job)) {
             return t;
         }
-        return shellInterior(job, faces);
+        if (auto t = shellInterior(job, faces)) {
+            return t;
+        }
+        // REQ-037-11: the skin of a solid of tetrahedra.
+        m_lookup.solidFacesOf(job.a, job.b, faces);
+        for (std::size_t k = 0; k < faces.size(); ++k) {
+            // Twice in one face: inside it. Else between two faces.
+            if (std::ranges::count(faces, faces[k]) == 1) {
+                if (auto t = onShellEdge(job, faces[k], chordMiddle)) {
+                    return t;
+                }
+            }
+        }
+        auto inside = shellInterior(job, faces);
+        if (inside) {
+            // The nearest point to the chord, better than the mean of (u, v)
+            // near a pole, when it is no farther.
+            const ShellFaceSource& source =
+                m_lookup.shellFaces()[static_cast<std::size_t>(faces.front())];
+            if (const auto uv = source.surface->project(chordMiddle, nullptr)) {
+                const Vec3 nearest = source.surface->point(*uv);
+                if ((nearest - chordMiddle).norm() <= (inside->position - chordMiddle).norm()) {
+                    inside->position = nearest;
+                }
+            }
+        }
+        return inside;
     }
 
     [[nodiscard]] std::optional<Target> centre(const CentreJob& job) const
@@ -380,7 +406,7 @@ public:
                 return std::nullopt;
             }
             const ShellFaceSource& source = m_lookup.shellFaces()[static_cast<std::size_t>(f)];
-            std::array<Vec2, 4> uvs;
+            std::array<Vec2, 4> uvs{Vec2::Zero(), Vec2::Zero(), Vec2::Zero(), Vec2::Zero()};
             for (std::size_t k = 0; k < 4; ++k) {
                 const auto uv = m_lookup.faceUv(f, job.corners[k]);
                 if (!uv) {
@@ -454,20 +480,29 @@ private:
             if (uses != 1 && faces.size() < 2) {
                 continue;
             }
-            const ShellFaceSource& source = m_lookup.shellFaces()[static_cast<std::size_t>(f)];
-            const auto onA = m_lookup.shellEdgeParameters(f, job.a);
-            const auto onB = m_lookup.shellEdgeParameters(f, job.b);
-            for (const CurveParameter& pa : onA) {
-                const auto pb = std::ranges::find(onB, pa.curve, &CurveParameter::curve);
-                if (pb == onB.end()) {
-                    continue;
-                }
-                const geom::TopoEdge& topo =
-                    source.topology->edges[static_cast<std::size_t>(pa.curve)];
-                const double tol = std::max(m_tolerance, 10.0 * source.topology->tolerance);
-                return Target{.position = midOn(edgeCurve(topo, tol), pa.t, pb->t, chordMiddle),
-                              .item = source.entity};
+            if (auto t = onShellEdge(job, f, chordMiddle)) {
+                return t;
             }
+        }
+        return std::nullopt;
+    }
+
+    // On an edge of the shell that both ends lie on.
+    [[nodiscard]] std::optional<Target> onShellEdge(const EdgeJob& job, int f,
+                                                    const Vec3& chordMiddle) const
+    {
+        const ShellFaceSource& source = m_lookup.shellFaces()[static_cast<std::size_t>(f)];
+        const auto onA = m_lookup.shellEdgeParameters(f, job.a);
+        const auto onB = m_lookup.shellEdgeParameters(f, job.b);
+        for (const CurveParameter& pa : onA) {
+            const auto pb = std::ranges::find(onB, pa.curve, &CurveParameter::curve);
+            if (pb == onB.end()) {
+                continue;
+            }
+            const geom::TopoEdge& topo = source.topology->edges[static_cast<std::size_t>(pa.curve)];
+            const double tol = std::max(m_tolerance, 10.0 * source.topology->tolerance);
+            return Target{.position = midOn(edgeCurve(topo, tol), pa.t, pb->t, chordMiddle),
+                          .item = source.entity};
         }
         return std::nullopt;
     }

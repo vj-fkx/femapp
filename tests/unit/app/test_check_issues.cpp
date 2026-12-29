@@ -150,12 +150,13 @@ TEST_CASE("each reason a solid is left out has its text", "[app][check][sweep]")
     std::set<QString> texts;
     for (const R reason :
          {R::NotSweepable, R::ModeNotAvailable, R::ZeroSize, R::DirectionInPlane, R::AxisOutOfPlane,
-          R::AxisCrosses, R::Failed, R::SectionFailed, R::Inverted, R::SurfaceOnly}) {
+          R::AxisCrosses, R::Failed, R::SectionFailed, R::Inverted, R::SurfaceOnly, R::SkinFailed,
+          R::SkinCrosses, R::TetrahedraFailed}) {
         texts.insert(fem::app::sweepLeftOutText(reason));
     }
-    CHECK(texts.size() == 10);
+    CHECK(texts.size() == 13);
     CHECK_FALSE(texts.contains(QString()));
-    // REQ-026-04: the hint to cut it; REQ-027-13: or to mesh its faces.
+    // REQ-026-04: the hint to cut it; REQ-037-02: or to fill it.
     CHECK(fem::app::sweepLeftOutText(R::NotSweepable).contains(QStringLiteral("SLICE")));
-    CHECK(fem::app::sweepLeftOutText(R::NotSweepable).contains(QStringLiteral("Surface")));
+    CHECK(fem::app::sweepLeftOutText(R::NotSweepable).contains(QStringLiteral("tetrahedra")));
 }

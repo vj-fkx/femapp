@@ -1,5 +1,6 @@
 // Feature 026, T05 (REQ-026-17, 18): MESHSOLID, the mesh options of solids.
 // Feature 027, T06 (REQ-027-13): and the mesh type, Sweep or Surface.
+// Feature 037, T07 (REQ-037-01): or Tetrahedra.
 
 #include "detail/mesh_layer_command.hpp"
 
@@ -103,8 +104,9 @@ protected:
         case Ask::DirectionStart:
             return {.id = PromptId::SweepDirectionStart, .options = {OptionId::Auto}};
         case Ask::Kind:
-            return {.id = PromptId::MeshSolidKind,
-                    .options = {OptionId::KindSweep, OptionId::KindSurface}};
+            return {
+                .id = PromptId::MeshSolidKind,
+                .options = {OptionId::KindSweep, OptionId::KindSurface, OptionId::KindTetrahedra}};
         case Ask::DirectionEnd:
             break;
         }
@@ -191,6 +193,9 @@ protected:
             if (keyword == "SU" || keyword == "SURFACE") {
                 return OptionId::KindSurface;
             }
+            if (keyword == "T" || keyword == "TETRAHEDRA") {
+                return OptionId::KindTetrahedra;
+            }
             break;
         case Ask::DirectionEnd:
             break;
@@ -221,6 +226,9 @@ protected:
             break;
         case OptionId::KindSurface:
             change([](SolidMeshOptions& mesh) { mesh.kind = SolidMeshKind::Surface; }, context);
+            break;
+        case OptionId::KindTetrahedra:
+            change([](SolidMeshOptions& mesh) { mesh.kind = SolidMeshKind::Tetrahedra; }, context);
             break;
         case OptionId::Hexahedra:
             change([](SolidMeshOptions& mesh) { mesh.element = RegionElement::Quad; }, context);

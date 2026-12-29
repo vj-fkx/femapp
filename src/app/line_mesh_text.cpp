@@ -12,6 +12,7 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <string_view>
 #include <utility>
@@ -292,17 +293,25 @@ void appendSweeps(QStringList& lines, const mesher::SweepReport& report, int max
                   const geom::Drawing* drawing)
 {
     const auto quality = [](double value) { return QString::number(value, 'g', 3); };
-    if (!report.meshed.empty() || !report.leftOut.empty()) {
+    if (!report.meshed.empty() || !report.tetrahedra.empty() || !report.leftOut.empty()) {
         lines.append(LineMeshText::tr("Solids and swept regions: %1 meshed, %2 not meshed.")
-                         .arg(report.meshed.size())
+                         .arg(report.meshed.size() + report.tetrahedra.size())
                          .arg(report.leftOut.size()));
     }
-    if (!report.meshed.empty()) {
-        // The worst one may be past the lines below.
-        const auto worst =
-            std::ranges::min_element(report.meshed, {}, &mesher::SweepSummary::minQuality);
+    // The worst one may be past the lines below.
+    std::optional<std::pair<double, geom::EntityId>> worst;
+    const auto consider = [&](const auto& summaries) {
+        for (const auto& s : summaries) {
+            if (!worst || s.minQuality < worst->first) {
+                worst = {s.minQuality, s.id};
+            }
+        }
+    };
+    consider(report.meshed);
+    consider(report.tetrahedra);
+    if (worst) {
         lines.append(LineMeshText::tr("Worst scaled Jacobian of them: %1, in %2.")
-                         .arg(quality(worst->minQuality), named(worst->id, drawing)));
+                         .arg(quality(worst->first), named(worst->second, drawing)));
     }
     for (const mesher::SweepSummary& s : firstOf(report.meshed, max)) {
         QString line =
@@ -318,6 +327,21 @@ void appendSweeps(QStringList& lines, const mesher::SweepReport& report, int max
         lines.append(line);
     }
     appendMore(lines, report.meshed.size(), max);
+    // REQ-037-02, 09, 13
+    for (const mesher::TetraSummary& s : firstOf(report.tetrahedra, max)) {
+        QString line =
+            LineMeshText::tr("  %1: tetrahedra, %2, worst scaled Jacobian %3.")
+                .arg(named(s.id, drawing), typesText(s.elementsByType), quality(s.minQuality));
+        if (s.automatic) {
+            line += QLatin1Char(' ') + LineMeshText::tr("No sweep makes it.");
+        }
+        if (s.finer > 0) {
+            line += QLatin1Char(' ') +
+                    LineMeshText::tr("Its mesh size was reduced: a wall is thin for it.");
+        }
+        lines.append(line);
+    }
+    appendMore(lines, report.tetrahedra.size(), max);
     appendLeftOut(lines, report.leftOut, max, drawing);
     if (!report.touching.empty()) {
         const auto shown = firstOf(report.touching, max);

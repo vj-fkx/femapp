@@ -591,7 +591,7 @@ mensagens saem como IDs e são traduzidos no `app`. O desenho não usa o OCCT
 | `QuadRecombiner` | Recombinação de triângulos em quadriláteros e divisão em quadriláteros (022) |
 | `SurfaceMesher` | Delaunay no espaço paramétrico de superfícies curvas (faces de sólidos e CAD importado) |
 | `SweepMesher` | Extrusão/revolução de malha 2D → Hex8/Wedge6 |
-| `DelaunayMesher3D` | Delaunay restrito 3D com recuperação de fronteira e refinamento |
+| `DelaunayMesher3D` | Delaunay 3D com recuperação de fronteira e refinamento (`meshTetrahedra`, 037) |
 | `OrderElevator` | Linear → quadrática, com nós de meio de aresta sobre a curva |
 | `QualityMetrics` | Razão de aspecto, jacobiano escalado, ângulos mínimo/máximo (`computeQuality`, 023) |
 
@@ -755,6 +755,27 @@ borda, em ordem). O `setup` deixa inativos os elementos sem casca
 (`IssueKind::IgnoredSurfaces`); as bordas são alvos do desenho
 (`SurfaceEdgeTarget`), perdidos quando uma edição as renumera. O `bench_surface` mede uma
 face de 1 milhão de `Tri3` e de `Quad4` e 1000 faces ligadas.
+
+**Tetraedros (feature 037, ADR 0035):** um sólido do tipo `Tetrahedra`, ou que
+nenhuma varredura faz, tem a pele malhada pelo mesmo `meshSurfaces`
+(`SurfaceItem::volume`, sempre `Tri3`; as faces iguais entre itens são malhadas
+uma vez, e as de sólidos varridos trazem os elementos deles). O
+`detail::fillSolids` entrega cada pele ao `meshTetrahedra` (`tetra_mesher.hpp`),
+um sólido por thread:
+
+1. **Delaunay** dos nós da pele (`detail/tetra_complex`), com `orient3d` e
+   `insphere` exatos;
+2. **recuperação** das arestas e faces da pele (`detail/tetra_recovery`) por trocas
+   e pontos de Steiner, depois tirados da pele, que fica como veio;
+3. **interior** pelas faces orientadas, e uma `Pyramid5` em cada `Quad4`;
+4. **refinamento e melhora** (`detail/tetra_refine`): circuncentros pelo tamanho
+   local, retirada de arestas, trocas 2-3 e movimento dos nós internos.
+
+Uma pele que se cruza é refeita com metade do tamanho, até duas vezes; depois o
+sólido fica de fora (`SkinCrosses`). Os elementos levam
+`ElementOrigin::segment` = `kTetrahedraSegment` (−1), por onde a curvatura (029)
+usa as faces da pele. A etapa é `MeshStage::Tetrahedra`; o relatório,
+`SweepReport::tetrahedra`. Projeto versão 18.
 
 **Elementos quadráticos (feature 028, ADR 0027):** o `PlaneElement` e o
 `SolidElement` mandam os tipos quadráticos (`Tri6`, `Quad8`, `Quad9`,
@@ -1295,7 +1316,7 @@ entidade dividida vão para `endDetails`, para o aviso.
 | Diferenças entre backends gráficos | CI nas 3 plataformas; evitar recursos opcionais do RHI |
 | Desempenho do solver direto em 3D grande | Solver iterativo disponível desde o MVP |
 | Precisão `float` na GPU em modelos grandes | Coordenadas relativas ao centro do modelo |
-| Gerador de tetraedros próprio (recuperação de fronteira, slivers) | Entregar por último; varredura e importação `.msh` cobrem 3D até lá |
+| Gerador de tetraedros próprio (recuperação de fronteira, slivers) | Feito na 037 com predicados exatos; um sólido que falha fica de fora com o motivo, e a varredura e o `.msh` seguem disponíveis |
 | Travamento (locking) em cascas e vigas | Formulações MITC / integração reduzida; benchmarks específicos |
 | GDL heterogêneos (barra + casca + sólido) | `DofMap` com GDL por nó desde a primeira feature do núcleo |
 | OCCT: build pesado, API extensa, geometria importada defeituosa | vcpkg com cache binário no CI; encapsular em `geom`; etapa de reparo na importação |

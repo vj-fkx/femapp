@@ -88,8 +88,29 @@ TEST_CASE("the texts of the swept mesh are translated", "[sweep_ui][i18n]")
         {"fem::app::SolidText", {"%n face(s)"}},
         {"CheckIssues",
          {"The solid or swept region %1 has no mesh.",
-          "it is neither a straight extrusion nor a revolution; cut it with SLICE into parts that "
-          "are, or set its mesh type to Surface"}},
+          "it is neither a straight extrusion nor a revolution; set its sweep mode to Auto to fill "
+          "it with tetrahedra, or cut it with SLICE"}},
+    });
+}
+
+TEST_CASE("REQ-037-13: the texts of the tetrahedra are translated", "[tetra][i18n]")
+{
+    // Long sources, apart so that their two literals are not taken for a
+    // missing comma in the list.
+    constexpr const char* kCrosses =
+        "the mesh of its faces crosses itself, at a wall too thin for the mesh size; use a "
+        "smaller size";
+    constexpr const char* kFailed =
+        "it could not be filled with tetrahedra; change the mesh size, or cut it with SLICE";
+    checkTranslated({
+        {"fem::app::DraftingController", {"Tetrahedra (T)"}},
+        {"fem::app::FieldText", {"Tetrahedra"}},
+        {"fem::app::LineMeshText",
+         {"  %1: tetrahedra, %2, worst scaled Jacobian %3.", "No sweep makes it.",
+          "Its mesh size was reduced: a wall is thin for it."}},
+        {"fem::app::QualityText", {"Filling solids with tetrahedra %1 of %2…"}},
+        {"CheckIssues",
+         {"one of its faces could not be meshed; change the mesh size", kCrosses, kFailed}},
     });
 }
 

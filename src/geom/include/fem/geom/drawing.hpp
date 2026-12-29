@@ -290,8 +290,9 @@ struct RegionEntity
 };
 
 // REQ-027-13: a solid is meshed by sweep (026, the default) or by the
-// Tri3/Quad4 mesh of its faces (Surface, 027).
-enum class SolidMeshKind : std::uint8_t { Sweep, Surface };
+// Tri3/Quad4 mesh of its faces (Surface, 027). REQ-037-01, 02: or by
+// tetrahedra, also when Sweep, without a mode chosen, cannot sweep it.
+enum class SolidMeshKind : std::uint8_t { Sweep, Surface, Tetrahedra };
 
 // REQ-026-17 (ADR 0025): how a solid is meshed. Data of the solid, followed by
 // its copies and transformations.

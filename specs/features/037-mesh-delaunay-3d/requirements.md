@@ -52,11 +52,11 @@ malha de superfície da 027, sem mudar essa borda.
 
 ## 5. Critérios de aceite
 
-- [ ] **AC-1** (REQ-037-03, 05, 07, 08, NFR-01 a 03, 05) Testes do gerador.
-- [ ] **AC-2** (REQ-037-02, 04, 06, 09, 11) Testes do `meshDrawing`.
-- [ ] **AC-3** (REQ-037-10, NFR-06) Testes de `setup`, do desenho ao resultado.
-- [ ] **AC-4** (REQ-037-01, 12, 13) Testes de `geom`, `io` e `app`.
-- [ ] **AC-5** (NFR-037-04) `bench_tetra`, com os números em `tasks.md`.
+- [x] **AC-1** (REQ-037-03, 05, 07, 08, NFR-01 a 03, 05) Testes do gerador.
+- [x] **AC-2** (REQ-037-02, 04, 06, 09, 11) Testes do `meshDrawing`.
+- [x] **AC-3** (REQ-037-10, NFR-06) Testes de `setup`, do desenho ao resultado.
+- [x] **AC-4** (REQ-037-01, 12, 13) Testes de `geom`, `io` e `app`.
+- [x] **AC-5** (NFR-037-04) `bench_tetra`, com os números em `tasks.md`.
 - [ ] **AC-6** [M] Roteiro manual: uma peça de um STEP que não se varre, com
   apoio e pressão nas faces, encostada num bloco varrido; calcular, salvar e
   reabrir.

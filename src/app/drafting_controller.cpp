@@ -2032,6 +2032,8 @@ QString DraftingController::optionText(geom::OptionId option)
         return tr("Sweep (SW)");
     case geom::OptionId::KindSurface:
         return tr("Surface mesh (SU)");
+    case geom::OptionId::KindTetrahedra: // REQ-037-01
+        return tr("Tetrahedra (T)");
     case geom::OptionId::OrderLinear: // REQ-028-13
         return tr("Linear (L)");
     case geom::OptionId::OrderQuadratic:
