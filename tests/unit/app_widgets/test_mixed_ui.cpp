@@ -233,9 +233,9 @@ TEST_CASE("REQ-036-01, 09, 10: a column on a block, meshed, joined, solved and r
 {
     const Window w;
     s::Document& d = w.model->documentForIds();
-    const auto push = [&](s::EditResult edit) {
+    const auto push = [&](const s::EditResult& edit) {
         REQUIRE(edit.has_value());
-        w.model->push(std::move(edit), QStringLiteral("item"));
+        w.model->push(*edit, QStringLiteral("item"));
     };
     push(s::addItem(d, s::LoadCase{.id = {}, .name = "Q", .standard = {}, .category = {}}));
     const s::ItemId load = itemsOf<s::LoadCase>(*w.model).front().id;
@@ -284,9 +284,12 @@ TEST_CASE("REQ-036-01, 09, 10: a column on a block, meshed, joined, solved and r
     REQUIRE(push10.targets.nodes.size() == 1);
     push(s::assign(d, base));
     push(s::addItem(d, push10));
+    // The symbols are rebuilt on a timer: first with the new force, and no mark.
+    REQUIRE(until([&] { return !w.model->symbols()->forces.empty(); }));
     CHECK(w.model->symbols()->connections.empty());
     push(s::addItem(d, s::SolidConnectionItem{.id = {}, .targets = {}, .data = {.all = true}}));
     // REQ-036-10: a mark on the foot of the column.
+    REQUIRE(until([&] { return !w.model->symbols()->connections.empty(); }));
     REQUIRE(w.model->symbols()->connections.size() == 1);
     CHECK((w.model->symbols()->connections.front() - Eigen::Vector3d(1, 1, 1)).norm() < 1e-9);
 

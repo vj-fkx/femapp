@@ -47,11 +47,11 @@ livre, ou nem divide nós com eles, porque o gerador de malha não os une.
 
 ## 5. Critérios de aceite
 
-- [ ] **AC-1** (REQ-036-01 a 08, NFR-036-01 a 04) Testes de `core`.
-- [ ] **AC-2** (REQ-036-02, 04, 07) Testes de `setup`, do desenho ao resultado.
-- [ ] **AC-3** (REQ-036-09) Testes de `io`.
-- [ ] **AC-4** (REQ-036-10) Testes de `app`.
-- [ ] **AC-5** (NFR-036-05) `bench_mixed`, com os números em `tasks.md`.
+- [x] **AC-1** (REQ-036-01 a 08, NFR-036-01 a 04) Testes de `core`.
+- [x] **AC-2** (REQ-036-02, 04, 07) Testes de `setup`, do desenho ao resultado.
+- [x] **AC-3** (REQ-036-09) Testes de `io`.
+- [x] **AC-4** (REQ-036-10) Testes de `app`.
+- [x] **AC-5** (NFR-036-05) `bench_mixed`, com os números em `tasks.md`.
 - [ ] **AC-6** [M] Roteiro manual: um pilar de barra e uma parede de casca sobre
   um bloco, uma laje com vigas afastadas, salvar, reabrir e o ParaView.
 

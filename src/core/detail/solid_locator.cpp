@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <numbers>
 #include <utility>
 
 namespace fem::core::detail {
@@ -114,7 +115,7 @@ SolidPoint closestIn(const ElementNodes& nodes, const Eigen::Vector3d& x)
         high = high.cwiseMax(nodes.x.at(static_cast<std::size_t>(i)));
     }
     SolidPoint best;
-    best.size = (high - low).norm() / std::sqrt(3.0);
+    best.size = (high - low).norm() / std::numbers::sqrt3;
     best.distance = std::numeric_limits<double>::infinity();
     const auto look = [&](const Eigen::Vector3d& p) {
         const Mapped m = mapped(nodes, p);
@@ -175,7 +176,7 @@ SolidLocator::SolidLocator(const Mesh& mesh, std::vector<ElementIndex> elements,
             box.min = box.min.cwiseMin(mesh.nodeCoordinates(node));
             box.max = box.max.cwiseMax(mesh.nodeCoordinates(node));
         }
-        const double size = (box.max - box.min).norm() / std::sqrt(3.0);
+        const double size = (box.max - box.min).norm() / std::numbers::sqrt3;
         // A curved face may bulge past its nodes: twice the margin.
         const Eigen::Vector3d margin =
             Eigen::Vector3d::Constant(std::max(reach, 2.0 * kNear * size));

@@ -136,7 +136,9 @@ TEST_CASE("NFR-036-02: a cantilever, half 3D elements and half shell", "[mixed][
         }
         for (int j = 0; j < kAcross; ++j) {
             for (int i = 0; i < kAlong; ++i) {
-                const auto a = static_cast<std::size_t>((j * (kAlong + 1)) + i);
+                const auto a =
+                    (static_cast<std::size_t>(j) * static_cast<std::size_t>(kAlong + 1)) +
+                    static_cast<std::size_t>(i);
                 box.mesh.quads.push_back(
                     {nodes[a], nodes[a + 1], nodes[a + kAlong + 2], nodes[a + kAlong + 1]});
             }

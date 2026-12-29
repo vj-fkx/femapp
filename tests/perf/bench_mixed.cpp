@@ -65,7 +65,7 @@ public:
     // The elements after the nodes: MeshBuilder wants them so.
     void element(ElementType type, std::vector<ExternalId> nodes)
     {
-        m_pending.push_back({type, std::move(nodes)});
+        m_pending.push_back({.type = type, .nodes = std::move(nodes)});
     }
     fem::core::Mesh build()
     {
@@ -142,7 +142,10 @@ fem::core::Model model(int n, double thickness)
             wall.push_back(mesh.node({10.0 * i / m, 4.7, 2.5 + (10.0 * j / m)}));
         }
     }
-    const auto w = [&](int i, int j) { return wall[static_cast<std::size_t>(i + ((m + 1) * j))]; };
+    const auto w = [&](int i, int j) {
+        return wall[static_cast<std::size_t>(i) +
+                    (static_cast<std::size_t>(m + 1) * static_cast<std::size_t>(j))];
+    };
     for (int j = 0; j < m; ++j) {
         for (int i = 0; i < m; ++i) {
             mesh.element(ElementType::Quad4, {w(i, j), w(i + 1, j), w(i + 1, j + 1), w(i, j + 1)});

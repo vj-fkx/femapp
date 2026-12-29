@@ -15,7 +15,7 @@
 #include <cstdio>
 #include <limits>
 #include <map>
-#include <optional>
+#include <memory>
 #include <utility>
 
 namespace fem::core::detail {
@@ -151,7 +151,7 @@ public:
         for (const SolidConnection& connection : m_model.solidConnections) {
             reach = std::max(reach, connection.reach);
         }
-        m_locator.emplace(m_mesh, std::move(solids), reach);
+        m_locator = std::make_unique<SolidLocator>(m_mesh, std::move(solids), reach);
         m_done.assign(nodes, 0);
         // The named ones first, the rigid before the hinges.
         pass(false, ConnectionKind::Rigid);
@@ -470,7 +470,7 @@ private:
     const Model& m_model;
     const Mesh& m_mesh;
     const ValidationTables& m_tables;
-    std::optional<SolidLocator> m_locator;
+    std::unique_ptr<SolidLocator> m_locator;          // set by run(), before the ties
     std::vector<std::vector<ElementIndex>> m_members; // per node
     std::vector<std::uint8_t> m_solidNode;            // per node
     std::vector<std::uint8_t> m_done;                 // per node

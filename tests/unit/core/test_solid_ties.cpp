@@ -76,7 +76,8 @@ std::vector<int> addPlate(Box& box, const Vec& origin, const Vec& a, const Vec& 
     }
     for (int j = 0; j < m; ++j) {
         for (int i = 0; i < n; ++i) {
-            const auto at = static_cast<std::size_t>((j * (n + 1)) + i);
+            const auto at = (static_cast<std::size_t>(j) * static_cast<std::size_t>(n + 1)) +
+                            static_cast<std::size_t>(i);
             const auto up = at + static_cast<std::size_t>(n) + 1;
             box.mesh.quads.push_back({nodes[at], nodes[at + 1], nodes[up + 1], nodes[up]});
         }
@@ -188,7 +189,8 @@ double momentBalance(const Model& model, const StaticResult& result)
 
 TEST_CASE("REQ-036-02: a point is found inside every type of 3D element", "[mixed][locator]")
 {
-    std::array<Vec, 3> inside = {Vec(0.21, 0.13, 0.17), Vec(0.05, 0.4, 0.3), Vec(0.3, 0.1, 0.5)};
+    const std::array<Vec, 3> inside = {Vec(0.21, 0.13, 0.17), Vec(0.05, 0.4, 0.3),
+                                       Vec(0.3, 0.1, 0.5)};
     for (const ElementType type : fem::core::allElementTypes()) {
         const auto& info = fem::core::elementTypeInfo(type);
         if (info.dimension != 3 || !fem::core::hasShapeFunctions(type)) {
@@ -227,10 +229,12 @@ TEST_CASE("REQ-036-02: the closest point of a grid, outside and far away", "[mix
     const Box box = brick(5, 4, 3, 5.0, 4.0, 3.0);
     const auto mesh = fem::core::test::buildMesh(box.mesh);
     std::vector<fem::core::ElementIndex> all;
+    all.reserve(static_cast<std::size_t>(mesh->elementCount()));
     for (fem::core::ElementIndex e = 0; e < mesh->elementCount(); ++e) {
         all.push_back(e);
     }
     const fem::core::detail::SolidLocator locator(*mesh, all, 0.0);
+    // NOLINTBEGIN(bugprone-unchecked-optional-access): each required just above.
     const auto near = locator.closest(Vec(2.3, 1.2, 3.05));
     REQUIRE(near);
     CHECK(near->distance == Approx(0.05));
@@ -244,6 +248,7 @@ TEST_CASE("REQ-036-02: the closest point of a grid, outside and far away", "[mix
     const auto between = locator.closest(Vec(1.0, 0.5, 0.5));
     REQUIRE(between);
     CHECK(between->element == 0);
+    // NOLINTEND(bugprone-unchecked-optional-access)
 }
 
 TEST_CASE("REQ-036-03: a tied node follows rigid motions and linear fields exactly",
@@ -271,7 +276,7 @@ TEST_CASE("REQ-036-03: a tied node follows rigid motions and linear fields exact
         const std::vector<ExternalId> nodes = {box.mesh.nodeId(on), box.mesh.nodeId(inside),
                                                box.mesh.nodeId(wall[0]), box.mesh.nodeId(wall[2]),
                                                box.mesh.nodeId(wall[4])};
-        CHECK(ties.size() == 6 * (2 + 5));
+        CHECK(ties.size() == std::size_t{6} * (2 + 5));
         const Vec shift(0.3, -0.2, 0.5);
         const Vec turn(0.7, -0.4, 0.9);
         Eigen::Matrix3d gradient;
