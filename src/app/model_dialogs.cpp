@@ -1,5 +1,6 @@
 #include "model_dialogs.hpp"
 
+#include "engine_text.hpp"
 #include "field_editor.hpp"
 #include "fields.hpp"
 #include "model_controller.hpp"
@@ -201,8 +202,11 @@ std::optional<setup::MaterialItem> chooseMaterial(QWidget* parent, setup::UnitSy
     }
     const QListWidgetItem* chosen = grades->currentItem();
     if (standard->currentText() == custom || chosen == nullptr) {
-        return setup::MaterialItem{
-            .id = {}, .data = {.name = "Material"}, .standard = {}, .grade = {}, .properties = {}};
+        return setup::MaterialItem{.id = {},
+                                   .data = {.name = engineText("Material").toStdString()},
+                                   .standard = {},
+                                   .grade = {},
+                                   .properties = {}};
     }
     return setup::fromLibrary(
         library.at(static_cast<std::size_t>(chosen->data(Qt::UserRole).toInt())), units);
@@ -531,7 +535,7 @@ void editLoadCases(QWidget* parent, ModelController* model)
                      [fill] { fill(std::nullopt); });
     QObject::connect(newCase, &QPushButton::clicked, &dialog, [model, fill, panel] {
         setup::LoadCase c{.id = {}, .name = {}, .standard = {}, .category = {}};
-        c.name = setup::freeName(model->document(), c, "Load case");
+        c.name = setup::freeName(model->document(), c, engineText("Load case").toStdString());
         if (const auto id = model->add(std::move(c), Text::tr("new load case"))) {
             fill(id);
             panel->showItem(id);

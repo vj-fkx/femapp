@@ -1,5 +1,7 @@
 #include "mesh_import.hpp"
 
+#include "engine_text.hpp"
+
 #include <fem/io/gmsh_reader.hpp>
 
 #include <QThread>
@@ -42,18 +44,18 @@ void MeshImport::start(const QString& path)
         try {
             auto read = io::readGmsh(file);
             if (!read) {
-                result->error = QString::fromStdString(read.error().message);
+                result->error = engineText(read.error().message);
                 return;
             }
             for (const std::string& warning : read->warnings) {
-                result->warnings.push_back(QString::fromStdString(warning));
+                result->warnings.push_back(engineText(warning));
             }
             result->scene =
                 render::buildMeshScene(std::make_shared<const core::Mesh>(std::move(read->mesh)));
         } catch (const std::exception& exception) {
             result->error = QString::fromUtf8(exception.what());
         } catch (...) {
-            result->error = QStringLiteral("Unexpected error while importing the mesh.");
+            result->error = engineText("Unexpected error while importing the mesh.");
         }
     });
     // Queued: QThread::finished is emitted on the worker thread.

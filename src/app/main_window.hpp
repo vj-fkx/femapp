@@ -54,6 +54,7 @@ class Viewport;
 namespace fem::app {
 
 class AnalysisJob;
+enum class Language : std::uint8_t;
 class ResultsPanel;
 class ResultDisplayBar;
 class ResultSink;
@@ -247,6 +248,8 @@ private:
     void createModelMenu();
     // REQ-010-03: the unit system, chosen and converted after a warning.
     void chooseUnits();
+    // REQ-041-02, 03: kept for the next start.
+    void chooseLanguage(Language language);
     // REQ-010-04, 05, 07: the items made from the Model menu.
     void newMaterial();
     void newSection();

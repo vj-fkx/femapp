@@ -30,12 +30,16 @@ set(FEMAPP_APP_SOURCES
     drafting_settings_dialog.cpp
     drafting_settings_dialog.hpp
     drawing_undo_command.hpp
+    engine_text.cpp
+    engine_text.hpp
     field_editor.cpp
     field_editor.hpp
     fields.cpp
     fields.hpp
     instant_bar.cpp
     instant_bar.hpp
+    language.cpp
+    language.hpp
     layer_model.cpp
     layer_model.hpp
     layer_panel.cpp
@@ -151,7 +155,7 @@ if(WIN32)
     get_filename_component(_qt_bin_dir "${_qmake_location}" DIRECTORY)
     add_custom_command(TARGET femapp POST_BUILD
         COMMAND "${_qt_bin_dir}/windeployqt.exe"
-                --no-translations --no-compiler-runtime
+                --translations pt_BR --no-compiler-runtime
                 --no-system-d3d-compiler --no-opengl-sw
                 # The smoke test runs with QT_QPA_PLATFORM=offscreen.
                 --include-plugins qoffscreen

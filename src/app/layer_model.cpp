@@ -1,6 +1,7 @@
 #include "layer_model.hpp"
 
 #include "drawing_undo_command.hpp"
+#include "engine_text.hpp"
 
 #include <QUndoStack>
 
@@ -216,7 +217,7 @@ bool LayerModel::addLayer()
 {
     std::string name;
     for (int n = 1;; ++n) {
-        name = "Layer" + std::to_string(n);
+        name = engineText("Layer").toStdString() + std::to_string(n);
         if (!m_drawing.findLayer(name)) {
             break;
         }

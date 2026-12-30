@@ -1,6 +1,7 @@
 #include "property_panel.hpp"
 
 #include "drawing_undo_command.hpp"
+#include "engine_text.hpp"
 #include "field_editor.hpp"
 #include "model_controller.hpp"
 #include "model_dialogs.hpp"
@@ -180,7 +181,7 @@ void PropertyPanel::addSection(QFormLayout* form, const setup::SectionItem& sect
     form->addRow(heading);
     const auto solved = core::solveSection(section.data);
     if (!solved) {
-        auto* problem = new QLabel(QString::fromStdString(solved.error().message), m_body);
+        auto* problem = new QLabel(engineText(solved.error().message), m_body);
         problem->setWordWrap(true);
         problem->setStyleSheet(QStringLiteral("color: #d04040;"));
         form->addRow(problem);

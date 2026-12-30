@@ -1,5 +1,7 @@
 #include "section_view.hpp"
 
+#include "engine_text.hpp"
+
 #include <QPainter>
 #include <QPainterPath>
 
@@ -29,8 +31,8 @@ void SectionView::setSection(const core::SectionShape& shape, const core::Sectio
     if (solution != nullptr) {
         m_properties = solution->properties();
         for (const core::StressPoint& point : solution->points()) {
-            m_points.push_back({.at = toDrawing(*m_properties, point.position),
-                                .name = QString::fromStdString(point.name)});
+            m_points.push_back(
+                {.at = toDrawing(*m_properties, point.position), .name = engineText(point.name)});
         }
     }
     update();

@@ -680,6 +680,7 @@ add_executable(test_app
     "${PROJECT_SOURCE_DIR}/src/app/analysis_text.hpp"
     "${PROJECT_SOURCE_DIR}/src/app/check_issues.cpp"
     "${PROJECT_SOURCE_DIR}/src/app/cli_options.cpp"
+    "${PROJECT_SOURCE_DIR}/src/app/engine_text.cpp"
     "${PROJECT_SOURCE_DIR}/src/app/fields.cpp"
     "${PROJECT_SOURCE_DIR}/src/app/layer_model.cpp"
     "${PROJECT_SOURCE_DIR}/src/app/layer_model.hpp"
@@ -729,6 +730,7 @@ catch_discover_tests(test_app DISCOVERY_MODE PRE_TEST)
 # up to the main window (T20): built with every source of the app.
 get_property(FEMAPP_APP_SOURCES GLOBAL PROPERTY FEMAPP_APP_SOURCES)
 add_executable(test_app_widgets
+    unit/app_widgets/test_language.cpp
     unit/app_widgets/test_plane_ui.cpp
     unit/app_widgets/test_quadratic_ui.cpp
     unit/app_widgets/test_modal_ui.cpp
@@ -760,8 +762,10 @@ target_include_directories(test_app_widgets PRIVATE "${PROJECT_SOURCE_DIR}/src/a
 target_compile_features(test_app_widgets PRIVATE cxx_std_20)
 target_compile_definitions(test_app_widgets PRIVATE FEMAPP_TEST_DATA_DIR="${PROJECT_SOURCE_DIR}/tests/data"
                                                     FEMAPP_CAD_FIXTURES_DIR="${CMAKE_CURRENT_BINARY_DIR}/cad_fixtures"
-                                                    FEMAPP_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
-add_dependencies(test_app_widgets cad_fixtures)
+                                                    FEMAPP_SOURCE_DIR="${PROJECT_SOURCE_DIR}"
+                                                    FEMAPP_PT_BR_QM="${PROJECT_BINARY_DIR}/src/app/femapp_pt_BR.qm")
+# The translations are compiled with femapp (feature 041).
+add_dependencies(test_app_widgets cad_fixtures femapp)
 target_link_libraries(test_app_widgets PRIVATE fem::core fem::geom fem::mesher fem::io fem::render
                                                fem::setup Qt6::Widgets Catch2::Catch2WithMain)
 femapp_set_warnings(test_app_widgets)

@@ -111,6 +111,7 @@ enquanto. A próxima feature é a 032.
 | 037 | mesh-delaunay-3d | Tetraedros por Delaunay 3D com recuperação de fronteira e refinamento | 027 | implementando |
 | 038 | performance | Metas REQ-G-20 a REQ-G-22: perfis, paralelismo, solver externo opcional | 025, 037 | implementando |
 | 039 | packaging | Instaladores por plataforma (windeployqt, macdeployqt, AppImage) | 014 | planejada |
+| 041 | language | Interface em inglês por padrão, com o português como opção em Tools ▸ Language, e tradução completa | 001 | implementando |
 
 ## Pendências de features anteriores
 

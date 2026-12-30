@@ -1,5 +1,6 @@
 #include "fields.hpp"
 
+#include "engine_text.hpp"
 #include "plane_text.hpp"
 #include "shell_text.hpp"
 #include "solid_text.hpp"
@@ -713,7 +714,7 @@ void supportFields(std::vector<Field>& out)
          {"Warp", core::DofType::Warp}}};
     for (const auto& [name, dof] : kDofs) {
         const auto d = static_cast<std::size_t>(dof);
-        f.flag(QString::fromLatin1(name), [d](auto& s) -> bool& { return s.held.at(d); });
+        f.flag(engineText(name), [d](auto& s) -> bool& { return s.held.at(d); });
     }
 }
 
@@ -751,7 +752,7 @@ void loadCaseFields(std::vector<Field>& out, const setup::LoadCase& item)
     for (const setup::ActionCategory& c : setup::actionCategories()) {
         if (c.standard == item.standard) {
             codes.append(text(c.code));
-            labels.append(text(c.code + " - " + c.name));
+            labels.append(text(c.code) + QStringLiteral(" - ") + engineText(c.name));
         }
     }
     f.choice(
@@ -897,10 +898,10 @@ void loadFields(std::vector<Field>& out, const setup::LoadItem& item)
                 f.number(FieldText::tr("Strain"), q::kNone, Range::Any,
                          [](auto& a) -> double& { return a.strain; });
             } else if constexpr (std::is_same_v<A, setup::Settlement>) {
-                static const QStringList kDofs{QStringLiteral("U"),  QStringLiteral("V"),
-                                               QStringLiteral("W"),  QStringLiteral("RX"),
-                                               QStringLiteral("RY"), QStringLiteral("RZ"),
-                                               QStringLiteral("T"),  QStringLiteral("Warp")};
+                const QStringList kDofs{QStringLiteral("U"),  QStringLiteral("V"),
+                                        QStringLiteral("W"),  QStringLiteral("RX"),
+                                        QStringLiteral("RY"), QStringLiteral("RZ"),
+                                        QStringLiteral("T"),  engineText("Warp")};
                 f.choice(
                     FieldText::tr("Dof"), kDofs, [](const auto& a) { return indexOf(a.dof); },
                     [](auto& a, int i) { a.dof = fromIndex<core::DofType>(i); });

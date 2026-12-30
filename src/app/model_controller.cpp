@@ -1,5 +1,6 @@
 #include "model_controller.hpp"
 
+#include "engine_text.hpp"
 #include "section_geometry.hpp"
 #include "shell_text.hpp"
 
@@ -253,7 +254,7 @@ ModelController::setSolidFromPolylines(setup::ItemId id, std::span<const geom::E
     }
     auto made = solidFromPolylines(m_drawing, entities);
     if (auto* problem = std::get_if<std::string>(&made)) {
-        return QString::fromStdString(*problem);
+        return engineText(*problem);
     }
     auto solid = std::get<core::SolidPolygon>(std::move(made));
     // The mesh size of a polygon edited before is kept.

@@ -1,6 +1,7 @@
 #include "model_tree.hpp"
 
 #include "analysis_text.hpp"
+#include "engine_text.hpp"
 #include "fields.hpp"
 #include "model_controller.hpp"
 #include "plane_text.hpp"
@@ -348,7 +349,7 @@ QString ModelTree::label(const setup::Item& item) const
                 QStringList held;
                 for (std::size_t d = 0; d < i.held.size(); ++d) {
                     if (i.held.at(d)) {
-                        held.append(QString::fromLatin1(kNames.at(d)));
+                        held.append(engineText(kNames.at(d)));
                     }
                 }
                 return tr("Support %1 (%2)").arg(held.join(QLatin1Char(' ')), targets(i.targets));

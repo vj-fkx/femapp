@@ -96,6 +96,10 @@ Malhas também podem ser abertas em Arquivo ▸ Importar malha (Ctrl+I) ou
 arrastando o arquivo `.msh` para a janela. Um projeto arrastado para a
 janela é aberto.
 
+O programa abre em inglês. Para usá-lo em português, escolha Tools ▸ Language ▸
+Português (Brasil) e abra o femapp de novo. Os nomes dos comandos digitados são os
+mesmos nos dois idiomas.
+
 Mouse no viewport:
 
 | Ação | Efeito |
@@ -273,8 +277,7 @@ círculos, elipses e splines são divididos ao longo da curva, e uma curva
 fechada fica com pelo menos três elementos. Linhas
 sobrepostas são recusadas. A malha aparece com o desenho, o relatório vai
 para a linha de comando, e uma edição depois da malha avisa que ela ficou
-desatualizada. Cada entidade vira um grupo da malha chamado `entity <id>`.
-Por ora os textos do `MESH` ficam em inglês. O `bench_line_mesh` mede a
+desatualizada. Cada entidade vira um grupo da malha chamado `entity <id>`. O `bench_line_mesh` mede a
 geração de um pórtico com cerca de 100 mil trechos:
 `build/release/bin/bench_line_mesh`.
 
@@ -342,8 +345,7 @@ Sobre o desenho ou a malha, o menu **Model** prepara a análise (feature
   problema da análise.
 
 A árvore Model, à esquerda, mostra tudo isso e a malha. Um duplo clique ativa
-um caso, e o menu de contexto renomeia, duplica, copia cargas e apaga. Os
-textos do menu Model ficam em inglês por ora.
+um caso, e o menu de contexto renomeia, duplica, copia cargas e apaga.
 
 ### Regiões planas: elasticidade 2D
 

@@ -13,7 +13,9 @@
 #include "drafting_controller.hpp"
 #include "drafting_settings_dialog.hpp"
 #include "drawing_undo_command.hpp"
+#include "engine_text.hpp"
 #include "instant_bar.hpp"
+#include "language.hpp"
 #include "layer_model.hpp"
 #include "layer_panel.hpp"
 #include "line_mesh_text.hpp"
@@ -1085,7 +1087,7 @@ std::optional<setup::ItemId> MainWindow::caseWithoutLoads()
 std::optional<setup::ItemId> MainWindow::addFirstCase()
 {
     setup::LoadCase first{.id = {}, .name = {}, .standard = {}, .category = {}};
-    first.name = setup::freeName(m_model->document(), first, "Load case");
+    first.name = setup::freeName(m_model->document(), first, engineText("Load case").toStdString());
     return m_model->add(std::move(first), tr("new load case"));
 }
 
@@ -1736,7 +1738,7 @@ void MainWindow::editCombination(std::optional<setup::ItemId> id)
         }
         start = *existing;
     } else {
-        start.name = setup::freeName(document, start, "Combination");
+        start.name = setup::freeName(document, start, engineText("Combination").toStdString());
     }
     auto chosen = chooseCombination(this, document, std::move(start));
     if (!chosen) {
@@ -2539,7 +2541,8 @@ void MainWindow::newSection()
         return;
     }
     setup::SectionItem section{.id = {}, .data = {}};
-    const std::string name = setup::freeName(m_model->document(), section, "Section");
+    const std::string name =
+        setup::freeName(m_model->document(), section, engineText("Section").toStdString());
     section.data = app::newSection(name, *shape, m_model->document().units());
     const auto id = m_model->add(std::move(section), tr("new section"));
     if (!id) {
@@ -2707,11 +2710,11 @@ void MainWindow::showModelMenu(const QPoint& position)
     if (item == nullptr && group == ModelTree::Group::LoadCases) {
         menu.addAction(tr("New load case..."), this, [this] {
             bool ok = false;
-            const QString name =
-                QInputDialog::getText(this, tr("New load case"), tr("Name:"), QLineEdit::Normal,
-                                      QString::fromStdString(setup::freeName(
-                                          m_model->document(), setup::LoadCase{}, "Load case")),
-                                      &ok);
+            const QString name = QInputDialog::getText(
+                this, tr("New load case"), tr("Name:"), QLineEdit::Normal,
+                QString::fromStdString(setup::freeName(m_model->document(), setup::LoadCase{},
+                                                       engineText("Load case").toStdString())),
+                &ok);
             if (ok && !name.isEmpty()) {
                 m_model->push(setup::addItem(m_model->documentForIds(),
                                              setup::LoadCase{.id = {},
@@ -3240,6 +3243,22 @@ void MainWindow::createDraftingMenus()
             }
         });
     m_viewActions.append(settingsAction);
+
+    // REQ-041-02: each language by its own name, whatever the current one.
+    QMenu* languageMenu = toolsMenu->addMenu(tr("&Language"));
+    // NOLINTNEXTLINE(cppcoreguidelines-owning-memory): owned by its Qt parent.
+    auto* languageGroup = new QActionGroup(languageMenu);
+    const Language saved = savedLanguage(QSettings());
+    const std::array<std::pair<QString, Language>, 2> languages{
+        {{QStringLiteral("English"), Language::English},
+         {QStringLiteral("Portugu\u00eas (Brasil)"), Language::Portuguese}}};
+    for (const auto& [name, language] : languages) {
+        QAction* action = languageMenu->addAction(
+            name, this, [this, chosen = language] { chooseLanguage(chosen); });
+        action->setCheckable(true);
+        action->setChecked(language == saved);
+        languageGroup->addAction(action);
+    }
 
     // REQ-005-24: coordinates of the point a click would give.
     // NOLINTNEXTLINE(cppcoreguidelines-owning-memory): owned by the status bar.
@@ -3821,6 +3840,21 @@ void MainWindow::projectJobFailed(const QString& path, const QString& message)
     showMessage(saving ? tr("Could not save the project") : tr("Could not open the project"),
                 message, true);
     emit projectFailed(path, message);
+}
+
+void MainWindow::chooseLanguage(Language language)
+{
+    QSettings settings;
+    if (savedLanguage(settings) == language) {
+        return;
+    }
+    saveLanguage(settings, language);
+    // REQ-041-03: the texts already on screen stay as they are.
+    const QString message = tr("The language changes the next time femapp is opened.");
+    statusBar()->showMessage(message);
+    if (!m_quietMessages) {
+        QMessageBox::information(this, tr("Language"), message);
+    }
 }
 
 void MainWindow::closeEvent(QCloseEvent* event)

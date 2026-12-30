@@ -66,7 +66,7 @@ sem trabalho adicional de infraestrutura.
 | REQ-001-14 | QUANDO executado com `--version`, O sistema DEVE imprimir a versão e encerrar com código 0 sem abrir janela. | US-3 |
 | REQ-001-15 | QUANDO executado com `--smoke-test`, O sistema DEVE criar a janela principal, processar eventos e encerrar sozinho com código 0, para uso no CI. | US-3 |
 | REQ-001-16 | O sistema DEVE definir a versão do aplicativo em um único lugar (CMake) e propagá-la ao código. | US-4 |
-| REQ-001-17 | Os textos da interface DEVEM passar por `tr()`, com tradução pt_BR carregada conforme o idioma do sistema. | US-4 |
+| REQ-001-17 | Os textos da interface DEVEM passar por `tr()`, com tradução pt_BR, escolhida pelo usuário desde a feature 041 (antes, conforme o idioma do sistema). | US-4 |
 
 ### Testes
 

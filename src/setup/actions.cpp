@@ -41,26 +41,26 @@ ActionCategory variableRow(const char* standard, const char* code, const char* n
 void nbr8681(std::vector<ActionCategory>& out)
 {
     constexpr const char* kNbr = "ABNT NBR 8681";
-    out.push_back(fixedRow(kNbr, "g1", "Peso próprio da estrutura", ActionNature::Permanent));
-    out.push_back(fixedRow(kNbr, "g2", "Elementos construtivos e instalações permanentes",
+    out.push_back(fixedRow(kNbr, "g1", "Self-weight of the structure", ActionNature::Permanent));
+    out.push_back(fixedRow(kNbr, "g2", "Permanent building elements and installations",
                            ActionNature::Permanent));
     out.push_back(fixedRow(kNbr, "ε",
-                           "Ações permanentes indiretas (recalques, retração, protensão)",
+                           "Indirect permanent actions (settlements, shrinkage, prestress)",
                            ActionNature::Permanent));
     out.push_back(variableRow(kNbr, "q1",
-                              "Uso, locais sem predominância de equipamentos fixos nem altas "
-                              "concentrações de pessoas (residenciais)",
+                              "Live, places without predominant fixed equipment nor large "
+                              "gatherings of people (residential)",
                               0.5, 0.4, 0.3));
     out.push_back(variableRow(kNbr, "q2",
-                              "Uso, locais com predominância de equipamentos fixos ou altas "
-                              "concentrações de pessoas (comerciais, escritórios)",
+                              "Live, places with predominant fixed equipment or large "
+                              "gatherings of people (commercial, offices)",
                               0.7, 0.6, 0.4));
     out.push_back(
-        variableRow(kNbr, "q3", "Uso, bibliotecas, arquivos, oficinas e garagens", 0.8, 0.7, 0.6));
-    out.push_back(variableRow(kNbr, "v", "Vento", 0.6, 0.3, 0.0));
-    out.push_back(variableRow(kNbr, "t", "Temperatura (variações uniformes)", 0.6, 0.5, 0.3));
-    out.push_back(fixedRow(kNbr, "e", "Excepcional", ActionNature::Accidental));
-    out.push_back(fixedRow(kNbr, "s", "Sísmica (ABNT NBR 15421)", ActionNature::Seismic));
+        variableRow(kNbr, "q3", "Live, libraries, archives, workshops and garages", 0.8, 0.7, 0.6));
+    out.push_back(variableRow(kNbr, "v", "Wind", 0.6, 0.3, 0.0));
+    out.push_back(variableRow(kNbr, "t", "Temperature (uniform changes)", 0.6, 0.5, 0.3));
+    out.push_back(fixedRow(kNbr, "e", "Exceptional", ActionNature::Accidental));
+    out.push_back(fixedRow(kNbr, "s", "Seismic (ABNT NBR 15421)", ActionNature::Seismic));
 }
 
 // EN 1990, annex A1, table A1.1 (buildings).

@@ -1,5 +1,6 @@
 #include "check_issues.hpp"
 
+#include "engine_text.hpp"
 #include "plane_text.hpp"
 #include "solid_text.hpp"
 
@@ -192,7 +193,7 @@ QString issueText(const setup::BuildIssue& issue)
     case K::UnknownEdge:
         return unknownEdgeText(detail); // REQ-024-10
     case K::Core:
-        return detail;
+        return engineText(issue.detail);
     case K::UnmatchedFaces: {
         // REQ-025-10: "<count>:<group>".
         const auto colon = detail.indexOf(QLatin1Char(':'));

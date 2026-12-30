@@ -1,6 +1,7 @@
 #include "dim_style_model.hpp"
 
 #include "drawing_undo_command.hpp"
+#include "engine_text.hpp"
 
 #include <QUndoStack>
 
@@ -246,7 +247,7 @@ bool DimStyleModel::addStyle()
 {
     std::string name;
     for (int n = 1;; ++n) {
-        name = "Style" + std::to_string(n);
+        name = engineText("Style").toStdString() + std::to_string(n);
         if (!m_drawing.findDimStyle(name)) {
             break;
         }

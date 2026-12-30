@@ -1,4 +1,5 @@
 #include "cli_options.hpp"
+#include "language.hpp"
 #include "main_window.hpp"
 
 #include <fem/core/version.hpp>
@@ -6,11 +7,10 @@
 #include <QApplication>
 #include <QCoreApplication>
 #include <QFileInfo>
-#include <QLocale>
 #include <QObject>
+#include <QSettings>
 #include <QString>
 #include <QTimer>
-#include <QTranslator>
 
 #include <cstddef>
 #include <cstdio>
@@ -34,18 +34,15 @@ int run(int argc, char** argv)
         return EXIT_SUCCESS;
     }
 
-    const QApplication app(argc, argv);
+    QApplication app(argc, argv);
     // REQ-014-10: where QSettings keeps the recent projects.
     QApplication::setOrganizationName(QStringLiteral("femapp"));
     QApplication::setApplicationName(QStringLiteral("femapp"));
     QApplication::setApplicationVersion(
         QString::fromUtf8(version.data(), static_cast<qsizetype>(version.size())));
 
-    QTranslator translator;
-    if (translator.load(QLocale(), QStringLiteral("femapp"), QStringLiteral("_"),
-                        QStringLiteral(":/i18n"))) {
-        QApplication::installTranslator(&translator);
-    }
+    // REQ-041-01: the language chosen, not the one of the system.
+    fem::app::applyLanguage(app, fem::app::savedLanguage(QSettings()));
 
     // REQ-014-11: the paths as the system gave them, every character kept.
     const fem::app::CliOptions options = fem::app::parseCliOptions(QCoreApplication::arguments());

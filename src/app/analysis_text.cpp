@@ -1,5 +1,7 @@
 #include "analysis_text.hpp"
 
+#include "engine_text.hpp"
+
 #include <QCoreApplication>
 
 #include <array>
@@ -138,7 +140,7 @@ void transientLines(QStringList& lines, const setup::Summary& s, setup::UnitSyst
                                   "the base, which moves.");
     }
     if (!s.note.empty()) {
-        lines << QString::fromStdString(s.note);
+        lines << engineText(s.note);
     }
 }
 
@@ -156,7 +158,7 @@ QStringList modalTotalLines(const setup::Summary& summary, setup::UnitSystem uni
     lines << AnalysisText::tr("Centre of mass: %1 %2")
                  .arg(vector(summary.centre), unit(units, setup::quantity::kLength));
     if (!summary.note.empty()) {
-        lines << QString::fromStdString(summary.note);
+        lines << engineText(summary.note);
     }
     return lines;
 }
@@ -273,7 +275,7 @@ QStringList solverReportLines(const core::StaticResult::SolverReport& report)
     }
     if (!report.fallback.empty()) {
         lines << AnalysisText::tr("The graphics card was not used: %1")
-                     .arg(QString::fromStdString(report.fallback));
+                     .arg(engineText(report.fallback));
     }
     if (report.factorBytes > 0) {
         lines << AnalysisText::tr("Memory of the factor: %1 MB")
@@ -299,7 +301,7 @@ QStringList summaryLines(const QString& name, const setup::AnalysisResult& resul
                 << AnalysisText::tr("Buckling factor %1: %2").arg(m + 1).arg(number(s.factors[m]));
         }
         if (!s.note.empty()) {
-            lines << QString::fromStdString(s.note);
+            lines << engineText(s.note);
         }
         return lines;
     }
@@ -337,7 +339,7 @@ QString failureText(const QString& name, const core::Error& error)
     if (error.cancelled) {
         return AnalysisText::tr("The analysis of %1 was cancelled.").arg(name);
     }
-    return AnalysisText::tr("%1: %2").arg(name, QString::fromStdString(error.message));
+    return AnalysisText::tr("%1: %2").arg(name, engineText(error.message));
 }
 
 QString runAllText(int analysed, const QStringList& notAnalysed, bool cancelled)

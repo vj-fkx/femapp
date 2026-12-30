@@ -1,5 +1,7 @@
 #include "time_function_text.hpp"
 
+#include "engine_text.hpp"
+
 #include <QCoreApplication>
 #include <QLocale>
 #include <QStringView>
@@ -113,7 +115,7 @@ QString timeFunctionProblem(const core::TimeFunction& function)
         if (function.points.empty()) {
             return TimeFunctionText::tr("The table has no points.");
         }
-        return QString::fromStdString(problem);
+        return engineText(problem);
     }
     if (!std::isfinite(function.start) || function.start < 0.0) {
         return TimeFunctionText::tr("The start must be zero or later.");
