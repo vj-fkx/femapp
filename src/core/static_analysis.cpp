@@ -937,11 +937,11 @@ void addTied(const DofMap& dofs, DofIndex dof, double value, SparseMatrix& matri
 
 } // namespace
 
-Expected<AssembledSystem> StaticProblem::assemble() const
+Expected<AssembledSystem> StaticProblem::assemble(Eigen::VectorXd* applied) const
 {
     std::ranges::fill(m_negative, 0);
-    auto system =
-        core::assemble(mesh(), m_dofs, m_sets, m_loads, m_options.threads, &m_options.control);
+    auto system = core::assemble(mesh(), m_dofs, m_sets, m_loads, m_options.threads,
+                                 &m_options.control, applied);
     if (!system) {
         return system;
     }
@@ -1731,7 +1731,8 @@ std::int64_t StaticProblem::resultBytes() const
 }
 
 Expected<StaticResult> StaticProblem::recover(const Eigen::VectorXd& values, bool loaded,
-                                              bool shapeOnly, const KnownForces* known) const
+                                              bool shapeOnly, const KnownForces* known,
+                                              const Eigen::VectorXd* loads) const
 {
     const SpanLoads none;
     const std::vector<NodalLoad> noNodalLoads;
@@ -1749,7 +1750,11 @@ Expected<StaticResult> StaticProblem::recover(const Eigen::VectorXd& values, boo
         applied = known->applied;
     } else if (!shapeOnly) {
         forces = reactions(mesh, dofs, m_sets, loaded ? m_loads : noNodalLoads, values,
-                           m_options.threads, &m_options.control, loaded ? &applied : nullptr);
+                           m_options.threads, &m_options.control,
+                           loaded && loads == nullptr ? &applied : nullptr);
+        if (loads != nullptr) {
+            applied = *loads;
+        }
     }
     if (!forces) {
         return tl::unexpected(forces.error());
@@ -2242,7 +2247,8 @@ Expected<std::unique_ptr<LinearSolver>> factorizeStatic(const Model& model,
         }
         return solver;
     }
-    auto solver = std::make_unique<SparseCholesky>();
+    auto solver = std::make_unique<SparseCholesky>(
+        DirectOptions{.threads = options.threads, .control = options.control});
     if (auto factorized = solver->factorize(matrix); !factorized) {
         return withReducedHint(model, mechanismError(problem, matrix, *solver, factorized.error()));
     }
@@ -2283,7 +2289,8 @@ Expected<StaticResult> runLinearStatic(const Model& model, const StaticOptions& 
         return tl::unexpected(prepared.error());
     }
     const detail::StaticProblem& problem = **prepared;
-    auto system = problem.assemble();
+    Eigen::VectorXd applied;
+    auto system = problem.assemble(&applied);
     if (!system) {
         return tl::unexpected(system.error());
     }
@@ -2348,7 +2355,7 @@ Expected<StaticResult> runLinearStatic(const Model& model, const StaticOptions& 
         return makeCancelled();
     }
     clock = std::chrono::steady_clock::now();
-    auto result = problem.recover(problem.valuesOf(*free));
+    auto result = problem.recover(problem.valuesOf(*free), true, false, nullptr, &applied);
     if (!result) {
         return result;
     }

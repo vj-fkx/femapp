@@ -71,6 +71,7 @@ if(Qt6_VERSION VERSION_GREATER_EQUAL 6.10)
 endif()
 
 # --- Modules ------------------------------------------------------------------
+add_subdirectory(src/platform)
 add_subdirectory(src/core)
 add_subdirectory(src/geom)
 add_subdirectory(src/mesher)

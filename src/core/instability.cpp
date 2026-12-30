@@ -195,6 +195,10 @@ std::vector<ElementIndex> elementsAtNode(const StaticProblem& problem, NodeIndex
 tl::unexpected<Error> mechanismError(const StaticProblem& problem, const SparseMatrix& matrix,
                                      const SparseCholesky& failed, const Error& fallback)
 {
+    const auto eq = failed.singularEquation();
+    if (!eq) {
+        return tl::unexpected(fallback); // cancelled, or no memory
+    }
     if (auto mode = instabilityMode(problem, matrix, kMechanismShift)) {
         const InstabilitySite site = mechanismSite(problem, *mode);
         if (site.dof >= 0 && !site.elements.empty()) {
@@ -205,10 +209,6 @@ tl::unexpected<Error> mechanismError(const StaticProblem& problem, const SparseM
         }
     }
     // The node and dof of the pivot alone (REQ-007-15).
-    const auto eq = failed.singularEquation();
-    if (!eq) {
-        return tl::unexpected(fallback);
-    }
     return makeError("The structure is a mechanism: " + problem.equationLabel(*eq) +
                      " can move without resistance (a support may be missing).");
 }

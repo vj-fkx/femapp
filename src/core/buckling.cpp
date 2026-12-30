@@ -150,6 +150,9 @@ Expected<std::int64_t> sturmCount(Pencil& pencil, double lambda,
             }
             return count;
         }
+        if (!factorization->singularEquation()) {
+            return makeError("There is not enough memory for the buckling search.");
+        }
         lambda = start * (1.0 - step);
         step *= 10.0;
     }

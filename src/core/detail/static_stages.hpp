@@ -89,7 +89,8 @@ public:
 
     // The matrix and the load vector on the free dofs; the negative pivots
     // of the elements' internal condensations go to negativePivots().
-    [[nodiscard]] Expected<AssembledSystem> assemble() const;
+    [[nodiscard]] Expected<AssembledSystem>
+    assemble(Eigen::VectorXd* applied = nullptr) const; // `applied`: see core::assemble()
     // REQ-032-09: every material in use has its density (zero is one), and
     // there is some mass, of the elements or of the nodes (REQ-033-09).
     [[nodiscard]] Expected<void> checkMass() const;
@@ -116,10 +117,12 @@ public:
     // `loaded`, without the loads (the shape of a buckling mode). With
     // `shapeOnly` (feature 033), without the reactions and the stresses of
     // the 2D and 3D elements either. With `known` (feature 034), its
-    // reactions and loads instead of those of the elements.
+    // reactions and loads instead of those of the elements. With `loads`
+    // (feature 038), the load vector that assemble() gave, not made again.
     [[nodiscard]] Expected<StaticResult> recover(const Eigen::VectorXd& values, bool loaded = true,
                                                  bool shapeOnly = false,
-                                                 const KnownForces* known = nullptr) const;
+                                                 const KnownForces* known = nullptr,
+                                                 const Eigen::VectorXd* loads = nullptr) const;
 
     // Feature 034 (design 034 §4.1, 4.6). The load vector over every dof, the
     // settlements apart.

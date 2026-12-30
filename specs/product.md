@@ -163,7 +163,8 @@ Notação: **QUANDO** <gatilho>, **O sistema DEVE** <resposta>.
 - **REQ-G-20** O sistema DEVE manter ≥ 30 FPS ao manipular malhas de até 1 milhão
   de elementos em GPU dedicada de gama média.
 - **REQ-G-21** O sistema DEVE resolver um modelo estático linear 3D com 1 milhão de
-  graus de liberdade em menos de 60 s em um desktop de 8 núcleos. **[A CONFIRMAR]**
+  graus de liberdade em menos de 60 s em um desktop de 8 núcleos (metas mais
+  estritas na 038).
 - **REQ-G-22** O sistema DEVE usar todos os núcleos disponíveis na montagem e na solução.
 
 ### Persistência
@@ -184,7 +185,7 @@ Notação: **QUANDO** <gatilho>, **O sistema DEVE** <resposta>.
 - [x] Manter a importação de `.msh` como recurso auxiliar? Sim, 4.1 ASCII e binário
   (decidido em 2026-11-11).
 - [ ] Malha hexaédrica não estruturada é necessária, ou varredura basta?
-- [ ] Meta de desempenho do solver (REQ-G-21).
+- [x] Meta de desempenho do solver (REQ-G-21): confirmada em 2026-12-29 (038).
 - [ ] A troca de desenhos com o AutoCAD (DXF ou DWG) é necessária? O DXF foi
       feito na 020 e retirado em 2026-12-26 para simplificar (ADR 0029).
 - [ ] Titular do copyright no arquivo `LICENSE` (hoje: "femapp authors").

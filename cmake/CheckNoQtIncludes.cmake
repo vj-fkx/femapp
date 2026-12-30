@@ -10,7 +10,7 @@ if(NOT FEMAPP_SOURCE_DIR)
 endif()
 get_filename_component(FEMAPP_SOURCE_DIR "${FEMAPP_SOURCE_DIR}" ABSOLUTE)
 
-set(qt_free_modules core geom mesher io setup)
+set(qt_free_modules platform core geom mesher io setup)
 set(qt_include_regex
     "^[ \t]*#[ \t]*include[ \t]*[<\"](Q[A-Z][A-Za-z0-9_]*[>\"/]|Qt[A-Za-z0-9]*/|q[a-z0-9_]+\\.h[>\"])")
 

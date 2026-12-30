@@ -83,14 +83,20 @@ void hold(Vibration& v, std::int32_t equation)
 
 // Design 033 §4.1: K itself, or K + alpha M for a structure that can move
 // without deforming (REQ-033-03).
-Expected<void> factorizeDirect(const StaticProblem& problem, const RunControl& control,
+Expected<void> factorizeDirect(const StaticProblem& problem, const StaticOptions& options,
                                Vibration& v)
 {
-    auto solver = std::make_unique<SparseCholesky>();
+    const RunControl& control = options.control;
+    auto solver = std::make_unique<SparseCholesky>(
+        DirectOptions{.threads = options.threads, .control = control});
     std::int32_t weakest = -1;
+    std::optional<Error> stop;
     const auto healthy = [&](const SparseMatrix& matrix) {
-        if (!solver->factorizeIndefinite(matrix)) {
+        if (auto done = solver->factorizeIndefinite(matrix); !done) {
             weakest = solver->singularEquation().value_or(-1);
+            if (weakest < 0) {
+                stop = done.error(); // cancelled, or no memory
+            }
             return false;
         }
         weakest = solver->weakestPivot().equation;
@@ -103,6 +109,9 @@ Expected<void> factorizeDirect(const StaticProblem& problem, const RunControl& c
             v.solver = std::move(solver);
             return {};
         }
+        if (stop) {
+            return tl::unexpected(*stop);
+        }
         double alpha = kFirstAlpha;
         while (alpha < 2.0 * kLastAlpha) {
             if (control.cancelled()) {
@@ -112,6 +121,9 @@ Expected<void> factorizeDirect(const StaticProblem& problem, const RunControl& c
             if (healthy(v.stiffness - v.shift * v.mass)) {
                 v.solver = std::move(solver);
                 return {};
+            }
+            if (stop) {
+                return tl::unexpected(*stop);
             }
             alpha *= kRaise;
         }
@@ -164,7 +176,9 @@ Expected<EigenPairs> solveModes(const Vibration& v, const ModalOptions& options,
         return tl::unexpected(ran.error());
     }
     EigenPairs pairs = lanczos.pairs();
-    SparseCholesky counter;
+    // Without a progress of its own: that of the modes goes on.
+    SparseCholesky counter({.threads = options.base.threads,
+                            .control = {.cancel = options.base.control.cancel, .progress = {}}});
     for (int search = 0;; ++search) {
         const Eigen::Index found = pairs.values.size();
         if (v.iterative) {
@@ -313,7 +327,7 @@ Expected<NaturalModes> naturalModes(const StaticProblem& problem, Vibration& v,
     control.report({.stage = RunStage::Factorization, .fraction = -1.0, .iteration = 0});
     v.iterative = useIterative(problem, options.base);
     auto ready = v.iterative ? factorizeIterative(problem, options, v)
-                             : factorizeDirect(problem, control, v);
+                             : factorizeDirect(problem, options.base, v);
     if (!ready) {
         return tl::unexpected(ready.error());
     }

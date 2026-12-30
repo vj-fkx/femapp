@@ -17,8 +17,11 @@ femapp_add_module(core
         beam_result.cpp
         beam_state.cpp
         detail/continuum_mass.cpp
+        detail/dense_kernels.cpp
         detail/lanczos.cpp
         detail/modal_step.cpp
+        detail/multifrontal.cpp
+        detail/ordering.cpp
         detail/quadratic_continuum.cpp
         detail/shell_points.cpp
         detail/solid_locator.cpp
@@ -69,6 +72,7 @@ femapp_add_module(core
         spdlog::spdlog
         tl::expected
     PRIVATE_DEPS
+        fem::platform
         TBB::tbb)
 
 target_include_directories(fem_core PRIVATE
@@ -80,4 +84,17 @@ target_include_directories(fem_core PRIVATE
 # Eigen (feature 008d, the quadratic pencil).
 if(MSVC)
     set_source_files_properties(buckling.cpp PROPERTIES COMPILE_OPTIONS /bigobj)
+endif()
+
+# REQ-038-03: one file with the AVX2 instructions, chosen at run time.
+if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(AMD64|x86_64)$")
+    target_sources(fem_core PRIVATE detail/dense_kernels_avx2.cpp)
+    target_compile_definitions(fem_core PRIVATE FEM_CORE_AVX2)
+    if(MSVC)
+        set_source_files_properties(detail/dense_kernels_avx2.cpp PROPERTIES
+            COMPILE_OPTIONS "/arch:AVX2")
+    else()
+        set_source_files_properties(detail/dense_kernels_avx2.cpp PROPERTIES
+            COMPILE_OPTIONS "-mavx2;-mfma;-O2")
+    endif()
 endif()

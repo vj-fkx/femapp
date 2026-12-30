@@ -36,11 +36,13 @@ struct AssembledSystem
 // sequential). Loads on prescribed dofs only count for the reactions.
 // REQ-011-09: with `control`, reports the Assembly fraction after each block
 // of elements, skips the blocks after a cancellation and then returns
-// makeCancelled().
+// makeCancelled(). With `applied`, also the load vector over every dof, as
+// reactions() gives it (REQ-038-13).
 [[nodiscard]] Expected<AssembledSystem> assemble(const Mesh& mesh, const DofMap& dofs,
                                                  std::span<const ElementSet> sets,
                                                  std::span<const NodalLoad> loads, int threads = 0,
-                                                 const RunControl* control = nullptr);
+                                                 const RunControl* control = nullptr,
+                                                 Eigen::VectorXd* applied = nullptr);
 
 // REQ-032-08: the mass matrix of `sets` on the free dofs of `dofs` (lower
 // triangle), in parallel as assemble(), with the same `control`. A lumped

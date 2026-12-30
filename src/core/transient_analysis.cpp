@@ -220,7 +220,8 @@ public:
 std::unique_ptr<LinearSolver> newSolver(const Problem& p)
 {
     if (!p.iterative) {
-        return std::make_unique<SparseCholesky>();
+        return std::make_unique<SparseCholesky>(
+            DirectOptions{.threads = p.quiet.threads, .control = p.quiet.control});
     }
     return std::make_unique<IterativeSolver>(
         IterativeOptions{.tolerance = p.quiet.tolerance,

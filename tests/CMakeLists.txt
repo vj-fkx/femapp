@@ -1,4 +1,5 @@
 find_package(Catch2 3 CONFIG REQUIRED)
+find_package(TBB CONFIG REQUIRED)
 include(Catch)
 
 # femapp_add_test(<module> [SOURCES <files...>]) builds the test executable
@@ -20,6 +21,8 @@ function(femapp_add_test module)
     catch_discover_tests(${target} DISCOVERY_MODE PRE_TEST)
 endfunction()
 
+femapp_add_test(platform)
+
 femapp_add_test(core SOURCES
     test_assembler.cpp
     test_bar_extremes.cpp
@@ -40,6 +43,7 @@ femapp_add_test(core SOURCES
     test_dof_map.cpp
     test_element_type.cpp
     test_expected.cpp
+    test_direct_factor.cpp
     test_id_ranges.cpp
     test_isoparametric.cpp
     test_linear_solver.cpp
@@ -104,6 +108,7 @@ femapp_add_test(core SOURCES
 # Feature 008d: the stages of the analysis (detail/static_stages.hpp) are tested
 # directly, as test_io and test_render test their sources.
 target_include_directories(test_core PRIVATE "${PROJECT_SOURCE_DIR}/src/core")
+target_link_libraries(test_core PRIVATE TBB::tbb)
 target_compile_definitions(test_core PRIVATE FEMAPP_EXPECTED_VERSION="${PROJECT_VERSION}")
 # The test files of the beams instantiate many Eigen and Catch2 templates.
 if(MSVC)
@@ -764,3 +769,9 @@ set_tests_properties(femapp_smoke_mesh PROPERTIES
 add_executable(bench_section perf/bench_section.cpp)
 target_link_libraries(bench_section PRIVATE fem::core)
 femapp_set_warnings(bench_section)
+
+# Feature 038: the parts of the direct solver, run by hand on a Release build.
+add_executable(bench_direct perf/bench_direct.cpp)
+target_include_directories(bench_direct PRIVATE "${PROJECT_SOURCE_DIR}/src/core")
+target_link_libraries(bench_direct PRIVATE fem::core TBB::tbb)
+femapp_set_warnings(bench_direct)

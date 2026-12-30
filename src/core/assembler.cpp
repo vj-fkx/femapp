@@ -1,8 +1,8 @@
 #include <fem/core/assembler.hpp>
 
+#include <tbb/blocked_range.h>
 #include <tbb/enumerable_thread_specific.h>
 #include <tbb/parallel_for.h>
-#include <tbb/parallel_sort.h>
 #include <tbb/task_arena.h>
 
 #include <algorithm>
@@ -10,6 +10,7 @@
 #include <atomic>
 #include <cstddef>
 #include <mutex>
+#include <numeric>
 #include <optional>
 #include <string>
 #include <vector>
@@ -360,88 +361,192 @@ Expected<int> computeMass(const Mesh& mesh, const DofMap& dofs, const ElementSet
     return size;
 }
 
-// Lower triangle pattern: (column, row) pairs of every element, sorted and
-// unique; with `nodeBlocks`, only between dofs of one node.
+// Runs `run(begin, end)` over [0, count) in parallel.
+template <typename Run>
+void overBlocks(std::size_t count, const Run& run)
+{
+    tbb::parallel_for(
+        tbb::blocked_range<std::size_t>(0, count, 256),
+        [&](const tbb::blocked_range<std::size_t>& range) { run(range.begin(), range.end()); });
+}
+
+// The equations of every element, one list after the other (REQ-038-13).
+struct EquationLists
+{
+    std::vector<std::int64_t> start; // per element, into equations
+    std::vector<std::int32_t> equations;
+    std::vector<std::uint8_t> tied; // per element: over the dofs that it follows
+};
+
+EquationLists equationLists(const Mesh& mesh, const DofMap& dofs, std::span<const ElementSet> sets,
+                            const std::vector<Item>& items)
+{
+    EquationLists lists;
+    lists.start.assign(items.size() + 1, 0);
+    lists.tied.assign(items.size(), 0);
+    // Calls use(equation) for each equation of the element.
+    const auto visit = [&](std::size_t i, std::vector<DofIndex>& followed, const auto& use) {
+        std::array<DofIndex, kMaxElementDofs> local{};
+        const ElementSet& set = sets[static_cast<std::size_t>(items[i].set)];
+        const int size = elementDofs(mesh, dofs, *set.formulation, items[i].element, local);
+        std::span<const DofIndex> of(local.data(), static_cast<std::size_t>(size));
+        if (anyTied(dofs, of)) {
+            lists.tied[i] = 1;
+            followedDofs(dofs, of, followed);
+            of = followed;
+        }
+        for (const DofIndex d : of) {
+            if (const std::int32_t equation = d < 0 ? -1 : dofs.equation(d); equation >= 0) {
+                use(equation);
+            }
+        }
+    };
+    overBlocks(items.size(), [&](std::size_t begin, std::size_t end) {
+        std::vector<DofIndex> followed;
+        for (std::size_t i = begin; i < end; ++i) {
+            visit(i, followed, [&](std::int32_t) { ++lists.start[i + 1]; });
+        }
+    });
+    std::partial_sum(lists.start.begin(), lists.start.end(), lists.start.begin());
+    lists.equations.resize(static_cast<std::size_t>(lists.start.back()));
+    overBlocks(items.size(), [&](std::size_t begin, std::size_t end) {
+        std::vector<DofIndex> followed;
+        for (std::size_t i = begin; i < end; ++i) {
+            auto to = static_cast<std::size_t>(lists.start[i]);
+            visit(i, followed, [&](std::int32_t equation) { lists.equations[to++] = equation; });
+        }
+    });
+    return lists;
+}
+
+// Lower triangle pattern: in each column, the rows of the elements that have
+// it, sorted and unique; with `nodeBlocks`, only those of its own node (but a
+// tied dof couples the nodes it follows, in a lumped mass too).
 SparseMatrix pattern(const Mesh& mesh, const DofMap& dofs, std::span<const ElementSet> sets,
                      bool nodeBlocks = false)
 {
-    std::vector<std::uint64_t> pairs;
-    std::array<DofIndex, kMaxElementDofs> local{};
-    std::vector<DofIndex> followed;
-    std::vector<std::uint64_t> tiedPairs;
-    std::size_t tiedLimit = std::size_t{1} << 22U;
-    const auto unique = [](std::vector<std::uint64_t>& all) {
-        tbb::parallel_sort(all.begin(), all.end());
-        const auto rest = std::ranges::unique(all);
-        all.erase(rest.begin(), rest.end());
-    };
-    // `blocks`: only between dofs of one node.
-    const auto addPairs = [&dofs](std::span<const DofIndex> of, bool blocks,
-                                  std::vector<std::uint64_t>& out) {
-        for (const DofIndex da : of) {
-            const std::int32_t row = da < 0 ? -1 : dofs.equation(da);
-            if (row < 0) {
-                continue;
-            }
-            for (const DofIndex db : of) {
-                const std::int32_t column = db < 0 ? -1 : dofs.equation(db);
-                if (column >= 0 && row >= column &&
-                    (!blocks || dofs.nodeOf(da) == dofs.nodeOf(db))) {
-                    out.push_back((static_cast<std::uint64_t>(column) << 32U) |
-                                  static_cast<std::uint32_t>(row));
-                }
-            }
-        }
-    };
-    for (const ElementSet& set : sets) {
-        for (const ElementIndex e : set.elements) {
-            const int size = elementDofs(mesh, dofs, *set.formulation, e, local);
-            const std::span<const DofIndex> own(local.data(), static_cast<std::size_t>(size));
-            if (!anyTied(dofs, own)) {
-                addPairs(own, nodeBlocks, pairs);
-                continue;
-            }
-            // A tied dof couples the nodes it follows, in a lumped mass too.
-            // Many elements follow the same ones: made unique on the way.
-            followedDofs(dofs, own, followed);
-            addPairs(followed, false, tiedPairs);
-            if (tiedPairs.size() > tiedLimit) {
-                unique(tiedPairs);
-                tiedLimit = std::max(tiedLimit, 2 * tiedPairs.size());
+    const std::vector<Item> items = itemsOf(sets);
+    const EquationLists lists = equationLists(mesh, dofs, sets, items);
+    const std::int32_t n = dofs.freeCount();
+    const auto columns = static_cast<std::size_t>(n);
+    // The elements of each equation, increasing.
+    std::vector<std::int64_t> ownerStart(columns + 1, 0);
+    for (const std::int32_t equation : lists.equations) {
+        ++ownerStart[static_cast<std::size_t>(equation) + 1];
+    }
+    std::partial_sum(ownerStart.begin(), ownerStart.end(), ownerStart.begin());
+    std::vector<std::int32_t> owners(lists.equations.size());
+    {
+        std::vector<std::int64_t> next(ownerStart.begin(), ownerStart.end() - 1);
+        for (std::size_t i = 0; i < items.size(); ++i) {
+            for (auto k = lists.start[i]; k < lists.start[i + 1]; ++k) {
+                const auto equation =
+                    static_cast<std::size_t>(lists.equations[static_cast<std::size_t>(k)]);
+                owners[static_cast<std::size_t>(next[equation]++)] = static_cast<std::int32_t>(i);
             }
         }
     }
-    pairs.insert(pairs.end(), tiedPairs.begin(), tiedPairs.end());
-    tiedPairs = {};
-    unique(pairs);
+    std::vector<NodeIndex> nodeOf;
+    if (nodeBlocks) {
+        nodeOf.resize(columns);
+        for (DofIndex d = 0; d < dofs.size(); ++d) {
+            if (const std::int32_t equation = dofs.equation(d); equation >= 0) {
+                nodeOf[static_cast<std::size_t>(equation)] = dofs.nodeOf(d);
+            }
+        }
+    }
+    const auto ownersOf = [&](std::size_t column) {
+        return std::span(owners).subspan(
+            static_cast<std::size_t>(ownerStart[column]),
+            static_cast<std::size_t>(ownerStart[column + 1] - ownerStart[column]));
+    };
 
-    const std::int32_t n = dofs.freeCount();
+    // Blocks of columns, each with its rows; put together at the end.
+    constexpr std::size_t kColumns = 2048;
+    const std::size_t blocks = (columns + kColumns - 1) / kColumns;
+    std::vector<std::vector<std::int32_t>> rowsOf(blocks);
+    std::vector<std::int32_t> count(columns, 0);
+    tbb::enumerable_thread_specific<std::vector<std::int32_t>> marks(
+        [&] { return std::vector<std::int32_t>(columns, -1); });
+    tbb::parallel_for(std::size_t{0}, blocks, [&](std::size_t block) {
+        std::vector<std::int32_t>& rows = rowsOf[block];
+        std::vector<std::int32_t>& mark = marks.local();
+        const std::size_t first = block * kColumns;
+        const std::size_t last = std::min(columns, first + kColumns);
+        std::size_t before = 0; // the rows of the column before
+        for (std::size_t column = first; column < last; ++column) {
+            const auto name = static_cast<std::int32_t>(column);
+            const std::size_t begin = rows.size();
+            // The dofs of a node have the same elements: the rows of the
+            // column before, without its first one, the diagonal.
+            if (!nodeBlocks && column > first &&
+                std::ranges::equal(ownersOf(column), ownersOf(column - 1))) {
+                rows.resize(begin + (begin - before) - 1);
+                std::copy(rows.begin() + static_cast<std::ptrdiff_t>(before) + 1,
+                          rows.begin() + static_cast<std::ptrdiff_t>(begin),
+                          rows.begin() + static_cast<std::ptrdiff_t>(begin));
+            } else {
+                mark[column] = name;
+                rows.push_back(name);
+                for (const std::int32_t owner : ownersOf(column)) {
+                    const auto i = static_cast<std::size_t>(owner);
+                    const bool blocked = nodeBlocks && lists.tied[i] == 0;
+                    for (auto k = lists.start[i]; k < lists.start[i + 1]; ++k) {
+                        const std::int32_t row = lists.equations[static_cast<std::size_t>(k)];
+                        const auto r = static_cast<std::size_t>(row);
+                        if (row > name && mark[r] != name &&
+                            (!blocked || nodeOf[r] == nodeOf[column])) {
+                            mark[r] = name;
+                            rows.push_back(row);
+                        }
+                    }
+                }
+                std::sort(rows.begin() + static_cast<std::ptrdiff_t>(begin), rows.end());
+            }
+            count[column] = static_cast<std::int32_t>(rows.size() - begin);
+            before = begin;
+        }
+    });
+
     SparseMatrix matrix(n, n);
-    matrix.resizeNonZeros(static_cast<Eigen::Index>(pairs.size()));
     std::int32_t* outer = matrix.outerIndexPtr();
+    outer[0] = 0;
+    for (std::size_t c = 0; c < columns; ++c) {
+        outer[c + 1] = outer[c] + count[c];
+    }
+    matrix.resizeNonZeros(outer[n]);
     std::int32_t* inner = matrix.innerIndexPtr();
     double* values = matrix.valuePtr();
-    std::fill(outer, outer + n + 1, 0);
-    for (std::size_t k = 0; k < pairs.size(); ++k) {
-        const auto column = static_cast<std::int32_t>(pairs[k] >> 32U);
-        ++outer[column + 1];
-        inner[k] = static_cast<std::int32_t>(pairs[k] & 0xFFFFFFFFU);
-        values[k] = 0.0;
-    }
-    for (std::int32_t c = 0; c < n; ++c) {
-        outer[c + 1] += outer[c];
-    }
+    tbb::parallel_for(std::size_t{0}, blocks, [&](std::size_t block) {
+        const std::int32_t to = outer[block * kColumns];
+        std::ranges::copy(rowsOf[block], inner + to);
+        std::fill_n(values + to, rowsOf[block].size(), 0.0);
+        rowsOf[block] = {};
+    });
     return matrix;
 }
 
-// Position of (row, column) in the compressed lower triangle.
-double& entry(SparseMatrix& matrix, std::int32_t row, std::int32_t column)
+// Position of (row, column) in the compressed lower triangle. `last` is the
+// row looked up before in this column and its place: the dofs of a node follow
+// each other.
+struct Place
+{
+    std::int32_t row = -2;
+    std::int32_t at = 0;
+};
+double& entry(SparseMatrix& matrix, std::int32_t row, std::int32_t column, Place& last)
 {
     const std::int32_t* inner = matrix.innerIndexPtr();
-    const std::int32_t begin = matrix.outerIndexPtr()[column];
     const std::int32_t end = matrix.outerIndexPtr()[column + 1];
-    const std::int32_t* at = std::lower_bound(inner + begin, inner + end, row);
-    return matrix.valuePtr()[at - inner];
+    if (row == last.row + 1 && last.at + 1 < end && inner[last.at + 1] == row) {
+        last = {.row = row, .at = last.at + 1};
+    } else {
+        const std::int32_t begin = matrix.outerIndexPtr()[column];
+        last = {.row = row,
+                .at = static_cast<std::int32_t>(std::lower_bound(inner + begin, inner + end, row) -
+                                                inner)};
+    }
+    return matrix.valuePtr()[last.at];
 }
 
 } // namespace
@@ -449,12 +554,16 @@ double& entry(SparseMatrix& matrix, std::int32_t row, std::int32_t column)
 Expected<AssembledSystem> assemble(const Mesh& mesh, const DofMap& dofs,
                                    std::span<const ElementSet> sets,
                                    std::span<const NodalLoad> loads, int threads,
-                                   const RunControl* control)
+                                   const RunControl* control, Eigen::VectorXd* applied)
 {
     AssembledSystem system;
     const std::int32_t n = dofs.freeCount(); // numbers the equations before going parallel
-    system.matrix = pattern(mesh, dofs, sets);
+    tbb::task_arena arena(threads > 0 ? threads : tbb::task_arena::automatic);
+    arena.execute([&] { system.matrix = pattern(mesh, dofs, sets); });
     system.rhs = Eigen::VectorXd::Zero(n);
+    if (applied != nullptr) {
+        *applied = Eigen::VectorXd::Zero(dofs.size());
+    }
 
     auto done = forEachElement(
         mesh, dofs, sets, threads, control, RunStage::Assembly,
@@ -464,21 +573,41 @@ Expected<AssembledSystem> assemble(const Mesh& mesh, const DofMap& dofs,
                 return tl::unexpected(size.error());
             }
             const Local local = withTies(dofs, *size, ws);
+            std::array<std::int32_t, kMaxElementDofs> few{};
+            std::vector<std::int32_t> many;
+            std::span<std::int32_t> equations(few);
+            if (local.dofs.size() > few.size()) {
+                many.resize(local.dofs.size()); // the dofs that tied ones follow
+                equations = many;
+            }
             for (int a = 0; a < local.size(); ++a) {
                 const DofIndex da = local.dofs[static_cast<std::size_t>(a)];
-                const std::int32_t row = dofs.equation(da);
-                if (row < 0) {
+                equations[static_cast<std::size_t>(a)] = dofs.equation(da);
+                if (applied != nullptr) {
+                    (*applied)[da] += local.vector[a]; // colours: no other element writes here
+                }
+                if (const std::int32_t row = dofs.equation(da); row >= 0) {
+                    system.rhs[row] += local.vector[a];
+                }
+            }
+            for (int b = 0; b < local.size(); ++b) {
+                const std::int32_t column = equations[static_cast<std::size_t>(b)];
+                // REQ-006-10: settlements on the right side.
+                const double settled =
+                    column < 0 ? dofs.prescribedValue(local.dofs[static_cast<std::size_t>(b)])
+                               : 0.0;
+                if (column < 0 && settled == 0.0) {
                     continue;
                 }
-                system.rhs[row] += local.vector[a];
-                for (int b = 0; b < local.size(); ++b) {
-                    const DofIndex db = local.dofs[static_cast<std::size_t>(b)];
-                    const std::int32_t column = dofs.equation(db);
+                Place place;
+                for (int a = 0; a < local.size(); ++a) {
+                    const std::int32_t row = equations[static_cast<std::size_t>(a)];
                     if (column < 0) {
-                        // REQ-006-10: settlements on the right side.
-                        system.rhs[row] -= local.matrix(a, b) * dofs.prescribedValue(db);
+                        if (row >= 0) {
+                            system.rhs[row] -= local.matrix(a, b) * settled;
+                        }
                     } else if (row >= column) {
-                        entry(system.matrix, row, column) += local.matrix(a, b);
+                        entry(system.matrix, row, column, place) += local.matrix(a, b);
                     }
                 }
             }
@@ -496,6 +625,9 @@ Expected<AssembledSystem> assemble(const Mesh& mesh, const DofMap& dofs,
                              std::string(dofName(load.type)) + " for a load.");
         }
         putAt(dofs, *dof, load.value, [&](DofIndex d, double value) {
+            if (applied != nullptr) {
+                (*applied)[d] += value;
+            }
             if (const std::int32_t row = dofs.equation(d); row >= 0) {
                 system.rhs[row] += value;
             }
@@ -510,7 +642,9 @@ Expected<SparseMatrix> assembleMass(const Mesh& mesh, const DofMap& dofs,
 {
     (void)dofs.freeCount(); // numbers the equations before going parallel
     const bool lumped = kind == MassKind::Lumped;
-    SparseMatrix matrix = pattern(mesh, dofs, sets, lumped);
+    SparseMatrix matrix;
+    tbb::task_arena arena(threads > 0 ? threads : tbb::task_arena::automatic);
+    arena.execute([&] { matrix = pattern(mesh, dofs, sets, lumped); });
     auto done = forEachElement(
         mesh, dofs, sets, threads, control, RunStage::Assembly,
         [&](const ElementSet& set, ElementIndex element, Workspace& ws) -> Expected<void> {
@@ -525,11 +659,12 @@ Expected<SparseMatrix> assembleMass(const Mesh& mesh, const DofMap& dofs,
                     continue;
                 }
                 for (int b = 0; b < local.size(); ++b) {
+                    Place place;
                     const double value = local.matrix(a, b);
                     const std::int32_t column =
                         dofs.equation(local.dofs[static_cast<std::size_t>(b)]);
                     if (value != 0.0 && column >= 0 && row >= column) {
-                        entry(matrix, row, column) += value;
+                        entry(matrix, row, column, place) += value;
                     }
                 }
             }
@@ -648,6 +783,16 @@ Expected<Eigen::VectorXd> reactions(const Mesh& mesh, const DofMap& dofs,
     auto done = forEachElement(
         mesh, dofs, sets, threads, control, RunStage::Recovery,
         [&](const ElementSet& set, ElementIndex element, Workspace& ws) -> Expected<void> {
+            if (applied == nullptr) {
+                // REQ-038-13: only the elements at a support have a part.
+                const int count = elementDofs(mesh, dofs, *set.formulation, element, ws.dofs);
+                followedDofs(dofs, std::span(ws.dofs).first(static_cast<std::size_t>(count)),
+                             ws.tiedDofs);
+                if (std::ranges::none_of(ws.tiedDofs,
+                                         [&dofs](DofIndex d) { return dofs.isPrescribed(d); })) {
+                    return {};
+                }
+            }
             const auto size = computeLocal(mesh, dofs, set, element, ws);
             if (!size) {
                 return tl::unexpected(size.error());
