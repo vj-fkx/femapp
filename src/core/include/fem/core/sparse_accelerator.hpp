@@ -1,6 +1,7 @@
 #pragma once
 
 #include <fem/core/expected.hpp>
+#include <fem/core/run_control.hpp>
 
 #include <array>
 #include <cstdint>
@@ -88,8 +89,9 @@ public:
 
     // Copies the matrix to the device; fails, with the reason, without one or
     // without enough memory there. Used from the thread that calls it.
+    // A cancel stops the copy (REQ-038-12).
     [[nodiscard]] virtual Expected<std::unique_ptr<AcceleratedMatrix>>
-    load(const SlicedMatrix& matrix) = 0;
+    load(const SlicedMatrix& matrix, const RunControl& control) = 0;
     // The device, once load() has worked: "NVIDIA GeForce RTX 2060".
     [[nodiscard]] virtual std::string name() const = 0;
 };

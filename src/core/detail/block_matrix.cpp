@@ -44,6 +44,18 @@ void overBlocks(std::int64_t count, std::int64_t grain, const Run& run)
                       [&](const tbb::blocked_range<std::int64_t>& r) { run(r.begin(), r.end()); });
 }
 
+class CancelWatch final : public Watch
+{
+public:
+    explicit CancelWatch(const RunControl& control)
+        : m_control(&control)
+    {}
+    [[nodiscard]] bool stopped() override { return m_control->cancelled(); }
+
+private:
+    const RunControl* m_control;
+};
+
 bool useAvx2()
 {
 #if defined(FEM_CORE_AVX2)
@@ -57,10 +69,10 @@ bool useAvx2()
 
 std::optional<std::int32_t> BlockMatrix::build(const SparseMatrix& lower,
                                                const std::vector<std::int32_t>& place,
-                                               std::int32_t blockCount)
+                                               std::int32_t blockCount, const RunControl& control)
 {
     blocks = blockCount;
-    const std::int32_t n = static_cast<std::int32_t>(lower.cols());
+    const auto n = static_cast<std::int32_t>(lower.cols());
     const std::int32_t* outer = lower.outerIndexPtr();
     const std::int32_t* inner = lower.innerIndexPtr();
     const double* from = lower.valuePtr();
@@ -90,6 +102,9 @@ std::optional<std::int32_t> BlockMatrix::build(const SparseMatrix& lower,
             rows.erase(rest.begin(), rest.end());
         }
     });
+    if (control.cancelled()) {
+        return std::nullopt;
+    }
     // An equation may come after one of a block with a higher number: such an
     // entry is over the diagonal of the blocks, and counts as its mirror.
     std::vector<std::vector<std::int32_t>> full(at(blocks));
@@ -102,6 +117,9 @@ std::optional<std::int32_t> BlockMatrix::build(const SparseMatrix& lower,
         }
         under[at(b)] = {};
     }
+    if (control.cancelled()) {
+        return std::nullopt;
+    }
     rowStart.assign(at(blocks) + 1, 0);
     overBlocks(blocks, 512, [&](std::int64_t begin, std::int64_t end) {
         for (std::int64_t b = begin; b < end; ++b) {
@@ -113,6 +131,9 @@ std::optional<std::int32_t> BlockMatrix::build(const SparseMatrix& lower,
         }
     });
     std::partial_sum(rowStart.begin(), rowStart.end(), rowStart.begin());
+    if (control.cancelled()) {
+        return std::nullopt;
+    }
     columns.resize(at(rowStart.back()));
     values.assign(at((rowStart.back() * kValues) + 1), 0.0);
     overBlocks(blocks, 512, [&](std::int64_t begin, std::int64_t end) {
@@ -121,6 +142,9 @@ std::optional<std::int32_t> BlockMatrix::build(const SparseMatrix& lower,
             full[at(b)] = {};
         }
     });
+    if (control.cancelled()) {
+        return std::nullopt;
+    }
     const auto blockAt = [&](std::int32_t row, std::int32_t column) {
         const auto begin = columns.begin() + rowStart[at(row)];
         const auto end = columns.begin() + rowStart[at(row) + 1];
@@ -140,6 +164,9 @@ std::optional<std::int32_t> BlockMatrix::build(const SparseMatrix& lower,
             }
         }
     });
+    if (control.cancelled()) {
+        return std::nullopt;
+    }
     largestDiagonal = 0.0;
     inverse.assign(at(blocks * kValues), 0.0);
     std::vector<std::int32_t> bad(at(blocks), -1);
@@ -191,9 +218,9 @@ SparseMatrix BlockMatrix::lower(const std::vector<std::int32_t>& place,
         const std::int32_t p = place[at(j)];
         for (auto e = rowStart[at(p / 3)]; e < rowStart[at(p / 3) + 1]; ++e) {
             for (std::int32_t c = 0; c < 3; ++c) {
-                const std::int32_t i = equationAt[at((3 * columns[at(e)]) + c)];
+                const std::int32_t i = equationAt[at((std::int64_t{3} * columns[at(e)]) + c)];
                 if (i >= j) {
-                    use(i, values[at((e * kValues) + (p % 3) + (3 * c))]);
+                    use(i, values[at((e * kValues) + (p % 3) + (std::int64_t{3} * c))]);
                 }
             }
         }
@@ -245,7 +272,7 @@ void BlockMatrix::times(const double* x, double* y, std::int64_t begin, std::int
             const double* a = values.data() + (e * kValues);
             const double* from = x + (kSize * Lanes * columns[at(e)]);
             for (int c = 0; c < 3; ++c) {
-                const Eigen::Map<const Row> v(from + (c * Lanes));
+                const Eigen::Map<const Row> v(from + (std::ptrdiff_t{c} * Lanes));
                 sum[0] += a[0] * v;
                 sum[1] += a[1] * v;
                 sum[2] += a[2] * v;
@@ -316,7 +343,7 @@ void bisect(std::span<std::int32_t> blocks, const std::vector<Eigen::Vector3d>& 
 } // namespace
 
 void CoarseSpace::build(const BlockMatrix& matrix, const BlockLayout& layout,
-                        const std::vector<std::int32_t>& place)
+                        const std::vector<std::int32_t>& place, const RunControl& control)
 {
     *this = CoarseSpace{};
     if (layout.points.size() != at(matrix.blocks)) {
@@ -382,6 +409,10 @@ void CoarseSpace::build(const BlockMatrix& matrix, const BlockLayout& layout,
         }
     });
 
+    if (control.cancelled()) {
+        *this = CoarseSpace{};
+        return;
+    }
     // P^T A P, and its inverse as the part that the elimination of A leaves in
     // [A I; I 0], with the sign changed.
     const std::int64_t n = std::int64_t{groups} * kMotions;
@@ -389,6 +420,9 @@ void CoarseSpace::build(const BlockMatrix& matrix, const BlockLayout& layout,
     Eigen::MatrixXd front = Eigen::MatrixXd::Zero(total, n);
     overBlocks(groups, 1, [&](std::int64_t begin, std::int64_t end) {
         for (std::int64_t g = begin; g < end; ++g) {
+            if (control.cancelled()) {
+                return;
+            }
             // By columns of the group, the matrix being symmetric.
             auto to = front.middleCols<kMotions>(g * kMotions);
             for (const std::int32_t b : blocksOf(g)) {
@@ -414,11 +448,20 @@ void CoarseSpace::build(const BlockMatrix& matrix, const BlockLayout& layout,
         }
         front(n + i, i) = 1.0;
     }
+    if (control.cancelled()) {
+        *this = CoarseSpace{};
+        return;
+    }
     std::vector<double> pivots(at(n));
+    CancelWatch watch(control);
     const Eigen::VectorXd diagonal = front.diagonal();
     inverse = Eigen::MatrixXd::Zero(n, n);
     factorizeFront({.columns = n, .rows = n, .factor = front.data(), .rest = inverse.data()},
-                   pivots, bestKernel());
+                   pivots, bestKernel(), &watch);
+    if (control.cancelled()) {
+        *this = CoarseSpace{};
+        return;
+    }
     for (std::int64_t i = 0; i < n; ++i) {
         if (!(pivots[at(i)] > 1e-10 * diagonal[i])) {
             *this = CoarseSpace{}; // nearly singular: better without

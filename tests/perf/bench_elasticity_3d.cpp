@@ -5,6 +5,7 @@
 //                            [auto | direct | iterative | both (default auto)]
 //                            [hex8 | hex20 | tet4 | tet10 (default hex8)]
 //                            [threads (default 0: all cores)] [gpu]
+//                            [cancel=<seconds>]
 //   - a unit cube of n^3 cells (Hex8 with incompatible modes, Hex20 with the
 //     full rule, or 6 Tet4 / Tet10 per cell), held on its bottom face and
 //     loaded by a pressure on its top face; runLinearStatic with the threads
@@ -26,6 +27,7 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <cstdint>
@@ -36,6 +38,7 @@
 #include <memory>
 #include <span>
 #include <string>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -221,6 +224,12 @@ int run(int argc, char** argv)
     using namespace fem::core;
     StaticOptions common;
     fem::perf::takeGpu(argc, argv, common);
+    // REQ-038-12: "cancel=<seconds>", last: cancels then and prints the delay.
+    double cancelAt = 0.0;
+    if (argc > 1 && std::strncmp(argv[argc - 1], "cancel=", 7) == 0) {
+        cancelAt = std::atof(argv[argc - 1] + 7);
+        --argc;
+    }
     const int n = argc > 1 ? std::atoi(argv[1]) : 68;
     if (n < 1) {
         return fail("cells per side must be positive");
@@ -347,8 +356,24 @@ int run(int argc, char** argv)
         options.solver = kind;
         options.threads = threads;
         const auto analysis = Clock::now();
+        std::atomic<bool> cancel = false;
+        std::thread canceller;
+        if (cancelAt > 0.0) {
+            options.control.cancel = &cancel;
+            canceller = std::thread([&] {
+                std::this_thread::sleep_for(std::chrono::duration<double>(cancelAt));
+                cancel = true;
+            });
+        }
         auto result = runLinearStatic(model, options);
         const double total = secondsSince(analysis);
+        if (canceller.joinable()) {
+            canceller.join();
+            std::printf("%s: %s, %.2f s after the cancel at %.2f s\n", name,
+                        !result && result.error().cancelled ? "cancelled" : "NOT cancelled",
+                        total - cancelAt, cancelAt);
+            return EXIT_SUCCESS;
+        }
         if (!result) {
             return fail(result.error().message);
         }

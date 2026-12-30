@@ -51,6 +51,7 @@
 #include <fem/render/camera.hpp>
 #include <fem/render/display_options.hpp>
 #include <fem/render/face_pick.hpp>
+#include <fem/render/gpu_solver.hpp>
 #include <fem/render/mesh_scene.hpp>
 #include <fem/render/selection.hpp>
 #include <fem/render/solid_face_pick.hpp>
@@ -955,6 +956,7 @@ void MainWindow::createAnalysisMenu()
 {
     // NOLINTBEGIN(cppcoreguidelines-owning-memory): owned by their Qt parents.
     m_analysis = new AnalysisJob(this);
+    m_analysis->setAccelerator(std::make_shared<render::GpuSolver>()); // REQ-038-04
     m_analysisTimer = new QTimer(this);
     m_analysisProgress = new QProgressBar(this);
     m_analysisCancel = new QToolButton(this);

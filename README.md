@@ -392,6 +392,18 @@ iterativa a barra de status mostra a iteração e o resíduo, e o Cancel
 interrompe na hora; o resumo no console diz o solver, os GDL, as iterações,
 o resíduo e o tempo de cada etapa.
 
+Desde a feature 038, os dois solvers usam todos os núcleos, e o iterativo usa a
+**placa de vídeo** quando há uma com memória suficiente (Graphics card:
+Automatic ou Off, nas mesmas opções). O processador confere a resposta em
+precisão dupla e assume se a placa faltar ou falhar; o resumo diz o dispositivo,
+os threads, a memória do fator e, se for o caso, por que a placa não foi usada.
+O Automatic prefere o direto quando ele cabe na memória e não é caro demais, e
+passa a ele se o iterativo não convergir. Os projetos passam à versão 19 do
+formato; os da versão 18 abrem normalmente. Os números antes e depois estão em
+`specs/features/038-performance/design.md`; medem-se com `bench_elasticity_3d`,
+`bench_modal`, `bench_transient` (com `gpu` no fim, na placa) e
+`bench_large_scene`.
+
 Nos resultados, a superfície externa é pintada pela grandeza (as seis
 tensões, as principais, von Mises, Tresca e as deformações), com média nos
 nós ou por elemento. A linha Cut da barra de resultados liga um **plano de

@@ -126,6 +126,7 @@ struct StaticOptions
     double tolerance = 1e-8;
     int maxIterations = 0; // 0: automatic
     // REQ-038-04, 10: where the iterative solver works when it can.
+    // NOLINTNEXTLINE(readability-redundant-member-init): GCC warns without it
     std::shared_ptr<SparseAccelerator> accelerator{};
     double directOperations = kDirectOperations; // Auto: the most for the direct solver
 };

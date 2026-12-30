@@ -28,13 +28,16 @@ using fem::render::GpuSolver;
 
 namespace {
 
-QGuiApplication& application()
+// The one of the process: another test may have made it, off screen.
+void application()
 {
     static int argc = 1;
     static std::array<char, 5> name = {'t', 'e', 's', 't', '\0'};
     static std::array<char*, 2> argv = {name.data(), nullptr};
-    static QGuiApplication app(argc, argv.data());
-    return app;
+    static const std::unique_ptr<QGuiApplication> app =
+        QCoreApplication::instance() == nullptr
+            ? std::make_unique<QGuiApplication>(argc, argv.data())
+            : nullptr;
 }
 
 struct System
@@ -44,27 +47,33 @@ struct System
 };
 
 // Springs between the nodes of a grid, stiffer along the line that joins them,
-// held at the bottom; some nodes move only in some directions.
-System grid(int nx, int ny, int nz)
+// held at the bottom; some nodes move only in some directions. With `hole`, no
+// nodes in the middle third, all the way through.
+System grid(int nx, int ny, int nz, bool hole = false)
 {
     System s;
     std::vector<std::array<std::int32_t, 3>> equation;
     std::int32_t count = 0;
     const auto node = [&](int i, int j, int k) {
-        return static_cast<std::size_t>(i + (nx * (j + (ny * k))));
+        const std::int32_t index = i + (nx * (j + (ny * k)));
+        return static_cast<std::size_t>(index);
+    };
+    const auto missing = [&](int i, int k) {
+        return hole && 3 * i >= nx && 3 * i < 2 * nx && 3 * k >= nz && 3 * k < 2 * nz;
     };
     for (int k = 0; k < nz; ++k) {
         for (int j = 0; j < ny; ++j) {
             for (int i = 0; i < nx; ++i) {
                 std::array<std::int32_t, 3> own = {-1, -1, -1};
-                for (std::size_t c = 0; c < 3 && k > 0; ++c) {
-                    if (!(i == 0 && j == 0 && c == 1)) {
+                const bool moves = k > 0 && !missing(i, k);
+                for (std::size_t c = 0; c < 3 && moves; ++c) {
+                    if (i != 0 || j != 0 || c != 1) {
                         own.at(c) = count++;
                         s.layout.place.push_back((3 * s.layout.blocks) +
                                                  static_cast<std::int32_t>(c));
                     }
                 }
-                if (k > 0) {
+                if (moves) {
                     ++s.layout.blocks;
                     s.layout.points.emplace_back(i, j, k);
                 }
@@ -97,7 +106,8 @@ System grid(int nx, int ny, int nz)
             for (int i = 0; i < nx; ++i) {
                 for (const auto& [di, dj, dk] : std::vector<std::array<int, 3>>{
                          {1, 0, 0}, {0, 1, 0}, {0, 0, 1}, {1, 1, 0}, {0, 1, 1}, {1, 0, 1}}) {
-                    if (i + di < nx && j + dj < ny && k + dk < nz) {
+                    if (i + di < nx && j + dj < ny && k + dk < nz && !missing(i, k) &&
+                        !missing(i + di, k + dk)) {
                         spring(node(i, j, k), node(i + di, j + dj, k + dk),
                                Eigen::Vector3d(di, dj, dk));
                     }
@@ -121,7 +131,7 @@ std::shared_ptr<GpuSolver> open(Backend backend)
     one.columns.assign(one.rows, fem::core::SlicedMatrix::kNone);
     one.values.assign(9 * std::size_t{one.rows}, 0.0F);
     one.inverse.assign(9 * std::size_t{one.rows}, 0.0F);
-    if (const auto loaded = solver->load(one); !loaded) {
+    if (const auto loaded = solver->load(one, {}); !loaded) {
         WARN(loaded.error().message);
         return nullptr;
     }
@@ -144,7 +154,8 @@ TEST_CASE("REQ-038-04: the graphics card solves as the direct solver", "[gpu_sol
     }
     CHECK_FALSE(gpu->name().empty());
     // The larger one has the coarse space of the preconditioner.
-    const System s = GENERATE(false, true) ? grid(24, 16, 16) : grid(9, 5, 7);
+    const int shape = GENERATE(0, 1, 2);
+    const System s = shape == 0 ? grid(9, 5, 7) : grid(24, 16, 16, shape == 2);
     const Eigen::Index n = s.lower.rows();
     fem::core::SparseCholesky direct;
     REQUIRE(direct.factorize(s.lower));

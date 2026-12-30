@@ -1,5 +1,6 @@
 #include "project_results.hpp"
 
+#include "blob_spill.hpp"
 #include "json_codec.hpp"
 #include "project_model.hpp"
 
@@ -1426,14 +1427,38 @@ Decoded<Beams> readBeams(const JsonReader& value, std::size_t elementCount, cons
 
 // --- Per node and per element vectors.
 
-Json writeVectors3(const std::vector<Eigen::Vector3d>& vectors)
+// The doubles that `append(values, item)` gives for each item; a large table is
+// put away in pieces (REQ-038-14), never whole in memory twice.
+template <typename Item, typename Append>
+Json writeDoubles(const std::vector<Item>& items, std::size_t perItem, const Append& append)
 {
     std::vector<double> values;
-    values.reserve(3 * vectors.size());
-    for (const Eigen::Vector3d& v : vectors) {
-        values.insert(values.end(), {v.x(), v.y(), v.z()});
+    if (std::endian::native != std::endian::little ||
+        !blob::spills(items.size() * perItem * sizeof(double))) {
+        values.reserve(items.size() * perItem);
+        for (const Item& item : items) {
+            append(values, item);
+        }
+        return writeBlob<double>(values);
     }
-    return writeBlob<double>(values);
+    const std::size_t most = BlobSpill::kPiece / (perItem * sizeof(double));
+    values.reserve(most * perItem);
+    std::size_t at = 0;
+    return BlobSpill::current()->put(blobSubtype<double>(), [&] {
+        values.clear();
+        for (const std::size_t end = std::min(items.size(), at + most); at < end; ++at) {
+            append(values, items[at]);
+        }
+        return std::span<const std::uint8_t>(reinterpret_cast<const std::uint8_t*>(values.data()),
+                                             values.size() * sizeof(double));
+    });
+}
+
+Json writeVectors3(const std::vector<Eigen::Vector3d>& vectors)
+{
+    return writeDoubles(vectors, 3, [](std::vector<double>& values, const Eigen::Vector3d& v) {
+        values.insert(values.end(), {v.x(), v.y(), v.z()});
+    });
 }
 
 // A vector of `count` entries (or none, for the optional ones).
@@ -1525,17 +1550,14 @@ Json writeTensorTable(const core::ElementTensors<Tensor>& table)
 {
     const std::vector<std::uint64_t> offsets(table.offsets.begin(), table.offsets.end());
     const auto doublesOf = [](const std::vector<Tensor>& tensors) {
-        std::vector<double> values;
-        values.reserve(tensors.size() * kSolidSize);
-        for (const Tensor& t : tensors) {
-            appendTensor(values, t);
-        }
-        return values;
+        return writeDoubles(
+            tensors, sizeof(Tensor) / sizeof(double),
+            [](std::vector<double>& values, const Tensor& t) { appendTensor(values, t); });
     };
     return {{"offsets", writeBlob<std::uint64_t>(offsets)},
-            {"stress", writeBlob<double>(doublesOf(table.stress))},
-            {"strain", writeBlob<double>(doublesOf(table.strain))},
-            {"centroid", writeBlob<double>(doublesOf(table.centroidStress))}};
+            {"stress", doublesOf(table.stress)},
+            {"strain", doublesOf(table.strain)},
+            {"centroid", doublesOf(table.centroidStress)}};
 }
 
 // The table of `value`, over every element of `mesh`: each element has no
@@ -1672,6 +1694,20 @@ void writeSolidResults(Json& object, const core::StaticResult& result)
                             {"factorization", writeNumber(report.factorization)},
                             {"solution", writeNumber(report.solution)},
                             {"recovery", writeNumber(report.recovery)}};
+        // REQ-038-11 (version 19): each only when it says something.
+        Json& solver = object["solver"];
+        if (!report.device.empty()) {
+            solver["device"] = report.device;
+        }
+        if (!report.fallback.empty()) {
+            solver["fallback"] = report.fallback;
+        }
+        if (report.threads > 0) {
+            solver["threads"] = report.threads;
+        }
+        if (report.factorBytes > 0) {
+            solver["factorBytes"] = report.factorBytes;
+        }
     }
 }
 
@@ -1725,6 +1761,28 @@ Decoded<void> readSolidResults(const JsonReader& value, const core::Mesh& mesh,
         report.factorization = factorization;
         report.solution = solution;
         report.recovery = recovery;
+        for (const auto& [key, text] :
+             {std::pair{"device", &report.device}, std::pair{"fallback", &report.fallback}}) {
+            if (solver.has(key)) {
+                FEM_IO_ASSIGN(textValue, solver.at(key));
+                FEM_IO_ASSIGN(read, textValue.string());
+                *text = read;
+            }
+        }
+        if (solver.has("threads")) {
+            FEM_IO_ASSIGN(threadsValue, solver.at("threads"));
+            FEM_IO_ASSIGN(threads, threadsValue.integer<int>());
+            report.threads = threads;
+        }
+        if (solver.has("factorBytes")) {
+            FEM_IO_ASSIGN(bytesValue, solver.at("factorBytes"));
+            FEM_IO_ASSIGN(bytes, bytesValue.integer<std::int64_t>());
+            report.factorBytes = bytes;
+        }
+        if (report.threads < 0 || report.factorBytes < 0) {
+            return tl::unexpected(
+                solver.error(Kind::Inconsistent, "non-negative threads and memory"));
+        }
     }
     return {};
 }
@@ -2087,8 +2145,13 @@ void leaveOutColumns(Json& frame, const Json& first)
     if (beams == state.end() || !beams->contains("values")) {
         return;
     }
-    const auto values = JsonReader(beams->at("values")).blob<double>();
-    const auto before = JsonReader(first.at("beams").at("values")).blob<double>();
+    const Json& nowNode = beams->at("values");
+    const Json& firstNode = first.at("beams").at("values");
+    BlobSpill* spill = BlobSpill::current();
+    const Json nowWhole = spill != nullptr ? spill->whole(nowNode) : Json();
+    const Json firstWhole = spill != nullptr ? spill->whole(firstNode) : Json();
+    const auto values = JsonReader(spill != nullptr ? nowWhole : nowNode).blob<double>();
+    const auto before = JsonReader(spill != nullptr ? firstWhole : firstNode).blob<double>();
     if (!values || !before || values->size() != before->size()) {
         return;
     }

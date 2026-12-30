@@ -427,13 +427,19 @@ TEST_CASE("the solver in the analysis settings", "[solid][solid_ui]")
     start.solver = s::SolverChoice::Iterative;
     start.solverTolerance = 1e-6;
     start.solverIterations = 500;
+    start.gpu = fem::setup::GpuChoice::Off;
     const fem::app::AnalysisSettingsDialog dialog(start);
     CHECK(dialog.settings() == start);
-    auto* solver = dialog.findChildren<QComboBox*>().last();
+    auto* solver = dialog.findChild<QComboBox*>(QStringLiteral("solver"));
     CHECK(solver->count() == 3);
     CHECK(solver->itemText(0) == QStringLiteral("Automatic"));
     solver->setCurrentIndex(static_cast<int>(s::SolverChoice::Direct));
     CHECK(dialog.settings().solver == s::SolverChoice::Direct);
+    // REQ-038-10: the graphics card, of no use to the direct solver.
+    auto* gpu = dialog.findChild<QComboBox*>(QStringLiteral("gpu"));
+    CHECK(gpu->isHidden());
+    gpu->setCurrentIndex(0);
+    CHECK(dialog.settings().gpu == s::GpuChoice::Auto);
     // REQ-025-17: automatic by default, 0 iterations meaning automatic.
     CHECK(fem::app::AnalysisSettingsDialog(s::AnalysisSettings{}).settings() ==
           s::AnalysisSettings{});
@@ -471,6 +477,16 @@ TEST_CASE("the progress and the report of the solver", "[solid][solid_ui]")
                                      "1.25 s, recovery 0.2 s")});
     report.iterative = false;
     CHECK(fem::app::solverReportLines(report).front() == QStringLiteral("Solver: direct"));
+    // REQ-038-11: the device, why not the card, and the memory.
+    report.threads = 12;
+    report.factorBytes = std::int64_t{300} << 20U;
+    report.fallback = "No GPU was found.";
+    const QStringList lines = fem::app::solverReportLines(report);
+    CHECK(lines.contains(QStringLiteral("Device: processor, 12 threads")));
+    CHECK(lines.contains(QStringLiteral("The graphics card was not used: No GPU was found.")));
+    CHECK(lines.contains(QStringLiteral("Memory of the factor: 300 MB")));
+    report.device = "Card X";
+    CHECK(fem::app::solverReportLines(report).contains(QStringLiteral("Device: Card X")));
 }
 
 TEST_CASE("the texts of the issues of faces", "[solid][solid_ui]")

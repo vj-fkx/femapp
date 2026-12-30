@@ -25,7 +25,7 @@ public:
     GpuSolver& operator=(GpuSolver&&) = delete;
 
     [[nodiscard]] core::Expected<std::unique_ptr<core::AcceleratedMatrix>>
-    load(const core::SlicedMatrix& matrix) override;
+    load(const core::SlicedMatrix& matrix, const core::RunControl& control) override;
     [[nodiscard]] std::string name() const override;
 
 private:

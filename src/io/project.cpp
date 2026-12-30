@@ -1,4 +1,5 @@
 #include "binary_format.hpp"
+#include "blob_spill.hpp"
 #include "json_codec.hpp"
 #include "project_migration.hpp"
 #include "project_model.hpp"
@@ -371,13 +372,6 @@ tl::expected<void, ProjectError> saveProject(const Project& project,
         return tl::unexpected(ProjectError{
             .kind = ProjectError::Kind::CannotWrite, .where = {}, .detail = std::move(detail)});
     };
-    std::string bytes;
-    try {
-        bytes = writeProject(project, appVersion, format);
-    } catch (const UnsavableSolid& error) {
-        // REQ-019b-25: nothing is written, the old file stays.
-        return cannotWrite(error.what());
-    }
     std::filesystem::path temporary = path;
     temporary += ".tmp";
     // Only a .tmp this call made is removed.
@@ -385,15 +379,15 @@ tl::expected<void, ProjectError> saveProject(const Project& project,
         std::error_code ignored;
         std::filesystem::remove(temporary, ignored);
     };
-
-    {
+    // Writes what `fill` gives, and closes the file.
+    const auto writeWith = [&](const auto& fill) -> tl::expected<void, ProjectError> {
         std::ofstream out(temporary, std::ios::binary | std::ios::trunc);
         if (!out) {
             return cannotWrite("cannot create the temporary file: " + lastSystemError());
         }
-        out.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
+        const bool whole = fill(out);
         out.flush();
-        if (!out) {
+        if (!out || !whole) {
             const std::string reason = lastSystemError();
             out.close();
             removeTemporary();
@@ -404,6 +398,41 @@ tl::expected<void, ProjectError> saveProject(const Project& project,
             removeTemporary();
             return cannotWrite("cannot close the temporary file");
         }
+        return {};
+    };
+    const auto put = [](std::ofstream& out, std::string_view bytes) {
+        out.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
+    };
+    try {
+        tl::expected<void, ProjectError> written;
+        if (format == ProjectFormat::Binary) {
+            // REQ-038-14: the large blobs through a file beside, never whole
+            // in memory.
+            std::filesystem::path beside = path;
+            beside += ".blobs.tmp";
+            detail::BlobSpill spill(beside);
+            const Json tree = treeOf(project);
+            written = writeWith([&](std::ofstream& out) {
+                const std::string header =
+                    detail::encodeBinary(tree, writtenByOf(appVersion),
+                                         [&](std::string_view piece) { put(out, piece); });
+                out.seekp(0);
+                put(out, header);
+                return !spill.failed();
+            });
+        } else {
+            const std::string bytes = writeProject(project, appVersion, format);
+            written = writeWith([&](std::ofstream& out) {
+                put(out, bytes);
+                return true;
+            });
+        }
+        if (!written) {
+            return written;
+        }
+    } catch (const UnsavableSolid& error) {
+        // REQ-019b-25: nothing is written, the old file stays.
+        return cannotWrite(error.what());
     }
 
     std::error_code error;

@@ -74,7 +74,7 @@ struct SparseCholesky::Impl
     WeakestPivot weakest;
 
     template <typename Run>
-    auto inArena(const Run& run) const
+    [[nodiscard]] auto inArena(const Run& run) const
     {
         tbb::task_arena arena(options.threads > 0 ? options.threads : tbb::task_arena::automatic);
         return arena.execute(run);
@@ -253,7 +253,7 @@ Expected<Eigen::VectorXd> SparseCholesky::solve(const Eigen::VectorXd& rhs) cons
     if (!solution) {
         return tl::unexpected(solution.error());
     }
-    return Eigen::VectorXd(std::move(*solution));
+    return Eigen::VectorXd(solution->col(0));
 }
 
 Expected<Eigen::MatrixXd> SparseCholesky::solveMany(const Eigen::MatrixXd& rhs) const

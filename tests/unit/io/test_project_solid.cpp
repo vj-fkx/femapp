@@ -137,7 +137,11 @@ core::StaticResult solidResult(const std::shared_ptr<const core::Mesh>& mesh)
                      .assembly = 0.125,
                      .factorization = 0.0,
                      .solution = 1.0 / 3.0,
-                     .recovery = 0.0625};
+                     .recovery = 0.0625,
+                     .device = "A card",
+                     .fallback = "A reason.",
+                     .threads = 12,
+                     .factorBytes = 123456789012};
     return result;
 }
 
@@ -275,6 +279,10 @@ void checkResult(const core::StaticResult& after, const core::StaticResult& befo
     CHECK(r.factorization == s.factorization);
     CHECK(r.solution == s.solution);
     CHECK(r.recovery == s.recovery);
+    CHECK(r.device == s.device); // REQ-038-11
+    CHECK(r.fallback == s.fallback);
+    CHECK(r.threads == s.threads);
+    CHECK(r.factorBytes == s.factorBytes);
 }
 
 Json treeOf(const std::string& file)

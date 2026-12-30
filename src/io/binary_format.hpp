@@ -11,13 +11,14 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <string>
 #include <string_view>
 
 namespace fem::io::detail {
 
 // The version this code writes and the newest it reads (REQ-014-09).
-inline constexpr std::uint32_t kBinaryFormatVersion = 18;
+inline constexpr std::uint32_t kBinaryFormatVersion = 19;
 // The deepest tree read back: the root is at depth 1.
 inline constexpr std::size_t kBinaryMaxDepth = 64;
 // 0x89 catches 7-bit transfers and 0x1A stops DOS's `type`; no JSON text
@@ -54,6 +55,13 @@ struct BinaryContent
 // number of elements, and at most kBinaryMaxDepth deep. Deterministic: the
 // same tree gives the same bytes. writtenBy is cut at 65535 bytes.
 [[nodiscard]] std::string encodeBinary(const Json& tree, std::string_view writtenBy);
+
+// REQ-038-14: the same file, given to `write` in pieces and in order. The
+// first piece is the header, still without what is only known at the end;
+// returns the final one, of the same size, to be written over it. The large
+// blobs may be in the BlobSpill of the thread.
+[[nodiscard]] std::string encodeBinary(const Json& tree, std::string_view writtenBy,
+                                       const std::function<void(std::string_view)>& write);
 
 // The checks in the order of the design: the signature (UnknownFormat), the
 // header's size and CRC, the version (NewerFormat), the total size, the CRC

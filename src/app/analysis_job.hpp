@@ -1,6 +1,7 @@
 #pragma once
 
 #include <fem/core/run_control.hpp>
+#include <fem/core/sparse_accelerator.hpp>
 #include <fem/geom/drawing.hpp>
 #include <fem/setup/analysis.hpp>
 #include <fem/setup/build.hpp>
@@ -33,6 +34,9 @@ public:
     AnalysisJob(AnalysisJob&&) = delete;
     AnalysisJob& operator=(AnalysisJob&&) = delete;
 
+    // REQ-038-04: the graphics card for the runs from now on, or none.
+    void setAccelerator(std::shared_ptr<core::SparseAccelerator> accelerator);
+
     // Copies the document and the drawing; refused (false) while running.
     bool start(const setup::Document& document, const geom::Drawing& drawing,
                const setup::MeshContext& mesh, std::vector<setup::ItemId> items);
@@ -61,6 +65,7 @@ signals:
 private:
     struct Shared;
     std::shared_ptr<Shared> m_shared;
+    std::shared_ptr<core::SparseAccelerator> m_accelerator;
     QThread* m_thread = nullptr;
     bool m_running = false;
 };

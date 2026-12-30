@@ -265,6 +265,20 @@ QStringList solverReportLines(const core::StaticResult::SolverReport& report)
     } else {
         lines << AnalysisText::tr("Solver: direct");
     }
+    // REQ-038-11: where, and with what.
+    if (!report.device.empty()) {
+        lines << AnalysisText::tr("Device: %1").arg(QString::fromStdString(report.device));
+    } else if (report.threads > 0) {
+        lines << AnalysisText::tr("Device: processor, %1 threads").arg(report.threads);
+    }
+    if (!report.fallback.empty()) {
+        lines << AnalysisText::tr("The graphics card was not used: %1")
+                     .arg(QString::fromStdString(report.fallback));
+    }
+    if (report.factorBytes > 0) {
+        lines << AnalysisText::tr("Memory of the factor: %1 MB")
+                     .arg(std::max<std::int64_t>(1, report.factorBytes / (std::int64_t{1} << 20U)));
+    }
     lines << AnalysisText::tr("Degrees of freedom: %1").arg(report.dofs);
     lines << AnalysisText::tr("Times: assembly %1 s, factorization %2 s, solution %3 s, "
                               "recovery %4 s")

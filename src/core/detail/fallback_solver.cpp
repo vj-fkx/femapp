@@ -22,7 +22,7 @@ Expected<Eigen::VectorXd> FallbackSolver::solve(const Eigen::VectorXd& rhs) cons
     if (!solution) {
         return tl::unexpected(solution.error());
     }
-    return Eigen::VectorXd(std::move(*solution));
+    return Eigen::VectorXd(solution->col(0));
 }
 
 Expected<Eigen::MatrixXd> FallbackSolver::solveMany(const Eigen::MatrixXd& rhs) const
@@ -37,9 +37,10 @@ Expected<Eigen::MatrixXd> FallbackSolver::solveMany(const Eigen::MatrixXd& rhs) 
             DirectOptions{.threads = m_options.threads,
                           .control = {.cancel = m_options.control.cancel, .progress = {}}});
         if (auto ready = direct->factorize(m_iterative->matrix()); !ready) {
-            return ready.error().cancelled ? tl::unexpected(ready.error())
-                                           : tl::unexpected(Error{solution.error().message + " " +
-                                                                  ready.error().message});
+            return ready.error().cancelled
+                       ? tl::unexpected(ready.error())
+                       : tl::unexpected(Error{.message = solution.error().message + " " +
+                                                         ready.error().message});
         }
         m_direct = std::move(direct);
     }

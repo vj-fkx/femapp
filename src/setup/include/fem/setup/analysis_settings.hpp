@@ -13,6 +13,9 @@ enum class AnalysisType : std::uint8_t { Linear, SecondOrder, Buckling, Modal, T
 
 // REQ-025-17: the linear solver (core::SolverKind, same order).
 enum class SolverChoice : std::uint8_t { Auto, Direct, Iterative };
+// REQ-038-10: the graphics card for the iterative solver: when there is one, or
+// never.
+enum class GpuChoice : std::uint8_t { Auto, Off };
 
 // REQ-033-02: the mass of the modal analysis (core::MassKind, same order).
 enum class MassChoice : std::uint8_t { Consistent, Lumped };
@@ -62,6 +65,7 @@ struct AnalysisSettings
     SolverChoice solver = SolverChoice::Auto;
     double solverTolerance = 1e-8;
     int solverIterations = 0; // 0: automatic
+    GpuChoice gpu = GpuChoice::Auto;
     // REQ-033-01, 02: the modal analysis.
     int frequencies = 10;
     MassChoice mass = MassChoice::Consistent;

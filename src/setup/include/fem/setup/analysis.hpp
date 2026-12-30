@@ -7,6 +7,7 @@
 #include <fem/core/mesh.hpp>
 #include <fem/core/modal_analysis.hpp>
 #include <fem/core/run_control.hpp>
+#include <fem/core/sparse_accelerator.hpp>
 #include <fem/core/stability_analysis.hpp>
 #include <fem/core/static_analysis.hpp>
 #include <fem/core/transient_analysis.hpp>
@@ -72,7 +73,8 @@ struct CaseOutcome
 
 [[nodiscard]] CaseOutcome runCase(const Document& document, const geom::Drawing& drawing,
                                   const MeshContext& mesh, ItemId item,
-                                  const core::RunControl& control);
+                                  const core::RunControl& control,
+                                  const std::shared_ptr<core::SparseAccelerator>& accelerator = {});
 
 // REQ-011-11, 12: the results by item, one each, in the order of the items'
 // ids, and whether each is current.

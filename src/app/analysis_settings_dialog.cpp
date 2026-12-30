@@ -133,6 +133,7 @@ AnalysisSettingsDialog::AnalysisSettingsDialog(const setup::AnalysisSettings& se
     , m_solver(new QComboBox(this))
     , m_solverTolerance(new QLineEdit(this))
     , m_solverIterations(new QSpinBox(this))
+    , m_gpu(new QComboBox(this))
     , m_status(new QLabel(this))
     , m_buttons(new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, this))
 // NOLINTEND(cppcoreguidelines-owning-memory)
@@ -158,12 +159,19 @@ AnalysisSettingsDialog::AnalysisSettingsDialog(const setup::AnalysisSettings& se
     m_mass->addItems({tr("Consistent"), tr("Lumped")});
     m_mass->setCurrentIndex(static_cast<int>(settings.mass));
     // REQ-025-17: the linear solver, in the order of setup::SolverChoice.
+    m_solver->setObjectName(QStringLiteral("solver"));
     m_solver->addItems(solverChoiceNames());
     m_solver->setCurrentIndex(static_cast<int>(settings.solver));
     setToleranceField(m_solverTolerance, settings.solverTolerance);
     m_solverIterations->setRange(0, kMaxSolverIterations);
     m_solverIterations->setSpecialValueText(tr("Automatic"));
     m_solverIterations->setValue(settings.solverIterations);
+    // REQ-038-10: in the order of setup::GpuChoice.
+    m_gpu->setObjectName(QStringLiteral("gpu"));
+    m_gpu->addItems({tr("Automatic"), tr("Off")});
+    m_gpu->setCurrentIndex(static_cast<int>(settings.gpu));
+    m_gpu->setToolTip(tr("The graphics card for the iterative solver, when it has enough "
+                         "memory. The results are checked by the processor."));
     m_status->setWordWrap(true);
 
     // NOLINTNEXTLINE(cppcoreguidelines-owning-memory): owned by this dialog.
@@ -179,6 +187,7 @@ AnalysisSettingsDialog::AnalysisSettingsDialog(const setup::AnalysisSettings& se
     m_form->addRow(tr("&Solver:"), m_solver);
     m_form->addRow(tr("Solver t&olerance (iterative):"), m_solverTolerance);
     m_form->addRow(tr("Maximum solver ite&rations (iterative):"), m_solverIterations);
+    m_form->addRow(tr("Graphics &card (iterative):"), m_gpu);
     m_form->addRow(m_status);
     m_form->addRow(m_buttons);
     connect(m_buttons, &QDialogButtonBox::accepted, this, &QDialog::accept);
@@ -222,6 +231,7 @@ AnalysisSettingsDialog::AnalysisSettingsDialog(const setup::AnalysisSettings& se
                                                           m_solver,
                                                           m_solverTolerance,
                                                           m_solverIterations,
+                                                          m_gpu,
                                                           m_buttons}) {
         setTabOrder(before, field);
         before = field;
@@ -372,6 +382,7 @@ void AnalysisSettingsDialog::typeChanged()
     const bool direct = dataOf<setup::SolverChoice>(m_solver) == setup::SolverChoice::Direct;
     show(m_solverTolerance, !direct);
     show(m_solverIterations, !direct);
+    show(m_gpu, !direct);
     check();
 }
 
@@ -579,6 +590,7 @@ setup::AnalysisSettings AnalysisSettingsDialog::settings() const
         s.solverTolerance = solverTolerance;
     }
     s.solverIterations = m_solverIterations->value();
+    s.gpu = dataOf<setup::GpuChoice>(m_gpu);
     s.transient = transient();
     return s;
 }

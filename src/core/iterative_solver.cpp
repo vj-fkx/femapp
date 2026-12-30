@@ -82,7 +82,7 @@ struct IterativeSolver::Impl
     // Runs `f(begin, end)` over every chunk of block rows in parallel and sums
     // its result in chunk order: the same for any number of threads.
     template <int Lanes, typename F>
-    Sums<Lanes> reduce(const F& f) const
+    [[nodiscard]] Sums<Lanes> reduce(const F& f) const
     {
         constexpr std::int64_t kRows = kChunk / 3 / Lanes;
         const std::int64_t count = (matrix.blocks + kRows - 1) / kRows;
@@ -187,12 +187,20 @@ void IterativeSolver::Impl::prepareLayout(std::int64_t size)
 
 Expected<void> IterativeSolver::Impl::build(const SparseMatrix& lower)
 {
-    if (const auto bad = matrix.build(lower, place, matrix.blocks)) {
-        suspect = *bad;
-        return makeError("The system matrix is singular or not positive definite "
-                         "(a support may be missing).");
+    // REQ-038-12: a cancel leaves both early.
+    const auto bad = matrix.build(lower, place, matrix.blocks, options.control);
+    if (!options.control.cancelled()) {
+        if (bad) {
+            suspect = *bad;
+            return makeError("The system matrix is singular or not positive definite "
+                             "(a support may be missing).");
+        }
+        coarse.build(matrix, options.layout, place, options.control);
     }
-    coarse.build(matrix, options.layout, place);
+    if (options.control.cancelled()) {
+        cancelled = true;
+        return makeCancelled();
+    }
     return {};
 }
 
@@ -379,13 +387,13 @@ Expected<void> IterativeSolver::Impl::onProcessor(Systems<Lanes>& s)
     // p = z + beta p.
     const auto turn = [&](const Values<Lanes>& by) {
         const Array beta = Constant(by.data());
-        reduce<Lanes>([&](std::int64_t begin, std::int64_t end) {
+        static_cast<void>(reduce<Lanes>([&](std::int64_t begin, std::int64_t end) {
             for (std::int64_t i = 3 * begin; i < 3 * end; ++i) {
                 Map p(ps.data() + (i * Lanes));
                 p = Constant(zs.data() + (i * Lanes)) + beta * p;
             }
             return Sums<Lanes>{};
-        });
+        }));
     };
 
     qs.setZero();
@@ -459,7 +467,11 @@ Expected<void> IterativeSolver::Impl::onProcessor(Systems<Lanes>& s)
             rz.at(l) = next.a.at(l);
         }
         const auto now = std::chrono::steady_clock::now();
-        if (k == 1 || std::chrono::duration<double>(now - lastReport).count() >= kReportSeconds) {
+        // The last iteration is reported at the end, once.
+        const bool last =
+            k == maxIterations || std::ranges::none_of(active, [](bool a) { return a; });
+        if (!last &&
+            (k == 1 || std::chrono::duration<double>(now - lastReport).count() >= kReportSeconds)) {
             progress(s);
             lastReport = now;
         }
@@ -674,8 +686,11 @@ Expected<void> IterativeSolver::factorize(const SparseMatrix& lowerTriangle)
     }
     if (sliced) {
         // On this thread, outside the arena: a device belongs to its thread.
-        if (auto loaded = impl.options.accelerator->load(*sliced)) {
+        if (auto loaded = impl.options.accelerator->load(*sliced, impl.options.control)) {
             impl.device = std::move(*loaded);
+        } else if (loaded.error().cancelled) {
+            impl.cancelled = true;
+            return tl::unexpected(loaded.error());
         } else {
             impl.noDevice = loaded.error().message;
         }
@@ -690,7 +705,7 @@ Expected<Eigen::VectorXd> IterativeSolver::solve(const Eigen::VectorXd& rhs) con
     if (!solution) {
         return tl::unexpected(solution.error());
     }
-    return Eigen::VectorXd(std::move(*solution));
+    return Eigen::VectorXd(solution->col(0));
 }
 
 Expected<Eigen::MatrixXd> IterativeSolver::solveMany(const Eigen::MatrixXd& rhs) const

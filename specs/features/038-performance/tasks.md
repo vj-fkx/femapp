@@ -20,16 +20,16 @@ Design: [design.md](design.md)
 ## Fase 3 — Escolha, opções e arquivo
 - [x] **T11** Automatic por custo e memória; aviso de memória — REQ-038-08, 09
 - [x] **T12** Passagem ao direto na modal e na transiente — REQ-038-07
-- [ ] **T13** Opção da GPU, relatório, formato 19, tradução — REQ-038-10, 11
-- [ ] **T14** Salvamento em partes — REQ-038-14
+- [x] **T13** Opção da GPU, relatório, formato 19, tradução — REQ-038-10, 11
+- [x] **T14** Salvamento em partes — REQ-038-14
 
 ## Fase 4 — Fechamento
-- [ ] **T15** Benchmarks antes e depois, inclusive 30 FPS — NFR-038-01 a 08, 10
+- [x] **T15** Benchmarks antes e depois, inclusive 30 FPS — NFR-038-01 a 08, 10
 - [ ] **T16** [M] Roteiro manual na tela — REQ-038-10, 11, 12
 - [ ] **T90** Build e testes verdes nas três plataformas (CI)
-- [ ] **T91** `clang-format` e `clang-tidy` sem pendências; NFR-038-09
-- [ ] **T92** Conferir os critérios de aceite
-- [ ] **T93** Atualizar roadmap, arquitetura, produto e README
+- [x] **T91** `clang-format` e `clang-tidy` sem pendências; NFR-038-09
+- [x] **T92** Conferir os critérios de aceite
+- [x] **T93** Atualizar roadmap, arquitetura, produto e README
 
 ## Matriz de rastreabilidade
 

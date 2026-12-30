@@ -124,6 +124,9 @@ passa da memória disponível, o direto falha antes de alocar, com os dois valor
   passes.
 - Automatic: direto abaixo de 5000 GDL; até 2e11 operações, se o fator couber em
   metade da memória livre; acima de 200 mil GDL, iterativo sem nem analisar.
+- O Cancel também é verificado na preparação do iterativo (blocos, espaço grosseiro e
+  cópia para a placa): com 971 244 GDL, para em até 0,36 s em 25 instantes medidos
+  (`bench_elasticity_3d ... cancel=<s>`); no direto 28³, em até 0,10 s.
 - `FallbackSolver` passa ao direto na modal e na transiente, com a matriz refeita dos
   blocos.
 
@@ -131,6 +134,40 @@ passa da memória disponível, o direto falha antes de alocar, com os dois valor
 A árvore guarda os blobs pequenos como hoje; o arquivo é escrito em partes, com os
 CRC calculados no caminho e o cabeçalho gravado por último. O layout não muda.
 Formato 19: opção da GPU e os campos novos do relatório.
+
+Na implementação: blobs de 1 MB ou mais vão, durante a montagem da árvore, para
+`<arquivo>.blobs.tmp` (`BlobSpill`), e a árvore guarda só o lugar; blobs iguais
+recebem o mesmo lugar, porque a transiente compara nós. As tabelas de tensão e os
+vetores por nó também são gerados em pedaços. O arquivo auxiliar some no fim, e o
+disco precisa ter lugar para as duas cópias enquanto se salva. O formato de texto
+continua montado na memória: é o de inspeção, não o dos modelos grandes.
+
+### 5.9 Medido antes e depois
+2026-12-29, Release, i7-10750H, 16 GB, RTX 2060. "Antes" é o commit `fe990db`, ou a
+tabela dos requisitos.
+
+| Caso | Antes | CPU | Com GPU | Meta |
+|------|-------|-----|---------|------|
+| Cubo direto, 34 914 GDL | 41,7 s | 1,04 s | — | ≤ 2 s |
+| Cubo direto 28³, 70 644 GDL | > 150 s | 2,36 s | — | ≤ 8 s |
+| Casca `Quad4`, 99 329 GDL | 5,9 s | 0,61 s | — | ≤ 1,5 s |
+| Modelo misto, 96 591 GDL | 94,6 s | 1,85 s | — | ≤ 10 s |
+| Estática, 971 244 GDL | 23,0 s | 8,66 s | 5,82 s | ≤ 18 s CPU, ≤ 10 s GPU |
+| Modal 32³, ~100 mil GDL, 10 modos | 49,7 s | 14,0 s | 6,4 a 7,4 s | ≤ 10 s |
+| Modal 68³, ~1 milhão, 10 modos | 19 min | não medido | 46,7 s | ≤ 3 min (GPU) |
+| Transiente 32³, 104 544 GDL, 100 passos | 80,9 s | 29,1 s | 14,4 s | ≤ 27 s |
+| Pórtico, 29 040 GDL | 3,25 s | 0,35 s | — | ≤ 110% |
+| Treliça, 16 524 GDL | 3,76 s | 0,25 s | — | ≤ 110% |
+
+As metas da modal e da transiente de ~100 mil GDL são cumpridas com a GPU; só com o
+processador, ficam um pouco acima (14,0 s e 29,1 s). Pico de memória: 3,06 GB na
+estática e 7,33 GB na modal de 1 milhão (limite de 8 GB).
+
+Salvar 1 milhão de `Hex8` com tensões (903 MB) leva 2,5 s e 38 MB além do projeto
+(meta: 256 MB); abrir, 2,6 s, com tudo igual. Desenhar, a 1920×1080 com 4 amostras e
+fora da tela, na RTX 2060 (95% dos quadros): malha de 1 milhão de `Hex8` em 0,8 ms,
+resultado colorido em 0,8 ms, 1 milhão de `Quad4` todos à vista em 5,7 ms (177 FPS;
+meta: 30). Não foi preciso corrigir nada.
 
 ## 6. Fluxo
 

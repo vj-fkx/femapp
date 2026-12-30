@@ -15,6 +15,7 @@
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
+#include <exception>
 #include <vector>
 
 namespace {
@@ -97,13 +98,18 @@ void measure(int nx, int ny, int nz, int dofs, int threads)
 
 int main(int argc, char** argv)
 {
-    const auto number = [&](int i) { return argc > i ? std::atoi(argv[i]) : 0; };
-    if (argc >= 5) {
-        measure(number(1), number(2), number(3), number(4), number(5));
+    try {
+        const auto number = [&](int i) { return argc > i ? std::atoi(argv[i]) : 0; };
+        if (argc >= 5) {
+            measure(number(1), number(2), number(3), number(4), number(5));
+            return 0;
+        }
+        measure(29, 29, 28, 3, 0);
+        measure(128, 128, 1, 6, 0);
+        measure(20000, 1, 1, 6, 0);
         return 0;
+    } catch (const std::exception& error) {
+        std::fprintf(stderr, "error: %s\n", error.what());
+        return EXIT_FAILURE;
     }
-    measure(29, 29, 28, 3, 0);
-    measure(128, 128, 1, 6, 0);
-    measure(20000, 1, 1, 6, 0);
-    return 0;
 }

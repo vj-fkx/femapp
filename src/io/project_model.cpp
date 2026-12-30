@@ -2851,6 +2851,9 @@ Json writeAnalysisSettings(const setup::AnalysisSettings& settings)
     if (settings.solverIterations != defaults.solverIterations) {
         object["solverIterations"] = settings.solverIterations;
     }
+    if (settings.gpu != defaults.gpu) { // REQ-038-10
+        object["gpu"] = writeEnum(settings.gpu);
+    }
     // REQ-033-13: the modal analysis, in the same way.
     if (settings.frequencies != defaults.frequencies) {
         object["frequencies"] = settings.frequencies;
@@ -2891,6 +2894,10 @@ Decoded<setup::AnalysisSettings> readAnalysisSettings(const JsonReader& value)
                                                 "a non-negative number of iterations"));
         }
         settings.solverIterations = solverIterations;
+    }
+    if (value.has("gpu")) { // version 19 (REQ-038-10)
+        FEM_IO_ASSIGN(gpu, enumAt<setup::GpuChoice>(value, "gpu"));
+        settings.gpu = gpu;
     }
     if (value.has("frequencies")) { // version 14 (REQ-033-13)
         FEM_IO_ASSIGN(frequencies, integerAt<int>(value, "frequencies"));

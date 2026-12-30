@@ -26,6 +26,7 @@ struct DeviceFaults
     bool wrong = false; // solutions with an error that no iteration takes away
     bool notNumbers = false;
     int batch = 10;
+    // NOLINTNEXTLINE(readability-redundant-member-init): GCC warns without it
     std::function<void()> onIterate{};
 };
 
@@ -233,7 +234,8 @@ public:
     explicit SimulatedAccelerator(DeviceFaults faults = {})
         : m_faults(std::move(faults))
     {}
-    Expected<std::unique_ptr<AcceleratedMatrix>> load(const SlicedMatrix& matrix) override
+    Expected<std::unique_ptr<AcceleratedMatrix>> load(const SlicedMatrix& matrix,
+                                                      const RunControl& /*control*/) override
     {
         if (m_faults.noDevice) {
             return makeError("No GPU was found.");

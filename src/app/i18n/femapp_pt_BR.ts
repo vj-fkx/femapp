@@ -3551,6 +3551,18 @@ Ruins: %4, invertidos: %5</translation>
         <translation>Máximo de ite&amp;rações do solver (iterativo):</translation>
     </message>
     <message>
+        <source>Graphics &amp;card (iterative):</source>
+        <translation>Placa de &amp;vídeo (iterativo):</translation>
+    </message>
+    <message>
+        <source>The graphics card for the iterative solver, when it has enough memory. The results are checked by the processor.</source>
+        <translation>A placa de vídeo para o solver iterativo, quando ela tem memória suficiente. Os resultados são conferidos pelo processador.</translation>
+    </message>
+    <message>
+        <source>Off</source>
+        <translation>Desligada</translation>
+    </message>
+    <message>
         <source>Modal</source>
         <translation>Modal</translation>
     </message>
@@ -3986,6 +3998,22 @@ Ruins: %4, invertidos: %5</translation>
     <message>
         <source>Solver: direct</source>
         <translation>Solver: direto</translation>
+    </message>
+    <message>
+        <source>Device: %1</source>
+        <translation>Dispositivo: %1</translation>
+    </message>
+    <message>
+        <source>Device: processor, %1 threads</source>
+        <translation>Dispositivo: processador, %1 threads</translation>
+    </message>
+    <message>
+        <source>The graphics card was not used: %1</source>
+        <translation>A placa de vídeo não foi usada: %1</translation>
+    </message>
+    <message>
+        <source>Memory of the factor: %1 MB</source>
+        <translation>Memória do fator: %1 MB</translation>
     </message>
     <message>
         <source>Degrees of freedom: %1</source>

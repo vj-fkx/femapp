@@ -298,6 +298,7 @@ femapp_add_test(io SOURCES
     test_project_v16.cpp
     test_project_v17.cpp
     test_project_v18.cpp
+    test_project_v19.cpp
     test_surface_of_samples.cpp
     test_text_format.cpp
     test_vtu_export.cpp)
@@ -384,6 +385,13 @@ femapp_set_warnings(bench_gmsh_read)
 add_executable(bench_mesh_scene perf/bench_mesh_scene.cpp)
 target_link_libraries(bench_mesh_scene PRIVATE fem::io fem::render)
 femapp_set_warnings(bench_mesh_scene)
+
+# NFR-038-08, 10: saving and drawing a million elements, run by hand on a
+# Release build (not registered with CTest).
+add_executable(bench_large_scene perf/bench_large_scene.cpp)
+target_include_directories(bench_large_scene PRIVATE "${PROJECT_SOURCE_DIR}/src/render")
+target_link_libraries(bench_large_scene PRIVATE fem::io fem::render fem::setup Qt6::GuiPrivate)
+femapp_set_warnings(bench_large_scene)
 
 # REQ-028-23: the scenes of a quadratic result, run by hand on a Release
 # build (not registered with CTest).

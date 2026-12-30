@@ -33,6 +33,7 @@ struct IterativeOptions
     RunControl control{};    // REQ-025-18: Solution, iteration, residual; cancel
     BlockLayout layout{};    // empty: consecutive equations
     // REQ-038-04: solves there when it can, and on the processor otherwise.
+    // NOLINTNEXTLINE(readability-redundant-member-init): GCC warns without it
     std::shared_ptr<SparseAccelerator> accelerator{};
 };
 

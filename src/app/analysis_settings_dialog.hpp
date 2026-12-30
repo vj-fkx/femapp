@@ -87,6 +87,7 @@ private:
     QComboBox* m_solver = nullptr;
     QLineEdit* m_solverTolerance = nullptr;
     QSpinBox* m_solverIterations = nullptr;
+    QComboBox* m_gpu = nullptr; // REQ-038-10
     QLabel* m_status = nullptr;
     QDialogButtonBox* m_buttons = nullptr;
 };

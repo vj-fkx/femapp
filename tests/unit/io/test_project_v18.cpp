@@ -113,7 +113,7 @@ TEST_CASE("REQ-037-12: a bad type is refused where it is, a version 17 file open
           "[io][project][tetra]")
 {
     const Json good = treeOf(tetraProject());
-    CHECK(good.at("formatVersion") == 18);
+    CHECK(good.at("formatVersion") == fem::io::kProjectFormatVersion);
     const std::string at = kindPointer(good);
     REQUIRE_FALSE(at.empty());
     Json bad = good;
@@ -132,5 +132,5 @@ TEST_CASE("REQ-037-12: a bad type is refused where it is, a version 17 file open
     REQUIRE(read.has_value());
     CHECK(std::get<geom::SolidEntity>(read->drawing.entities()[1].shape).mesh.kind ==
           geom::SolidMeshKind::Surface);
-    CHECK(treeOf(*read).at("formatVersion") == 18);
+    CHECK(treeOf(*read).at("formatVersion") == fem::io::kProjectFormatVersion);
 }

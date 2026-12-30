@@ -65,7 +65,8 @@ Level coarsen(Level& fine, std::uint64_t salt)
     std::ranges::sort(visit, {},
                       [salt](std::int32_t v) { return mix(static_cast<std::uint64_t>(v) ^ salt); });
     const std::int64_t total = std::accumulate(g.weight.begin(), g.weight.end(), std::int64_t{0});
-    const std::int64_t heaviest = std::max<std::int64_t>(1, (3 * total) / (2 * kCoarsest));
+    const std::int64_t heaviest =
+        std::max<std::int64_t>(1, (3 * total) / (std::int64_t{2} * kCoarsest));
     std::vector<std::int32_t> match(at(n), -1);
     for (const std::int32_t v : visit) {
         if (match[at(v)] >= 0) {

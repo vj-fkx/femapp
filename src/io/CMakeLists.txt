@@ -6,6 +6,8 @@ femapp_add_module(io
     SOURCES
         binary_format.cpp
         binary_format.hpp
+        blob_spill.cpp
+        blob_spill.hpp
         crc32.cpp
         crc32.hpp
         gmsh_cursor.cpp

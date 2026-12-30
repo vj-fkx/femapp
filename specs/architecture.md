@@ -208,11 +208,18 @@ Conceitos principais:
   inferior montado uma vez a partir dos GDL dos elementos e preenchido direto,
   cor por cor, sem travas; o resultado não depende do número de threads;
   reações por uma segunda passada.
-- **`LinearSolver`** (interface) — `SparseCholesky` (Eigen `SimplicialLDLT`,
-  reordenação AMD, pivôs verificados; feito na 006; na 008c, também a
-  fatoração indefinida com a inércia, para a contagem de Sturm) e `ConjugateGradient`
-  (pré-condicionador IC/diagonal, feature 025). A interface permite
-  plugar solvers externos (ex.: PARDISO) sem tocar no restante.
+- **`LinearSolver`** (interface) — `SparseCholesky` e o iterativo próprio.
+  *Desde a 038 (ADR 0036)* o direto é um LDLᵀ multifrontal próprio, no lugar do
+  `SimplicialLDLT`: dissecção aninhada, frentes densas em blocos com AVX2 e FMA
+  quando o processador os tem, árvore em TBB; o resultado é o mesmo, bit a bit,
+  com qualquer número de threads. Continua a dar a equação singular, os pivôs
+  negativos (Sturm) e o pivô mais fraco. As operações e a memória são previstas
+  antes de fatorar, e o que não cabe é recusado com os dois valores.
+- **`SparseAccelerator`** (038, ADR 0037) — interface sem Qt para resolver o
+  iterativo fora da CPU. `render::GpuSolver` a implementa com *compute shaders*
+  do Qt RHI (D3D11/12, Vulkan, Metal, OpenGL), em precisão simples; o resíduo é
+  sempre refeito na CPU em precisão dupla, e qualquer falha volta à CPU, com o
+  motivo no relatório.
 - **`detail::BlockLanczos`** (feita na 033, ADR 0031, no lugar do Spectra) —
   `K φ = ω² M φ` por Lanczos em blocos com deslocamento e inversão, sobre o
   `LinearSolver` (direto ou iterativo), com a contagem de Sturm no direto.
@@ -333,10 +340,13 @@ normais. O **solver iterativo próprio** (`iterative_solver.hpp`) é um PCG
 sobre CSR cheio com Jacobi por blocos nodais 3×3, em TBB, com a redução em
 blocos fixos (o resultado não depende das threads), progresso com o resíduo,
 cancelamento a cada iteração e a parada por curvatura não positiva
-(mecanismo) ou estagnação. `StaticOptions::solver` escolhe Auto, direto ou
-iterativo; o Auto usa o iterativo só em modelos de elementos 3D sem vigas nem
-cascas, com GDL livres ≥ `kIterativeThreshold`, e na estática linear passa ao
-direto se ele não convergir (036). O `StaticResult` ganha `solids` (cantos e tensões),
+(mecanismo) ou estagnação. *Na 038* a matriz fica em blocos 3×3 por nó, com um
+espaço grosseiro (grupos de nós com os movimentos de corpo rígido) somado ao
+Jacobi. `StaticOptions::solver` escolhe Auto, direto ou iterativo; o Auto usa o
+iterativo só em modelos de elementos 3D sem vigas nem cascas, com GDL livres ≥
+`kIterativeThreshold` e quando o direto seria caro (`kDirectOperations`) ou não
+caberia na memória; na estática linear (036), na modal e na transiente (038)
+passa ao direto se ele não convergir. O `StaticResult` ganha `solids` (cantos e tensões),
 `solidGroup` e o `SolverReport` (solver, GDL, iterações, resíduo, tempo de
 cada etapa). `solid_fields.hpp` dá os valores por canto (`solidField`), e
 `ResultQuantity` ganha `Syz`, `Szx`, `Gyz`, `Gzx`. No `render`, a superfície
@@ -1266,6 +1276,10 @@ entidade dividida vão para `endDetails`, para o aviso.
       contíguos alinhados a 8 bytes, cada parte com CRC32;
     - **texto** (`.femapp.json`): JSON indentado, escrito em fluxo, com os
       arrays como números.
+  - **Em partes (038, projeto versão 19).** No binário, os blobs de 1 MB ou mais
+    vão, enquanto a árvore é montada, para um arquivo ao lado (`BlobSpill`); o
+    `.tmp` é escrito em pedaços, com os CRC no caminho e o cabeçalho por último.
+    O layout não muda. O texto segue montado na memória.
   - **Gravação e leitura.** `saveProject` grava num `.tmp` e só então
     substitui o arquivo. `loadProject` confere a integridade e a
     consistência e devolve o erro com o tipo e o ponto da árvore
@@ -1314,7 +1328,7 @@ entidade dividida vão para `endDetails`, para o aviso.
 |-------|-----------|
 | API do QRhi mudar entre versões do Qt | Fixar versão; isolar em `render` |
 | Diferenças entre backends gráficos | CI nas 3 plataformas; evitar recursos opcionais do RHI |
-| Desempenho do solver direto em 3D grande | Solver iterativo disponível desde o MVP |
+| Desempenho do solver direto em 3D grande | Multifrontal paralelo próprio e iterativo na CPU ou na GPU (038) |
 | Precisão `float` na GPU em modelos grandes | Coordenadas relativas ao centro do modelo |
 | Gerador de tetraedros próprio (recuperação de fronteira, slivers) | Feito na 037 com predicados exatos; um sólido que falha fica de fora com o motivo, e a varredura e o `.msh` seguem disponíveis |
 | Travamento (locking) em cascas e vigas | Formulações MITC / integração reduzida; benchmarks específicos |

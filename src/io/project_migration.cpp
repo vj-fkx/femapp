@@ -253,6 +253,11 @@ void fromVersion16(Json& /*tree*/)
 void fromVersion17(Json& /*tree*/)
 {}
 
+// REQ-038-10, 11: version 19 only adds the choice of the graphics card and
+// what the solver report says of it, absent before.
+void fromVersion18(Json& /*tree*/)
+{}
+
 } // namespace
 
 void migrate(Json& tree, int from)
@@ -261,7 +266,7 @@ void migrate(Json& tree, int from)
     // One step per version, in order, each changing the tree in place. A
     // new version must add its step here, and the frame_v1 to frame_v4
     // files of the tests must keep opening.
-    static_assert(kProjectFormatVersion == 18, "add the step to the new version below");
+    static_assert(kProjectFormatVersion == 19, "add the step to the new version below");
     if (from < 2) {
         fromVersion1(tree);
     }
@@ -312,6 +317,9 @@ void migrate(Json& tree, int from)
     }
     if (from < 18) {
         fromVersion17(tree);
+    }
+    if (from < 19) {
+        fromVersion18(tree);
     }
 }
 

@@ -111,9 +111,11 @@ TEST_CASE("REQ-038-06: without the device the processor goes on", "[solver_choic
         std::string why;
     };
     const std::vector<Case> cases = {
-        {{.noDevice = true}, "No GPU was found."}, {{.lostAfter = 0}, "The GPU was lost."},
-        {{.lostAfter = 2}, "The GPU was lost."},   {{.wrong = true}, "."},
-        {{.notNumbers = true}, "not numbers"},
+        {.faults = {.noDevice = true}, .why = "No GPU was found."},
+        {.faults = {.lostAfter = 0}, .why = "The GPU was lost."},
+        {.faults = {.lostAfter = 2}, .why = "The GPU was lost."},
+        {.faults = {.wrong = true}, .why = "."},
+        {.faults = {.notNumbers = true}, .why = "not numbers"},
     };
     for (const Case& c : cases) {
         INFO(c.why);
@@ -141,7 +143,7 @@ TEST_CASE("REQ-038-05: several systems at once on a device", "[solver_choice]")
     const Model model = cantilever(16, 4, 4);
     const fem::core::ModalOptions plain{.base = {.solver = SolverKind::Direct}, .count = 6};
     const auto expected = checked(fem::core::runModal(model, plain));
-    fem::core::ModalOptions options{.base = on({}), .count = 6};
+    const fem::core::ModalOptions options{.base = on({}), .count = 6};
     const auto result = checked(fem::core::runModal(model, options));
     REQUIRE(result.modes.size() == expected.modes.size());
     for (std::size_t i = 0; i < result.modes.size(); ++i) {

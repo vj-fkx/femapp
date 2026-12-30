@@ -35,7 +35,7 @@ std::size_t at(std::int64_t i)
 }
 
 // Memory that is not cleared when taken: the owner does it, in parallel.
-using Buffer = std::unique_ptr<double[]>;
+using Buffer = std::unique_ptr<double[]>; // NOLINT(modernize-avoid-c-arrays)
 
 template <typename Run>
 void overRange(std::int64_t count, bool parallel, std::int64_t grain, const Run& run)

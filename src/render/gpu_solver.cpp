@@ -61,7 +61,7 @@ public:
         , m_rhi(m_device.rhi.get())
     {}
 
-    core::Expected<void> load(const SlicedMatrix& matrix);
+    core::Expected<void> load(const SlicedMatrix& matrix, const core::RunControl& control);
     core::Expected<void> start(int lanes) override;
     core::Expected<void> setResidual(std::span<const float> r) override;
     core::Expected<Progress> iterate(const std::array<double, core::kMostLanes>& target,
@@ -86,8 +86,10 @@ private:
     [[nodiscard]] tl::unexpected<core::Error> failure(const char* what) const;
     core::Expected<Buffer> storage(quint32 bytes);
     // A buffer with these bytes, copied in pieces.
-    core::Expected<Buffer> copied(const void* data, std::size_t bytes);
-    core::Expected<void> upload(QRhiBuffer* buffer, const void* data, std::size_t bytes);
+    core::Expected<Buffer> copied(const void* data, std::size_t bytes,
+                                  const core::RunControl& control);
+    core::Expected<void> upload(QRhiBuffer* buffer, const void* data, std::size_t bytes,
+                                const core::RunControl& control = {});
     core::Expected<QByteArray> download(QRhiBuffer* buffer, quint32 bytes);
     core::Expected<Step> step(const char* shader, std::initializer_list<Bound> buffers);
     void run(QRhiCommandBuffer* cb, const Step& what, std::uint32_t groups, bool starting);
@@ -129,9 +131,13 @@ core::Expected<GpuMatrix::Buffer> GpuMatrix::storage(quint32 bytes)
     return buffer;
 }
 
-core::Expected<void> GpuMatrix::upload(QRhiBuffer* buffer, const void* data, std::size_t bytes)
+core::Expected<void> GpuMatrix::upload(QRhiBuffer* buffer, const void* data, std::size_t bytes,
+                                       const core::RunControl& control)
 {
     for (std::size_t from = 0; from < bytes; from += kPiece) {
+        if (control.cancelled()) {
+            return core::makeCancelled();
+        }
         const auto size = static_cast<quint32>(std::min(kPiece, bytes - from));
         QRhiCommandBuffer* cb = nullptr;
         if (m_rhi->beginOffscreenFrame(&cb) != QRhi::FrameOpSuccess) {
@@ -148,11 +154,12 @@ core::Expected<void> GpuMatrix::upload(QRhiBuffer* buffer, const void* data, std
     return {};
 }
 
-core::Expected<GpuMatrix::Buffer> GpuMatrix::copied(const void* data, std::size_t bytes)
+core::Expected<GpuMatrix::Buffer> GpuMatrix::copied(const void* data, std::size_t bytes,
+                                                    const core::RunControl& control)
 {
     auto buffer = storage(static_cast<quint32>(bytes));
     if (buffer && bytes > 0) {
-        if (auto done = upload(buffer->get(), data, bytes); !done) {
+        if (auto done = upload(buffer->get(), data, bytes, control); !done) {
             return tl::unexpected(done.error());
         }
     }
@@ -176,7 +183,7 @@ core::Expected<QByteArray> GpuMatrix::download(QRhiBuffer* buffer, quint32 bytes
     return result.data;
 }
 
-core::Expected<void> GpuMatrix::load(const SlicedMatrix& matrix)
+core::Expected<void> GpuMatrix::load(const SlicedMatrix& matrix, const core::RunControl& control)
 {
     m_rows = matrix.rows;
     m_slices = matrix.rows / SlicedMatrix::kSliceRows;
@@ -197,8 +204,8 @@ core::Expected<void> GpuMatrix::load(const SlicedMatrix& matrix)
     if (matrix.values.size() * kFloat > std::size_t{0xFFFFFFF0U}) {
         return core::makeError("The model is too large for the GPU.");
     }
-    const auto give = [this](Buffer& to, const auto& values) -> core::Expected<void> {
-        auto buffer = copied(values.data(), values.size() * sizeof(values[0]));
+    const auto give = [&](Buffer& to, const auto& values) -> core::Expected<void> {
+        auto buffer = copied(values.data(), values.size() * sizeof(values[0]), control);
         if (!buffer) {
             return tl::unexpected(buffer.error());
         }
@@ -292,9 +299,13 @@ core::Expected<void> GpuMatrix::start(int lanes)
             to = std::move(*made);
             return {};
         };
-        const auto in = [](const Buffer& b) { return Bound{b.get(), Use::Read}; };
-        const auto out = [](const Buffer& b) { return Bound{b.get(), Use::Write}; };
-        const auto both = [](const Buffer& b) { return Bound{b.get(), Use::Both}; };
+        const auto in = [](const Buffer& b) { return Bound{.buffer = b.get(), .use = Use::Read}; };
+        const auto out = [](const Buffer& b) {
+            return Bound{.buffer = b.get(), .use = Use::Write};
+        };
+        const auto both = [](const Buffer& b) {
+            return Bound{.buffer = b.get(), .use = Use::Both};
+        };
         auto ready =
             add(m_product, "solver_product",
                 {in(m_starts), in(m_columns), in(m_entries), in(m_p), out(m_q), out(m_sums)})
@@ -406,7 +417,7 @@ GpuMatrix::iterate(const std::array<double, core::kMostLanes>& target, int most)
     }
     QRhiReadbackResult result;
     updates = m_rhi->nextResourceUpdateBatch();
-    const std::size_t lanes = static_cast<std::size_t>(m_lanes);
+    const auto lanes = static_cast<std::size_t>(m_lanes);
     const auto bytes = static_cast<quint32>(kStateValues * lanes * kFloat);
     updates->readBackBuffer(m_state.get(), 0, bytes, &result);
     cb->resourceUpdate(updates);
@@ -479,10 +490,13 @@ GpuSolver::~GpuSolver()
 }
 
 core::Expected<std::unique_ptr<core::AcceleratedMatrix>>
-GpuSolver::load(const core::SlicedMatrix& matrix)
+GpuSolver::load(const core::SlicedMatrix& matrix, const core::RunControl& control)
 {
     QString error = QStringLiteral("No GPU was found.");
     for (const Backend backend : m_impl->backends) {
+        if (control.cancelled()) {
+            return core::makeCancelled();
+        }
         QString why;
         detail::ComputeDevice device =
             detail::openComputeDevice(backend, m_impl->surface.get(), &why);
@@ -492,7 +506,7 @@ GpuSolver::load(const core::SlicedMatrix& matrix)
         }
         const std::string name = device.rhi->driverInfo().deviceName.toStdString();
         auto loaded = std::make_unique<GpuMatrix>(std::move(device));
-        if (auto done = loaded->load(matrix); !done) {
+        if (auto done = loaded->load(matrix, control); !done) {
             return tl::unexpected(done.error()); // another backend, the same card
         }
         m_impl->name = name.empty() ? std::string(backendDisplayName(backend)) : name;

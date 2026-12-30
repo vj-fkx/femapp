@@ -42,6 +42,11 @@ AnalysisJob::~AnalysisJob()
     }
 }
 
+void AnalysisJob::setAccelerator(std::shared_ptr<core::SparseAccelerator> accelerator)
+{
+    m_accelerator = std::move(accelerator);
+}
+
 bool AnalysisJob::start(const setup::Document& document, const geom::Drawing& drawing,
                         const setup::MeshContext& mesh, std::vector<setup::ItemId> items)
 {
@@ -59,6 +64,7 @@ bool AnalysisJob::start(const setup::Document& document, const geom::Drawing& dr
         geom::Drawing drawing;
         setup::MeshContext mesh;
         std::vector<setup::ItemId> items;
+        std::shared_ptr<core::SparseAccelerator> accelerator;
         bool cancelled = false;
     };
     auto snapshot = std::make_shared<Snapshot>();
@@ -66,6 +72,7 @@ bool AnalysisJob::start(const setup::Document& document, const geom::Drawing& dr
     snapshot->drawing = drawing;
     snapshot->mesh = mesh;
     snapshot->items = std::move(items);
+    snapshot->accelerator = m_accelerator;
     auto shared = m_shared;
 
     // NOLINTNEXTLINE(bugprone-exception-escape): only allocation failures can escape.
@@ -89,8 +96,9 @@ bool AnalysisJob::start(const setup::Document& document, const geom::Drawing& dr
             shared->fraction.store(-1.0);
             shared->iteration.store(0);
             shared->building.store(true);
-            auto outcome = std::make_shared<const setup::CaseOutcome>(setup::runCase(
-                snapshot->document, snapshot->drawing, snapshot->mesh, item, control));
+            auto outcome = std::make_shared<const setup::CaseOutcome>(
+                setup::runCase(snapshot->document, snapshot->drawing, snapshot->mesh, item, control,
+                               snapshot->accelerator));
             const bool cancelled = outcome->error && outcome->error->cancelled;
             // Emitted here, received on the thread of the job (queued),
             // before the end of the thread.

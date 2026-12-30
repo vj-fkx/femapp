@@ -202,7 +202,8 @@ TEST_CASE("REQ-038-01: parts of a model without a link are solved together", "[m
         const auto offset = copy * static_cast<std::int32_t>(a.rows());
         for (Eigen::Index j = 0; j < a.outerSize(); ++j) {
             for (SparseMatrix::InnerIterator it(a, j); it; ++it) {
-                entries.emplace_back(offset + it.row(), offset + it.col(), it.value());
+                entries.emplace_back(offset + static_cast<std::int32_t>(it.row()),
+                                     offset + static_cast<std::int32_t>(it.col()), it.value());
             }
         }
     }
@@ -231,7 +232,7 @@ TEST_CASE("NFR-038-07: the solution is the same bit by bit with any number of th
 
 TEST_CASE("REQ-038-02: the negative pivots count the negative eigenvalues", "[multifrontal]")
 {
-    SparseMatrix m = grid(6, 5, 4, 3);
+    const SparseMatrix m = grid(6, 5, 4, 3);
     const Eigen::VectorXd values =
         Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd>(Eigen::MatrixXd(m)).eigenvalues();
     for (const Eigen::Index below : {0, 1, 40, 200, 359}) {

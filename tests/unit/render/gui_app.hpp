@@ -17,7 +17,10 @@ inline void ensureGuiApplication()
     static int argc = 1;
     static std::array<char, 12> name = {"test_render"};
     static std::array<char*, 2> argv = {name.data(), nullptr};
-    static const std::unique_ptr<QGuiApplication> app = [] {
+    static const std::unique_ptr<QGuiApplication> app = []() -> std::unique_ptr<QGuiApplication> {
+        if (QCoreApplication::instance() != nullptr) {
+            return nullptr; // two in a process crash at its end
+        }
         qputenv("QT_QPA_PLATFORM", "offscreen");
         return std::make_unique<QGuiApplication>(argc, argv.data());
     }();

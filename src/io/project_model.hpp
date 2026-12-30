@@ -182,6 +182,12 @@ struct EnumNames<core::FaceLoad::Kind>
 };
 
 template <>
+struct EnumNames<setup::GpuChoice>
+{
+    static constexpr std::array kNames{std::pair{setup::GpuChoice::Auto, "Auto"},
+                                       std::pair{setup::GpuChoice::Off, "Off"}};
+};
+template <>
 struct EnumNames<setup::SolverChoice>
 {
     static constexpr std::array kNames{std::pair{setup::SolverChoice::Auto, "Auto"},

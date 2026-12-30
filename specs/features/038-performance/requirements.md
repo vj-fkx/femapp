@@ -74,21 +74,21 @@ Em Release, no computador da tabela da seção 1. São metas, ainda não medidas
 
 ## 5. Critérios de aceite
 
-- [ ] **AC-1** (REQ-038-01, 02, 03) Os testes numéricos existentes passam com o
+- [x] **AC-1** (REQ-038-01, 02, 03) Os testes numéricos existentes passam com o
   solver direto novo, com e sem AVX2, e os pivôs negativos e a equação singular
   coincidem com os de matrizes de resposta conhecida.
-- [ ] **AC-2** (REQ-038-04, 05) Num cubo e num modelo com furo, a solução da GPU
+- [x] **AC-2** (REQ-038-04, 05) Num cubo e num modelo com furo, a solução da GPU
   difere da do direto no máximo pela tolerância pedida.
-- [ ] **AC-3** (REQ-038-06) Com a GPU ausente, sem memória ou perdida no meio
+- [x] **AC-3** (REQ-038-06) Com a GPU ausente, sem memória ou perdida no meio
   (falhas simuladas), a análise termina na CPU e o relatório diz por quê.
-- [ ] **AC-4** (REQ-038-07) Uma modal e uma transiente em que o iterativo é
+- [x] **AC-4** (REQ-038-07) Uma modal e uma transiente em que o iterativo é
   forçado a falhar terminam pelo direto.
-- [ ] **AC-5** (REQ-038-08, 09) O Automatic escolhe o esperado em modelos pequenos,
+- [x] **AC-5** (REQ-038-08, 09) O Automatic escolhe o esperado em modelos pequenos,
   médios e grandes, e um modelo acima da memória é avisado sem fatorar.
-- [ ] **AC-6** (REQ-038-10, 11, 12) A opção é salva no projeto, o relatório mostra o
+- [x] **AC-6** (REQ-038-10, 11, 12) A opção é salva no projeto, o relatório mostra o
   dispositivo e o Cancel para a fatoração e a GPU em até 0,5 s.
-- [ ] **AC-7** (REQ-038-14) Um projeto salvo em partes reabre idêntico.
-- [ ] **AC-8** (NFR-038-01 a 08, 10; REQ-038-13) Todas as metas medidas, antes e
+- [x] **AC-7** (REQ-038-14) Um projeto salvo em partes reabre idêntico.
+- [x] **AC-8** (NFR-038-01 a 08, 10; REQ-038-13) Todas as metas medidas, antes e
   depois, numa tabela.
 - [ ] **AC-9** [M] Roteiro manual na tela, com a GPU ligada e desligada.
 

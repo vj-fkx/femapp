@@ -6,6 +6,7 @@
 
 #include <fem/core/assembler.hpp>
 #include <fem/core/iterative_solver.hpp>
+#include <fem/core/run_control.hpp>
 
 #include <Eigen/Core>
 #include <cstdint>
@@ -27,9 +28,11 @@ struct BlockMatrix
     double largestDiagonal = 0.0;
 
     // The place in the matrix with a diagonal that is not positive, if any.
+    // After a cancel (REQ-038-12) it returns early, with nothing of use.
     [[nodiscard]] std::optional<std::int32_t> build(const SparseMatrix& lower,
                                                     const std::vector<std::int32_t>& place,
-                                                    std::int32_t blockCount);
+                                                    std::int32_t blockCount,
+                                                    const RunControl& control);
     // The lower triangle back again, without the places that have no equation.
     [[nodiscard]] SparseMatrix lower(const std::vector<std::int32_t>& place,
                                      const std::vector<std::int32_t>& equationAt) const;
@@ -57,9 +60,10 @@ struct CoarseSpace
     std::vector<std::uint8_t> turns; // per group: whether it has the rotations
     Eigen::MatrixXd inverse;         // full
 
-    // Without groups when the model is small or has no points.
+    // Without groups when the model is small or has no points, and after a
+    // cancel.
     void build(const BlockMatrix& matrix, const BlockLayout& layout,
-               const std::vector<std::int32_t>& place);
+               const std::vector<std::int32_t>& place, const RunControl& control);
     [[nodiscard]] bool empty() const { return groups == 0; }
     template <int Lanes>
     void add(const double* r, double* z) const;

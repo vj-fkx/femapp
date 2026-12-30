@@ -122,6 +122,11 @@ template <BlobElement T>
     return std::bit_cast<T>(bits);
 }
 
+// REQ-038-14: whether a blob of this size goes to the BlobSpill of the thread
+// instead of into the tree, and its node there.
+[[nodiscard]] bool spills(std::size_t bytes);
+[[nodiscard]] Json spilled(std::uint8_t subtype, std::span<const std::uint8_t> bytes);
+
 } // namespace blob
 
 // "f64", "i32", "i64", "u64", "u8", or "" for an unknown subtype.
@@ -134,6 +139,11 @@ template <BlobElement T>
 {
     std::vector<std::uint8_t> bytes;
     if constexpr (std::endian::native == std::endian::little) {
+        if (blob::spills(values.size_bytes())) {
+            return blob::spilled(
+                blobSubtype<T>(),
+                {reinterpret_cast<const std::uint8_t*>(values.data()), values.size_bytes()});
+        }
         bytes.resize(values.size() * sizeof(T));
         if (!values.empty()) {
             std::memcpy(bytes.data(), values.data(), bytes.size());

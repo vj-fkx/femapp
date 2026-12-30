@@ -66,14 +66,17 @@ core::Expected<CoreResult> analyseTransient(const core::Model& model,
 core::Expected<CoreResult> analyse(const core::Model& model,
                                    const std::vector<core::LoadPart>& parts,
                                    const AnalysisSettings& settings,
-                                   const core::RunControl& control)
+                                   const core::RunControl& control,
+                                   const std::shared_ptr<core::SparseAccelerator>& accelerator)
 {
     // REQ-025-17: the linear solver of the settings (the same order).
     const core::StaticOptions base{.threads = 0,
                                    .control = control,
                                    .solver = static_cast<core::SolverKind>(settings.solver),
                                    .tolerance = settings.solverTolerance,
-                                   .maxIterations = settings.solverIterations};
+                                   .maxIterations = settings.solverIterations,
+                                   .accelerator =
+                                       settings.gpu == GpuChoice::Auto ? accelerator : nullptr};
     switch (settings.type) {
     case AnalysisType::SecondOrder:
         return core::runSecondOrderStatic(model, {.base = base,
@@ -116,7 +119,8 @@ std::vector<core::NodeIndex> supportedNodes(const core::Model& model, const core
 } // namespace
 
 CaseOutcome runCase(const Document& document, const geom::Drawing& drawing, const MeshContext& mesh,
-                    ItemId item, const core::RunControl& control)
+                    ItemId item, const core::RunControl& control,
+                    const std::shared_ptr<core::SparseAccelerator>& accelerator)
 {
     CaseOutcome outcome;
     BuildResult built = buildModel(document, drawing, mesh, {.item = item});
@@ -143,7 +147,7 @@ CaseOutcome runCase(const Document& document, const geom::Drawing& drawing, cons
             }
         }
     }
-    auto data = analyse(built.model, parts, settings, control);
+    auto data = analyse(built.model, parts, settings, control, accelerator);
     if (!data) {
         outcome.error = std::move(data.error()); // REQ-011-10
         return outcome;

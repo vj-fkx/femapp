@@ -1,8 +1,10 @@
 #include "binary_format.hpp"
 
+#include "blob_spill.hpp"
 #include "crc32.hpp"
 
 #include <algorithm>
+#include <array>
 #include <bit>
 #include <cassert>
 #include <cstddef>
@@ -174,15 +176,18 @@ private:
 
     void writeBlob(const Json::binary_t& bytes)
     {
-        const std::uint64_t subtype = bytes.has_subtype() ? bytes.subtype() : 0;
+        const bool away = BlobSpill::isPlace(bytes);
+        const std::size_t length = away ? BlobSpill::sizeOf(bytes) : bytes.size();
+        const std::uint64_t subtype =
+            bytes.has_subtype() ? bytes.subtype() & (away ? BlobSpill::kMark - 1U : ~0U) : 0;
         const std::size_t size = elementSize(subtype);
-        assert(size != 0 && bytes.size() % size == 0 && "a blob as the codec writes it");
+        assert(size != 0 && length % size == 0 && "a blob as the codec writes it");
         m_tree.push_back(static_cast<char>(kBlob));
         m_tree.push_back(static_cast<char>(static_cast<std::uint8_t>(subtype)));
-        appendLittleEndian(m_tree, size == 0 ? 0 : bytes.size() / size, 8);
+        appendLittleEndian(m_tree, size == 0 ? 0 : length / size, 8);
         appendLittleEndian(m_tree, m_blobsSize, 8);
         m_blobs.push_back(&bytes);
-        m_blobsSize += padTo8(bytes.size());
+        m_blobsSize += padTo8(length);
     }
 
     std::string m_tree;
@@ -418,6 +423,16 @@ bool hasBinarySignature(std::string_view bytes)
 
 std::string encodeBinary(const Json& tree, std::string_view writtenBy)
 {
+    std::string file;
+    const std::string header =
+        encodeBinary(tree, writtenBy, [&file](std::string_view piece) { file.append(piece); });
+    file.replace(0, header.size(), header);
+    return file;
+}
+
+std::string encodeBinary(const Json& tree, std::string_view writtenBy,
+                         const std::function<void(std::string_view)>& write)
+{
     writtenBy = writtenBy.substr(0, std::numeric_limits<std::uint16_t>::max());
 
     TreeWriter writer;
@@ -426,40 +441,43 @@ std::string encodeBinary(const Json& tree, std::string_view writtenBy)
     padWithZeros(treeBytes);
 
     const std::size_t headerSize = padTo8(kWrittenByAt + 2 + writtenBy.size() + kCrcSize);
-    std::string file;
-    file.reserve(headerSize + treeBytes.size() + writer.blobsSize());
-
-    file.append(kBinarySignature);
-    appendLittleEndian(file, kBinaryFormatVersion, 4);
-    appendLittleEndian(file, headerSize, 4);
-    appendLittleEndian(file, treeBytes.size(), 8);
-    appendLittleEndian(file, writer.blobsSize(), 8);
-    appendLittleEndian(file, 0, 4); // treeCrc, below
-    appendLittleEndian(file, 0, 4); // blobsCrc, below
-    appendLittleEndian(file, writtenBy.size(), 2);
-    file.append(writtenBy);
-    file.append(headerSize - kCrcSize - file.size(), '\0');
-    appendLittleEndian(file, 0, 4); // headerCrc, below
-
-    file.append(treeBytes);
-    const std::uint32_t treeCrc = crc32(asBytes(treeBytes));
+    std::string header;
+    header.append(kBinarySignature);
+    appendLittleEndian(header, kBinaryFormatVersion, 4);
+    appendLittleEndian(header, headerSize, 4);
+    appendLittleEndian(header, treeBytes.size(), 8);
+    appendLittleEndian(header, writer.blobsSize(), 8);
+    appendLittleEndian(header, crc32(asBytes(treeBytes)), 4);
+    appendLittleEndian(header, 0, 4); // blobsCrc, below
+    appendLittleEndian(header, writtenBy.size(), 2);
+    header.append(writtenBy);
+    header.append(headerSize - kCrcSize - header.size(), '\0');
+    appendLittleEndian(header, 0, 4); // headerCrc, below
+    write(header);
+    write(treeBytes);
 
     std::uint32_t blobsCrc = 0;
-    for (const Json::binary_t* blob : writer.blobs()) {
-        const std::size_t at = file.size();
-        if (!blob->empty()) {
-            file.append(reinterpret_cast<const char*>(blob->data()), blob->size());
+    const auto give = [&](std::span<const std::uint8_t> piece) {
+        if (!piece.empty()) {
+            blobsCrc = crc32(piece, blobsCrc);
+            write({reinterpret_cast<const char*>(piece.data()), piece.size()});
         }
-        padWithZeros(file);
-        blobsCrc = crc32(asBytes(std::string_view(file).substr(at)), blobsCrc);
+    };
+    constexpr std::array<std::uint8_t, kAlignment> kZeros{};
+    for (const Json::binary_t* blob : writer.blobs()) {
+        std::size_t size = blob->size();
+        if (BlobSpill::isPlace(*blob)) {
+            size = BlobSpill::sizeOf(*blob);
+            BlobSpill::current()->get(*blob, give);
+        } else {
+            give(*blob);
+        }
+        give(std::span(kZeros).first(padTo8(size) - size));
     }
-
-    storeLittleEndian(file, kTreeCrcAt, treeCrc, 4);
-    storeLittleEndian(file, kBlobsCrcAt, blobsCrc, 4);
-    const std::uint32_t headerCrc =
-        crc32(asBytes(std::string_view(file).substr(0, headerSize - kCrcSize)));
-    storeLittleEndian(file, headerSize - kCrcSize, headerCrc, 4);
-    return file;
+    storeLittleEndian(header, kBlobsCrcAt, blobsCrc, 4);
+    storeLittleEndian(header, headerSize - kCrcSize,
+                      crc32(asBytes(std::string_view(header).substr(0, headerSize - kCrcSize))), 4);
+    return header;
 }
 
 tl::expected<BinaryContent, BinaryError> decodeBinary(std::string_view bytes)
