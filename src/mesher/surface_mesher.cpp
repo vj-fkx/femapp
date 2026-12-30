@@ -550,11 +550,13 @@ struct FaceTask
 {
     std::size_t item = 0;
     int face = -1;
-    std::optional<std::size_t> swept; // into fixed.sweptFaces: taken from it
-    std::optional<std::size_t> same;  // REQ-037-04: the task it has the elements of
-    bool shared = false;              // another task has its elements
-    std::int32_t firstNode = -1;      // of its own nodes, once they are placed
-    std::vector<std::vector<detail::FaceNode>> constraints;
+    // NOLINTBEGIN(readability-redundant-member-init): GCC warns without the {}
+    std::optional<std::size_t> swept{}; // into fixed.sweptFaces: taken from it
+    std::optional<std::size_t> same{};  // REQ-037-04: the task it has the elements of
+    bool shared = false;                // another task has its elements
+    std::int32_t firstNode = -1;        // of its own nodes, once they are placed
+    std::vector<std::vector<detail::FaceNode>> constraints{};
+    // NOLINTEND(readability-redundant-member-init)
     tl::expected<detail::SurfaceFaceMesh, detail::SurfaceFaceFailure> result =
         tl::unexpected(detail::SurfaceFaceFailure::Cancelled);
 };

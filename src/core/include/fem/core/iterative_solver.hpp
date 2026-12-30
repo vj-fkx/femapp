@@ -42,8 +42,10 @@ struct IterativeReport
     int iterations = 0;
     double residual = 0.0; // relative, at the end
     bool converged = false;
-    std::string device;   // REQ-038-11: the accelerator that solved it, or empty
-    std::string fallback; // REQ-038-06: why the accelerator did not
+    // NOLINTBEGIN(readability-redundant-member-init): GCC warns without the {}
+    std::string device{};   // REQ-038-11: the accelerator that solved it, or empty
+    std::string fallback{}; // REQ-038-06: why the accelerator did not
+    // NOLINTEND(readability-redundant-member-init)
 };
 
 // REQ-025-16, 18, 19 (ADR 0024, 0037): conjugate gradients on the full matrix

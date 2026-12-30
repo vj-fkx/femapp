@@ -26,7 +26,8 @@ struct RunProgress
 struct RunControl
 {
     const std::atomic<bool>* cancel = nullptr;
-    std::function<void(const RunProgress&)> progress;
+    // NOLINTNEXTLINE(readability-redundant-member-init): GCC warns without it
+    std::function<void(const RunProgress&)> progress{};
 
     [[nodiscard]] bool cancelled() const noexcept
     {

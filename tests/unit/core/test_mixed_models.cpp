@@ -1,6 +1,14 @@
 // REQ-036-01, 07, 08 and NFR-036-02, 03: bars, shells and 3D elements in one
 // model against solutions of beam theory.
 
+// GCC 13 at -O2 warns that the std::vector of the inactive NodeIds or
+// ElementIds alternative "may be used uninitialized" when a temporary holding
+// a GroupRef is moved into the model: a false positive of its variant
+// analysis.
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic ignored "-Wmaybe-uninitialized"
+#endif
+
 #include "beam_models.hpp"
 #include "solid_models.hpp"
 

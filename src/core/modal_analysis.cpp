@@ -60,7 +60,9 @@ Expected<ModalResult> modal(const Model& model, const ModalOptions& options)
     if (!summary) {
         return tl::unexpected(summary.error());
     }
-    ModalResult out{.modes = {}, .mass = summary->mass, .centre = summary->centre};
+    ModalResult out;
+    out.mass = summary->mass;
+    out.centre = summary->centre;
     const Model bare = detail::unloaded(model);
     const auto prepared = detail::StaticProblem::prepare(bare, options.base, false);
     if (!prepared) {

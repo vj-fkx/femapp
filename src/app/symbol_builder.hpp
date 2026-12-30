@@ -27,16 +27,18 @@ struct SymbolOptions
 {
     AxesShown axes = AxesShown::None;
     // Selected: the bars of these targets (the viewport selection).
-    setup::Targets axesOf;
+    // NOLINTBEGIN(readability-redundant-member-init): GCC warns without the {}
+    setup::Targets axesOf{};
     // REQ-035-12: the shell assignment whose normal (z) and local x axis are
     // drawn, a few per face: the one selected in the tree.
-    std::optional<setup::ItemId> shellAxesOf;
+    std::optional<setup::ItemId> shellAxesOf{};
     // REQ-012-03: false while a result is shown: the supports and
     // the masses stay, the loads go.
     bool loadsShown = true;
     // REQ-012-16: the reactions of the result shown (reactionSymbols).
-    std::vector<render::ArrowSymbol> reactionForces;
-    std::vector<render::MomentSymbol> reactionMoments;
+    std::vector<render::ArrowSymbol> reactionForces{};
+    std::vector<render::MomentSymbol> reactionMoments{};
+    // NOLINTEND(readability-redundant-member-init)
 };
 
 [[nodiscard]] render::SymbolSet buildSymbols(const setup::Document& document,

@@ -75,8 +75,10 @@ struct Assignment
 {
     ElementTarget elements;
     ElementKind kind = ElementKind::Truss3D;
-    std::string material;
-    std::string section;
+    // NOLINTBEGIN(readability-redundant-member-init): GCC warns without the {}
+    std::string material{};
+    std::string section{};
+    // NOLINTEND(readability-redundant-member-init)
     BeamTheory theory = BeamTheory::EulerBernoulli;
     // 3D beams: the local y is the part of this vector normal to the bar
     // (default: global Z, or global X for a bar along Z; design 008 §5.2).
@@ -218,7 +220,8 @@ struct PlaneAssignment
 {
     ElementTarget elements; // groups of dimension 2
     PlaneState state = PlaneState::PlaneStress;
-    std::string material;
+    // NOLINTNEXTLINE(readability-redundant-member-init): GCC warns without it
+    std::string material{};
     double thickness = 1.0; // plane stress only
     QuadFormulation quad = QuadFormulation::IncompatibleModes;
     // REQ-028-10: for the types that have a reduced rule (else Full).
@@ -239,17 +242,20 @@ struct ElementSide
 // p is the traction (-p, 0) in NormalTangent axes.
 struct EdgeLoad
 {
-    std::vector<ElementSide> sides;
+    // NOLINTBEGIN(readability-redundant-member-init): GCC warns without the {}
+    std::vector<ElementSide> sides{};
     EdgeAxes axes = EdgeAxes::Global;
-    std::vector<Eigen::Vector2d> start; // per side
-    std::vector<Eigen::Vector2d> end;   // per side
+    std::vector<Eigen::Vector2d> start{}; // per side
+    std::vector<Eigen::Vector2d> end{};   // per side
+    // NOLINTEND(readability-redundant-member-init)
 };
 
 // REQ-024-14: a distributed spring on sides of 2D elements, force per
 // length per displacement.
 struct EdgeSpring
 {
-    std::vector<ElementSide> sides;
+    // NOLINTNEXTLINE(readability-redundant-member-init): GCC warns without it
+    std::vector<ElementSide> sides{};
     EdgeAxes axes = EdgeAxes::Global;
     Eigen::Vector2d stiffness = Eigen::Vector2d::Zero();
 };
@@ -290,7 +296,8 @@ struct PlaneInitialStrain
 struct SolidAssignment
 {
     ElementTarget elements; // groups of dimension 3
-    std::string material;
+    // NOLINTNEXTLINE(readability-redundant-member-init): GCC warns without it
+    std::string material{};
     HexFormulation hex = HexFormulation::IncompatibleModes;
     // REQ-028-10: for the types that have a reduced rule (else Full).
     Integration integration = Integration::Full;
@@ -310,7 +317,8 @@ struct ElementFace
 struct FaceLoad
 {
     enum class Kind : std::uint8_t { Pressure, Traction };
-    std::vector<ElementFace> faces;
+    // NOLINTNEXTLINE(readability-redundant-member-init): GCC warns without it
+    std::vector<ElementFace> faces{};
     Kind kind = Kind::Pressure;
     Eigen::Vector3d value = Eigen::Vector3d::Zero();
 };
@@ -319,7 +327,8 @@ struct FaceLoad
 // per displacement (NormalTangent: x normal, y tangential).
 struct FaceSpring
 {
-    std::vector<ElementFace> faces;
+    // NOLINTNEXTLINE(readability-redundant-member-init): GCC warns without it
+    std::vector<ElementFace> faces{};
     FaceAxes axes = FaceAxes::Global;
     Eigen::Vector3d stiffness = Eigen::Vector3d::Zero();
 };
@@ -338,7 +347,8 @@ struct SolidInitialStrain
 struct ShellAssignment
 {
     ElementTarget elements; // groups of dimension 2
-    std::string material;
+    // NOLINTNEXTLINE(readability-redundant-member-init): GCC warns without it
+    std::string material{};
     double thickness = 0.0;
     // The local x is this vector projected on the surface (default: global
     // X; design 035 §4.2).
@@ -364,7 +374,8 @@ enum class ShellEdgeAxes : std::uint8_t { Global, Local };
 // moment about the direction of the side (from its vertex to the next).
 struct ShellEdgeLoad
 {
-    std::vector<ElementSide> sides;
+    // NOLINTNEXTLINE(readability-redundant-member-init): GCC warns without it
+    std::vector<ElementSide> sides{};
     ShellEdgeAxes axes = ShellEdgeAxes::Global;
     Eigen::Vector3d force = Eigen::Vector3d::Zero();
     double moment = 0.0;
@@ -398,7 +409,8 @@ enum class ConnectionKind : std::uint8_t { Rigid, Hinge };
 // the element.
 struct SolidConnection
 {
-    NodeTarget nodes;
+    // NOLINTNEXTLINE(readability-redundant-member-init): GCC warns without it
+    NodeTarget nodes{};
     bool all = false;
     ConnectionKind kind = ConnectionKind::Rigid;
     double reach = 0.0;

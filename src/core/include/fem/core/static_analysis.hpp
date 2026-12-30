@@ -97,8 +97,10 @@ struct StaticResult
         double recovery = 0.0;
         // REQ-038-11: the graphics card that solved it, or empty: the
         // processor, and why the card did not, if there was one to use.
-        std::string device;
-        std::string fallback;
+        // NOLINTBEGIN(readability-redundant-member-init): GCC warns without the {}
+        std::string device{};
+        std::string fallback{};
+        // NOLINTEND(readability-redundant-member-init)
         int threads = 0;
         std::int64_t factorBytes = 0; // of the direct solver
     } solver;

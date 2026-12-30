@@ -131,14 +131,16 @@ struct ModalLine
 // REQ-034-09, 10: a transient analysis as shown.
 struct TransientSummary
 {
-    Extreme peak; // the largest displacement of all the steps
+    // NOLINTBEGIN(readability-redundant-member-init): GCC warns without the {}
+    Extreme peak{}; // the largest displacement of all the steps
     double peakTime = 0.0;
     double duration = 0.0;
     double step = 0.0;
     std::int64_t steps = 0;
     int instants = 0; // kept
     int modes = 0;    // the modal superposition's
-    core::Damping damping;
+    core::Damping damping{};
+    // NOLINTEND(readability-redundant-member-init)
     bool groundMotion = false; // relative to the base
 };
 

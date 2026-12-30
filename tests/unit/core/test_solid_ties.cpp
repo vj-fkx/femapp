@@ -1,6 +1,14 @@
 // REQ-036-02 to 06, NFR-036-01, 04: the nodes of bars and shells that follow
 // the 3D elements they touch.
 
+// GCC 13 at -O2 warns that the std::vector of the inactive NodeIds or
+// ElementIds alternative "may be used uninitialized" when a temporary holding
+// a GroupRef is moved into the model: a false positive of its variant
+// analysis.
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic ignored "-Wmaybe-uninitialized"
+#endif
+
 #include "beam_models.hpp"
 #include "detail/model_validation.hpp"
 #include "detail/solid_locator.hpp"

@@ -56,14 +56,12 @@ private:
     const RunControl* m_control;
 };
 
+#if defined(FEM_CORE_AVX2)
 bool useAvx2()
 {
-#if defined(FEM_CORE_AVX2)
     return platform::hasAvx2Fma();
-#else
-    return false;
-#endif
 }
+#endif
 
 } // namespace
 

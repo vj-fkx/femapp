@@ -281,8 +281,10 @@ struct Fields
     const core::SolidTensors* solids = nullptr;    // REQ-025-25: per element; may be absent
     // REQ-034-18: an instant of a transient analysis, in seconds.
     std::optional<double> time = std::nullopt;
-    std::span<const Eigen::Vector3d> velocities; // with `time`
-    std::span<const Eigen::Vector3d> accelerations;
+    // NOLINTBEGIN(readability-redundant-member-init): GCC warns without the {}
+    std::span<const Eigen::Vector3d> velocities{}; // with `time`
+    std::span<const Eigen::Vector3d> accelerations{};
+    // NOLINTEND(readability-redundant-member-init)
     const core::StaticResult* shells = nullptr; // REQ-035-15: the one with them; may be absent
 };
 

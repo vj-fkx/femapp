@@ -392,7 +392,7 @@ Case fullCylinder(double h, bool even = false)
     const std::int32_t a = c.vertex(Vec2(0.0, 0.0));
     const std::int32_t b = c.vertex(Vec2(0.0, kH));
     const PcurveFn bottom = [](double t) { return Vec2(t, 0.0); };
-    const PcurveFn top = [](double t) { return Vec2(t, kH); };
+    const PcurveFn top = [=](double t) { return Vec2(t, kH); };
     const PcurveFn seam0 = [](double t) { return Vec2(0.0, t); };
     const PcurveFn seam1 = [](double t) { return Vec2(2.0 * kPi, t); };
     const std::int32_t eb = c.edge(bottom, 0.0, 2.0 * kPi, a, a);
@@ -592,7 +592,7 @@ Case holeOnSeam(double h, bool even = false)
     const std::int32_t lo = c.vertex(Vec2(0.0, 1.0 - kRho));
     const std::int32_t hi = c.vertex(Vec2(0.0, 1.0 + kRho));
     const PcurveFn bottom = [](double t) { return Vec2(t, 0.0); };
-    const PcurveFn top = [](double t) { return Vec2(t, kH); };
+    const PcurveFn top = [=](double t) { return Vec2(t, kH); };
     const PcurveFn seam0 = [](double t) { return Vec2(0.0, t); };
     const PcurveFn seam1 = [](double t) { return Vec2(2.0 * kPi, t); };
     // The hole: theta from -pi/2 (bottom) to pi/2 (top) on the u > 0 side,

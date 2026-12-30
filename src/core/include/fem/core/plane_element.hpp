@@ -47,10 +47,11 @@ struct PlaneData
     QuadFormulation quad = QuadFormulation::IncompatibleModes;
     double youngsModulus = 0.0;
     double poissonsRatio = 0.0;
-    double thickness = 1.0;    // plane stress; 1 otherwise
-    double density = 0.0;      // REQ-032-01: rho
-    double freeStrain = 0.0;   // alpha * dT (the thermal strain in every normal direction)
-    PlaneTensor initialStrain; // REQ-024-04: eps_x, eps_y, gamma_xy, eps_theta
+    double thickness = 1.0;  // plane stress; 1 otherwise
+    double density = 0.0;    // REQ-032-01: rho
+    double freeStrain = 0.0; // alpha * dT (the thermal strain in every normal direction)
+    // NOLINTNEXTLINE(readability-redundant-member-init): GCC warns without it
+    PlaneTensor initialStrain{}; // REQ-024-04: eps_x, eps_y, gamma_xy, eps_theta
     Eigen::Vector2d bodyForce = Eigen::Vector2d::Zero(); // rho * g (x, y), per volume
     std::array<PlaneSide, 4> sides{};
     bool hasSides = false; // any side loaded or sprung

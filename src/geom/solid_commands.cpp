@@ -759,10 +759,12 @@ protected:
     {
         EntityId source;
         // The profile of a solid; else why not.
-        std::optional<RegionEntity> region;
+        // NOLINTBEGIN(readability-redundant-member-init): GCC warns without the {}
+        std::optional<RegionEntity> region{};
         ProfileRefusal refusal = ProfileRefusal::NotProfile;
         // REQ-027-03: the chains of the surfaces; else why not.
-        std::vector<SurfaceProfile> chains;
+        std::vector<SurfaceProfile> chains{};
+        // NOLINTEND(readability-redundant-member-init)
         ProfileRefusal chainRefusal = ProfileRefusal::NotProfile;
         // The direction of a height (the normal of the profile, or the z of
         // the work plane for a curve out of a plane), and a point of it.

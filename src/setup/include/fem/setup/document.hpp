@@ -86,15 +86,17 @@ inline constexpr int kLostEdge = -1;
 // of `meshGeneration` (REQ-010-13).
 struct Targets
 {
-    std::vector<geom::EntityId> entities;
-    std::vector<GroupTarget> groups;
-    std::vector<core::ExternalId> elements;
-    std::vector<core::ExternalId> nodes;
+    // NOLINTBEGIN(readability-redundant-member-init): GCC warns without the {}
+    std::vector<geom::EntityId> entities{};
+    std::vector<GroupTarget> groups{};
+    std::vector<core::ExternalId> elements{};
+    std::vector<core::ExternalId> nodes{};
     std::uint64_t meshGeneration = 0;
-    std::vector<RegionEdgeTarget> regionEdges;   // REQ-024-10
-    std::vector<FaceTarget> faces;               // REQ-025-09
-    std::vector<SolidFaceTarget> solidFaces;     // REQ-026-22; of surfaces too (REQ-035-04)
-    std::vector<SurfaceEdgeTarget> surfaceEdges; // REQ-035-06
+    std::vector<RegionEdgeTarget> regionEdges{};   // REQ-024-10
+    std::vector<FaceTarget> faces{};               // REQ-025-09
+    std::vector<SolidFaceTarget> solidFaces{};     // REQ-026-22; of surfaces too (REQ-035-04)
+    std::vector<SurfaceEdgeTarget> surfaceEdges{}; // REQ-035-06
+    // NOLINTEND(readability-redundant-member-init)
 
     [[nodiscard]] bool empty() const noexcept
     {
@@ -122,9 +124,11 @@ struct MaterialItem
 {
     ItemId id{};
     core::Material data;
-    std::string standard; // "EN 1993-1-1"; empty for a material of the user's
-    std::string grade;    // "S355"
-    std::vector<MaterialProperty> properties;
+    // NOLINTBEGIN(readability-redundant-member-init): GCC warns without the {}
+    std::string standard{}; // "EN 1993-1-1"; empty for a material of the user's
+    std::string grade{};    // "S355"
+    std::vector<MaterialProperty> properties{};
+    // NOLINTEND(readability-redundant-member-init)
 };
 
 struct SectionItem
@@ -211,7 +215,8 @@ struct SolidConnectionItem
 {
     ItemId id{};
     Targets targets;
-    core::SolidConnection data;
+    // NOLINTNEXTLINE(readability-redundant-member-init): GCC warns without it
+    core::SolidConnection data{};
 };
 
 // REQ-024-14: springs to the ground, like a support (not in a load case):
@@ -319,8 +324,10 @@ struct LoadCase
     std::string name;
     // REQ-010-26: the standard and the category of its action (keys of
     // actionCategories()); empty for none.
-    std::string standard;
-    std::string category;
+    // NOLINTBEGIN(readability-redundant-member-init): GCC warns without the {}
+    std::string standard{};
+    std::string category{};
+    // NOLINTEND(readability-redundant-member-init)
     // REQ-034-05: how its actions vary in time; the transient analysis only.
     core::TimeFunction time{};
 };

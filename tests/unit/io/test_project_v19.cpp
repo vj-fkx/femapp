@@ -26,6 +26,7 @@
 #include <iterator>
 #include <memory>
 #include <optional>
+#include <random>
 #include <string>
 #include <utility>
 #include <vector>
@@ -45,10 +46,12 @@ std::string bytesOf(const std::filesystem::path& path)
     return {std::istreambuf_iterator<char>(in), {}};
 }
 
-// A folder of its own, taken away at the end.
+// A folder of its own (the tests may run at the same time), taken away at
+// the end.
 struct Folder
 {
-    std::filesystem::path path = std::filesystem::temp_directory_path() / "femapp_test_v19";
+    std::filesystem::path path = std::filesystem::temp_directory_path() /
+                                 ("femapp_test_v19_" + std::to_string(std::random_device{}()));
     Folder()
     {
         std::filesystem::remove_all(path);

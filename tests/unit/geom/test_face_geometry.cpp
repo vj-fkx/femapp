@@ -347,7 +347,7 @@ TEST_CASE("REQ-027-17: a sphere has two poles and a seam", "[geom][face_geometry
     const TopoFace& face = shell.faces[0];
     checkSeam(shell, face);
     CHECK_FALSE(face.surface->period()[1].has_value());
-    for (const Vec2 uv : {Vec2(0.3, 0.2), Vec2(4.0, -1.0), Vec2(2.0, 1.2)}) {
+    for (const Vec2& uv : {Vec2(0.3, 0.2), Vec2(4.0, -1.0), Vec2(2.0, 1.2)}) {
         CHECK(std::abs((face.surface->point(uv) - c).norm() - r) < 1e-12);
     }
 }

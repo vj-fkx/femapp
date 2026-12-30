@@ -80,8 +80,8 @@ void checkOnCurve(const ShellTopology& shell, const std::vector<FaceEdgeNodes>& 
     }
 }
 
-const FaceEdgeNodes& edgeAt(const EdgeDivision& d, std::size_t item, const ShellTopology& shell,
-                            const Vec3& a, const Vec3& b)
+FaceEdgeNodes edgeAt(const EdgeDivision& d, std::size_t item, const ShellTopology& shell,
+                     const Vec3& a, const Vec3& b)
 {
     const FaceEdgeNodes* found = nullptr;
     for (std::size_t e = 0; e < shell.edges.size(); ++e) {
@@ -109,14 +109,14 @@ TEST_CASE("REQ-027-22: two patches sharing an edge share its division", "[mesher
     checkOnCurve(b, d.edges[1]);
     CHECK(d.shared == 1);
     CHECK(d.pieces == 7);
-    const FaceEdgeNodes& left = edgeAt(d, 0, a, Vec3(2, 0, 0), Vec3(2, 1, 0));
-    const FaceEdgeNodes& right = edgeAt(d, 1, b, Vec3(2, 0, 0), Vec3(2, 1, 0));
+    const FaceEdgeNodes left = edgeAt(d, 0, a, Vec3(2, 0, 0), Vec3(2, 1, 0));
+    const FaceEdgeNodes right = edgeAt(d, 1, b, Vec3(2, 0, 0), Vec3(2, 1, 0));
     CHECK(ids(left) == ids(right));
     CHECK(left.nodes.size() == 5); // 1 / 0.25
     CHECK(left.frozen);
     CHECK(right.frozen);
     // A border edge used by one face only may be split by the face mesh.
-    const FaceEdgeNodes& bottom = edgeAt(d, 0, a, Vec3(0, 0, 0), Vec3(2, 0, 0));
+    const FaceEdgeNodes bottom = edgeAt(d, 0, a, Vec3(0, 0, 0), Vec3(2, 0, 0));
     CHECK(!bottom.frozen);
     CHECK(bottom.nodes.size() == 9);
     // No node twice, every node used (the vertices are shared).
@@ -155,8 +155,8 @@ TEST_CASE("REQ-027-22: an edge that touches part of another cuts it", "[mesher][
     checkOnCurve(a, d.edges[0]);
     checkOnCurve(b, d.edges[1]);
     CHECK(d.shared == 1);
-    const FaceEdgeNodes& top = edgeAt(d, 0, a, Vec3(0, 1, 0), Vec3(2, 1, 0));
-    const FaceEdgeNodes& bottom = edgeAt(d, 1, b, Vec3(0, 1, 0), Vec3(1, 1, 0));
+    const FaceEdgeNodes top = edgeAt(d, 0, a, Vec3(0, 1, 0), Vec3(2, 1, 0));
+    const FaceEdgeNodes bottom = edgeAt(d, 1, b, Vec3(0, 1, 0), Vec3(1, 1, 0));
     REQUIRE(top.nodes.size() == 9);
     const std::vector<std::int32_t> topIds = ids(top);
     const std::vector<std::int32_t> shared = ids(bottom);
@@ -180,7 +180,7 @@ TEST_CASE("REQ-027-23: a bar chain on an edge gives its nodes", "[mesher][surfac
     const std::vector<std::array<std::int32_t, 2>> segments{{0, 1}, {1, 2}};
     const EdgeDivision d = divided({&a}, 0.25, false, fixed, segments);
     checkOnCurve(a, d.edges[0]);
-    const FaceEdgeNodes& bottom = edgeAt(d, 0, a, Vec3(0, 0, 0), Vec3(2, 0, 0));
+    const FaceEdgeNodes bottom = edgeAt(d, 0, a, Vec3(0, 0, 0), Vec3(2, 0, 0));
     const std::vector<std::int32_t> list = ids(bottom);
     CHECK(bottom.frozen);
     const auto at = [&](std::int32_t node) { return std::ranges::find(list, node) - list.begin(); };

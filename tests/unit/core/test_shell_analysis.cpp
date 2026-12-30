@@ -1,6 +1,14 @@
 // REQ-035-03 to 05, 07, 08, 10, 11 and NFR-035-06: shells in the model, its
 // validation, the analyses and the fields of their results.
 
+// GCC 13 at -O2 warns that the std::vector of the inactive NodeIds or
+// ElementIds alternative "may be used uninitialized" when a temporary holding
+// a GroupRef is moved into the model: a false positive of its variant
+// analysis.
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic ignored "-Wmaybe-uninitialized"
+#endif
+
 #include "plane_models.hpp"
 
 #include <fem/core/modal_analysis.hpp>

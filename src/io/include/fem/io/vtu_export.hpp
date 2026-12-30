@@ -32,7 +32,8 @@ struct VtuExport
     setup::UnitSystem units{};
     // REQ-026-27: the surface groups of each result's mesh (or, without
     // results, one list for the mesh); none when empty.
-    std::vector<std::vector<setup::SurfaceGroup>> surfaces;
+    // NOLINTNEXTLINE(readability-redundant-member-init): GCC warns without it
+    std::vector<std::vector<setup::SurfaceGroup>> surfaces{};
 };
 
 // Orders above 2, and the quadratic pyramid of 14 nodes, which VTK has not

@@ -58,8 +58,7 @@ struct Principal
 // (the thermal part only: `freeStrain` is the out-of-plane strain that the
 // material would take freely, alpha dT). 0 for the other states, whose zz
 // comes from the matrix.
-[[nodiscard]] double outOfPlaneStress(PlaneState state, double youngsModulus,
-                                      double poissonsRatio, double sx, double sy,
-                                      double freeStrain) noexcept;
+[[nodiscard]] double outOfPlaneStress(PlaneState state, double youngsModulus, double poissonsRatio,
+                                      double sx, double sy, double freeStrain) noexcept;
 
 } // namespace fem::core

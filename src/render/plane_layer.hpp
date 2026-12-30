@@ -44,12 +44,14 @@ struct PlaneFrame
     std::uint64_t highlightVersion = 0;
     // Feature 025 (REQ-025-22, 23): the faces and outlines on the positive
     // side of `clip` (undeformed, model coordinates) are discarded.
-    std::optional<CutPlane> clip;
+    // NOLINTBEGIN(readability-redundant-member-init): GCC warns without the {}
+    std::optional<CutPlane> clip{};
     bool shaded = false; // 3D faces: lit by a headlight
     // REQ-025-09: drawn over coincident faces (no depth bias) and without
     // outlines, in `plainColor`.
     bool overlay = false;
-    std::optional<std::array<float, 4>> plainColor; // none: the default
+    std::optional<std::array<float, 4>> plainColor{}; // none: the default
+    // NOLINTEND(readability-redundant-member-init)
 };
 
 class PlaneLayer

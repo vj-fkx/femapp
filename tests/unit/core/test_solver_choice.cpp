@@ -2,6 +2,14 @@
 // happens when it fails, the direct solver after an iterative one that does
 // not converge, and the choice of Auto.
 
+// GCC 13 at -O2 warns that the std::vector of the inactive NodeIds or
+// ElementIds alternative "may be used uninitialized" when a temporary holding
+// a GroupRef is moved into the model: a false positive of its variant
+// analysis.
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic ignored "-Wmaybe-uninitialized"
+#endif
+
 #include "detail/block_matrix.hpp"
 #include "simulated_accelerator.hpp"
 #include "solid_models.hpp"

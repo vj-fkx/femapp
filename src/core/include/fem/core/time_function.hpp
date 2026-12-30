@@ -41,7 +41,8 @@ struct TimeFunction
     double frequency = 1.0; // Hz, Harmonic: above zero
     double phase = 0.0;     // radians, Harmonic
     // Times that do not decrease; two equal ones are a jump, to the second.
-    std::vector<Point> points;
+    // NOLINTNEXTLINE(readability-redundant-member-init): GCC warns without it
+    std::vector<Point> points{};
 
     // Continuous from the right: at a jump, the value after it.
     [[nodiscard]] double valueAt(double time) const;

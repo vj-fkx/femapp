@@ -26,9 +26,11 @@ struct TrussSpec
     std::vector<Eigen::Vector3d> nodes;
     std::vector<std::array<int, 2>> bars; // 0-based node indices
     // Name and 0-based bar indices.
-    std::vector<std::pair<std::string, std::vector<int>>> lineGroups;
+    // NOLINTBEGIN(readability-redundant-member-init): GCC warns without the {}
+    std::vector<std::pair<std::string, std::vector<int>>> lineGroups{};
     // Name and 0-based node indices.
-    std::vector<std::pair<std::string, std::vector<int>>> pointGroups;
+    std::vector<std::pair<std::string, std::vector<int>>> pointGroups{};
+    // NOLINTEND(readability-redundant-member-init)
 };
 
 inline std::shared_ptr<const Mesh> trussMesh(const TrussSpec& spec)

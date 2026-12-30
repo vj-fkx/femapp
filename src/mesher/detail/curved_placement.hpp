@@ -30,10 +30,12 @@ namespace fem::mesher::detail {
 // the geometry. On `cancelled`, the lists are empty.
 struct PlacementTargets
 {
-    std::vector<core::NodeIndex> node;
-    std::vector<geom::Vec3> position;
-    std::vector<geom::EntityId> item;
-    std::vector<std::uint8_t> chord;
+    // NOLINTBEGIN(readability-redundant-member-init): GCC warns without the {}
+    std::vector<core::NodeIndex> node{};
+    std::vector<geom::Vec3> position{};
+    std::vector<geom::EntityId> item{};
+    std::vector<std::uint8_t> chord{};
+    // NOLINTEND(readability-redundant-member-init)
     bool cancelled = false;
 };
 

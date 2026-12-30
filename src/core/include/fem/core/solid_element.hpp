@@ -37,9 +37,10 @@ struct SolidData
     HexFormulation hex = HexFormulation::IncompatibleModes;
     double youngsModulus = 0.0;
     double poissonsRatio = 0.0;
-    double density = 0.0;                                // REQ-032-02: rho
-    double freeStrain = 0.0;                             // alpha * dT, in every normal direction
-    SolidTensor initialStrain;                           // REQ-025-04
+    double density = 0.0;    // REQ-032-02: rho
+    double freeStrain = 0.0; // alpha * dT, in every normal direction
+    // NOLINTNEXTLINE(readability-redundant-member-init): GCC warns without it
+    SolidTensor initialStrain{};                         // REQ-025-04
     Eigen::Vector3d bodyForce = Eigen::Vector3d::Zero(); // rho * g, per volume
     std::array<SolidFace, 6> faces{};
     bool hasFaces = false; // any face loaded or sprung

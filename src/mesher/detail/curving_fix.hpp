@@ -20,10 +20,11 @@ namespace fem::mesher::detail {
 
 struct CurvingReport
 {
-    std::int32_t onGeometry = 0;               // mid-edge and centre nodes moved onto the geometry
-    std::int32_t straightened = 0;             // curved edges sent back to the chord (REQ-029-06)
-    std::vector<geom::EntityId> straightItems; // the drawing items they lie on, in order
-    bool cancelled = false;                    // the mesh did not change
+    std::int32_t onGeometry = 0;   // mid-edge and centre nodes moved onto the geometry
+    std::int32_t straightened = 0; // curved edges sent back to the chord (REQ-029-06)
+    // NOLINTNEXTLINE(readability-redundant-member-init): GCC warns without it
+    std::vector<geom::EntityId> straightItems{}; // the drawing items they lie on, in order
+    bool cancelled = false;                      // the mesh did not change
 };
 
 // REQ-029-06 (design §5.3): the scaled Jacobian of an element of `type`
@@ -56,8 +57,8 @@ struct CurvingReport
 // element when that one is below 0.2. Those that fail, in index order: a
 // pattern search on their mid-edge nodes without a target or held at the
 // chord (PlacementTargets::chord; steps of +-h/4 along the axes, h the
-// shortest edge, halved up to 5 times, a step kept when it raises the worst scaled Jacobian of the elements of the node and
-// fails none that passed; up to 3 rounds); if still failing, all their
+// shortest edge, halved up to 5 times, a step kept when it raises the worst scaled Jacobian of the
+// elements of the node and fails none that passed; up to 3 rounds); if still failing, all their
 // higher-order nodes back to the chord, the neighbours they change checked
 // again. Ends because the chord mesh passes. Writes the mesh only at the
 // end; on `stop`, nothing changes and the report says it was cancelled.

@@ -404,6 +404,7 @@ femapp_set_warnings(bench_quadratic_scene)
 add_executable(bench_project_file perf/bench_project_file.cpp
     "${PROJECT_SOURCE_DIR}/src/app/analysis_text.cpp"
     "${PROJECT_SOURCE_DIR}/src/app/check_issues.cpp"
+    "${PROJECT_SOURCE_DIR}/src/app/engine_text.cpp"
     "${PROJECT_SOURCE_DIR}/src/app/plane_text.cpp"
     "${PROJECT_SOURCE_DIR}/src/app/solid_text.cpp"
     "${PROJECT_SOURCE_DIR}/src/app/shell_text.cpp"
@@ -576,6 +577,7 @@ femapp_set_warnings(bench_analysis_job)
 add_executable(bench_result_view perf/bench_result_view.cpp
     "${PROJECT_SOURCE_DIR}/src/app/analysis_text.cpp"
     "${PROJECT_SOURCE_DIR}/src/app/check_issues.cpp"
+    "${PROJECT_SOURCE_DIR}/src/app/engine_text.cpp"
     "${PROJECT_SOURCE_DIR}/src/app/plane_text.cpp"
     "${PROJECT_SOURCE_DIR}/src/app/solid_text.cpp"
     "${PROJECT_SOURCE_DIR}/src/app/shell_text.cpp"
@@ -598,6 +600,7 @@ femapp_set_warnings(bench_result_view)
 add_executable(bench_instants perf/bench_instants.cpp
     "${PROJECT_SOURCE_DIR}/src/app/analysis_text.cpp"
     "${PROJECT_SOURCE_DIR}/src/app/check_issues.cpp"
+    "${PROJECT_SOURCE_DIR}/src/app/engine_text.cpp"
     "${PROJECT_SOURCE_DIR}/src/app/plane_text.cpp"
     "${PROJECT_SOURCE_DIR}/src/app/solid_text.cpp"
     "${PROJECT_SOURCE_DIR}/src/app/shell_text.cpp"
@@ -620,6 +623,7 @@ femapp_set_warnings(bench_instants)
 add_executable(bench_diagrams perf/bench_diagrams.cpp
     "${PROJECT_SOURCE_DIR}/src/app/analysis_text.cpp"
     "${PROJECT_SOURCE_DIR}/src/app/check_issues.cpp"
+    "${PROJECT_SOURCE_DIR}/src/app/engine_text.cpp"
     "${PROJECT_SOURCE_DIR}/src/app/plane_text.cpp"
     "${PROJECT_SOURCE_DIR}/src/app/solid_text.cpp"
     "${PROJECT_SOURCE_DIR}/src/app/shell_text.cpp"
