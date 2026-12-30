@@ -1,0 +1,52 @@
+#version 440
+#extension GL_GOOGLE_include_directive : require
+#include "solver_common.glsl"
+
+// q = A p, and p.q of each slice.
+layout(local_size_x = 64) in;
+
+layout(std430, binding = 1) readonly buffer Starts { uint starts[]; };
+layout(std430, binding = 2) readonly buffer Columns { uint columns[]; };
+layout(std430, binding = 3) readonly buffer Entries { float entries[]; };
+layout(std430, binding = 4) readonly buffer Direction { VALUE p[]; };
+layout(std430, binding = 5) writeonly buffer Product { VALUE q[]; };
+layout(std430, binding = 6) writeonly buffer Sums { VALUE sums[]; };
+
+shared VALUE parts[64];
+
+void main()
+{
+    uint slice = gl_WorkGroupID.x;
+    uint r = gl_LocalInvocationID.x;
+    uint row = slice * kRows + r;
+    VALUE s0 = VALUE(0.0);
+    VALUE s1 = VALUE(0.0);
+    VALUE s2 = VALUE(0.0);
+    uint end = starts[slice + 1u];
+    for (uint s = starts[slice]; s < end; s += kRows) {
+        uint column = columns[s + r];
+        if (column != kNone) {
+            uint a = 9u * s + r;
+            VALUE v0 = p[3u * column];
+            VALUE v1 = p[3u * column + 1u];
+            VALUE v2 = p[3u * column + 2u];
+            s0 += entries[a] * v0 + entries[a + 3u * kRows] * v1 + entries[a + 6u * kRows] * v2;
+            s1 += entries[a + kRows] * v0 + entries[a + 4u * kRows] * v1
+                + entries[a + 7u * kRows] * v2;
+            s2 += entries[a + 2u * kRows] * v0 + entries[a + 5u * kRows] * v1
+                + entries[a + 8u * kRows] * v2;
+        }
+    }
+    q[3u * row] = s0;
+    q[3u * row + 1u] = s1;
+    q[3u * row + 2u] = s2;
+    parts[r] = s0 * p[3u * row] + s1 * p[3u * row + 1u] + s2 * p[3u * row + 2u];
+    barrier();
+    if (r == 0u) {
+        VALUE sum = VALUE(0.0);
+        for (uint i = 0u; i < kRows; ++i) {
+            sum += parts[i];
+        }
+        sums[2u * slice] = sum;
+    }
+}

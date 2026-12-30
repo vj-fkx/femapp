@@ -1,5 +1,7 @@
 #include "detail/vibration.hpp"
 
+#include "detail/fallback_solver.hpp"
+
 #include <fem/core/iterative_solver.hpp>
 
 #include <Eigen/SparseCore>
@@ -84,11 +86,13 @@ void hold(Vibration& v, std::int32_t equation)
 // Design 033 §4.1: K itself, or K + alpha M for a structure that can move
 // without deforming (REQ-033-03).
 Expected<void> factorizeDirect(const StaticProblem& problem, const StaticOptions& options,
-                               Vibration& v)
+                               Vibration& v, std::unique_ptr<SparseCholesky> solver)
 {
     const RunControl& control = options.control;
-    auto solver = std::make_unique<SparseCholesky>(
-        DirectOptions{.threads = options.threads, .control = control});
+    if (!solver) {
+        solver = std::make_unique<SparseCholesky>(
+            DirectOptions{.threads = options.threads, .control = control});
+    }
     std::int32_t weakest = -1;
     std::optional<Error> stop;
     const auto healthy = [&](const SparseMatrix& matrix) {
@@ -150,11 +154,14 @@ Expected<void> factorizeIterative(const StaticProblem& problem, const ModalOptio
     v.shift = -kIterativeAlpha * stiffnessOverMass(problem, v);
     RunControl control;
     control.cancel = options.base.control.cancel; // the progress is of the modes
-    auto solver = std::make_unique<IterativeSolver>(
+    auto solver = std::make_unique<FallbackSolver>(
         IterativeOptions{.tolerance = std::max(1e-13, kInnerTolerance * residualTolerance(options)),
                          .maxIterations = options.base.maxIterations,
                          .threads = options.base.threads,
-                         .control = control});
+                         .control = control,
+                         .layout = blockLayout(problem),
+                         .accelerator = options.base.accelerator},
+        options.base.solver == SolverKind::Auto);
     if (auto factorized = solver->factorize(v.stiffness - v.shift * v.mass); !factorized) {
         return factorized;
     }
@@ -325,9 +332,10 @@ Expected<NaturalModes> naturalModes(const StaticProblem& problem, Vibration& v,
     }
     const RunControl& control = options.base.control;
     control.report({.stage = RunStage::Factorization, .fraction = -1.0, .iteration = 0});
-    v.iterative = useIterative(problem, options.base);
+    std::unique_ptr<SparseCholesky> direct;
+    v.iterative = useIterative(problem, options.base, v.stiffness, &direct);
     auto ready = v.iterative ? factorizeIterative(problem, options, v)
-                             : factorizeDirect(problem, options.base, v);
+                             : factorizeDirect(problem, options.base, v, std::move(direct));
     if (!ready) {
         return tl::unexpected(ready.error());
     }

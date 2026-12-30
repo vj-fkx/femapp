@@ -17,8 +17,10 @@
 #include <fem/core/solid_element.hpp>
 #include <fem/core/static_analysis.hpp>
 #include <fem/core/truss_element.hpp>
+#include <fem/platform/system_memory.hpp>
 
 #include <tbb/blocked_range.h>
+#include <tbb/info.h>
 #include <tbb/parallel_for.h>
 #include <tbb/task_arena.h>
 
@@ -2193,6 +2195,11 @@ tl::unexpected<Error> iterativeError(const detail::StaticProblem& problem,
     return tl::unexpected(error);
 }
 
+// REQ-038-08: with more free dofs than this, a solid is not even analyzed for
+// the direct solver; and the part of the free memory that its factor may take.
+constexpr std::int64_t kNeverDirect = 200000;
+constexpr double kDirectMemory = 0.5;
+
 // REQ-028-08: a singular stiffness with the reduced rule probably comes from
 // its spurious modes.
 tl::unexpected<Error> withReducedHint(const Model& model, tl::unexpected<Error> failure)
@@ -2216,7 +2223,8 @@ tl::unexpected<Error> withReducedHint(const Model& model, tl::unexpected<Error> 
 
 namespace detail {
 
-bool useIterative(const StaticProblem& problem, const StaticOptions& options)
+bool useIterative(const StaticProblem& problem, const StaticOptions& options,
+                  const SparseMatrix& matrix, std::unique_ptr<SparseCholesky>* direct)
 {
     switch (options.solver) {
     case SolverKind::Direct:
@@ -2227,28 +2235,80 @@ bool useIterative(const StaticProblem& problem, const StaticOptions& options)
         break;
     }
     // Feature 036: with beams or shells always the direct one.
-    return problem.hasSolids() && !problem.hasRotations() &&
-           problem.dofs().freeCount() >= kIterativeThreshold;
+    const std::int64_t free = problem.dofs().freeCount();
+    if (!problem.hasSolids() || problem.hasRotations() || free < kIterativeThreshold) {
+        return false;
+    }
+    // A solid of this size costs more than the limit, whatever its shape.
+    if (free > kNeverDirect || !(options.directOperations > 0.0)) {
+        return true;
+    }
+    auto solver = std::make_unique<SparseCholesky>(
+        DirectOptions{.threads = options.threads, .control = options.control});
+    const DirectEstimate cost = solver->analyze(matrix);
+    const auto memory = static_cast<double>(platform::availableMemory());
+    if (cost.operations > options.directOperations ||
+        (memory > 0.0 && static_cast<double>(cost.bytes) > kDirectMemory * memory)) {
+        return true;
+    }
+    if (direct != nullptr) {
+        *direct = std::move(solver);
+    }
+    return false;
 }
 
-Expected<std::unique_ptr<LinearSolver>> factorizeStatic(const Model& model,
-                                                        const StaticProblem& problem,
-                                                        const SparseMatrix& matrix,
-                                                        const StaticOptions& options)
+int threadsOf(const StaticOptions& options)
 {
-    if (useIterative(problem, options)) {
+    return options.threads > 0 ? options.threads : tbb::info::default_concurrency();
+}
+
+BlockLayout blockLayout(const StaticProblem& problem)
+{
+    const DofMap& dofs = problem.dofs();
+    BlockLayout layout;
+    layout.place.reserve(static_cast<std::size_t>(dofs.freeCount()));
+    // The equations go node by node, and by type within a node: the
+    // translations, the rotations and the rest are a block each.
+    NodeIndex node = -1;
+    int kind = -1;
+    for (DofIndex d = 0; d < dofs.size(); ++d) {
+        if (dofs.equation(d) < 0) {
+            continue;
+        }
+        const int type = static_cast<int>(dofs.typeOf(d));
+        if (dofs.nodeOf(d) != node || type / 3 != kind) {
+            node = dofs.nodeOf(d);
+            kind = type / 3;
+            ++layout.blocks;
+            layout.points.push_back(
+                kind == 0 ? problem.mesh().nodeCoordinates(node)
+                          : Eigen::Vector3d::Constant(std::numeric_limits<double>::quiet_NaN()));
+        }
+        layout.place.push_back((3 * (layout.blocks - 1)) + (type % 3));
+    }
+    return layout;
+}
+
+Expected<std::unique_ptr<LinearSolver>>
+factorizeStatic(const Model& model, const StaticProblem& problem, const SparseMatrix& matrix,
+                const StaticOptions& options, std::unique_ptr<SparseCholesky> direct)
+{
+    if (useIterative(problem, options, matrix, &direct)) {
         auto solver = std::make_unique<IterativeSolver>(
             IterativeOptions{.tolerance = options.tolerance,
                              .maxIterations = options.maxIterations,
                              .threads = options.threads,
-                             .control = options.control});
+                             .control = options.control,
+                             .layout = blockLayout(problem),
+                             .accelerator = options.accelerator});
         if (auto factorized = solver->factorize(matrix); !factorized) {
             return withReducedHint(model, iterativeError(problem, *solver, factorized.error()));
         }
         return solver;
     }
-    auto solver = std::make_unique<SparseCholesky>(
-        DirectOptions{.threads = options.threads, .control = options.control});
+    auto solver = direct ? std::move(direct)
+                         : std::make_unique<SparseCholesky>(DirectOptions{
+                               .threads = options.threads, .control = options.control});
     if (auto factorized = solver->factorize(matrix); !factorized) {
         return withReducedHint(model, mechanismError(problem, matrix, *solver, factorized.error()));
     }
@@ -2303,11 +2363,17 @@ Expected<StaticResult> runLinearStatic(const Model& model, const StaticOptions& 
     // The iterative solver that Auto takes for a large model of 3D elements
     // only: when it does not converge, the direct one follows, which needs no
     // convergence (design 036 §4.5).
-    const bool tried = options.solver == SolverKind::Auto && detail::useIterative(problem, options);
+    std::unique_ptr<SparseCholesky> direct;
+    report.threads = detail::threadsOf(options);
+    clock = std::chrono::steady_clock::now();
+    report.iterative = detail::useIterative(problem, options, system->matrix, &direct);
+    const double choice = secondsSince(clock);
+    const bool tried = options.solver == SolverKind::Auto && report.iterative;
+    chosen.solver = report.iterative ? SolverKind::Iterative : SolverKind::Direct;
     Expected<std::unique_ptr<LinearSolver>> solver = std::unique_ptr<LinearSolver>();
     Expected<Eigen::VectorXd> free = Eigen::VectorXd();
     for (int attempt = 0; attempt < 2; ++attempt) {
-        report.iterative = detail::useIterative(problem, chosen);
+        report.iterative = chosen.solver == SolverKind::Iterative;
         control.report({.stage = RunStage::Factorization, .fraction = -1.0, .iteration = 0});
         if (control.cancelled()) {
             return makeCancelled();
@@ -2315,8 +2381,8 @@ Expected<StaticResult> runLinearStatic(const Model& model, const StaticOptions& 
         // REQ-025-16, 18, 19: direct, or the preconditioned conjugate gradients,
         // which report the Solution stage with the iteration and the residual.
         clock = std::chrono::steady_clock::now();
-        solver = detail::factorizeStatic(model, problem, system->matrix, chosen);
-        report.factorization = secondsSince(clock);
+        solver = detail::factorizeStatic(model, problem, system->matrix, chosen, std::move(direct));
+        report.factorization = choice + secondsSince(clock);
         if (solver) {
             if (!report.iterative) {
                 control.report({.stage = RunStage::Solution, .fraction = -1.0, .iteration = 0});
@@ -2344,11 +2410,16 @@ Expected<StaticResult> runLinearStatic(const Model& model, const StaticOptions& 
     if (const auto* iterative = dynamic_cast<const IterativeSolver*>(solver->get())) {
         report.iterations = iterative->report().iterations;
         report.residual = iterative->report().residual;
+        report.device = iterative->report().device;
+        report.fallback = iterative->report().fallback;
     } else if (const double norm = system->rhs.norm(); norm > 0.0) {
         // The relative residual of the direct solution, for the report.
         const Eigen::VectorXd r =
             system->rhs - system->matrix.selfadjointView<Eigen::Lower>() * *free;
         report.residual = r.norm() / norm;
+    }
+    if (const auto* factor = dynamic_cast<const SparseCholesky*>(solver->get())) {
+        report.factorBytes = factor->factorBytes();
     }
     report.solution = secondsSince(clock);
     if (control.cancelled()) {

@@ -24,6 +24,15 @@ void kernelPlain(std::int64_t depth, const double* a, const double* b, double* c
 // Only where platform::hasAvx2Fma().
 void kernelAvx2(std::int64_t depth, const double* a, const double* b, double* c,
                 std::int64_t stride);
+// y = A x on the block rows [begin, end) of a matrix in 3 x 3 blocks (see
+// BlockMatrix, whose values have one more at the end); the second one with
+// four vectors together.
+void blockProductAvx2(const std::int64_t* rowStart, const std::int32_t* columns,
+                      const double* values, const double* x, double* y, std::int64_t begin,
+                      std::int64_t end);
+void blockProduct4Avx2(const std::int64_t* rowStart, const std::int32_t* columns,
+                       const double* values, const double* x, double* y, std::int64_t begin,
+                       std::int64_t end);
 #endif
 // The fastest one this processor runs (REQ-038-03).
 [[nodiscard]] Kernel bestKernel();

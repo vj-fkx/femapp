@@ -329,10 +329,11 @@ TEST_CASE("REQ-036-01: the automatic solver always gives an answer", "[mixed][st
     SECTION("3D elements only: the direct solver when the iterative one does not converge")
     {
         model.inactive.ids = {box.mesh.lineId(0)};
-        const auto usual = solve(model);
+        const auto usual = fem::core::runLinearStatic(model, {.directOperations = 0.0}).value();
         CHECK(usual.solver.dofs > fem::core::kIterativeThreshold);
         CHECK(usual.solver.iterative);
-        const auto rescued = fem::core::runLinearStatic(model, {.maxIterations = 2});
+        const auto rescued =
+            fem::core::runLinearStatic(model, {.maxIterations = 2, .directOperations = 0.0});
         REQUIRE(rescued);
         CHECK_FALSE(rescued->solver.iterative);
         CHECK(rescued->solver.residual < 1e-10);

@@ -32,12 +32,13 @@ std::string gigabytes(std::int64_t bytes)
 }
 
 // REQ-038-09: why the factor would not fit, or empty.
-std::string lackOfMemory(std::int64_t bytes)
+std::string lackOfMemory(std::int64_t bytes, std::int64_t allowed)
 {
-    if (bytes < kSmallFactor) {
+    if (allowed == 0 && bytes < kSmallFactor) {
         return {};
     }
-    const auto available = static_cast<std::int64_t>(platform::availableMemory());
+    const auto available =
+        allowed > 0 ? allowed : static_cast<std::int64_t>(platform::availableMemory());
     if (available == 0 || bytes <= available) {
         return {};
     }
@@ -109,7 +110,8 @@ struct SparseCholesky::Impl
             if (options.control.cancelled()) {
                 return makeCancelled();
             }
-            if (const auto problem = lackOfMemory(factor.bytes()); !problem.empty()) {
+            if (const auto problem = lackOfMemory(factor.bytes(), options.memory);
+                !problem.empty()) {
                 return makeError(problem);
             }
             if (!inArena([&] { return factor.factorize(m, options.control); })) {
@@ -147,6 +149,11 @@ DirectEstimate SparseCholesky::analyze(const SparseMatrix& lowerTriangle)
     return {.entries = factor.factorEntries(),
             .bytes = factor.bytes(),
             .operations = factor.operations()};
+}
+
+std::int64_t SparseCholesky::factorBytes() const
+{
+    return m_impl->factor.bytes();
 }
 
 Expected<void> SparseCholesky::factorize(const SparseMatrix& lowerTriangle)

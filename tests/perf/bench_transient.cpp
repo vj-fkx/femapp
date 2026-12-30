@@ -12,6 +12,7 @@
 //   peak memory of the process (Windows).
 
 #include "frame_building.hpp"
+#include "gpu_option.hpp"
 
 #include <fem/core/element_type.hpp>
 #include <fem/core/mesh_builder.hpp>
@@ -200,6 +201,7 @@ int run(int argc, char** argv)
     Settings settings;
     std::string what;
     int cells = 32;
+    fem::perf::takeGpu(argc, argv, settings.options.base);
     for (int i = 1; i < argc; ++i) {
         const std::string arg = argv[i];
         const bool more = i + 1 < argc;

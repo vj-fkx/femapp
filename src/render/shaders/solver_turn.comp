@@ -1,0 +1,20 @@
+#version 440
+#extension GL_GOOGLE_include_directive : require
+#include "solver_common.glsl"
+
+// p = z + beta p, in the lanes that go on.
+layout(local_size_x = 64) in;
+
+layout(std430, binding = 1) readonly buffer State { VALUE state[]; };
+layout(std430, binding = 2) readonly buffer Preconditioned { VALUE z[]; };
+layout(std430, binding = 3) buffer Direction { VALUE p[]; };
+
+void main()
+{
+    uint at = 3u * gl_GlobalInvocationID.x;
+    VALUE going = state[kActive];
+    VALUE keep = going * state[kBeta] + (VALUE(1.0) - going);
+    p[at] = going * z[at] + keep * p[at];
+    p[at + 1u] = going * z[at + 1u] + keep * p[at + 1u];
+    p[at + 2u] = going * z[at + 2u] + keep * p[at + 2u];
+}

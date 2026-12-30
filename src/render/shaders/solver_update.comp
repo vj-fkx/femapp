@@ -1,0 +1,65 @@
+#version 440
+#extension GL_GOOGLE_include_directive : require
+#include "solver_common.glsl"
+
+// x += alpha p, r -= alpha q, z = D^-1 r; r.z and r.r of each slice.
+layout(local_size_x = 64) in;
+
+layout(std430, binding = 1) readonly buffer Inverse { float inverse[]; };
+layout(std430, binding = 2) readonly buffer State { VALUE state[]; };
+layout(std430, binding = 3) readonly buffer Direction { VALUE p[]; };
+layout(std430, binding = 4) readonly buffer Product { VALUE q[]; };
+layout(std430, binding = 5) buffer Solution { VALUE x[]; };
+layout(std430, binding = 6) buffer Residual { VALUE r[]; };
+layout(std430, binding = 7) writeonly buffer Preconditioned { VALUE z[]; };
+layout(std430, binding = 8) writeonly buffer Sums { VALUE sums[]; };
+
+shared VALUE rzParts[64];
+shared VALUE rrParts[64];
+
+void main()
+{
+    uint slice = gl_WorkGroupID.x;
+    uint i = gl_LocalInvocationID.x;
+    uint at = 3u * (slice * kRows + i);
+    if (parameters.mode == 1u) {
+        if (parameters.fresh == 1u) {
+            x[at] = VALUE(0.0);
+            x[at + 1u] = VALUE(0.0);
+            x[at + 2u] = VALUE(0.0);
+        }
+    } else {
+        VALUE alpha = state[kAlpha];
+        x[at] += alpha * p[at];
+        x[at + 1u] += alpha * p[at + 1u];
+        x[at + 2u] += alpha * p[at + 2u];
+        r[at] -= alpha * q[at];
+        r[at + 1u] -= alpha * q[at + 1u];
+        r[at + 2u] -= alpha * q[at + 2u];
+    }
+    VALUE r0 = r[at];
+    VALUE r1 = r[at + 1u];
+    VALUE r2 = r[at + 2u];
+    uint d = 9u * slice * kRows + i;
+    VALUE z0 = inverse[d] * r0 + inverse[d + 3u * kRows] * r1 + inverse[d + 6u * kRows] * r2;
+    VALUE z1 = inverse[d + kRows] * r0 + inverse[d + 4u * kRows] * r1
+             + inverse[d + 7u * kRows] * r2;
+    VALUE z2 = inverse[d + 2u * kRows] * r0 + inverse[d + 5u * kRows] * r1
+             + inverse[d + 8u * kRows] * r2;
+    z[at] = z0;
+    z[at + 1u] = z1;
+    z[at + 2u] = z2;
+    rzParts[i] = r0 * z0 + r1 * z1 + r2 * z2;
+    rrParts[i] = r0 * r0 + r1 * r1 + r2 * r2;
+    barrier();
+    if (i == 0u) {
+        VALUE rz = VALUE(0.0);
+        VALUE rr = VALUE(0.0);
+        for (uint k = 0u; k < kRows; ++k) {
+            rz += rzParts[k];
+            rr += rrParts[k];
+        }
+        sums[2u * slice] = rz;
+        sums[2u * slice + 1u] = rr;
+    }
+}

@@ -15,6 +15,7 @@
 #include <fem/core/dof_map.hpp>
 #include <fem/core/element_formulation.hpp>
 #include <fem/core/expected.hpp>
+#include <fem/core/iterative_solver.hpp>
 #include <fem/core/linear_solver.hpp>
 #include <fem/core/modal_analysis.hpp>
 #include <fem/core/plane_element.hpp>
@@ -199,16 +200,25 @@ private:
     mutable std::vector<int> m_negative; // per element, written by the exact elements
 };
 
-// REQ-025-17: whether the analysis takes the iterative solver: Auto does for
-// models with 3D elements and at least kIterativeThreshold free dofs.
-[[nodiscard]] bool useIterative(const StaticProblem& problem, const StaticOptions& options);
+// REQ-025-17, REQ-038-08: whether the analysis takes the iterative solver for
+// this matrix (or one with the same pattern). `direct`, if given, receives the
+// direct solver with the analysis that the answer took, if any.
+[[nodiscard]] bool useIterative(const StaticProblem& problem, const StaticOptions& options,
+                                const SparseMatrix& matrix,
+                                std::unique_ptr<SparseCholesky>* direct = nullptr);
+// The threads of the analysis (REQ-038-11).
+[[nodiscard]] int threadsOf(const StaticOptions& options);
+
+// Feature 038: the blocks of the iterative solver for the free dofs.
+[[nodiscard]] BlockLayout blockLayout(const StaticProblem& problem);
 
 // The solver of the static problem, ready to solve(): direct or iterative.
 // A mechanism fails with its node and direction (REQ-007-15, REQ-025-19).
-[[nodiscard]] Expected<std::unique_ptr<LinearSolver>> factorizeStatic(const Model& model,
-                                                                      const StaticProblem& problem,
-                                                                      const SparseMatrix& matrix,
-                                                                      const StaticOptions& options);
+// options.solver is Direct or Iterative, or Auto to choose here; `direct`: see
+// useIterative().
+[[nodiscard]] Expected<std::unique_ptr<LinearSolver>>
+factorizeStatic(const Model& model, const StaticProblem& problem, const SparseMatrix& matrix,
+                const StaticOptions& options, std::unique_ptr<SparseCholesky> direct = nullptr);
 // solve() of that solver, with its failures explained the same way.
 [[nodiscard]] Expected<Eigen::VectorXd> solveStatic(const Model& model,
                                                     const StaticProblem& problem,

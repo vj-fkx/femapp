@@ -1,0 +1,62 @@
+#version 440
+#extension GL_GOOGLE_include_directive : require
+#include "solver_common.glsl"
+
+// Adds up the sums of the slices, and gives the steps of the lanes: STEP 0,
+// alpha from p.q; STEP 1, beta and the residual from r.z and r.r.
+layout(local_size_x = 128) in;
+
+layout(std430, binding = 1) readonly buffer Sums { VALUE sums[]; };
+layout(std430, binding = 2) buffer State { VALUE state[]; };
+
+shared VALUE firsts[128];
+shared VALUE seconds[128];
+
+void main()
+{
+    uint me = gl_LocalInvocationID.x;
+    VALUE first = VALUE(0.0);
+    VALUE second = VALUE(0.0);
+    for (uint i = me; i < parameters.slices; i += 128u) {
+        first += sums[2u * i];
+#if STEP == 1
+        second += sums[2u * i + 1u];
+#endif
+    }
+    firsts[me] = first;
+    seconds[me] = second;
+    barrier();
+    if (me != 0u) {
+        return;
+    }
+    first = VALUE(0.0);
+    second = VALUE(0.0);
+    for (uint i = 0u; i < 128u; ++i) {
+        first += firsts[i];
+        second += seconds[i];
+    }
+#if LANES == 4
+    vec4 limit = parameters.target;
+#else
+    float limit = parameters.target.x;
+#endif
+#if STEP == 0
+    if (parameters.mode == 1u) {
+        state[kAlpha] = VALUE(0.0);
+        return;
+    }
+    VALUE going = state[kActive];
+    VALUE good = going * step(VALUE(1e-37), first);
+    state[kIndefinite] = max(state[kIndefinite], going - good);
+    state[kAlpha] = good * state[kRz] / max(first, VALUE(1e-37));
+    state[kIterations] += going;
+#else
+    VALUE going = VALUE(1.0) - step(second, limit);
+    VALUE before = state[kRz];
+    VALUE usable = step(VALUE(1e-37), before);
+    state[kActive] = going;
+    state[kResidual] = second;
+    state[kBeta] = going * usable * first / max(before, VALUE(1e-37));
+    state[kRz] = mix(before, first, going);
+#endif
+}

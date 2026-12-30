@@ -1,0 +1,56 @@
+#version 440
+#extension GL_GOOGLE_include_directive : require
+#include "solver_common.glsl"
+
+// The part of the residual along the rigid motions of a group: c = P^T r.
+layout(local_size_x = 64) in;
+
+layout(std430, binding = 1) readonly buffer GroupStarts { uint groupStarts[]; };
+layout(std430, binding = 2) readonly buffer Members { uint members[]; };
+layout(std430, binding = 3) readonly buffer Arms { vec4 arms[]; };
+layout(std430, binding = 4) readonly buffer Residual { VALUE r[]; };
+layout(std430, binding = 5) writeonly buffer Coarse { VALUE coarse[]; };
+
+shared VALUE parts[384];
+
+void main()
+{
+    uint group = gl_WorkGroupID.x;
+    uint me = gl_LocalInvocationID.x;
+    VALUE s0 = VALUE(0.0);
+    VALUE s1 = VALUE(0.0);
+    VALUE s2 = VALUE(0.0);
+    VALUE s3 = VALUE(0.0);
+    VALUE s4 = VALUE(0.0);
+    VALUE s5 = VALUE(0.0);
+    uint end = groupStarts[group + 1u];
+    for (uint m = groupStarts[group] + me; m < end; m += 64u) {
+        uint row = members[m];
+        vec4 arm = arms[row];
+        uint mask = uint(arm.w);
+        VALUE f0 = float(mask & 1u) * r[3u * row];
+        VALUE f1 = float((mask >> 1u) & 1u) * r[3u * row + 1u];
+        VALUE f2 = float((mask >> 2u) & 1u) * r[3u * row + 2u];
+        float turns = float((mask >> 3u) & 1u);
+        s0 += f0;
+        s1 += f1;
+        s2 += f2;
+        s3 += turns * (arm.y * f2 - arm.z * f1);
+        s4 += turns * (arm.z * f0 - arm.x * f2);
+        s5 += turns * (arm.x * f1 - arm.y * f0);
+    }
+    parts[6u * me] = s0;
+    parts[6u * me + 1u] = s1;
+    parts[6u * me + 2u] = s2;
+    parts[6u * me + 3u] = s3;
+    parts[6u * me + 4u] = s4;
+    parts[6u * me + 5u] = s5;
+    barrier();
+    if (me < 6u) {
+        VALUE sum = VALUE(0.0);
+        for (uint i = 0u; i < 64u; ++i) {
+            sum += parts[6u * i + me];
+        }
+        coarse[6u * group + me] = sum;
+    }
+}

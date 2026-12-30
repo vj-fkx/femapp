@@ -8,6 +8,7 @@
 #include <fem/core/plane_element.hpp>
 #include <fem/core/run_control.hpp>
 #include <fem/core/solid_element.hpp>
+#include <fem/core/sparse_accelerator.hpp>
 
 #include <Eigen/Core>
 #include <cstdint>
@@ -94,16 +95,23 @@ struct StaticResult
         double factorization = 0.0;
         double solution = 0.0;
         double recovery = 0.0;
+        // REQ-038-11: the graphics card that solved it, or empty: the
+        // processor, and why the card did not, if there was one to use.
+        std::string device;
+        std::string fallback;
+        int threads = 0;
+        std::int64_t factorBytes = 0; // of the direct solver
     } solver;
 };
 
-// REQ-025-17: the linear solver of an analysis. Auto: the iterative one for
-// models with 3D elements and at least kIterativeThreshold free dofs.
+// REQ-025-17: the linear solver of an analysis. Auto (REQ-038-08): the direct
+// one, but for models with 3D elements only where it costs too much.
 enum class SolverKind : std::uint8_t { Auto, Direct, Iterative };
-// Measured in 025 T14 (bench_elasticity_3d, a Hex8 cube, Release): the
-// iterative solver is faster from about 1000 free dofs on; below 5000 the
-// direct one takes under 0.3 s and is the more robust, so it keeps them.
+// Below this many free dofs Auto takes the direct one without asking.
 inline constexpr std::int64_t kIterativeThreshold = 5000;
+// And above it, up to this many operations of the factorization: about 2 s on
+// six cores (feature 038, a cube of 70 000 dofs), if its memory is free.
+inline constexpr double kDirectOperations = 2e11;
 // Feature 036: Auto takes the direct one for every model that also has beams
 // or shells, however large. The conjugate gradients may be faster there
 // (bench_mixed, 97 000 free dofs: 12 s against 95 s), but do not converge with
@@ -117,6 +125,9 @@ struct StaticOptions
     SolverKind solver = SolverKind::Auto;
     double tolerance = 1e-8;
     int maxIterations = 0; // 0: automatic
+    // REQ-038-04, 10: where the iterative solver works when it can.
+    std::shared_ptr<SparseAccelerator> accelerator{};
+    double directOperations = kDirectOperations; // Auto: the most for the direct solver
 };
 
 // REQ-007-12, 13, 15: linear static analysis of the model, which is only

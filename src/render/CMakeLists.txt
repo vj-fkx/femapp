@@ -10,6 +10,8 @@ femapp_add_module(render
         backend.cpp
         camera.cpp
         colormap.cpp
+        compute_device.cpp
+        compute_device.hpp
         diagram_layer.cpp
         diagram_layer.hpp
         diagram_scene.cpp
@@ -18,6 +20,7 @@ femapp_add_module(render
         drawing_gpu.cpp
         drawing_gpu.hpp
         drawing_picker.cpp
+        gpu_solver.cpp
         grid_spacing.cpp
         mesh_gpu.cpp
         mesh_gpu.hpp
@@ -114,3 +117,42 @@ qt_add_shaders(fem_render "fem_render_shaders"
         shaders/section.frag
         shaders/symbol.vert
         shaders/symbol.frag)
+
+# Feature 038: the solver on the GPU, with one or four systems at once. Compute
+# shaders need newer versions of GLSL than the others.
+foreach(lanes 1 4)
+    set(solver_outputs "")
+    foreach(name product update restrict coarse prolong turn)
+        list(APPEND solver_outputs "shaders/solver_${name}_${lanes}.comp.qsb")
+    endforeach()
+    qt_add_shaders(fem_render "fem_render_solver_shaders_${lanes}"
+        PREFIX "/fem/render"
+        GLSL "310es,430"
+        DEFINES "LANES=${lanes}"
+        FILES
+            shaders/solver_product.comp
+            shaders/solver_update.comp
+            shaders/solver_restrict.comp
+            shaders/solver_coarse.comp
+            shaders/solver_prolong.comp
+            shaders/solver_turn.comp
+        OUTPUTS ${solver_outputs})
+    foreach(step 0 1)
+        if(step EQUAL 0)
+            set(name alpha)
+        else()
+            set(name beta)
+        endif()
+        qt_add_shaders(fem_render "fem_render_solver_${name}_${lanes}"
+            PREFIX "/fem/render"
+            GLSL "310es,430"
+            DEFINES "LANES=${lanes};STEP=${step}"
+            FILES shaders/solver_scalars.comp
+            OUTPUTS "shaders/solver_${name}_${lanes}.comp.qsb")
+    endforeach()
+endforeach()
+
+if(WIN32)
+    # The card to calculate on, of a laptop with two.
+    target_link_libraries(fem_render PRIVATE dxgi)
+endif()

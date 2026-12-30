@@ -12,14 +12,14 @@ Design: [design.md](design.md)
 
 ## Fase 2 — Montagem, recuperação e iterativo
 - [x] **T06** Padrão da matriz e recuperação em paralelo — REQ-038-13
-- [ ] **T07** Blocos 3×3 e precisão mista na CPU — REQ-038-05, 12
-- [ ] **T08** Interface `SparseAccelerator`, refino e volta à CPU, com acelerador simulado — REQ-038-05, 06
-- [ ] **T09** `GpuSolver` no `render` com compute shaders e testes — REQ-038-04, 05, 12
-- [ ] **T10** Reforço do pré-condicionador, se as metas pedirem — NFR-038-03, 04
+- [x] **T07** Blocos 3×3 e precisão mista na CPU — REQ-038-05, 12
+- [x] **T08** Interface `SparseAccelerator`, refino e volta à CPU, com acelerador simulado — REQ-038-05, 06
+- [x] **T09** `GpuSolver` no `render` com compute shaders e testes — REQ-038-04, 05, 12
+- [x] **T10** Reforço do pré-condicionador, se as metas pedirem — NFR-038-03, 04
 
 ## Fase 3 — Escolha, opções e arquivo
-- [ ] **T11** Automatic por custo e memória; aviso de memória — REQ-038-08, 09
-- [ ] **T12** Passagem ao direto na modal e na transiente — REQ-038-07
+- [x] **T11** Automatic por custo e memória; aviso de memória — REQ-038-08, 09
+- [x] **T12** Passagem ao direto na modal e na transiente — REQ-038-07
 - [ ] **T13** Opção da GPU, relatório, formato 19, tradução — REQ-038-10, 11
 - [ ] **T14** Salvamento em partes — REQ-038-14
 

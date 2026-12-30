@@ -1,0 +1,24 @@
+#version 440
+#extension GL_GOOGLE_include_directive : require
+#include "solver_common.glsl"
+
+// y = (P^T A P)^-1 c, with the inverse in full.
+layout(local_size_x = 64) in;
+
+layout(std430, binding = 1) readonly buffer Inverse { float inverse[]; };
+layout(std430, binding = 2) readonly buffer Coarse { VALUE coarse[]; };
+layout(std430, binding = 3) writeonly buffer Moves { VALUE moves[]; };
+
+void main()
+{
+    uint n = 6u * parameters.groups;
+    uint row = gl_GlobalInvocationID.x;
+    if (row >= n) {
+        return;
+    }
+    VALUE sum = VALUE(0.0);
+    for (uint i = 0u; i < n; ++i) {
+        sum += inverse[row * n + i] * coarse[i];
+    }
+    moves[row] = sum;
+}

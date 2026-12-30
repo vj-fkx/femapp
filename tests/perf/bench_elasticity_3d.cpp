@@ -4,7 +4,7 @@
 // Usage: bench_elasticity_3d [cells per side (default 68: ~1 million dofs)]
 //                            [auto | direct | iterative | both (default auto)]
 //                            [hex8 | hex20 | tet4 | tet10 (default hex8)]
-//                            [threads (default 0: all cores)]
+//                            [threads (default 0: all cores)] [gpu]
 //   - a unit cube of n^3 cells (Hex8 with incompatible modes, Hex20 with the
 //     full rule, or 6 Tet4 / Tet10 per cell), held on its bottom face and
 //     loaded by a pressure on its top face; runLinearStatic with the threads
@@ -14,6 +14,8 @@
 //   - the time of each stage from the solver report, the assembly time per
 //     dof, and the peak memory of the process (Windows).
 //   Comparable dof counts (~0.5 million): hex8 55, tet4 55, hex20 35, tet10 28.
+
+#include "gpu_option.hpp"
 
 #include <fem/core/element_type.hpp>
 #include <fem/core/mesh_builder.hpp>
@@ -79,6 +81,8 @@ void printReport(const char* name, const fem::core::StaticResult::SolverReport& 
     std::printf("%s: %s, %lld dofs, %d iterations, residual %.2e\n", name,
                 report.iterative ? "iterative" : "direct", static_cast<long long>(report.dofs),
                 report.iterations, report.residual);
+    std::printf("  device: %s %s\n", report.device.empty() ? "processor" : report.device.c_str(),
+                report.fallback.c_str());
     std::printf("  assembly %.2f s (%.3f us per dof), factorization %.2f s, solution %.2f s, "
                 "recovery %.2f s, total %.2f s\n",
                 report.assembly,
@@ -215,6 +219,8 @@ private:
 int run(int argc, char** argv)
 {
     using namespace fem::core;
+    StaticOptions common;
+    fem::perf::takeGpu(argc, argv, common);
     const int n = argc > 1 ? std::atoi(argv[1]) : 68;
     if (n < 1) {
         return fail("cells per side must be positive");
@@ -337,7 +343,7 @@ int run(int argc, char** argv)
                 loadedFaces, secondsSince(start), threads);
 
     const auto analyse = [&](const char* name, SolverKind kind) -> int {
-        StaticOptions options;
+        StaticOptions options = common;
         options.solver = kind;
         options.threads = threads;
         const auto analysis = Clock::now();

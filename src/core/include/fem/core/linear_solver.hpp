@@ -34,6 +34,8 @@ struct DirectOptions
 {
     int threads = 0;      // 0: all cores; the result does not depend on it
     RunControl control{}; // Factorization, with its fraction; cancel
+    // REQ-038-09: what the factor may take, in bytes; 0: what is free.
+    std::int64_t memory = 0;
 };
 
 // REQ-038-08, 09: what a factorization will take.
@@ -68,6 +70,9 @@ public:
     // factorizeIndefinite() do it themselves when needed, and fail, without
     // starting, when the factor does not fit in the memory available.
     [[nodiscard]] DirectEstimate analyze(const SparseMatrix& lowerTriangle);
+
+    // Of the factor, once analyzed (REQ-038-11).
+    [[nodiscard]] std::int64_t factorBytes() const;
 
     // REQ-007-15: after a failed factorize(), the first equation (in the
     // numbering of the input matrix) whose pivot was not clearly positive;

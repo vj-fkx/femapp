@@ -1,3 +1,4 @@
+#include "detail/fallback_solver.hpp"
 #include "detail/modal_step.hpp"
 #include "detail/static_stages.hpp"
 #include "detail/vibration.hpp"
@@ -188,6 +189,8 @@ struct Problem
     Damping damping;
     StaticOptions quiet; // of the solutions inside the steps: no progress
     bool iterative = false;
+    BlockLayout layout;     // of the iterative solver
+    bool mayChange = false; // REQ-038-07: to the direct one, chosen by Auto
 };
 
 // The free dofs at an instant.
@@ -215,6 +218,9 @@ public:
     [[nodiscard]] virtual Motion motion() const = 0;
     // Of the conjugate gradients, if any, in the last solution.
     [[nodiscard]] virtual IterativeReport report() const { return {}; }
+    // False once the direct solver has taken over (REQ-038-07).
+    [[nodiscard]] virtual bool iterative() const { return true; }
+    [[nodiscard]] virtual std::int64_t factorBytes() const { return 0; }
 };
 
 std::unique_ptr<LinearSolver> newSolver(const Problem& p)
@@ -223,11 +229,14 @@ std::unique_ptr<LinearSolver> newSolver(const Problem& p)
         return std::make_unique<SparseCholesky>(
             DirectOptions{.threads = p.quiet.threads, .control = p.quiet.control});
     }
-    return std::make_unique<IterativeSolver>(
+    return std::make_unique<detail::FallbackSolver>(
         IterativeOptions{.tolerance = p.quiet.tolerance,
                          .maxIterations = p.quiet.maxIterations,
                          .threads = p.quiet.threads,
-                         .control = p.quiet.control});
+                         .control = p.quiet.control,
+                         .layout = p.layout,
+                         .accelerator = p.quiet.accelerator},
+        p.mayChange);
 }
 
 // Design 034 §4.3. In displacements, solving for the change against the
@@ -298,8 +307,22 @@ public:
     }
     [[nodiscard]] IterativeReport report() const override
     {
-        const auto* iterative = dynamic_cast<const IterativeSolver*>(m_solver.get());
-        return iterative != nullptr ? iterative->report() : IterativeReport{};
+        const auto* solver = dynamic_cast<const detail::FallbackSolver*>(m_solver.get());
+        return solver != nullptr && solver->direct() == nullptr ? solver->iterative().report()
+                                                                : IterativeReport{};
+    }
+    [[nodiscard]] bool iterative() const override
+    {
+        const auto* solver = dynamic_cast<const detail::FallbackSolver*>(m_solver.get());
+        return solver != nullptr && solver->direct() == nullptr;
+    }
+    [[nodiscard]] std::int64_t factorBytes() const override
+    {
+        const auto* solver = dynamic_cast<const detail::FallbackSolver*>(m_solver.get());
+        const auto* direct = solver != nullptr
+                                 ? solver->direct()
+                                 : dynamic_cast<const SparseCholesky*>(m_solver.get());
+        return direct != nullptr ? direct->factorBytes() : 0;
     }
 
 private:
@@ -677,7 +700,6 @@ private:
         if (m_p.damping.ratio) {
             m_p.damping.alpha = m_p.damping.beta = 0.0; // not used
         }
-        m_p.iterative = detail::useIterative(*m_problem, m_options.base);
         m_p.quiet = m_options.base;
         m_p.quiet.control.progress = nullptr;
         m_p.quiet.tolerance = std::min(m_options.base.tolerance, kStepTolerance);
@@ -692,6 +714,12 @@ private:
             return tl::unexpected(mass.error());
         }
         m_p.mass = std::move(*mass);
+        m_p.iterative = detail::useIterative(*m_problem, m_options.base, m_p.stiffness);
+        m_p.mayChange = m_options.base.solver == SolverKind::Auto;
+        m_p.quiet.solver = m_p.iterative ? SolverKind::Iterative : SolverKind::Direct;
+        if (m_p.iterative) {
+            m_p.layout = detail::blockLayout(*m_problem);
+        }
 
         const Index parts = partCount();
         const Index columns = parts + (m_options.ground ? 1 : 0);
@@ -729,7 +757,7 @@ private:
         }
         m_report.assembly = secondsSince(m_clock);
         m_report.dofs = m_p.stiffness.rows();
-        m_report.iterative = m_p.iterative;
+        m_report.threads = detail::threadsOf(m_options.base);
         return {};
     }
 
@@ -952,6 +980,10 @@ private:
             return tl::unexpected(state.error());
         }
         const IterativeReport last = m_integrator->report();
+        m_report.iterative = m_p.iterative && m_integrator->iterative();
+        m_report.device = last.device;
+        m_report.fallback = last.fallback;
+        m_report.factorBytes = m_integrator->factorBytes();
         m_report.iterations = last.iterations;
         m_report.residual = last.residual;
         m_report.recovery = secondsSince(began);
@@ -1006,12 +1038,23 @@ private:
         return {};
     }
 
-    [[nodiscard]] Expected<VectorXd> solveElastic(const VectorXd& load) const
+    [[nodiscard]] Expected<VectorXd> solveElastic(const VectorXd& load)
     {
         if (load.isZero(0.0)) { // the conjugate gradients need a load
             return VectorXd(VectorXd::Zero(load.size()));
         }
-        return detail::solveStatic(m_structure, *m_problem, *m_elastic, load);
+        auto solution = detail::solveStatic(m_structure, *m_problem, *m_elastic, load);
+        // REQ-038-07: the direct solver needs no convergence.
+        if (!solution && !solution.error().cancelled && m_p.mayChange &&
+            m_p.quiet.solver == SolverKind::Iterative &&
+            solution.error().message.starts_with("The iterative solver did not converge")) {
+            m_p.quiet.solver = SolverKind::Direct;
+            if (auto ready = factorizeElastic(); !ready) {
+                return tl::unexpected(ready.error());
+            }
+            return detail::solveStatic(m_structure, *m_problem, *m_elastic, load);
+        }
+        return solution;
     }
 
     const Model& m_structure;

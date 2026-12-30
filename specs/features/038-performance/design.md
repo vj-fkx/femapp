@@ -112,6 +112,21 @@ couber e o tempo previsto for comparável; os limites são medidos. Se o previst
 passa da memória disponível, o direto falha antes de alocar, com os dois valores
 (REQ-038-09), ou, no Automatic de sólidos, o iterativo é usado.
 
+### 5.7a Ajustes feitos na implementação
+- Na CPU os blocos ficaram em `double`: com o espaço grosseiro a solução já cabe na
+  meta (100 iterações em vez de 428), e o resíduo recursivo dispensa reinícios. A
+  precisão simples ficou só na GPU.
+- O espaço grosseiro (5.6) entrou: até 512 grupos de nós, por bisseção, com os 6
+  movimentos de corpo rígido, para modelos com 2000 nós ou mais.
+- A GPU volta à CPU a cada queda de 100 vezes do resíduo, e também quando para de
+  progredir em 200 iterações: além disso a precisão simples estagna.
+- Cada passo da GPU é um *compute pass* próprio: o Qt só promete barreiras entre
+  passes.
+- Automatic: direto abaixo de 5000 GDL; até 2e11 operações, se o fator couber em
+  metade da memória livre; acima de 200 mil GDL, iterativo sem nem analisar.
+- `FallbackSolver` passa ao direto na modal e na transiente, com a matriz refeita dos
+  blocos.
+
 ### 5.8 Salvamento
 A árvore guarda os blobs pequenos como hoje; o arquivo é escrito em partes, com os
 CRC calculados no caminho e o cabeçalho gravado por último. O layout não muda.

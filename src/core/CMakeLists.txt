@@ -17,7 +17,9 @@ femapp_add_module(core
         beam_result.cpp
         beam_state.cpp
         detail/continuum_mass.cpp
+        detail/block_matrix.cpp
         detail/dense_kernels.cpp
+        detail/fallback_solver.cpp
         detail/lanczos.cpp
         detail/modal_step.cpp
         detail/multifrontal.cpp

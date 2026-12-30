@@ -2,12 +2,27 @@
 
 #include <fem/core/linear_solver.hpp>
 #include <fem/core/run_control.hpp>
+#include <fem/core/sparse_accelerator.hpp>
 
+#include <Eigen/Core>
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <string>
+#include <vector>
 
 namespace fem::core {
+
+// Feature 038: where each equation goes in the 3 x 3 blocks: the translations
+// of a node in one block, its rotations in another.
+struct BlockLayout
+{
+    std::vector<std::int32_t> place; // per equation: 3 block + component
+    std::int32_t blocks = 0;
+    // Per block of translations, its node; not finite for the others. Without
+    // points there is no coarse space (design 038 §5.6).
+    std::vector<Eigen::Vector3d> points;
+};
 
 // REQ-025-16 (ADR 0024): options of the preconditioned conjugate gradients.
 struct IterativeOptions
@@ -16,6 +31,9 @@ struct IterativeOptions
     int maxIterations = 0;   // 0: automatic (design 025 §5.2)
     int threads = 0;         // 0: all cores
     RunControl control{};    // REQ-025-18: Solution, iteration, residual; cancel
+    BlockLayout layout{};    // empty: consecutive equations
+    // REQ-038-04: solves there when it can, and on the processor otherwise.
+    std::shared_ptr<SparseAccelerator> accelerator{};
 };
 
 struct IterativeReport
@@ -23,13 +41,16 @@ struct IterativeReport
     int iterations = 0;
     double residual = 0.0; // relative, at the end
     bool converged = false;
+    std::string device;   // REQ-038-11: the accelerator that solved it, or empty
+    std::string fallback; // REQ-038-06: why the accelerator did not
 };
 
-// REQ-025-16, 18, 19 (ADR 0024): conjugate gradients with a nodal block
-// Jacobi preconditioner on the full matrix in rows, in parallel with TBB.
-// factorize() takes the lower triangle (as SparseCholesky) and builds the
-// rows and the inverted diagonal blocks of `blockSize` dofs (the dofs of a
-// node are consecutive). solve() fails when cancelled, on a non-positive
+// REQ-025-16, 18, 19 (ADR 0024, 0037): conjugate gradients on the full matrix
+// in 3 x 3 blocks, in parallel with TBB or on an accelerator, preconditioned by
+// the inverted blocks of the diagonal and, for large models with points, by the
+// rigid motions of groups of nodes. factorize() takes the lower triangle (as
+// SparseCholesky). Without a layout, the equations fill the blocks in order,
+// or one each with `blockSize` 1. solve() fails when cancelled, on a non-positive
 // curvature (an indefinite matrix: a mechanism), or without convergence.
 class IterativeSolver final : public LinearSolver
 {
@@ -55,6 +76,10 @@ public:
     // After an indefinite failure: the equation with the largest component
     // of the search direction (the probable place of a mechanism).
     [[nodiscard]] std::optional<std::int32_t> suspectEquation() const noexcept;
+    // Whether it failed there, and not for lack of convergence.
+    [[nodiscard]] bool suspectIsMechanism() const noexcept;
+    // The lower triangle given to factorize(), for another solver.
+    [[nodiscard]] SparseMatrix matrix() const;
     // Whether the last failure was a cancellation.
     [[nodiscard]] bool cancelled() const noexcept;
 

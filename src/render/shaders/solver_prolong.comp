@@ -1,0 +1,50 @@
+#version 440
+#extension GL_GOOGLE_include_directive : require
+#include "solver_common.glsl"
+
+// z += P y; r.z of each slice again.
+layout(local_size_x = 64) in;
+
+layout(std430, binding = 1) readonly buffer GroupOf { uint groupOf[]; };
+layout(std430, binding = 2) readonly buffer Arms { vec4 arms[]; };
+layout(std430, binding = 3) readonly buffer Moves { VALUE moves[]; };
+layout(std430, binding = 4) readonly buffer Residual { VALUE r[]; };
+layout(std430, binding = 5) buffer Preconditioned { VALUE z[]; };
+layout(std430, binding = 6) buffer Sums { VALUE sums[]; };
+
+shared VALUE parts[64];
+
+void main()
+{
+    uint slice = gl_WorkGroupID.x;
+    uint i = gl_LocalInvocationID.x;
+    uint row = slice * kRows + i;
+    uint at = 3u * row;
+    VALUE z0 = z[at];
+    VALUE z1 = z[at + 1u];
+    VALUE z2 = z[at + 2u];
+    uint group = groupOf[row];
+    if (group != kNone) {
+        vec4 arm = arms[row];
+        uint mask = uint(arm.w);
+        float turns = float((mask >> 3u) & 1u);
+        VALUE t0 = turns * moves[6u * group + 3u];
+        VALUE t1 = turns * moves[6u * group + 4u];
+        VALUE t2 = turns * moves[6u * group + 5u];
+        z0 += float(mask & 1u) * (moves[6u * group] + arm.z * t1 - arm.y * t2);
+        z1 += float((mask >> 1u) & 1u) * (moves[6u * group + 1u] + arm.x * t2 - arm.z * t0);
+        z2 += float((mask >> 2u) & 1u) * (moves[6u * group + 2u] + arm.y * t0 - arm.x * t1);
+        z[at] = z0;
+        z[at + 1u] = z1;
+        z[at + 2u] = z2;
+    }
+    parts[i] = r[at] * z0 + r[at + 1u] * z1 + r[at + 2u] * z2;
+    barrier();
+    if (i == 0u) {
+        VALUE sum = VALUE(0.0);
+        for (uint k = 0u; k < kRows; ++k) {
+            sum += parts[k];
+        }
+        sums[2u * slice] = sum;
+    }
+}

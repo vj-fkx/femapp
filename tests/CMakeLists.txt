@@ -78,6 +78,7 @@ femapp_add_test(core SOURCES
     test_element_integration.cpp
     test_face_index.cpp
     test_iterative_solver.cpp
+    test_solver_choice.cpp
     test_solid_analysis.cpp
     test_solid_element.cpp
     test_solid_fields.cpp
@@ -318,6 +319,7 @@ femapp_add_test(render SOURCES
     test_diagram_scene.cpp
     test_drawing_detail.cpp
     test_drawing_picker.cpp
+    test_gpu_solver.cpp
     test_grid_spacing.cpp
     test_mesh_picker.cpp
     test_mesh_scene.cpp
@@ -486,7 +488,7 @@ target_link_libraries(bench_elasticity_2d PRIVATE fem::core)
 femapp_set_warnings(bench_elasticity_2d)
 
 add_executable(bench_elasticity_3d perf/bench_elasticity_3d.cpp)
-target_link_libraries(bench_elasticity_3d PRIVATE fem::core)
+target_link_libraries(bench_elasticity_3d PRIVATE fem::core fem::render)
 femapp_set_warnings(bench_elasticity_3d)
 
 # NFR-032-03: the assembly of the mass, run by hand on a Release build.
@@ -496,7 +498,7 @@ femapp_set_warnings(bench_mass)
 
 # NFR-033-03: the modal analysis, run by hand on a Release build.
 add_executable(bench_modal perf/bench_modal.cpp)
-target_link_libraries(bench_modal PRIVATE fem::core)
+target_link_libraries(bench_modal PRIVATE fem::core fem::render)
 femapp_set_warnings(bench_modal)
 
 # NFR-035-05: the shells, run by hand on a Release build.
@@ -511,7 +513,7 @@ femapp_set_warnings(bench_mixed)
 
 # NFR-034-03: the transient analysis, run by hand on a Release build.
 add_executable(bench_transient perf/bench_transient.cpp)
-target_link_libraries(bench_transient PRIVATE fem::core)
+target_link_libraries(bench_transient PRIVATE fem::core fem::render)
 femapp_set_warnings(bench_transient)
 
 # NFR-026-01: the swept meshes, run by hand on a Release build.
