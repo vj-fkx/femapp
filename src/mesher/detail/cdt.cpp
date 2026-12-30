@@ -13,6 +13,7 @@
 #include "detail/predicates.hpp"
 
 #include <Eigen/Core>
+#include <Eigen/LU>
 #include <algorithm>
 #include <array>
 #include <cmath>

@@ -10,6 +10,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <Eigen/Core>
+#include <Eigen/LU>
 #include <algorithm>
 #include <array>
 #include <cmath>
