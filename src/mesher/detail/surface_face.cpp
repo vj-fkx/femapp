@@ -44,6 +44,7 @@
 #include <memory>
 #include <numbers>
 #include <optional>
+#include <ranges>
 #include <span>
 #include <tuple>
 #include <unordered_map>
@@ -230,7 +231,7 @@ public:
             if (!reason) {
                 return finish(geom::RegionMethod::Structured, std::nullopt);
             }
-            fellBack = *reason;
+            fellBack = reason;
             reset();
         }
         if (!buildBorder(m_quad)) {
@@ -2103,8 +2104,8 @@ private:
         Side r;
         r.verts.assign(side.verts.rbegin(), side.verts.rend());
         r.fractions.reserve(side.fractions.size());
-        for (auto it = side.fractions.rbegin(); it != side.fractions.rend(); ++it) {
-            r.fractions.push_back(1.0 - *it);
+        for (const double fraction : std::views::reverse(side.fractions)) {
+            r.fractions.push_back(1.0 - fraction);
         }
         r.pole = side.pole;
         return r;

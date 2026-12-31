@@ -175,6 +175,7 @@ TEST_CASE("REQ-033-01, 05: a simply supported beam, with its shape along the bar
         CHECK(near(largest(mode.displacements), 1.0, 1e-12));
         // sin(n pi x / L) at the middle of a bar, up to the sign.
         REQUIRE(mode.beams[5]);
+        // NOLINTNEXTLINE(bugprone-unchecked-optional-access): checked by a REQUIRE.
         const auto& beam = *mode.beams[5];
         const double x = 5.5 * kLength / 32.0;
         const double shape = beam.at(beam.length() / 2.0).displacement.y();

@@ -226,6 +226,7 @@ TEST_CASE("REQ-035-07: beams along the edges of a strip stiffen it", "[shell][so
     const double curvature = moment / (shell + 2.0 * beam);
     CHECK(at(result.displacements, grid.node(4, 0)).z() ==
           Approx(0.5 * curvature * 16.0).epsilon(1e-6));
+    // NOLINTNEXTLINE(bugprone-unchecked-optional-access): it is in the mesh.
     const auto e = static_cast<std::size_t>(*model.mesh->findElement(grid.mesh.quadId(0)));
     const auto first = result.shells.offsets[e];
     CHECK(result.shells.stress[first].mxx == Approx(-shell * curvature).epsilon(1e-6));

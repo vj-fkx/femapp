@@ -279,12 +279,12 @@ TEST_CASE("NFR-029-01: the area of a disc in Tri6 and Quad8 converges at rate 4"
 {
     // The free Quad4 mesh at 0.4 has elements with two sides on the circle,
     // which curving flattens at their corner: sent back to the chord.
-    constexpr std::array hs{0.2, 0.1, 0.05, 0.025};
+    constexpr std::array kSizes{0.2, 0.1, 0.05, 0.025};
     for (const RegionElement element : {RegionElement::Tri, RegionElement::Quad}) {
         Drawing drawing;
         add(drawing, disc(element));
         checkRates(convergence(element == RegionElement::Tri ? "disc Tri6" : "disc Quad8", drawing,
-                               hs, kPi, Measure::Area, Vec3::Zero(), toCircle));
+                               kSizes, kPi, Measure::Area, Vec3::Zero(), toCircle));
     }
 }
 
@@ -293,7 +293,7 @@ TEST_CASE("NFR-029-01: the volume of a swept cylinder in Hex20 and Wedge15 conve
 {
     // Halving by sqrt(2) from 0.25 (at 0.5 the section has elements with two
     // sides on the circle, sent back to the chord).
-    constexpr std::array hs{0.25, 0.177, 0.125, 0.088};
+    constexpr std::array kSizes{0.25, 0.177, 0.125, 0.088};
     for (const RegionElement element : {RegionElement::Quad, RegionElement::Tri}) {
         auto cylinder =
             fem::geom::makeCylinder(Vec3::Zero(), Vec3(0, 0, 1), 1.0, Vec3::UnitX(), 1e-9);
@@ -303,14 +303,14 @@ TEST_CASE("NFR-029-01: the volume of a swept cylinder in Hex20 and Wedge15 conve
         add(drawing, *cylinder);
         checkRates(
             convergence(element == RegionElement::Quad ? "cylinder Hex20" : "cylinder Wedge15",
-                        drawing, hs, kPi, Measure::Volume, Vec3::Zero(), toCylinder));
+                        drawing, kSizes, kPi, Measure::Volume, Vec3::Zero(), toCylinder));
     }
 }
 
 TEST_CASE("NFR-029-01: the volume of a swept sphere converges at rate 4",
           "[mesher][curving][verification]")
 {
-    constexpr std::array hs{0.35, 0.25, 0.175, 0.125};
+    constexpr std::array kSizes{0.35, 0.25, 0.175, 0.125};
     for (const RegionElement element : {RegionElement::Quad, RegionElement::Tri}) {
         auto sphere = fem::geom::makeSphere(fem::geom::WorkPlane{}, Vec3::Zero(), 1.0, 1e-9);
         REQUIRE(sphere.has_value());
@@ -318,7 +318,7 @@ TEST_CASE("NFR-029-01: the volume of a swept sphere converges at rate 4",
         Drawing drawing;
         add(drawing, *sphere);
         checkRates(convergence(element == RegionElement::Quad ? "sphere Hex20" : "sphere Wedge15",
-                               drawing, hs, 4.0 * kPi / 3.0, Measure::Volume, Vec3::Zero(),
+                               drawing, kSizes, 4.0 * kPi / 3.0, Measure::Volume, Vec3::Zero(),
                                toCircle));
     }
 }
@@ -327,7 +327,7 @@ TEST_CASE("NFR-029-01: the volume inside the Tri6 skins of a cylinder and a sphe
           "rate 4",
           "[mesher][curving][verification]")
 {
-    constexpr std::array hs{0.4, 0.2, 0.1, 0.05};
+    constexpr std::array kSizes{0.4, 0.2, 0.1, 0.05};
     {
         auto cylinder =
             fem::geom::makeCylinder(Vec3::Zero(), Vec3(0, 0, 1), 1.0, Vec3::UnitX(), 1e-9);
@@ -336,8 +336,8 @@ TEST_CASE("NFR-029-01: the volume inside the Tri6 skins of a cylinder and a sphe
         cylinder->mesh.element = RegionElement::Tri;
         Drawing drawing;
         add(drawing, *cylinder);
-        checkRates(convergence("cylinder skin", drawing, hs, kPi, Measure::Skin, Vec3(0, 0, 0.5),
-                               toCylinder));
+        checkRates(convergence("cylinder skin", drawing, kSizes, kPi, Measure::Skin,
+                               Vec3(0, 0, 0.5), toCylinder));
     }
     {
         auto sphere = fem::geom::makeSphere(fem::geom::WorkPlane{}, Vec3::Zero(), 1.0, 1e-9);
@@ -349,7 +349,7 @@ TEST_CASE("NFR-029-01: the volume inside the Tri6 skins of a cylinder and a sphe
         // Near the poles the mean (u, v) of the corners (design §5.1, 4) is
         // far from the middle of the edge, and a few dozen edges there go
         // back to the chord at every size; the rate still holds.
-        checkRates(convergence("sphere skin", drawing, hs, 4.0 * kPi / 3.0, Measure::Skin,
+        checkRates(convergence("sphere skin", drawing, kSizes, 4.0 * kPi / 3.0, Measure::Skin,
                                Vec3::Zero(), toCircle, false));
     }
 }

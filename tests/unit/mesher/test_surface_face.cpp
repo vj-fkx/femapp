@@ -173,7 +173,7 @@ public:
 
     [[nodiscard]] std::unique_ptr<Curve> piece(double a, double b) const override
     {
-        return std::make_unique<FnCurve>(m_f, Interval{a, b});
+        return std::make_unique<FnCurve>(m_f, Interval{.t0 = a, .t1 = b});
     }
 
 private:
@@ -214,7 +214,7 @@ struct Case
         const std::shared_ptr<FnSurface> s = surface;
         const auto f = [s, pcurve](double t) { return s->point(pcurve(t)); };
         TopoEdge e;
-        e.curve = std::make_shared<FnCurve>(f, Interval{t0, t1});
+        e.curve = std::make_shared<FnCurve>(f, Interval{.t0 = t0, .t1 = t1});
         e.first = t0;
         e.last = t1;
         constexpr int kSamples = 4000;
@@ -231,7 +231,7 @@ struct Case
             ++n;
         }
         std::vector<FaceNode> list;
-        list.push_back({a, nodes[static_cast<std::size_t>(a)], t0});
+        list.push_back({.node = a, .point = nodes[static_cast<std::size_t>(a)], .t = t0});
         std::size_t i = 0;
         for (int k = 1; k < n; ++k) {
             const double target = total * k / n;
@@ -241,9 +241,9 @@ struct Case
             const double f0 = (target - length[i]) / (length[i + 1] - length[i]);
             const double t = t0 + (t1 - t0) * (static_cast<double>(i) + f0) / kSamples;
             const std::int32_t id = node(f(t));
-            list.push_back({id, nodes[static_cast<std::size_t>(id)], t});
+            list.push_back({.node = id, .point = nodes[static_cast<std::size_t>(id)], .t = t});
         }
-        list.push_back({b, nodes[static_cast<std::size_t>(b)], t1});
+        list.push_back({.node = b, .point = nodes[static_cast<std::size_t>(b)], .t = t1});
         edges.push_back(std::move(e));
         edgeNodes.push_back(std::move(list));
         edgeFrozen.push_back(frozen);
@@ -258,7 +258,8 @@ struct Case
         e.first = 0.0;
         e.last = 2.0 * kPi;
         edges.push_back(std::move(e));
-        edgeNodes.push_back({{node, nodes[static_cast<std::size_t>(node)], 0.0}});
+        edgeNodes.push_back(
+            {{.node = node, .point = nodes[static_cast<std::size_t>(node)], .t = 0.0}});
         edgeFrozen.push_back(true);
         poles.insert(node);
         return static_cast<std::int32_t>(edges.size() - 1);
@@ -266,7 +267,8 @@ struct Case
 
     static FaceEdgeUse use(std::int32_t edge, bool reversed, const PcurveFn& pcurve)
     {
-        return FaceEdgeUse{edge, reversed, std::make_shared<FnPcurve>(pcurve)};
+        return FaceEdgeUse{
+            .edge = edge, .reversed = reversed, .pcurve = std::make_shared<FnPcurve>(pcurve)};
     }
 
     [[nodiscard]] SurfaceFaceInput input(RegionElement element = RegionElement::Tri,
@@ -279,7 +281,7 @@ struct Case
             std::vector<FaceEdgeNodes> uses;
             for (const FaceEdgeUse& u : loop) {
                 const auto e = static_cast<std::size_t>(u.edge);
-                uses.push_back(FaceEdgeNodes{edgeNodes[e], edgeFrozen[e]});
+                uses.push_back(FaceEdgeNodes{.nodes = edgeNodes[e], .frozen = edgeFrozen[e]});
             }
             in.loops.push_back(std::move(uses));
         }
@@ -707,10 +709,11 @@ Stats check(const Case& c, const SurfaceFaceMesh& m)
                                            static_cast<std::ptrdiff_t>(at + n));
         at += n;
         std::vector<Vec3> p;
+        p.reserve(refs.size());
         for (const std::int32_t r : refs) {
             p.push_back(nodePoint(c, m, r));
         }
-        std::set<std::int32_t> unique(refs.begin(), refs.end());
+        const std::set<std::int32_t> unique(refs.begin(), refs.end());
         if (unique.size() != n) {
             s.distinct = false;
         }
@@ -766,16 +769,12 @@ Stats check(const Case& c, const SurfaceFaceMesh& m)
         const auto piece = pieces.find(key);
         if (count == 1) {
             // A border edge: a given piece, or a split of a free edge.
-            const bool onEdge = [&] {
-                for (const std::int32_t r : {key.first, key.second}) {
-                    // A new node on an edge the face uses once (not a seam).
-                    if (r < 0 && (m.nodes[newNodeOf(r)].edge < 0 ||
-                                  usesOf[m.nodes[newNodeOf(r)].edge] != 1)) {
-                        return false;
-                    }
-                }
-                return true;
-            }();
+            const auto allowed = [&](std::int32_t r) {
+                // A new node on an edge the face uses once (not a seam).
+                return r >= 0 ||
+                       (m.nodes[newNodeOf(r)].edge >= 0 && usesOf[m.nodes[newNodeOf(r)].edge] == 1);
+            };
+            const bool onEdge = allowed(key.first) && allowed(key.second);
             if ((piece == pieces.end() && !onEdge) ||
                 (piece != pieces.end() && std::abs(piece->second) > 1)) {
                 s.border = false;
@@ -798,6 +797,7 @@ Stats check(const Case& c, const SurfaceFaceMesh& m)
         s.nodeDistance = std::max(s.nodeDistance, c.distance(n.point));
     }
     const std::set<std::int32_t> used(m.connectivity.begin(), m.connectivity.end());
+    all.reserve(used.size());
     for (const std::int32_t r : used) {
         all.push_back(nodePoint(c, m, r));
     }
@@ -1028,6 +1028,7 @@ TEST_CASE("surface face: structured faces", "[mesher][surface][structured]")
         requireGood(c, m, check(c, m));
         CHECK(m.method == RegionMethod::Free);
         REQUIRE(m.fellBack.has_value());
+        // NOLINTNEXTLINE(bugprone-unchecked-optional-access): checked by a REQUIRE.
         CHECK(*m.fellBack == StructuredFallback::Holes);
     }
     SECTION("a sphere: two poles")
@@ -1036,6 +1037,7 @@ TEST_CASE("surface face: structured faces", "[mesher][surface][structured]")
         const SurfaceFaceMesh m = meshed(c, RegionElement::Tri, RegionMethod::Structured);
         CHECK(m.method == RegionMethod::Free);
         REQUIRE(m.fellBack.has_value());
+        // NOLINTNEXTLINE(bugprone-unchecked-optional-access): checked by a REQUIRE.
         CHECK(*m.fellBack == StructuredFallback::Poles);
     }
 }
@@ -1067,6 +1069,7 @@ TEST_CASE("surface face: unequal sides fall back", "[mesher][surface][structured
     const SurfaceFaceMesh m = meshed(c, RegionElement::Tri, RegionMethod::Structured);
     requireGood(c, m, check(c, m));
     REQUIRE(m.fellBack.has_value());
+    // NOLINTNEXTLINE(bugprone-unchecked-optional-access): checked by a REQUIRE.
     CHECK(*m.fellBack == StructuredFallback::UnequalSides);
 }
 
@@ -1080,6 +1083,7 @@ TEST_CASE("surface face: deterministic, and cancelled", "[mesher][surface]")
     for (std::size_t i = 0; i < a.nodes.size(); ++i) {
         CHECK(a.nodes[i].point == b.nodes[i].point);
     }
+    // NOLINTNEXTLINE(misc-const-correctness): request_stop() is const only in libstdc++.
     std::stop_source source;
     source.request_stop();
     SurfaceFaceInput in = c.input();
@@ -1128,7 +1132,7 @@ TEST_CASE("surface face: a bar inside the face is a frozen chain", "[mesher][sur
     for (int k = 0; k <= 8; ++k) {
         const Vec2 uv(kPi / 4.0, 0.5 + 2.0 * k / 8.0);
         const std::int32_t id = c.vertex(uv);
-        chain.push_back({id, c.nodes[static_cast<std::size_t>(id)], 0.0});
+        chain.push_back({.node = id, .point = c.nodes[static_cast<std::size_t>(id)], .t = 0.0});
     }
     SurfaceFaceInput in = c.input();
     in.constraints.push_back(chain);

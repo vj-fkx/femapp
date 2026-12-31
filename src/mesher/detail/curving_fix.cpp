@@ -698,7 +698,7 @@ private:
                                  double cutoff = -std::numeric_limits<double>::infinity()) const
     {
         const auto nodes = m_mesh.elementNodes(e);
-        std::array<Vec3, core::kMaxNodes> x;
+        std::array<Vec3, core::kMaxNodes> x{};
         for (std::size_t i = 0; i < nodes.size(); ++i) {
             const auto n = static_cast<std::size_t>(nodes[i]);
             x[i] = m_original[n] + delta[n];
@@ -720,7 +720,7 @@ private:
         double& value = m_required[static_cast<std::size_t>(e)];
         if (std::isnan(value)) {
             const auto nodes = m_mesh.elementNodes(e);
-            std::array<Vec3, core::kMaxNodes> x;
+            std::array<Vec3, core::kMaxNodes> x{};
             for (std::size_t i = 0; i < nodes.size(); ++i) {
                 x[i] = m_original[static_cast<std::size_t>(nodes[i])];
             }

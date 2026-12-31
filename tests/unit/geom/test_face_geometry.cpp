@@ -160,6 +160,7 @@ void checkTopology(const ShellTopology& shell, double scale)
             for (const Vec2* start : {&hint, static_cast<const Vec2*>(nullptr)}) {
                 const std::optional<Vec2> back = s.project(sp.point, start);
                 REQUIRE(back.has_value());
+                // NOLINTNEXTLINE(bugprone-unchecked-optional-access): checked by a REQUIRE.
                 CHECK((s.point(*back) - sp.point).norm() < tol);
             }
         }
@@ -212,6 +213,7 @@ void checkSameOrderAsMesh(const ShellTopology& shell, const SolidMesh& mesh)
         const Vec3& p = mesh.positions[mesh.indices[(begin + end) / 2]];
         const std::optional<Vec2> uv = shell.faces[f].surface->project(p);
         REQUIRE(uv.has_value());
+        // NOLINTNEXTLINE(bugprone-unchecked-optional-access): checked by a REQUIRE.
         CHECK((shell.faces[f].surface->point(*uv) - p).norm() < 1e-6);
     }
 }
@@ -239,6 +241,7 @@ void checkSeam(const ShellTopology& shell, const TopoFace& face)
     const Vec2 gap = found[0]->pcurve->uv(t) - found[1]->pcurve->uv(t);
     const std::array<std::optional<double>, 2> period = face.surface->period();
     REQUIRE(period[0].has_value());
+    // NOLINTNEXTLINE(bugprone-unchecked-optional-access): checked by a REQUIRE.
     CHECK(std::abs(std::abs(gap.x()) - *period[0]) < 1e-9);
     CHECK(std::abs(gap.y()) < 1e-9);
 }
@@ -299,6 +302,7 @@ TEST_CASE("REQ-027-17: a cylinder has a seam used twice, a period of 2 pi", "[ge
             continue;
         }
         ++lateral;
+        // NOLINTNEXTLINE(bugprone-unchecked-optional-access): checked by a REQUIRE.
         CHECK(std::abs(*period[0] - (2.0 * kPi)) < 1e-12);
         CHECK_FALSE(period[1].has_value());
         checkSeam(shell, f);
@@ -379,6 +383,7 @@ TEST_CASE("REQ-027-17: a torus is periodic both ways", "[geom][face_geometry]")
     const auto period = face.surface->period();
     REQUIRE(period[0].has_value());
     REQUIRE(period[1].has_value());
+    // NOLINTNEXTLINE(bugprone-unchecked-optional-access): checked by a REQUIRE.
     CHECK(std::abs(*period[1] - (2.0 * kPi)) < 1e-12);
     const std::vector<int> uses = usesPerEdge(shell, face);
     CHECK(std::ranges::count(uses, 2) == 2); // two seams
@@ -496,7 +501,8 @@ TEST_CASE("REQ-027-21: the faces evaluate the same from many threads", "[geom][f
         constexpr std::size_t kCount = 4000;
         const auto uvOf = [&d](std::size_t i) {
             const double a = static_cast<double>(i % 63) / 62.0;
-            const double b = static_cast<double>(i / 63) / 64.0;
+            const std::size_t row = i / 63;
+            const double b = static_cast<double>(row) / 64.0;
             return Vec2(d[0] + (a * (d[1] - d[0])), d[2] + (b * (d[3] - d[2])));
         };
         struct Result

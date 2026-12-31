@@ -308,6 +308,7 @@ TEST_CASE("REQ-027-21: the stage Surfaces and the cancellation", "[mesher][surfa
     Drawing drawing;
     add(drawing, skin(Vec3(0, 0, 0), Vec3(1, 1, 1)));
     {
+        // NOLINTNEXTLINE(misc-const-correctness): request_stop() is const only in libstdc++.
         std::stop_source source;
         source.request_stop();
         MeshProgress progress;

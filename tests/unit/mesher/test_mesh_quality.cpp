@@ -496,6 +496,7 @@ TEST_CASE("quality on several threads and its cancellation", "[mesher][quality]"
         CHECK(sameBits(q, one->elements[static_cast<std::size_t>(e)]));
     }
 
+    // NOLINTNEXTLINE(misc-const-correctness): request_stop() is const only in libstdc++.
     std::stop_source source;
     source.request_stop();
     progress.stop = source.get_token();

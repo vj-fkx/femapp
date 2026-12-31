@@ -415,6 +415,7 @@ TEST_CASE("REQ-029-08, 09: curveToGeometry: no map moves nothing; stopped change
     CHECK(imported.onGeometry == 0);
     CHECK(same(linear.mesh));
 
+    // NOLINTNEXTLINE(misc-const-correctness): request_stop() is const only in libstdc++.
     std::stop_source stop;
     stop.request_stop();
     const auto stopped =

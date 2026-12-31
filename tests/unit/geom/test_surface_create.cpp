@@ -66,7 +66,7 @@ SplineEntity quadratic(const Vec3& a, const Vec3& b, const Vec3& c)
 // The distance from `p` to the shape of `surface`.
 double distanceTo(const SurfaceEntity& surface, const Vec3& p)
 {
-    BRepExtrema_DistShapeShape distance(
+    const BRepExtrema_DistShapeShape distance(
         BRepBuilderAPI_MakeVertex(gp_Pnt(p.x(), p.y(), p.z())).Vertex(), surface.shape->root());
     REQUIRE(distance.IsDone());
     return distance.Value();

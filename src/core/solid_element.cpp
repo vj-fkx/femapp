@@ -480,7 +480,8 @@ Expected<void> condense(const Full& full, bool incompatible, Matrix24& k, Vector
     const Eigen::Matrix<double, kMaxDofs, kModes> kua = full.k.topRightCorner<kMaxDofs, kModes>();
     const Eigen::Matrix<double, kModes, kMaxDofs> x = llt.solve(kua.transpose());
     k.noalias() -= kua * x;
-    f.noalias() -= x.transpose() * full.f.tail<kModes>();
+    // lazyProduct: clang-analyzer misreads Eigen's matrix-vector kernel.
+    f.noalias() -= x.transpose().lazyProduct(full.f.tail<kModes>());
     return {};
 }
 

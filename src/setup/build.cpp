@@ -110,6 +110,7 @@ bool hasSolidFace(const geom::Entity& entity, int face)
     }
     if (face < 2) {
         // The start and the end, which a full turn does not have.
+        // NOLINTNEXTLINE(bugprone-unchecked-optional-access): a swept region has one.
         const geom::RegionSweep& sweep = *region->mesh.sweep;
         const geom::SweepShape shape{.kind = sweep.kind, .angle = sweep.angle};
         return !shape.fullTurn();
@@ -559,6 +560,7 @@ public:
             if (drawn != nullptr && isVolume(*drawn)) {
                 if (const auto* elements = entity(e, item, false)) {
                     for (const core::ExternalId id : *elements) {
+                        // NOLINTNEXTLINE(bugprone-unchecked-optional-access): it is in the mesh.
                         for (const core::NodeIndex n : mesh.elementNodes(*mesh.findElement(id))) {
                             out.insert(mesh.nodeId(n));
                         }
@@ -830,6 +832,7 @@ private:
         if (m_onShell.empty()) {
             m_onShell.assign(static_cast<std::size_t>(mesh.nodeCount()), false);
             for (const core::ExternalId id : m_shells) {
+                // NOLINTNEXTLINE(bugprone-unchecked-optional-access): an element of the mesh.
                 for (const core::NodeIndex k : mesh.elementNodes(*mesh.findElement(id))) {
                     m_onShell[static_cast<std::size_t>(k)] = true;
                 }
@@ -843,6 +846,7 @@ private:
     {
         const core::Mesh& mesh = m_index.mesh();
         for (const core::ExternalId id : elements) {
+            // NOLINTNEXTLINE(bugprone-unchecked-optional-access): an element of the mesh.
             for (const core::NodeIndex n : mesh.elementNodes(*mesh.findElement(id))) {
                 out.insert(mesh.nodeId(n));
             }

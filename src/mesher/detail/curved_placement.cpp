@@ -112,6 +112,7 @@ void forEachUse(const core::Mesh& mesh, ElementIndex begin, ElementIndex end, co
 std::pair<NodeIndex, NodeIndex> edgeCorners(const core::Mesh& mesh, ElementIndex e, std::size_t k)
 {
     const auto nodes = mesh.elementNodes(e);
+    // NOLINTNEXTLINE(bugprone-unchecked-optional-access): the mesh is quadratic.
     const auto edges = elevationEdges(*linearTypeOf(mesh.elementType(e)));
     return {nodes[edges[k][0]], nodes[edges[k][1]]};
 }
@@ -123,6 +124,7 @@ std::array<NodeIndex, 4> faceCorners(const core::Mesh& mesh, ElementIndex e, std
     if (core::elementTypeInfo(type).dimension == 2) {
         return {nodes[0], nodes[1], nodes[2], nodes[3]};
     }
+    // NOLINTNEXTLINE(bugprone-unchecked-optional-access): the mesh is quadratic.
     const auto& f = elevationFaces(*linearTypeOf(type))[k];
     return {nodes[f[0]], nodes[f[1]], nodes[f[2]], nodes[f[3]]};
 }
@@ -578,6 +580,7 @@ private:
         if (!t) {
             return std::nullopt;
         }
+        // NOLINTNEXTLINE(bugprone-unchecked-optional-access): parameters only with a wall.
         const geom::Curve& curve = *source.section.curves[static_cast<std::size_t>(*wall)];
         const CurveRange c = wholeCurve(curve);
         const std::array<double, 2> ts{t->first, t->second};

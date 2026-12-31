@@ -74,6 +74,7 @@ void PropertyPanel::showElementQuality(std::optional<ElementQualityView> view)
 void PropertyPanel::addElementQuality(QFormLayout* form)
 {
     // NOLINTBEGIN(cppcoreguidelines-owning-memory): owned by the form.
+    // NOLINTNEXTLINE(bugprone-unchecked-optional-access): checked by the caller.
     const ElementQualityView& view = *m_elementQuality;
     form->addRow(tr("Element:"), new QLabel(QString::number(view.id), m_body));
     form->addRow(tr("Type:"), new QLabel(view.type, m_body));

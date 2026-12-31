@@ -99,6 +99,7 @@ Project withSolids()
         geom::slice(cone, Vec3(15, 0, 2), Vec3(1, 0, 2).normalized(), geom::SliceKeep::Both, kTol);
     REQUIRE(pieces.has_value());
     REQUIRE(pieces->has_value());
+    // NOLINTNEXTLINE(bugprone-unchecked-optional-access): checked by a REQUIRE.
     for (const geom::SolidEntity& piece : **pieces) {
         add(piece);
     }

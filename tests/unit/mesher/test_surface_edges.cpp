@@ -232,6 +232,7 @@ TEST_CASE("REQ-027-21: the registry stops when asked", "[mesher][surface]")
 {
     const ShellTopology a = surface_test::rectangle(0, 0, 2, 1);
     const std::vector<EdgeItem> items{{.shell = &a}};
+    // NOLINTNEXTLINE(misc-const-correctness): request_stop() is const only in libstdc++.
     std::stop_source source;
     source.request_stop();
     EdgeRegistryInput in;

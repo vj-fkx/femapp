@@ -438,7 +438,7 @@ TEST_CASE("the faces and the edges of a solid, in both styles", "[render][drawin
     REQUIRE(batch.indices.size() == 36); // two triangles a face
     double area = 0.0;
     for (std::size_t t = 0; t < batch.indices.size(); t += 3) {
-        std::array<Vec3, 3> corners;
+        std::array<Vec3, 3> corners{};
         for (std::size_t k = 0; k < 3; ++k) {
             const std::uint32_t i = batch.indices[t + k];
             REQUIRE(i < batch.vertices.size());
@@ -528,7 +528,7 @@ TEST_CASE("REQ-027-08: the faces, edges and isolines of a surface", "[render][dr
     REQUIRE_FALSE(batch.indices.empty());
     double area = 0.0;
     for (std::size_t t = 0; t < batch.indices.size(); t += 3) {
-        std::array<Vec3, 3> corners;
+        std::array<Vec3, 3> corners{};
         for (std::size_t k = 0; k < 3; ++k) {
             const auto& p = batch.vertices[batch.indices[t + k]].position;
             corners.at(k) = Vec3(p[0], p[1], p[2]) + origin;

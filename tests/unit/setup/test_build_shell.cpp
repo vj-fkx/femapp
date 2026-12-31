@@ -965,6 +965,7 @@ TEST_CASE("REQ-035-13: a line without a bar on the edge of a shell takes no part
     CHECK(built.model.inactive.ids.size() == 2);
     for (const c::ExternalId id : built.model.inactive.ids) {
         CHECK(
+            // NOLINTNEXTLINE(bugprone-unchecked-optional-access): it is in the mesh.
             c::elementTypeInfo(m.mesh.mesh->elementType(*m.mesh.mesh->findElement(id))).dimension ==
             1);
     }
@@ -981,6 +982,7 @@ c::StaticResult solved(const Scene& m)
         CHECK(issue.severity != s::Severity::Error);
     }
     REQUIRE(outcome.result.has_value());
+    // NOLINTNEXTLINE(bugprone-unchecked-optional-access): checked by a REQUIRE.
     const c::StaticResult* result = s::staticOf(*outcome.result);
     REQUIRE(result != nullptr);
     return *result;

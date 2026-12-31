@@ -1587,8 +1587,8 @@ void Divider::settle(const Exact& g)
     for (const Member& m : members) {
         least += m.times * m_least[m.c];
         unit = std::gcd(unit, m.times * step(m.c));
-        if (m_fixed[m.c]) {
-            sum += m.times * *m_fixed[m.c];
+        if (const auto& fixed = m_fixed[m.c]) {
+            sum += m.times * *fixed;
         } else {
             leastOpen += m.times * m_least[m.c];
             open.push_back(m);

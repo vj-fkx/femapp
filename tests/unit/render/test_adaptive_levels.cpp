@@ -57,6 +57,7 @@ FaceNodes faceOf(ElementType type, int first = 0)
 std::vector<Vecf> toFloats(const std::vector<Vec>& points)
 {
     std::vector<Vecf> out;
+    out.reserve(points.size());
     for (const Vec& p : points) {
         out.emplace_back(p.cast<float>());
     }
@@ -159,7 +160,7 @@ TEST_CASE("REQ-029-14: a flat face with its middle nodes on the chords is drawn 
     for (const ElementType type : {ElementType::Tri6, ElementType::Quad8, ElementType::Quad9}) {
         std::vector<Vec> points;
         for (const auto& p : fem::core::referenceNodeCoordinates(type)) {
-            points.emplace_back(Vec(1000.0 + 3.0 * p[0], -50.0 + 3.0 * p[1], 7.0));
+            points.emplace_back(1000.0 + 3.0 * p[0], -50.0 + 3.0 * p[1], 7.0);
         }
         CHECK(fem::render::detail::relativeSag(type, points) == Approx(0.0).margin(1e-12));
         const std::array<FaceNodes, 1> faces = {faceOf(type)};
@@ -264,7 +265,7 @@ TEST_CASE("REQ-029-15: the budget lowers the flattest faces first", "[render][ad
         const Vec shift(3.0 * f, 0, 0);
         for (const Vec& p : {Vec(0, 0, 0), Vec(1, 0, 0), Vec(0, 1, 0), Vec(0.5, -bulge, 0),
                              Vec(0.5, 0.5, 0), Vec(0, 0.5, 0)}) {
-            points.push_back(p + shift);
+            points.emplace_back(p + shift);
         }
     }
     const auto positions = toFloats(points);

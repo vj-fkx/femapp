@@ -296,7 +296,7 @@ PlaneTensor planeTensor(const Eigen::Vector4d& v)
 // x, y, z, and the weight of the point.
 struct SolidGeometry
 {
-    std::array<Eigen::Vector3d, kMaxNodes> g;
+    std::array<Eigen::Vector3d, kMaxNodes> g{};
     double volume = 0.0; // det J w
 };
 
@@ -565,7 +565,7 @@ using SolidW = Eigen::Matrix<double, 6, 3>;
 // (dx, 0, dy, N/r) and (0, dy, dx, 0).
 void addPlaneStiffness(int n, const Eigen::Matrix4d& d, const PlaneGeometry& p, PlaneMatrix& k)
 {
-    std::array<PlaneW, kMaxNodes> w;
+    std::array<PlaneW, kMaxNodes> w{};
     for (int b = 0; b < n; ++b) {
         const auto& g = p.g[static_cast<std::size_t>(b)];
         PlaneW& wb = w[static_cast<std::size_t>(b)];
@@ -605,7 +605,7 @@ void addPlaneLoad(int n, const ShapeValues& shape, const PlaneGeometry& p,
 // B_a: (gx 0 0 gy 0 gz), (0 gy 0 gx gz 0), (0 0 gz 0 gy gx).
 void addSolidStiffness(int n, const Matrix6& d, const SolidGeometry& p, SolidMatrix& k)
 {
-    std::array<SolidW, kMaxNodes> w;
+    std::array<SolidW, kMaxNodes> w{};
     for (int b = 0; b < n; ++b) {
         const Eigen::Vector3d g = p.volume * p.g[static_cast<std::size_t>(b)];
         SolidW& wb = w[static_cast<std::size_t>(b)];

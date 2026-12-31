@@ -537,6 +537,7 @@ TEST_CASE("MESHREGION Size sets the element size", "[region][meshregion]")
         CHECK(run.edits.empty());
         run.type({"0.25"});
         REQUIRE(run.mesh(region).size.has_value());
+        // NOLINTNEXTLINE(bugprone-unchecked-optional-access): checked by a REQUIRE.
         CHECK(*run.mesh(region).size == 0.25);
         CHECK(run.prompt() == PromptId::MeshRegionOption);
         CHECK(run.edits.size() == 1);
@@ -599,6 +600,7 @@ TEST_CASE("MESHREGION method and size follow MOVE and SCALE", "[region][meshregi
     run.point(Vec3(1, 1, 0));
     run.type({"3"});
     REQUIRE(run.mesh(region).size.has_value());
+    // NOLINTNEXTLINE(bugprone-unchecked-optional-access): checked by a REQUIRE.
     CHECK(std::abs(*run.mesh(region).size - 1.5) <= 1e-12);
     CHECK(run.mesh(region).method == RegionMethod::Structured);
 }

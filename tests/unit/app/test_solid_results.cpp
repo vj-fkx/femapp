@@ -417,6 +417,7 @@ TEST_CASE("the view of a result with 3D elements", "[solid][solid_results]")
     // NOLINTNEXTLINE(bugprone-unchecked-optional-access): required just above.
     CHECK(sink.clip->point.z() == 0.75);
     REQUIRE(view.cutScene());
+    // NOLINTNEXTLINE(bugprone-unchecked-optional-access): checked by a REQUIRE.
     CHECK(view.cutScene()->plane() == *sink.clip);
 
     // Hidden: the cut goes.

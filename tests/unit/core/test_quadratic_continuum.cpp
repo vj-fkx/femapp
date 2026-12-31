@@ -142,6 +142,7 @@ struct TestMesh
         // Candidate vertex sets (local): edges, quadrilateral faces, all.
         std::vector<std::vector<int>> sets;
         std::vector<int> all;
+        all.reserve(static_cast<std::size_t>(info.vertexCount));
         for (int v = 0; v < info.vertexCount; ++v) {
             all.push_back(v);
         }
@@ -175,6 +176,7 @@ struct TestMesh
                 }
                 if ((mean - at(k)).norm() < 1e-9) {
                     std::vector<int> key;
+                    key.reserve(set.size());
                     for (const int v : set) {
                         key.push_back(vertices[static_cast<std::size_t>(v)]);
                     }
@@ -208,7 +210,7 @@ struct TestMesh
     {
         Jitter jitter(seed);
         const auto random = [&] {
-            Eigen::Vector3d v = jitter.vector3() / std::sqrt(3.0);
+            Eigen::Vector3d v = jitter.vector3() / std::numbers::sqrt3;
             if (planar) {
                 v.z() = 0.0;
             }
@@ -282,7 +284,10 @@ Mesh2 planeMesh(int nx, int ny, double x0, const std::function<Cell2(int, int)>&
             grid.push_back(m.mesh.vertex({x0 + i, static_cast<double>(j), 0.0}));
         }
     }
-    const auto g = [&](int i, int j) { return grid[static_cast<std::size_t>(j * (nx + 1) + i)]; };
+    const auto g = [&](int i, int j) {
+        const int node = j * (nx + 1) + i;
+        return grid[static_cast<std::size_t>(node)];
+    };
     for (int j = 0; j < ny; ++j) {
         for (int i = 0; i < nx; ++i) {
             const int a = g(i, j);
@@ -361,10 +366,13 @@ Assembly assemblePlane(const TestMesh& mesh, const std::vector<PlaneData>& data,
         REQUIRE(ok);
         for (std::size_t i = 0; i < element.nodes.size(); ++i) {
             for (std::size_t j = 0; j < element.nodes.size(); ++j) {
-                a.k.block<2, 2>(2 * element.nodes[i], 2 * element.nodes[j]) += ke.block<2, 2>(
-                    static_cast<Eigen::Index>(2 * i), static_cast<Eigen::Index>(2 * j));
+                a.k.block<2, 2>(Eigen::Index{2} * element.nodes[i],
+                                Eigen::Index{2} * element.nodes[j]) +=
+                    ke.block<2, 2>(static_cast<Eigen::Index>(2 * i),
+                                   static_cast<Eigen::Index>(2 * j));
             }
-            a.f.segment<2>(2 * element.nodes[i]) += fe.segment<2>(static_cast<Eigen::Index>(2 * i));
+            a.f.segment<2>(Eigen::Index{2} * element.nodes[i]) +=
+                fe.segment<2>(static_cast<Eigen::Index>(2 * i));
         }
     }
     return a;
@@ -384,10 +392,13 @@ Assembly assembleSolid(const TestMesh& mesh, const SolidData& data, Integration 
         REQUIRE(ok);
         for (std::size_t i = 0; i < element.nodes.size(); ++i) {
             for (std::size_t j = 0; j < element.nodes.size(); ++j) {
-                a.k.block<3, 3>(3 * element.nodes[i], 3 * element.nodes[j]) += ke.block<3, 3>(
-                    static_cast<Eigen::Index>(3 * i), static_cast<Eigen::Index>(3 * j));
+                a.k.block<3, 3>(Eigen::Index{3} * element.nodes[i],
+                                Eigen::Index{3} * element.nodes[j]) +=
+                    ke.block<3, 3>(static_cast<Eigen::Index>(3 * i),
+                                   static_cast<Eigen::Index>(3 * j));
             }
-            a.f.segment<3>(3 * element.nodes[i]) += fe.segment<3>(static_cast<Eigen::Index>(3 * i));
+            a.f.segment<3>(Eigen::Index{3} * element.nodes[i]) +=
+                fe.segment<3>(static_cast<Eigen::Index>(3 * i));
         }
     }
     return a;
@@ -479,6 +490,7 @@ PatchErrors planePatch(const Mesh2& m, const PlaneData& data, Integration integr
     const double scale = stress.cwiseAbs().maxCoeff();
     for (const Element& element : mesh.elements) {
         std::vector<Eigen::Vector2d> ue;
+        ue.reserve(element.nodes.size());
         for (const int n : element.nodes) {
             ue.push_back(u[static_cast<std::size_t>(n)]);
         }
@@ -537,7 +549,8 @@ Mesh3 cubeMesh(const std::function<Cell3(int, int, int)>& cell)
         }
     }
     const auto g = [&](int i, int j, int k) {
-        return grid[static_cast<std::size_t>((k * (kCells + 1) + j) * (kCells + 1) + i)];
+        const int node = (k * (kCells + 1) + j) * (kCells + 1) + i;
+        return grid[static_cast<std::size_t>(node)];
     };
     for (int k = 0; k < kCells; ++k) {
         for (int j = 0; j < kCells; ++j) {
@@ -593,6 +606,7 @@ Mesh3 cubeMesh(const std::function<Cell3(int, int, int)>& cell)
                     const int apex = m.mesh.vertex(centre);
                     for (const auto& face : fem::core::elementFaces(ElementFamily::Hexahedron)) {
                         std::vector<int> v;
+                        v.reserve(4);
                         for (int q = 0; q < 4; ++q) {
                             v.push_back(c[face.vertices[static_cast<std::size_t>(q)]]);
                         }
@@ -678,6 +692,7 @@ PatchErrors solidPatch(const Mesh3& m, Integration integration, bool solve)
     };
     for (const Element& element : mesh.elements) {
         std::vector<Eigen::Vector3d> ue;
+        ue.reserve(element.nodes.size());
         for (const int n : element.nodes) {
             ue.push_back(u[static_cast<std::size_t>(n)]);
         }
@@ -770,18 +785,20 @@ TEST_CASE("REQ-028-01: 2D patch tests of every quadratic type, state and integra
         std::function<Cell2(int, int)> cell;
     };
     const std::vector<Layout> layouts = {
-        {"Tri6", [](int, int) { return Cell2::Tri6; }},
-        {"Quad8", [](int, int) { return Cell2::Quad8; }},
-        {"Quad9", [](int, int) { return Cell2::Quad9; }},
-        {"Tri6+Quad8", [](int i, int j) { return (i + j) % 2 == 0 ? Cell2::Quad8 : Cell2::Tri6; }},
-        {"Tri6+Quad9", [](int i, int j) { return (i + j) % 2 == 0 ? Cell2::Tri6 : Cell2::Quad9; }},
+        {.name = "Tri6", .cell = [](int, int) { return Cell2::Tri6; }},
+        {.name = "Quad8", .cell = [](int, int) { return Cell2::Quad8; }},
+        {.name = "Quad9", .cell = [](int, int) { return Cell2::Quad9; }},
+        {.name = "Tri6+Quad8",
+         .cell = [](int i, int j) { return (i + j) % 2 == 0 ? Cell2::Quad8 : Cell2::Tri6; }},
+        {.name = "Tri6+Quad9",
+         .cell = [](int i, int j) { return (i + j) % 2 == 0 ? Cell2::Tri6 : Cell2::Quad9; }},
     };
     for (const Layout& layout : layouts) {
         for (const PlaneState state : kStates) {
             for (const Integration integration : kIntegrations) {
                 const bool axisymmetric = state == PlaneState::Axisymmetric;
                 // Curved inner sides unless 2 x 2 meets the radius (header).
-                const bool curved = !(axisymmetric && integration == Integration::Reduced);
+                const bool curved = !axisymmetric || integration != Integration::Reduced;
                 Mesh2 m = planeMesh(3, 3, axisymmetric ? 1.0 : 0.0, layout.cell);
                 m.mesh.distort(m.inner, 0.25, curved ? 0.2 : 0.0, true, 7);
                 CAPTURE(layout.name, static_cast<int>(state), static_cast<int>(integration),
@@ -803,9 +820,12 @@ TEST_CASE("REQ-028-02: 3D patch tests of every quadratic type and integration", 
         bool curvedReduced; // and with the reduced one
     };
     const std::vector<Layout> layouts = {
-        {"Tet10", Cell3::Tet10, true, true},      {"Hex20", Cell3::Hex20, true, false},
-        {"Hex27", Cell3::Hex27, true, false},     {"Wedge15", Cell3::Wedge15, true, false},
-        {"Wedge18", Cell3::Wedge18, true, false}, {"Pyramid13", Cell3::Pyramid13, true, true},
+        {.name = "Tet10", .cell = Cell3::Tet10, .curvedFull = true, .curvedReduced = true},
+        {.name = "Hex20", .cell = Cell3::Hex20, .curvedFull = true, .curvedReduced = false},
+        {.name = "Hex27", .cell = Cell3::Hex27, .curvedFull = true, .curvedReduced = false},
+        {.name = "Wedge15", .cell = Cell3::Wedge15, .curvedFull = true, .curvedReduced = false},
+        {.name = "Wedge18", .cell = Cell3::Wedge18, .curvedFull = true, .curvedReduced = false},
+        {.name = "Pyramid13", .cell = Cell3::Pyramid13, .curvedFull = true, .curvedReduced = true},
     };
     for (const Layout& layout : layouts) {
         for (const Integration integration : kIntegrations) {
@@ -965,7 +985,7 @@ TEST_CASE("REQ-028-06: consistent loads of a uniform traction on a Line3 side", 
     Eigen::VectorXd f = Eigen::VectorXd::Zero(16);
     REQUIRE(qc::quadraticPlaneStiffness(nodes, data, Integration::Full, k, f));
     const Eigen::Vector2d total = 2.0 * data.sides[0].tractionStart;
-    const auto at = [&](int n) { return Eigen::Vector2d(f.segment<2>(2 * n)); };
+    const auto at = [&](int n) { return Eigen::Vector2d(f.segment<2>(Eigen::Index{2} * n)); };
     CHECK((at(0) - total / 6.0).norm() < 1e-12);
     CHECK((at(1) - total / 6.0).norm() < 1e-12);
     CHECK((at(4) - total * 2.0 / 3.0).norm() < 1e-12);
@@ -1009,9 +1029,13 @@ TEST_CASE("REQ-028-06: consistent pressure on Tri6, Quad8 and Quad9 faces", "[co
         double mid;    // at a mid node
         double centre; // at the centre (Quad9)
     };
-    for (const Case& c : {Case{ElementType::Tet10, 0.0, 1.0 / 3.0, 0.0},
-                          Case{ElementType::Hex20, -1.0 / 12.0, 1.0 / 3.0, 0.0},
-                          Case{ElementType::Hex27, 1.0 / 36.0, 1.0 / 9.0, 4.0 / 9.0}}) {
+    for (const Case& c :
+         {Case{.type = ElementType::Tet10, .corner = 0.0, .mid = 1.0 / 3.0, .centre = 0.0},
+          Case{.type = ElementType::Hex20, .corner = -1.0 / 12.0, .mid = 1.0 / 3.0, .centre = 0.0},
+          Case{.type = ElementType::Hex27,
+               .corner = 1.0 / 36.0,
+               .mid = 1.0 / 9.0,
+               .centre = 4.0 / 9.0}}) {
         CAPTURE(nameOf(c.type));
         const ElementNodes nodes = singleElement(c.type, 0.5);
         const auto faces = qc::quadraticFaces(c.type);
@@ -1042,12 +1066,12 @@ TEST_CASE("REQ-028-06: consistent pressure on Tri6, Quad8 and Quad9 faces", "[co
             const double share = i < corners ? c.corner : (i < 2 * corners ? c.mid : c.centre);
             const auto n = face.nodes[static_cast<std::size_t>(i)];
             onFace[n] = true;
-            CHECK((Eigen::Vector3d(f.segment<3>(3 * n)) - share * load).norm() <
+            CHECK((Eigen::Vector3d(f.segment<3>(Eigen::Index{3} * n)) - share * load).norm() <
                   1e-12 * load.norm());
         }
         for (int n = 0; n < nodes.count; ++n) {
             if (!onFace[static_cast<std::size_t>(n)]) {
-                CHECK(f.segment<3>(3 * n).norm() < 1e-12 * load.norm());
+                CHECK(f.segment<3>(Eigen::Index{3} * n).norm() < 1e-12 * load.norm());
             }
         }
     }
@@ -1079,7 +1103,7 @@ TEST_CASE("REQ-028-06: the pressure resultant on a curved face is exact", "[core
             REQUIRE(qc::quadraticSolidStiffness(nodes, data, Integration::Full, k, f));
             Eigen::Vector3d resultant = Eigen::Vector3d::Zero();
             for (int n = 0; n < nodes.count; ++n) {
-                resultant += f.segment<3>(3 * n);
+                resultant += f.segment<3>(Eigen::Index{3} * n);
             }
             // The boundary: each edge a Line3 (vertex, next vertex, mid).
             const int corners = face.type == ElementType::Tri6 ? 3 : 4;
@@ -1089,7 +1113,8 @@ TEST_CASE("REQ-028-06: the pressure resultant on a curved face is exact", "[core
                 const std::array<Eigen::Vector3d, 3> p = {
                     nodes.x[face.nodes[static_cast<std::size_t>(e)]],
                     nodes.x[face.nodes[static_cast<std::size_t>((e + 1) % corners)]],
-                    nodes.x[face.nodes[static_cast<std::size_t>(corners + e)]]};
+                    nodes.x[face.nodes[static_cast<std::size_t>(corners) +
+                                       static_cast<std::size_t>(e)]]};
                 for (const auto& qp : fem::core::quadrature(ElementFamily::Line, 5)) {
                     fem::core::evaluateShape(ElementType::Line3, qp.xi, sv);
                     Eigen::Vector3d xq = Eigen::Vector3d::Zero();
@@ -1134,7 +1159,7 @@ TEST_CASE("REQ-028-04: body force resultants are rho g V, with either integratio
             REQUIRE(qc::quadraticPlaneStiffness(nodes, data, Integration::Reduced, k, reduced));
             Eigen::Vector2d total = Eigen::Vector2d::Zero();
             for (int n = 0; n < nodes.count; ++n) {
-                total += full.segment<2>(2 * n);
+                total += full.segment<2>(Eigen::Index{2} * n);
             }
             const double area = det2 * measure.at(type);
             double volume = area * data.thickness;
@@ -1163,7 +1188,7 @@ TEST_CASE("REQ-028-04: body force resultants are rho g V, with either integratio
         REQUIRE(qc::quadraticSolidStiffness(nodes, data, Integration::Reduced, k, reduced));
         Eigen::Vector3d total = Eigen::Vector3d::Zero();
         for (int n = 0; n < nodes.count; ++n) {
-            total += full.segment<3>(3 * n);
+            total += full.segment<3>(Eigen::Index{3} * n);
         }
         const double volume = det3 * measure.at(type);
         CAPTURE(nameOf(type));
@@ -1220,6 +1245,7 @@ TEST_CASE("REQ-028-05: free thermal expansion gives zero stress", "[core][quadra
                 }
                 for (const Element& element : m.mesh.elements) {
                     std::vector<Eigen::Vector3d> ue;
+                    ue.reserve(element.nodes.size());
                     for (const int n : element.nodes) {
                         ue.push_back(u[static_cast<std::size_t>(n)]);
                     }
@@ -1294,6 +1320,7 @@ TEST_CASE("REQ-028-05: free thermal expansion gives zero stress", "[core][quadra
                 double zz = 0.0;
                 for (const Element& element : m.mesh.elements) {
                     std::vector<Eigen::Vector2d> ue;
+                    ue.reserve(element.nodes.size());
                     for (const int n : element.nodes) {
                         ue.push_back(u[static_cast<std::size_t>(n)]);
                     }
@@ -1415,11 +1442,12 @@ TEST_CASE("REQ-028-06: springs on quadratic sides and faces", "[core][quadratic]
         REQUIRE(qc::quadraticPlaneStiffness(nodes, bare, Integration::Full, k0, f));
         Eigen::VectorXd ue(16);
         for (int i = 0; i < 8; ++i) {
-            ue.segment<2>(2 * i) = u[static_cast<std::size_t>(i)];
+            ue.segment<2>(Eigen::Index{2} * i) = u[static_cast<std::size_t>(i)];
         }
         const Eigen::VectorXd ks = (k - k0) * ue;
         for (int i = 0; i < 8; ++i) {
-            CHECK((Eigen::Vector2d(ks.segment<2>(2 * i)) - forces[static_cast<std::size_t>(i)])
+            CHECK((Eigen::Vector2d(ks.segment<2>(Eigen::Index{2} * i)) -
+                   forces[static_cast<std::size_t>(i)])
                       .norm() < 1e-9);
         }
         // Normal-tangent: a normal displacement of the side loads only the
@@ -1502,7 +1530,8 @@ TEST_CASE("REQ-028-01, 02: the faces of the quadratic solids and the errors", "[
             for (int k = 0; k < corners; ++k) {
                 const auto& a = reference[face.nodes[static_cast<std::size_t>(k)]];
                 const auto& b = reference[face.nodes[static_cast<std::size_t>((k + 1) % corners)]];
-                const auto& m = reference[face.nodes[static_cast<std::size_t>(corners + k)]];
+                const auto& m = reference[face.nodes[static_cast<std::size_t>(corners) +
+                                                     static_cast<std::size_t>(k)]];
                 for (std::size_t d = 0; d < 3; ++d) {
                     CHECK(std::abs(0.5 * (a[d] + b[d]) - m[d]) < 1e-12);
                 }
@@ -1511,7 +1540,7 @@ TEST_CASE("REQ-028-01, 02: the faces of the quadratic solids and the errors", "[
     }
 
     // Errors: a type that is not quadratic, and an inverted element.
-    ElementNodes linear = singleElement(ElementType::Quad4);
+    const ElementNodes linear = singleElement(ElementType::Quad4);
     Eigen::MatrixXd k = Eigen::MatrixXd::Zero(81, 81);
     Eigen::VectorXd f = Eigen::VectorXd::Zero(81);
     CHECK_FALSE(qc::quadraticPlaneStiffness(linear, planeData(PlaneState::PlaneStress),

@@ -1693,6 +1693,7 @@ private:
             edit.removed.push_back(entity);
             const SolidMeshOptions& mesh = std::get<SolidEntity>(entity.shape).mesh;
             Derivation gone{.kind = Derivation::Kind::Joined, .entity = {}, .from = {entity.id}};
+            // NOLINTNEXTLINE(bugprone-unchecked-optional-access): both checked above.
             std::vector<SolidEntity>& made = **pieces;
             for (SolidEntity& piece : made) {
                 const EntityId id = drawing.nextId();

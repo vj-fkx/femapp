@@ -361,6 +361,7 @@ TEST_CASE("REQ-029-09: the same curving with 1 and 8 threads; a stop changes not
     }
     Hole hole = holeMesh(4, ElementType::Quad4, ElementFamily::Serendipity);
     const std::vector<Vec3> before = positions(hole.mesh);
+    // NOLINTNEXTLINE(misc-const-correctness): request_stop() is const only in libstdc++.
     std::stop_source source;
     source.request_stop();
     const CurvingReport report = applyCurving(hole.mesh, hole.targets, source.get_token(), 2);

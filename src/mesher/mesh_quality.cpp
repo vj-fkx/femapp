@@ -45,7 +45,7 @@ ElementQuality qualityOf(const core::Mesh& mesh, core::ElementType type,
 
     // REQ-023-02: order 2 types with shape functions also at all their nodes.
     const bool nodal = info.order == 2 && core::hasShapeFunctions(type);
-    std::array<QVec3, kMaxNodes> points;
+    std::array<QVec3, kMaxNodes> points{};
     const int count = nodal ? info.nodeCount : info.vertexCount;
     for (int k = 0; k < count; ++k) {
         const auto index = static_cast<std::size_t>(k);

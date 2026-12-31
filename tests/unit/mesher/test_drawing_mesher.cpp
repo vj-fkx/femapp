@@ -316,6 +316,7 @@ TEST_CASE("a drawing mesh reports progress and can be cancelled", "[mesher][draw
     CHECK(std::ranges::is_sorted(steps));
     CHECK(steps.back() == 1.0);
 
+    // NOLINTNEXTLINE(misc-const-correctness): request_stop() is const only in libstdc++.
     std::stop_source source;
     source.request_stop();
     progress.stop = source.get_token();

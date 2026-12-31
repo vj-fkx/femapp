@@ -69,7 +69,8 @@ fem::geom::SurfaceEntity openBox()
     REQUIRE(shells.size() == 4 + (2 * static_cast<std::size_t>(shells[3])));
     const std::int32_t faces = shells[3] - 1;
     open.shells = {shells[1], 0, 0, faces};
-    open.shells.insert(open.shells.end(), shells.begin() + 4, shells.begin() + 4 + (2 * faces));
+    open.shells.insert(open.shells.end(), shells.begin() + 4,
+                       shells.begin() + 4 + (std::ptrdiff_t{2} * faces));
     auto surface = fem::geom::surfaceFromRecord(open);
     REQUIRE(surface.has_value());
     return *surface;
@@ -110,6 +111,7 @@ std::vector<m::ElementOrigin> originsOf(const c::Mesh& mesh,
                                         const std::map<c::ExternalId, EntityId>& entities)
 {
     std::vector<m::ElementOrigin> out;
+    out.reserve(static_cast<std::size_t>(mesh.elementCount()));
     for (c::ElementIndex e = 0; e < mesh.elementCount(); ++e) {
         out.push_back({.entity = entities.at(mesh.elementId(e)), .segment = 0});
     }
@@ -263,7 +265,7 @@ TEST_CASE("REQ-027-28: the elements of surfaces are inactive in a mesh of lines 
     s::test::drawFrame(f);
     s::test::Setup setup;
     s::test::prepare(setup, f);
-    s::MeshContext lines = s::test::meshOf(f.drawing);
+    const s::MeshContext lines = s::test::meshOf(f.drawing);
     const EntityId surface = add(f.drawing, openBox());
 
     // The mesh of the frame, and two elements of the surface away from it.

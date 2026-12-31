@@ -113,6 +113,7 @@ StaticResult bending(HexFormulation hex, const Box& box)
     Model model = solidModel(fem::core::test::buildMesh(box.mesh), kBendE, kBendNu, hex);
     const fem::core::Mesh& mesh = *model.mesh;
     for (const ExternalId id : box.sideNodes(5)) {
+        // NOLINTNEXTLINE(bugprone-unchecked-optional-access): it is in the mesh.
         const Eigen::Vector3d u = bendingExact(mesh.nodeCoordinates(*mesh.findNode(id)));
         restrain(model, {id}, DofType::U, u.x());
         restrain(model, {id}, DofType::V, u.y());
@@ -121,6 +122,7 @@ StaticResult bending(HexFormulation hex, const Box& box)
     // One element through the depth and the width: each end node takes
     // -E k y_node / 24 (a quarter of the linear traction's consistent load).
     for (const ExternalId id : box.sideNodes(3)) {
+        // NOLINTNEXTLINE(bugprone-unchecked-optional-access): it is in the mesh.
         const double y = mesh.nodeCoordinates(*mesh.findNode(id)).y();
         model.nodalForces.push_back(
             {.nodes = NodeIds{{id}}, .force = {-kBendE * kCurvature * y / 12.0, 0.0, 0.0}});
@@ -288,6 +290,7 @@ TEST_CASE("pure bending of a cantilever of Hex8", "[solid][benchmark]")
     }
     // The standard Hex8 locks in shear: its deflection is recorded.
     const StaticResult standard = bending(HexFormulation::Standard, box);
+    // NOLINTNEXTLINE(bugprone-unchecked-optional-access): it is in the mesh.
     const auto tip = static_cast<std::size_t>(*mesh.findNode(box.mesh.nodeId(box.node(5, 1, 1))));
     const double ratio =
         standard.displacements[tip].y() / bendingExact({kBendLength, 0.5, 0.5}).y();
@@ -372,6 +375,7 @@ LameErrors lame3d(int nr, int nt)
     // The radial displacement of the inner face (plane strain).
     const double uExact = (1.0 + kNu) / kE * ((1.0 - 2.0 * kNu) * lameA * kInner + lameB / kInner);
     for (const ExternalId id : box.sideNodes(5)) {
+        // NOLINTNEXTLINE(bugprone-unchecked-optional-access): it is in the mesh.
         const auto n = *mesh.findNode(id);
         const Eigen::Vector3d x = mesh.nodeCoordinates(n);
         const double ur = result.displacements[static_cast<std::size_t>(n)].dot(
@@ -554,6 +558,7 @@ TEST_CASE("NAFEMS LE10 thick plate", "[solid][benchmark]")
     const auto corners = fem::core::solidCorners(result);
     const auto field =
         fem::core::solidField(result, corners, ResultQuantity::Syy, Averaging::Nodal);
+    // NOLINTNEXTLINE(bugprone-unchecked-optional-access): it is in the mesh.
     const auto d = *result.mesh->findNode(box.mesh.nodeId(box.node(0, 0, box.nz)));
     REQUIRE(result.mesh->nodeCoordinates(d).isApprox(Eigen::Vector3d(2.0, 0.0, 0.3), 1e-12));
     double value = 0.0;

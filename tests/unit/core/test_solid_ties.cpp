@@ -186,6 +186,7 @@ double momentBalance(const Model& model, const StaticResult& result)
     }
     for (const auto& force : model.nodalForces) {
         for (const ExternalId id : std::get<NodeIds>(force.nodes).ids) {
+            // NOLINTNEXTLINE(bugprone-unchecked-optional-access): it is in the mesh.
             add(model.mesh->nodeCoordinates(*model.mesh->findNode(id)).cross(force.force) +
                 force.moment);
         }
@@ -291,6 +292,7 @@ TEST_CASE("REQ-036-03: a tied node follows rigid motions and linear fields exact
         gradient << 0.2, 0.5, -0.3, 0.1, -0.4, 0.6, 0.35, 0.25, -0.15;
         for (const ExternalId id : nodes) {
             INFO("node " << id << ", thickness " << thickness);
+            // NOLINTNEXTLINE(bugprone-unchecked-optional-access): it is in the mesh.
             const Vec x = model.mesh->nodeCoordinates(*model.mesh->findNode(id));
             const auto rigid =
                 follow(model, ties, id, [&](const Vec& p) -> Vec { return shift + turn.cross(p); });

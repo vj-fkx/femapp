@@ -12,6 +12,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <memory>
@@ -83,7 +84,7 @@ s::MeshContext meshed(const Drawing& drawing, double size, std::uint64_t generat
     return context;
 }
 
-s::Targets edgesOf(EntityId region, std::vector<int> edges, int loop = 0)
+s::Targets edgesOf(EntityId region, const std::vector<int>& edges, int loop = 0)
 {
     s::Targets t;
     for (const int e : edges) {
@@ -183,7 +184,7 @@ int planeElementCount(const c::Mesh& mesh)
     return n;
 }
 
-const RegionMethod kMethods[] = {RegionMethod::Free, RegionMethod::Structured};
+constexpr std::array kMethods{RegionMethod::Free, RegionMethod::Structured};
 
 } // namespace
 
@@ -191,7 +192,7 @@ TEST_CASE("a region becomes a plane assignment of its elements", "[plane][build_
 {
     for (const RegionMethod method : kMethods) {
         CAPTURE(method == RegionMethod::Free);
-        Plate plate(method);
+        const Plate plate(method);
         const s::MeshContext mesh = meshed(plate.drawing, 0.5);
         const s::BuildResult built = plate.build(mesh);
         CHECK(built.issues.empty());
@@ -514,8 +515,8 @@ TEST_CASE("unassigned lines on region borders are inactive", "[plane][build_plan
     const s::MeshContext mesh = meshed(plate.drawing, 0.5);
     const s::BuildResult built = plate.build(mesh);
     CHECK(built.issues.empty());
-    std::set<c::ExternalId> inactive(built.model.inactive.ids.begin(),
-                                     built.model.inactive.ids.end());
+    const std::set<c::ExternalId> inactive(built.model.inactive.ids.begin(),
+                                           built.model.inactive.ids.end());
     const auto& map = *mesh.map;
     int onBorder = 0;
     for (std::size_t e = 0; e < map.elements.size(); ++e) {

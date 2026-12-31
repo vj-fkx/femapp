@@ -85,6 +85,7 @@ void ResultOverlay::paintEvent(QPaintEvent* /*event*/)
     painter.setRenderHint(QPainter::TextAntialiasing);
     if (!m_shown) {
         // REQ-023-11: only the legend of the quality.
+        // NOLINTNEXTLINE(bugprone-unchecked-optional-access): set when m_qualityShown is.
         paintLegend(painter, *m_qualityLegend, true);
         return;
     }

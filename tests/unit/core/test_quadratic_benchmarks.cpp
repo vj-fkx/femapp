@@ -469,7 +469,7 @@ ExactField exact2d(const Eigen::Vector3d& x)
     const double ex = std::exp(x.x());
     const double c = std::cos(x.y());
     const double s = std::sin(x.y());
-    ExactField f;
+    ExactField f{};
     f.u = Eigen::Vector3d(ex * c, -ex * s, 0.0);
     f.strain << ex * c, -ex * s, 0.0, -ex * s, -ex * c, 0.0, 0.0, 0.0, 0.0;
     return f;
@@ -483,7 +483,7 @@ ExactField exact3d(const Eigen::Vector3d& x)
     const double sy = std::sin(a * x.y());
     const double cz = std::cos(a * x.z());
     const double sz = std::sin(a * x.z());
-    ExactField f;
+    ExactField f{};
     f.u = Eigen::Vector3d(ex * cy * cz, -a * ex * sy * cz, -a * ex * cy * sz);
     const double xx = ex * cy * cz;
     const double xy = -a * ex * sy * cz;

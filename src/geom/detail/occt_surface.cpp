@@ -61,6 +61,7 @@
 #include <memory>
 #include <numbers>
 #include <optional>
+#include <ranges>
 #include <span>
 #include <stdexcept>
 #include <type_traits>
@@ -824,8 +825,8 @@ tl::expected<SurfaceEntity, EdgeSurfaceRefusal> edgeSurface(std::span<const Enti
         for (std::size_t k = 0; k < 4; ++k) {
             const Side& side = sides[order[k]];
             if (side.reversed) {
-                for (auto it = side.edges.rbegin(); it != side.edges.rend(); ++it) {
-                    edges.push_back(TopoDS::Edge(it->Reversed()));
+                for (const TopoDS_Edge& edge : std::views::reverse(side.edges)) {
+                    edges.push_back(TopoDS::Edge(edge.Reversed()));
                 }
             } else {
                 edges.insert(edges.end(), side.edges.begin(), side.edges.end());
@@ -925,12 +926,12 @@ std::vector<SurfaceEntity> extractFaces(const SolidEntity& solid, std::span<cons
         std::vector<std::vector<std::size_t>> groups;
         std::vector<std::optional<std::size_t>> groupOf(chosen.size());
         for (std::size_t i = 0; i < chosen.size(); ++i) {
-            const std::size_t r = root(i);
-            if (!groupOf[r]) {
-                groupOf[r] = groups.size();
+            std::optional<std::size_t>& group = groupOf[root(i)];
+            if (!group) {
+                group = groups.size();
                 groups.emplace_back();
             }
-            groups[*groupOf[r]].push_back(i);
+            groups[*group].push_back(i);
         }
         const BRep_Builder builder;
         for (const auto& group : groups) {

@@ -496,6 +496,7 @@ TEST_CASE("a cancelled free mesh", "[mesher][free]")
     // REQ-022-18
     Builder b(0.1);
     b.polygon(square(0, 0, 1), 0.1);
+    // NOLINTNEXTLINE(misc-const-correctness): request_stop() is const only in libstdc++.
     std::stop_source stop;
     stop.request_stop();
     const auto mesh = mesher::freeRegionMesh(b.in, stop.get_token());

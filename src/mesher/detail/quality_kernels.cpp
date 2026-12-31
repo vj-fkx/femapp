@@ -261,7 +261,7 @@ template <std::size_t N>
 void dihedralAngles(std::span<const Vec3> c, const std::array<Face, N>& faces,
                     const std::vector<std::pair<int, int>>& pairs, double& least, double& greatest)
 {
-    std::array<Vec3, N> normals;
+    std::array<Vec3, N> normals{};
     for (std::size_t f = 0; f < N; ++f) {
         normals.at(f) = faceNormal(c, faces[f]);
     }

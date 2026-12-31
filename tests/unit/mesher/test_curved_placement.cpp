@@ -166,8 +166,9 @@ int checkBorderMids(const Drawing& drawing, const DrawingMeshResult& r, EntityId
         if (b == borders.end()) {
             continue;
         }
-        const auto& curve = *curves[static_cast<std::size_t>(
-            loopStart[static_cast<std::size_t>(b->loop)] + b->edge)];
+        const auto& curve =
+            *curves[static_cast<std::size_t>(loopStart[static_cast<std::size_t>(b->loop)]) +
+                    static_cast<std::size_t>(b->edge)];
         REQUIRE(at.contains(mid));
         const Vec3 target = at.at(mid);
         const auto pa = fem::geom::closestPoint(curve, r.mesh.nodeCoordinates(ends.first), 1e-12);
@@ -628,6 +629,7 @@ TEST_CASE("REQ-029-09: the same targets with 1 and 8 threads; stopped", "[mesher
     CHECK(one.item == eight.item);
     CHECK(one.position == eight.position);
 
+    // NOLINTNEXTLINE(misc-const-correctness): request_stop() is const only in libstdc++.
     std::stop_source stop;
     stop.request_stop();
     const PlacementTargets stopped = placementTargets(drawing, r.mesh, r.map, stop.get_token(), 2);
@@ -656,7 +658,7 @@ TEST_CASE("REQ-029-11: Lagrange centres on a shell face and on the wall of a swe
             REQUIRE(at.contains(node));
             const Vec3 t = at.at(node);
             CHECK(std::abs(t.head<2>().norm() - 1.0) < 1e-9);
-            std::array<Vec2, 4> uvs;
+            std::array<Vec2, 4> uvs{};
             const auto first = face.project(r.mesh.nodeCoordinates(corners[0]));
             REQUIRE(first.has_value());
             for (std::size_t k = 0; k < 4; ++k) {

@@ -191,7 +191,7 @@ Expected<void> IterativeSolver::Impl::build(const SparseMatrix& lower)
     const auto bad = matrix.build(lower, place, matrix.blocks, options.control);
     if (!options.control.cancelled()) {
         if (bad) {
-            suspect = *bad;
+            suspect = bad;
             return makeError("The system matrix is singular or not positive definite "
                              "(a support may be missing).");
         }

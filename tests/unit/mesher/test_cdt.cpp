@@ -660,6 +660,7 @@ TEST_CASE("cdt: the limits of the refinement", "[mesher][cdt]")
     }
     SECTION("cancelled")
     {
+        // NOLINTNEXTLINE(misc-const-correctness): request_stop() is const only in libstdc++.
         std::stop_source source;
         RefineOptions options = sizeOptions(0.001);
         options.stop = source.get_token();
@@ -746,6 +747,8 @@ TEST_CASE("cdt: a constant metric meshes the affinely mapped domain", "[mesher][
     CdtInput mapped;
     std::vector<Vec2> outerMapped;
     std::vector<Vec2> holeMapped;
+    outerMapped.reserve(outer.size());
+    holeMapped.reserve(hole.size());
     for (const Vec2& p : outer) {
         outerMapped.emplace_back(map * p);
     }

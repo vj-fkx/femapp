@@ -624,10 +624,10 @@ TEST_CASE("NFR-029-02: Lame's cylinder in Hex20 on the geometry, within 1%",
     const LameResult chord = tube.check(Placement::Chord);
     const auto percent = [](double x) { return 100.0 * x; };
     const auto where = [](const Vec3& p) {
-        char text[64];
-        std::snprintf(text, sizeof text, "(r %.4f, theta %.2f deg, z %.4f)",
+        std::array<char, 64> text{};
+        std::snprintf(text.data(), text.size(), "(r %.4f, theta %.2f deg, z %.4f)",
                       std::hypot(p.x(), p.y()), std::atan2(p.y(), p.x()) * 180.0 / kPi, p.z());
-        return std::string(text);
+        return std::string(text.data());
     };
     const auto line = [&](const char* name, const LameResult& r) {
         std::ostringstream text;
@@ -656,7 +656,7 @@ TEST_CASE("NFR-029-02: the area of a free quadrilateral skin of a cylinder, Quad
           "[setup][curving][measurement]")
 {
     // A measurement, not a requirement (029 T09): the rates are printed.
-    constexpr std::array hs{0.4, 0.2, 0.1, 0.05};
+    constexpr std::array kSizes{0.4, 0.2, 0.1, 0.05};
     for (const g::ElementFamily family :
          {g::ElementFamily::Serendipity, g::ElementFamily::Lagrange}) {
         const std::string name = family == g::ElementFamily::Serendipity ? "Quad8" : "Quad9";
@@ -668,7 +668,7 @@ TEST_CASE("NFR-029-02: the area of a free quadrilateral skin of a cylinder, Quad
         g::Drawing drawing;
         add(drawing, *cylinder);
         std::vector<double> errors;
-        for (const double h : hs) {
+        for (const double h : kSizes) {
             fem::mesher::DrawingMeshOptions options;
             options.lines.defaults.length = h;
             options.order = g::ElementOrder::Quadratic;
@@ -681,7 +681,7 @@ TEST_CASE("NFR-029-02: the area of a free quadrilateral skin of a cylinder, Quad
                         name.c_str(), h, result->mesh.elementCount(), errors.back(),
                         result->report.straightened);
         }
-        const double rate = rateOf(hs, errors);
+        const double rate = rateOf(kSizes, errors);
         std::printf("NFR-029-02 cylinder skin %s: area rate %.2f\n", name.c_str(), rate);
         std::fflush(stdout);
         INFO(name << " area rate " << rate);

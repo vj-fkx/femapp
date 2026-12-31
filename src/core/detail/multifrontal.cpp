@@ -57,6 +57,18 @@ std::int64_t trapezoid(std::int64_t columns, std::int64_t rows)
     return (columns * (columns + 1) / 2) + (columns * rows);
 }
 
+// to -= a * b. clang-analyzer misreads Eigen's matrix-vector kernel (false
+// leaks and garbage values), so it sees the plain sums instead.
+template <typename To, typename A, typename B>
+void subtractProduct(To to, const A& a, const B& b)
+{
+#ifdef __clang_analyzer__
+    to.noalias() -= a.lazyProduct(b);
+#else
+    to.noalias() -= a * b;
+#endif
+}
+
 } // namespace
 
 struct Multifrontal::Impl
@@ -696,12 +708,12 @@ Eigen::MatrixXd Multifrontal::solve(const Eigen::MatrixXd& rhs) const
             const std::int64_t left = node.columns - k - b;
             overRange(left, large, kRows, [&](std::int64_t begin, std::int64_t end) {
                 const Block under(f + k + b + begin + (k * height), end - begin, b, Stride(height));
-                top.middleRows(k + b + begin, end - begin).noalias() -= under * now;
+                subtractProduct(top.middleRows(k + b + begin, end - begin), under, now);
             });
         }
         overRange(node.rows, large, kRows, [&](std::int64_t begin, std::int64_t end) {
             const Block under(f + node.columns + begin, end - begin, node.columns, Stride(height));
-            bottom.middleRows(begin, end - begin).noalias() -= under * top;
+            subtractProduct(bottom.middleRows(begin, end - begin), under, top);
         });
         return true;
     });
@@ -730,7 +742,7 @@ Eigen::MatrixXd Multifrontal::solve(const Eigen::MatrixXd& rhs) const
         overRange(node.columns, large, 32, [&](std::int64_t begin, std::int64_t end) {
             const Block under(f + node.columns + (begin * height), node.rows, end - begin,
                               Stride(height));
-            top.middleRows(begin, end - begin).noalias() -= under.transpose() * bottom;
+            subtractProduct(top.middleRows(begin, end - begin), under.transpose(), bottom);
         });
         for (std::int64_t last = node.columns; last > 0;) {
             const std::int64_t b = std::min<std::int64_t>(64, last);
@@ -743,8 +755,8 @@ Eigen::MatrixXd Multifrontal::solve(const Eigen::MatrixXd& rhs) const
                 }
                 const Block under(f + last + ((k + begin) * height), left, end - begin,
                                   Stride(height));
-                now.middleRows(begin, end - begin).noalias() -=
-                    under.transpose() * top.middleRows(last, left);
+                subtractProduct(now.middleRows(begin, end - begin), under.transpose(),
+                                top.middleRows(last, left));
             });
             const Block triangle(f + k + (k * height), b, b, Stride(height));
             triangle.triangularView<Eigen::UnitLower>().transpose().solveInPlace(now);

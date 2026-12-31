@@ -956,7 +956,7 @@ std::vector<double> qualitiesOf(const std::vector<Built>& built,
         const Unit& unit = units[u];
         const Built& item = built[unit.item];
         std::array<std::size_t, 8> nodes{};
-        std::array<detail::QVec3, 8> corners;
+        std::array<detail::QVec3, 8> corners{};
         double worst = 1.0;
         for (std::size_t c = unit.from; c < unit.to; ++c) {
             const std::size_t count = elementNodes(item, item.cells[c], unit.layer, nodes);
@@ -1399,13 +1399,14 @@ tl::expected<SweepMesh, SweepError> detail::meshPlan(std::span<const SweepItem> 
     report(progress, 0.3);
     ModeConflicts conflicts(items);
     for (std::size_t i = 0; i < count; ++i) {
-        if (!built[i].mismatch) {
+        const auto& mismatch = built[i].mismatch;
+        if (!mismatch) {
             continue;
         }
         if (plan.items[i].section == PlannedItem::Section::Own) {
             built[i].leftOut = SweepLeftOut::SectionFailed;
         } else {
-            conflicts.add(plan.items[i].source, i, *built[i].mismatch);
+            conflicts.add(plan.items[i].source, i, *mismatch);
         }
     }
     if (!conflicts.empty()) {
@@ -1495,9 +1496,9 @@ tl::expected<SweepMesh, SweepError> detail::meshPlan(std::span<const SweepItem> 
         }
         shared[contact.first].push_back(contact.firstFace);
         shared[contact.second].push_back(contact.secondFace);
-        if (odd[c]) {
+        if (const auto& node = odd[c]) {
             conflicts.add(contact.first, contact.second,
-                          mesh.nodes[static_cast<std::size_t>(*odd[c])]);
+                          mesh.nodes[static_cast<std::size_t>(*node)]);
         }
     }
     if (!conflicts.empty()) {

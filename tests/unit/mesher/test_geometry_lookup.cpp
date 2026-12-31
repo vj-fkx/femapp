@@ -272,6 +272,7 @@ TEST_CASE("REQ-029-09: the lookup stops when asked", "[mesher][curving]")
     Drawing drawing;
     add(drawing, cylinderSolid(1.0, 2.0));
     const DrawingMeshResult r = meshed(drawing, 0.5);
+    // NOLINTNEXTLINE(misc-const-correctness): request_stop() is const only in libstdc++.
     std::stop_source stop;
     stop.request_stop();
     const GeometryLookup lookup(drawing, r.mesh, r.map, stop.get_token(), 2);

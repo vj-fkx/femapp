@@ -866,6 +866,7 @@ TEST_CASE("REQ-026-12: the same plan with any threads; it stops when asked", "[m
         CHECK(one->items[i].levels == all->items[i].levels);
         CHECK(one->items[i].source == all->items[i].source);
     }
+    // NOLINTNEXTLINE(misc-const-correctness): request_stop() is const only in libstdc++.
     std::stop_source stop;
     stop.request_stop();
     const auto stopped = planSweeps(items, {.tolerance = 1e-9, .threads = 1}, stop.get_token());

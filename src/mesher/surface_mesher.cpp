@@ -780,6 +780,7 @@ private:
             std::vector<std::size_t> touched; // the tasks the bar comes near
             for (const std::int32_t t : found) {
                 FaceTask& task = m_tasks[ix(t)];
+                // NOLINTNEXTLINE(bugprone-unchecked-optional-access): a probed face.
                 const FaceProbe& probe = *m_probes[task.item][ix(task.face)];
                 std::vector<bool> on(chain.size(), false);
                 std::vector<bool> edge(chain.size(), false);
@@ -880,7 +881,8 @@ private:
             }
             tree.query(probe->box, found);
             for (const std::int32_t s : found) {
-                if (swept[ix(s)] && sameFace(*probe, *swept[ix(s)], m_tol)) {
+                const auto& other = swept[ix(s)];
+                if (other && sameFace(*probe, *other, m_tol)) {
                     task.swept = ix(s);
                     break;
                 }

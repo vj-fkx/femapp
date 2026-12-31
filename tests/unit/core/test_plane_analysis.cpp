@@ -231,9 +231,11 @@ TEST_CASE("inactive elements need no assignment", "[plane][plane_analysis]")
     model.inactive.ids = {1, 2};
     CHECK(messages(model).empty());
     const StaticResult result = checked(fem::core::runLinearStatic(model));
+    // NOLINTNEXTLINE(bugprone-unchecked-optional-access): it is in the mesh.
     const auto line = *meshOf(model).findElement(1);
     CHECK(std::isnan(result.axialForce[static_cast<std::size_t>(line)]));
     CHECK(result.planes.count(line) == 0);
+    // NOLINTNEXTLINE(bugprone-unchecked-optional-access): it is in the mesh.
     CHECK(result.planes.count(*meshOf(model).findElement(3)) == 4);
     CHECK(result.planeState == PlaneState::PlaneStress);
     model.inactive.ids = {1, 2, 99};
@@ -444,10 +446,12 @@ TEST_CASE("a plate with a Beam2D stiffener shares the load by axial stiffness",
     const StaticResult result = checked(fem::core::runLinearStatic(model));
     const double strain = kDelta / kLength;
     for (std::size_t bar = 0; bar < 4; ++bar) {
+        // NOLINTNEXTLINE(bugprone-unchecked-optional-access): it is in the mesh.
         const auto e = static_cast<std::size_t>(*model.mesh->findElement(spec.lineId(bar)));
         CHECK(result.axialForce[e] == Catch::Approx(kE * kArea * strain).epsilon(1e-8));
     }
     for (std::size_t q = 0; q < spec.quads.size(); ++q) {
+        // NOLINTNEXTLINE(bugprone-unchecked-optional-access): it is in the mesh.
         const auto e = static_cast<std::size_t>(*model.mesh->findElement(spec.quadId(q)));
         for (int k = 0; k < 4; ++k) {
             CHECK(
@@ -458,6 +462,7 @@ TEST_CASE("a plate with a Beam2D stiffener shares the load by axial stiffness",
     }
     double pulled = 0.0;
     for (const ExternalId id : grid.borderNodes(1)) {
+        // NOLINTNEXTLINE(bugprone-unchecked-optional-access): it is in the mesh.
         pulled += result.reactions[static_cast<std::size_t>(*model.mesh->findNode(id))].x();
     }
     CHECK(pulled == Catch::Approx((kE * kT * kHeight + kE * kArea) * strain).epsilon(1e-8));

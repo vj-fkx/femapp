@@ -76,6 +76,7 @@ TEST_CASE("the corners of the 3D elements", "[solid][solid_fields]")
     CHECK(corners.count() == 16);
     for (std::size_t k = 0; k < 8; ++k) {
         CHECK(corners.nodes[k] ==
+              // NOLINTNEXTLINE(bugprone-unchecked-optional-access): it is in the mesh.
               *result.mesh->findNode(box.mesh.nodeId(box.mesh.solids[0].nodes[k])));
     }
 }
@@ -129,13 +130,16 @@ TEST_CASE("the values of a corner", "[solid][solid_fields]")
     CHECK_FALSE(fem::core::solidCornerValue(result, 5, 0, ResultQuantity::Syy));
     const auto value = fem::core::solidCornerValue(result, 1, 3, ResultQuantity::Syy);
     REQUIRE(value);
+    // NOLINTNEXTLINE(bugprone-unchecked-optional-access): checked by a REQUIRE.
     CHECK(*value == Catch::Approx(kStiff * kStrain).epsilon(1e-10));
     // The shear of 3D elements is valid (zero here).
     const auto shear = fem::core::solidCornerValue(result, 0, 0, ResultQuantity::Syz);
     REQUIRE(shear);
+    // NOLINTNEXTLINE(bugprone-unchecked-optional-access): checked by a REQUIRE.
     CHECK(std::abs(*shear) <= 1e-10);
     const auto mises = fem::core::solidCornerValue(result, 0, 0, ResultQuantity::VonMises);
     REQUIRE(mises);
+    // NOLINTNEXTLINE(bugprone-unchecked-optional-access): checked by a REQUIRE.
     CHECK(*mises == Catch::Approx(kSoft * kStrain).epsilon(1e-10));
 }
 
@@ -168,6 +172,7 @@ TEST_CASE("solid fields do not depend on the threads", "[solid][solid_fields]")
         fem::core::solidField(result, corners, ResultQuantity::VonMises, Averaging::Element);
     const SolidField nodal =
         fem::core::solidField(result, corners, ResultQuantity::VonMises, Averaging::Nodal);
+    // NOLINTNEXTLINE(bugprone-unchecked-optional-access): it is in the mesh.
     const auto shared = *result.mesh->findNode(box.mesh.nodeId(box.node(3, 1, 1)));
     double sum = 0.0;
     int count = 0;

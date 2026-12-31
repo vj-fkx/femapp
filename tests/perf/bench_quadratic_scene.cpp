@@ -28,6 +28,7 @@
 #include <exception>
 #include <map>
 #include <memory>
+#include <numbers>
 #include <span>
 #include <string>
 #include <utility>
@@ -53,7 +54,7 @@ std::shared_ptr<const fem::core::Mesh> tet10Block(int nx, int ny, int nz, bool r
         if (!ring) {
             return p;
         }
-        constexpr double kSweep = 300.0 * 3.14159265358979323846 / 180.0;
+        constexpr double kSweep = 300.0 * std::numbers::pi / 180.0;
         const double radius = nx + p.x();
         const double angle = kSweep * p.z() / nz;
         return {radius * std::cos(angle), p.y(), radius * std::sin(angle)};

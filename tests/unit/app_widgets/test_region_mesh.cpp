@@ -315,6 +315,7 @@ TEST_CASE("the mesh fields of a region", "[app][region][properties]")
     CHECK(undo->count() == steps + 1);
     const auto& options = std::get<geom::RegionEntity>(drawing.find(a)->shape).mesh;
     REQUIRE(options.divisions.has_value());
+    // NOLINTNEXTLINE(bugprone-unchecked-optional-access): checked by a REQUIRE.
     CHECK(*options.divisions == std::array<int, 2>{3, 2});
     fields = fem::app::entityFieldsOf(drawing, one);
     CHECK(fieldOf(fields, QStringLiteral("Mesh divisions"))->text == QStringLiteral("3 × 2"));

@@ -221,8 +221,10 @@ TEST_CASE("The iterative solver detects an indefinite matrix", "[iterative]")
     CHECK_FALSE(x.error().cancelled);
     CHECK_THAT(x.error().message, Catch::Matchers::ContainsSubstring("mechanism"));
     REQUIRE(solver.suspectEquation());
+    // NOLINTBEGIN(bugprone-unchecked-optional-access): checked by a REQUIRE.
     CHECK(*solver.suspectEquation() >= 0);
     CHECK(*solver.suspectEquation() < n);
+    // NOLINTEND(bugprone-unchecked-optional-access)
     CHECK_FALSE(solver.report().converged);
 }
 
@@ -250,6 +252,7 @@ TEST_CASE("The iterative solver rejects a non-positive diagonal", "[iterative]")
     REQUIRE_FALSE(factorized);
     CHECK_THAT(factorized.error().message, Catch::Matchers::ContainsSubstring("singular"));
     REQUIRE(solver.suspectEquation());
+    // NOLINTNEXTLINE(bugprone-unchecked-optional-access): checked by a REQUIRE.
     CHECK(*solver.suspectEquation() == 1);
     CHECK_FALSE(solver.solve(Eigen::VectorXd::Ones(3)));
 }

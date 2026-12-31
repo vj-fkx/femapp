@@ -180,10 +180,12 @@ TEST_CASE("face springs are an elastic foundation", "[solid][solid_analysis]")
                                  .stiffness = {kStiffness, 0.0, 0.0}});
     const StaticResult result = checked(fem::core::runLinearStatic(model));
     for (const ExternalId id : box.sideNodes(0)) {
+        // NOLINTNEXTLINE(bugprone-unchecked-optional-access): it is in the mesh.
         const auto n = static_cast<std::size_t>(*result.mesh->findNode(id));
         CHECK(result.displacements[n].z() == Catch::Approx(-kPressure / kStiffness).epsilon(1e-10));
     }
     for (const ExternalId id : box.sideNodes(1)) {
+        // NOLINTNEXTLINE(bugprone-unchecked-optional-access): it is in the mesh.
         const auto n = static_cast<std::size_t>(*result.mesh->findNode(id));
         CHECK(result.displacements[n].z() ==
               Catch::Approx(-kPressure / kStiffness - kPressure * kHeight / kE).epsilon(1e-10));
@@ -196,6 +198,7 @@ TEST_CASE("face springs are an elastic foundation", "[solid][solid_analysis]")
     CHECK(total.z() == Catch::Approx(-kPressure).epsilon(1e-10));
     CHECK(std::abs(total.x()) <= 1e-10 * kPressure);
     // A corner node takes a quarter of a face of 0.5 x 0.5: k u A / 4.
+    // NOLINTNEXTLINE(bugprone-unchecked-optional-access): it is in the mesh.
     const auto corner = static_cast<std::size_t>(*result.mesh->findNode(box.mesh.nodeId(0)));
     CHECK(result.springForces[corner].z() ==
           Catch::Approx(-kPressure * 0.25 * 0.25).epsilon(1e-10));
@@ -218,12 +221,14 @@ TEST_CASE("nodal springs hold 3D nodes", "[solid][solid_analysis]")
                                   .rotational = Eigen::Vector3d::Zero()});
     const StaticResult result = checked(fem::core::runLinearStatic(model));
     for (const ExternalId id : box.sideNodes(0)) {
+        // NOLINTNEXTLINE(bugprone-unchecked-optional-access): it is in the mesh.
         const auto n = static_cast<std::size_t>(*result.mesh->findNode(id));
         CHECK(result.displacements[n].z() ==
               Catch::Approx(-kPressure / (4.0 * kStiffness)).epsilon(1e-10));
         CHECK(result.springForces[n].z() == Catch::Approx(-kPressure / 4.0).epsilon(1e-10));
     }
     for (const ExternalId id : box.sideNodes(1)) {
+        // NOLINTNEXTLINE(bugprone-unchecked-optional-access): it is in the mesh.
         const auto n = static_cast<std::size_t>(*result.mesh->findNode(id));
         CHECK(result.displacements[n].z() ==
               Catch::Approx(-kPressure / (4.0 * kStiffness) - kPressure / kE).epsilon(1e-10));
@@ -486,6 +491,7 @@ TEST_CASE("temperature and initial strain of 3D elements", "[solid][solid_analys
         model.temperatureChanges.push_back({.elements = GroupRef{"solid"}, .deltaT = kDeltaT});
         const StaticResult result = checked(fem::core::runLinearStatic(model));
         const auto corner =
+            // NOLINTNEXTLINE(bugprone-unchecked-optional-access): it is in the mesh.
             static_cast<std::size_t>(*result.mesh->findNode(box.mesh.nodeId(box.node(2, 2, 2))));
         CHECK(result.displacements[corner].x() ==
               Catch::Approx(2.0 * kAlpha * kDeltaT).epsilon(1e-10));
@@ -498,6 +504,7 @@ TEST_CASE("temperature and initial strain of 3D elements", "[solid][solid_analys
             {.elements = GroupRef{"solid"}, .strain = SolidTensor{.xx = 1e-4}});
         const StaticResult result = checked(fem::core::runLinearStatic(model));
         const auto corner =
+            // NOLINTNEXTLINE(bugprone-unchecked-optional-access): it is in the mesh.
             static_cast<std::size_t>(*result.mesh->findNode(box.mesh.nodeId(box.node(2, 0, 0))));
         CHECK(result.displacements[corner].x() == Catch::Approx(2e-4).epsilon(1e-10));
     }

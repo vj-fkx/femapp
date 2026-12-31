@@ -133,7 +133,7 @@ TEST_CASE("a closed shell or nothing is no surface", "[geom][surface]")
     const TopoDS_Shape first = it.Current();
     it.Next();
     const TopoDS_Shape second = it.Current(); // the opposite face
-    BRep_Builder builder;
+    const BRep_Builder builder;
     TopoDS_Compound both;
     builder.MakeCompound(both);
     builder.Add(both, first);
@@ -348,6 +348,7 @@ TEST_CASE("REQ-027-11: the summary of a cylinder's side", "[geom][surface]")
     drawing.apply({.removed = {}, .added = {Entity{.id = drawing.nextId(), .shape = side}}});
     const std::optional<Box> bounds = drawing.bounds();
     REQUIRE(bounds.has_value());
+    // NOLINTNEXTLINE(bugprone-unchecked-optional-access): checked by a REQUIRE.
     CHECK((bounds->max - Vec3(2.0, 2.0, 3.0)).norm() < 1e-6);
 }
 
@@ -361,6 +362,7 @@ TEST_CASE("REQ-027-10, 12: a surface transformed, its mesh size scaled", "[geom]
     const Entity scaled = transformed(entity, Similarity::scaling(Vec3::Zero(), 2.0), EntityId{8});
     const auto& big = std::get<SurfaceEntity>(scaled.shape);
     REQUIRE(big.mesh.size.has_value());
+    // NOLINTNEXTLINE(bugprone-unchecked-optional-access): checked by a REQUIRE.
     CHECK(*big.mesh.size == Approx(0.5));
     CHECK(big.mesh.element == RegionElement::Quad);
     CHECK(big.mesh.method == RegionMethod::Structured);
@@ -374,6 +376,7 @@ TEST_CASE("REQ-027-10, 12: a surface transformed, its mesh size scaled", "[geom]
 
     const auto mirror = Similarity::mirror(Vec3(10, 0, 0), Vec3(10, 1, 0), 1e-9);
     REQUIRE(mirror.has_value());
+    // NOLINTNEXTLINE(bugprone-unchecked-optional-access): checked by a REQUIRE.
     const Entity flipped = transformed(entity, *mirror, EntityId{10});
     const auto& m = std::get<SurfaceEntity>(flipped.shape);
     CHECK(m.shape->open());
@@ -425,14 +428,18 @@ TEST_CASE("REQ-027-09: the edges of a surface snap, under its id", "[geom][surfa
     const PointResolver resolver;
     const auto end = resolver.resolve(drawing, at(6.05, 0.05), DraftingSettings{}, std::nullopt);
     REQUIRE(end.has_value());
+    // NOLINTBEGIN(bugprone-unchecked-optional-access): checked by a REQUIRE.
     CHECK(end->snap == SnapMode::Endpoint);
     CHECK((end->point - Vec3(6.0, 0.0, 0.0)).norm() < 1e-9);
     REQUIRE(end->source.has_value());
     CHECK(end->source->entity == id);
+    // NOLINTEND(bugprone-unchecked-optional-access)
     const auto mid = resolver.resolve(drawing, at(3.05, 0.05), DraftingSettings{}, std::nullopt);
     REQUIRE(mid.has_value());
+    // NOLINTBEGIN(bugprone-unchecked-optional-access): checked by a REQUIRE.
     CHECK(mid->snap == SnapMode::Midpoint);
     CHECK((mid->point - Vec3(3.0, 0.0, 0.0)).norm() < 1e-9);
+    // NOLINTEND(bugprone-unchecked-optional-access)
 }
 
 TEST_CASE("REQ-027-10: the cutting commands leave the surfaces out", "[geom][surface]")

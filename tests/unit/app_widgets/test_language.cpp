@@ -119,7 +119,7 @@ TEST_CASE("the language is English until Portuguese is chosen", "[app][language]
         CHECK(actions[0]->text() == QStringLiteral("English"));
         CHECK(actions[0]->isChecked());
         actions[1]->trigger();
-        QSettings after;
+        const QSettings after;
         CHECK(fem::app::savedLanguage(after) == Language::Portuguese);
     }
     {

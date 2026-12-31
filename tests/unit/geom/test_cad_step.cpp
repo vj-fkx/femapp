@@ -204,6 +204,7 @@ TEST_CASE("a stopped read gives nothing", "[cad][step]")
     const TempFolder folder;
     const fs::path file = writeStepBox(folder);
 
+    // NOLINTNEXTLINE(misc-const-correctness): request_stop() is const only in libstdc++.
     std::stop_source before;
     before.request_stop();
     const auto stopped =
@@ -499,6 +500,7 @@ TEST_CASE("the layers and colors of the file go with the entities", "[cad][step]
     REQUIRE(styled.entities.size() == 2);
     for (const auto& entity : styled.entities) {
         REQUIRE(entity.layer.has_value());
+        // NOLINTNEXTLINE(bugprone-unchecked-optional-access): checked by a REQUIRE.
         const std::string& layer = styled.layers[*entity.layer].name;
         const double volume = fem::geom::solidSummary(std::get<SolidEntity>(entity.shape)).volume;
         if (layer == "Walls") {
@@ -757,6 +759,7 @@ TEST_CASE("a drawing written to STEP is read back the same", "[cad][step][write]
     for (const auto& entity : back->entities) {
         INFO(entity.shape.index());
         REQUIRE(entity.layer.has_value());
+        // NOLINTNEXTLINE(bugprone-unchecked-optional-access): checked by a REQUIRE.
         const std::string& layer = back->layers[*entity.layer].name;
         if (std::holds_alternative<SolidEntity>(entity.shape)) {
             CHECK(entity.color == Color{.r = 255, .g = 0, .b = 0});
@@ -824,6 +827,7 @@ TEST_CASE("a write that fails or is stopped leaves the file before", "[cad][step
 
     const fs::path file = folder / "kept.step";
     std::ofstream(file) << "before";
+    // NOLINTNEXTLINE(misc-const-correctness): request_stop() is const only in libstdc++.
     std::stop_source stop;
     stop.request_stop();
     const auto stopped = fem::geom::writeStep(source.drawing, all, file, kMillimetre,
@@ -873,5 +877,6 @@ TEST_CASE("REQ-027-07: a surface is written to STEP as an open shell and read ba
     REQUIRE(back->entities.size() == 1);
     CHECK(back->entities.front().color == Color{.r = 0, .g = 0, .b = 255});
     REQUIRE(back->entities.front().layer.has_value());
+    // NOLINTNEXTLINE(bugprone-unchecked-optional-access): checked by a REQUIRE.
     CHECK(back->layers[*back->entities.front().layer].name == "0");
 }

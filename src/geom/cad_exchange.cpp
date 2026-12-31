@@ -177,8 +177,8 @@ DrawingEdit importEdit(Drawing& drawing, const CadImport& imported)
                      .shape = entity.shape,
                      .layer = drawing.currentLayer(),
                      .color = entity.color};
-        if (entity.layer && *entity.layer < layers.size() && layers[*entity.layer]) {
-            added.layer = *layers[*entity.layer];
+        if (entity.layer && *entity.layer < layers.size()) {
+            added.layer = layers[*entity.layer].value_or(added.layer);
         }
         edit.added.push_back(std::move(added));
     }

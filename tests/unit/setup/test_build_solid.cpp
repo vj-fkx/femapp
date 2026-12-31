@@ -109,6 +109,7 @@ std::set<c::ExternalId> nodesOf(const c::Mesh& mesh, const c::ElementFace& face)
     REQUIRE(e.has_value());
     std::set<c::ExternalId> out;
     for (const c::NodeIndex n :
+         // NOLINTNEXTLINE(bugprone-unchecked-optional-access): checked by a REQUIRE.
          c::faceNodes(mesh, {.element = *e, .face = static_cast<std::uint8_t>(face.face)})) {
         out.insert(mesh.nodeId(n));
     }
@@ -403,6 +404,7 @@ TEST_CASE("solver settings reach the analysis", "[setup][solid]")
     CHECK(iterative.solver.iterative);
     CHECK_FALSE(run(s::SolverChoice::Auto).solver.iterative); // a small model
     // Pressure downward on the top: the top moves down, the same both ways.
+    // NOLINTNEXTLINE(bugprone-unchecked-optional-access): it is in the mesh.
     const auto top = static_cast<std::size_t>(*b.mesh.mesh->findNode(11));
     CHECK(direct.displacements[top].z() < 0.0);
     CHECK(iterative.displacements[top].z() ==

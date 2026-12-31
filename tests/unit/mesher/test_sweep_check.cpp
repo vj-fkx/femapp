@@ -158,6 +158,7 @@ TEST_CASE("REQ-026-15: overlaps and partial contacts, each pair once", "[mesher]
         CHECK(found[1].second == kIds[2]);
         CHECK(found[1].at == Vec3(0.5, 0.5, 1));
     }
+    // NOLINTNEXTLINE(misc-const-correctness): request_stop() is const only in libstdc++.
     std::stop_source stop;
     stop.request_stop();
     CHECK(checkSweeps(volumes, kIds, probes, inside, 2, stop.get_token()).empty());

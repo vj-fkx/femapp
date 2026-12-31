@@ -747,6 +747,7 @@ void Viewport::render(QRhiCommandBuffer* commandBuffer)
         }
     }
     mesh.selection = &m_impl->selection;
+    // NOLINTNEXTLINE(bugprone-unchecked-optional-access): checked in the same line.
     mesh.quality = m_impl->quality ? &*m_impl->quality : nullptr; // REQ-023-09, 10
     // REQ-012-15: the factor of this frame.
     const bool animating = m_impl->drawsResult() && m_impl->resultDisplay.playing &&

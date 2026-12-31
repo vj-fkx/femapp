@@ -170,8 +170,8 @@ TEST_CASE("REQ-029-03: sweepChart of a full turn takes the seam by nearFraction"
     }
     // Just past the seam either way: still by nearFraction, clamped.
     const Vec3 past = sweepPoint(whole, seam, 1e-9);
-    const Vec3 short_ = sweepPoint(whole, seam, 1.0 - 1e-9);
-    for (const Vec3& point : {past, short_}) {
+    const Vec3 before = sweepPoint(whole, seam, 1.0 - 1e-9);
+    for (const Vec3& point : {past, before}) {
         const auto a = sweepChart(whole, point, 0.2, kTol);
         const auto b = sweepChart(whole, point, 0.8, kTol);
         REQUIRE(a);

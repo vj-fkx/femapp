@@ -110,7 +110,7 @@ void checkClosed(const SurfaceMesh& m, std::size_t fixedCount = 0)
         CHECK(count == 2);
         CHECK(edge.first != edge.second);
     }
-    std::set<std::int32_t> used(m.connectivity.begin(), m.connectivity.end());
+    const std::set<std::int32_t> used(m.connectivity.begin(), m.connectivity.end());
     for (std::size_t k = 0; k < m.nodes.size(); ++k) {
         CHECK(used.contains(static_cast<std::int32_t>(fixedCount + k)));
     }
@@ -195,6 +195,7 @@ TEST_CASE("REQ-027-22: six shells sharing their edges are one skin", "[mesher][s
         }
     }
     std::vector<SurfaceItem> items;
+    items.reserve(shells.size());
     for (std::size_t k = 0; k < shells.size(); ++k) {
         items.push_back(item(k + 1, shells[k], k % 2 == 0 ? 0.25 : 0.3));
     }
@@ -345,7 +346,7 @@ TEST_CASE("REQ-027-20: an item that cannot be meshed is left out", "[mesher][sur
     CHECK(m.firstElement[0] == m.firstElement[1]);
     CHECK_THAT(area(m), WithinRel(1.0, 1e-9));
     // No node left alone (the edges of item 1).
-    std::set<std::int32_t> used(m.connectivity.begin(), m.connectivity.end());
+    const std::set<std::int32_t> used(m.connectivity.begin(), m.connectivity.end());
     CHECK(used.size() == m.nodes.size());
 }
 
@@ -378,6 +379,7 @@ TEST_CASE("REQ-027-21: cancelled, and the same with any number of threads", "[me
     const ShellTopology c = surface_test::cylinder(1.0, 2.0);
     const std::vector<SurfaceItem> items{item(1, box, 0.3), item(2, c, 0.25, RegionElement::Quad)};
     {
+        // NOLINTNEXTLINE(misc-const-correctness): request_stop() is const only in libstdc++.
         std::stop_source source;
         source.request_stop();
         MeshProgress progress;

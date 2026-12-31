@@ -228,6 +228,7 @@ TEST_CASE("REQ-029-12: Pyramid14 reproduces linear and quadratic fields", "[core
     const auto nodes = fem::core::referenceNodeCoordinates(ElementType::Pyramid14);
     std::mt19937 random(9);
     std::vector<Point> points;
+    points.reserve(kPoints);
     for (int p = 0; p < kPoints; ++p) {
         points.push_back(randomPoint(random));
     }
@@ -407,6 +408,7 @@ TEST_CASE("REQ-029-12: one Pyramid14: rigid modes, constant strain, body force",
         CAPTURE(curve);
         const ElementNodes nodes = element(curve);
         std::vector<Eigen::Vector3d> u;
+        u.reserve(static_cast<std::size_t>(nodes.count));
         for (int i = 0; i < nodes.count; ++i) {
             u.emplace_back(a * nodes.x[static_cast<std::size_t>(i)] +
                            Eigen::Vector3d(1e-3, 0.0, -2e-3));
@@ -497,7 +499,8 @@ TEST_CASE("REQ-029-12: pressure on the Pyramid14 base gives the Quad9 nodal forc
             const std::array<Eigen::Vector3d, 3> p = {
                 curved.x[lf.nodes[static_cast<std::size_t>(e)]],
                 curved.x[lf.nodes[static_cast<std::size_t>((e + 1) % corners)]],
-                curved.x[lf.nodes[static_cast<std::size_t>(corners + e)]]};
+                curved
+                    .x[lf.nodes[static_cast<std::size_t>(corners) + static_cast<std::size_t>(e)]]};
             for (const auto& qp : fem::core::quadrature(ElementFamily::Line, 5)) {
                 fem::core::evaluateShape(ElementType::Line3, qp.xi, sv);
                 Eigen::Vector3d xq = Eigen::Vector3d::Zero();

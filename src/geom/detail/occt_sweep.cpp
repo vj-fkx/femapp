@@ -1349,7 +1349,7 @@ std::optional<SweepShape> revolutionAbout(const SolidShape& shape, const SolidDa
         return wholeTurn(shape, solid, motion);
     }
     // The half planes of the two ends, and which one the motion leaves.
-    std::array<Vec3, 2> side;
+    std::array<Vec3, 2> side{};
     std::array<bool, 2> starts{};
     for (std::size_t k = 0; k < 2; ++k) {
         const FaceData& cap = solid.faces[at(caps[k])];

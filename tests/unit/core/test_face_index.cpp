@@ -55,6 +55,7 @@ std::vector<NodeIndex> nodesOf(const Mesh& mesh, const std::vector<ExternalId>& 
     for (const ExternalId id : ids) {
         const auto node = mesh.findNode(id);
         REQUIRE(node.has_value());
+        // NOLINTNEXTLINE(bugprone-unchecked-optional-access): checked by a REQUIRE.
         nodes.push_back(*node);
     }
     return nodes;
@@ -165,10 +166,12 @@ TEST_CASE("face index finds a face in any vertex order", "[core][face_index]")
         if (!first) {
             first = found;
         }
+        // NOLINTNEXTLINE(bugprone-unchecked-optional-access): checked by a REQUIRE.
         CHECK(*found == *first);
     } while (std::ranges::next_permutation(order).found);
 
     REQUIRE(first.has_value());
+    // NOLINTNEXTLINE(bugprone-unchecked-optional-access): checked by a REQUIRE.
     const FaceRef face = *first;
     CHECK(face.element == 0);
     CHECK(index.isOuter(face));
@@ -186,6 +189,7 @@ TEST_CASE("face index tells outer from inner faces", "[core][face_index]")
     const auto shared = nodesOf(mesh, {1, 4, 13, 10});
     const auto found = index.find(shared);
     REQUIRE(found.has_value());
+    // NOLINTNEXTLINE(bugprone-unchecked-optional-access): checked by a REQUIRE.
     const FaceRef sharedFace = *found;
     CHECK_FALSE(index.isOuter(sharedFace));
     CHECK((sharedFace.element == 0 || sharedFace.element == 1));
@@ -235,8 +239,10 @@ TEST_CASE("face index of mixed solids", "[core][face_index]")
         const auto shared = nodesOf(mesh, ids);
         const auto found = index.find(shared);
         REQUIRE(found.has_value());
+        // NOLINTBEGIN(bugprone-unchecked-optional-access): checked by a REQUIRE.
         CHECK_FALSE(index.isOuter(*found));
         CHECK(sorted(fem::core::faceNodes(mesh, *found)) == sorted(shared));
+        // NOLINTEND(bugprone-unchecked-optional-access)
     }
 
     // Outer faces of each family.
@@ -244,6 +250,7 @@ TEST_CASE("face index of mixed solids", "[core][face_index]")
              {0, 3, 2, 1}, {8, 6, 7}, {9, 8, 4}, {10, 11, 2, 1}, {11, 6, 2}}) {
         const auto found = index.find(nodesOf(mesh, ids));
         REQUIRE(found.has_value());
+        // NOLINTNEXTLINE(bugprone-unchecked-optional-access): checked by a REQUIRE.
         CHECK(index.isOuter(*found));
     }
 
@@ -270,6 +277,7 @@ TEST_CASE("face index of a higher-order element", "[core][face_index]")
     const FaceIndex index(mesh);
     const auto found = index.find(nodesOf(mesh, {3, 2, 1}));
     REQUIRE(found.has_value());
+    // NOLINTNEXTLINE(bugprone-unchecked-optional-access): checked by a REQUIRE.
     const FaceRef face = *found;
     CHECK(index.isOuter(face));
     CHECK(face.face == 3);
@@ -311,6 +319,7 @@ TEST_CASE("surface faces carry their local face", "[core][face_index]")
             CHECK(index.isOuter(ref));
             const auto found = index.find(nodesOf(face));
             REQUIRE(found.has_value());
+            // NOLINTNEXTLINE(bugprone-unchecked-optional-access): checked by a REQUIRE.
             CHECK(*found == ref);
         }
     }
@@ -326,9 +335,11 @@ TEST_CASE("grow faces on a block", "[core][face_index]")
     const auto seed = index.find(nodesOf(mesh, {0, 1, 4, 3}));
     REQUIRE(seed.has_value());
 
+    // NOLINTNEXTLINE(bugprone-unchecked-optional-access): checked by a REQUIRE.
     const std::vector<FaceRef> seeds = {*seed, *seed};
     const auto side = fem::core::growFaces(mesh, surface, seeds, 30.0 * kDegree);
     REQUIRE(side.size() == 4);
+    // NOLINTNEXTLINE(bugprone-unchecked-optional-access): checked by a REQUIRE.
     CHECK(side.front() == *seed);
     for (const FaceRef& face : side) {
         for (const NodeIndex node : fem::core::faceNodes(mesh, face)) {
@@ -337,8 +348,10 @@ TEST_CASE("grow faces on a block", "[core][face_index]")
     }
     CHECK(fem::core::growFaces(mesh, surface, seeds, 30.0 * kDegree) == side); // deterministic
 
+    // NOLINTNEXTLINE(bugprone-unchecked-optional-access): checked by a REQUIRE.
     auto all = fem::core::growFaces(mesh, surface, std::vector<FaceRef>{*seed}, 100.0 * kDegree);
     CHECK(all.size() == surface.faces3d.size());
+    // NOLINTNEXTLINE(bugprone-unchecked-optional-access): checked by a REQUIRE.
     CHECK(all.front() == *seed);
     std::ranges::sort(all, {}, [](const FaceRef& f) { return std::pair(f.element, f.face); });
     CHECK(std::ranges::adjacent_find(all) == all.end());
@@ -376,9 +389,11 @@ TEST_CASE("grow faces on a faceted cylinder", "[core][face_index]")
     const auto seed =
         index.find(nodesOf(mesh, {outer(0, 0), outer(1, 0), outer(1, 1), outer(0, 1)}));
     REQUIRE(seed.has_value());
+    // NOLINTNEXTLINE(bugprone-unchecked-optional-access): checked by a REQUIRE.
     REQUIRE(index.isOuter(*seed));
 
     const auto ring =
+        // NOLINTNEXTLINE(bugprone-unchecked-optional-access): checked by a REQUIRE.
         fem::core::growFaces(mesh, surface, std::vector<FaceRef>{*seed}, 20.0 * kDegree);
     CHECK(ring.size() == kSegments);
     for (const FaceRef& face : ring) {
@@ -387,6 +402,7 @@ TEST_CASE("grow faces on a faceted cylinder", "[core][face_index]")
         }
     }
 
+    // NOLINTNEXTLINE(bugprone-unchecked-optional-access): checked by a REQUIRE.
     CHECK(fem::core::growFaces(mesh, surface, std::vector<FaceRef>{*seed}, 10.0 * kDegree).size() ==
           1);
 }

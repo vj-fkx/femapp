@@ -277,9 +277,9 @@ Block blockOf(ElementType type, const std::array<int, 3>& cells,
             for (int i = 0; i < cells[0]; ++i) {
                 std::vector<ExternalId> nodes;
                 for (const auto& xi : fem::core::referenceNodeCoordinates(type)) {
-                    const std::array<long, 3> key{2 * i + std::lround(xi[0] + 1.0),
-                                                  2 * j + std::lround(xi[1] + 1.0),
-                                                  plane ? 0 : 2 * k + std::lround(xi[2] + 1.0)};
+                    const std::array<long, 3> key{2L * i + std::lround(xi[0] + 1.0),
+                                                  2L * j + std::lround(xi[1] + 1.0),
+                                                  plane ? 0 : 2L * k + std::lround(xi[2] + 1.0)};
                     const auto [at, isNew] =
                         ids.try_emplace(key, static_cast<ExternalId>(ids.size()) + 1);
                     if (isNew) {

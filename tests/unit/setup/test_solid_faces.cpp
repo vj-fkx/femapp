@@ -455,6 +455,7 @@ TEST_CASE("the faces hold on another mesh", "[setup][solid-faces]")
         for (const int row : {0, 1, 2, 3}) {
             const auto n = p.mesh.mesh->findNode(1 + cells + ((cells + 1) * row));
             REQUIRE(n.has_value());
+            // NOLINTNEXTLINE(bugprone-unchecked-optional-access): checked by a REQUIRE.
             CHECK(r.displacements[static_cast<std::size_t>(*n)].x() ==
                   Catch::Approx(3.0 * 2.0 / kYoung).epsilon(1e-10));
         }

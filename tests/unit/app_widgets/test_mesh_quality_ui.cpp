@@ -119,6 +119,7 @@ core::ElementIndex indexOf(const render::MeshScene& scene, core::ExternalId id)
 {
     const auto element = scene.mesh().findElement(id);
     REQUIRE(element.has_value());
+    // NOLINTNEXTLINE(bugprone-unchecked-optional-access): checked by a REQUIRE.
     return *element;
 }
 

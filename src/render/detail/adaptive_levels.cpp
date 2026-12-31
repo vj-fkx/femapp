@@ -52,8 +52,8 @@ void edgeLevels(std::span<const FaceNodes> faces, FaceLevels& levels, std::size_
         const int sides = sidesOf(face.type);
         const std::uint8_t level = levels.face[f];
         for (int s = 0; s < sides; ++s) {
-            const auto mid =
-                static_cast<std::size_t>(face.nodes.at(static_cast<std::size_t>(sides + s)));
+            const auto mid = static_cast<std::size_t>(
+                face.nodes.at(static_cast<std::size_t>(sides) + static_cast<std::size_t>(s)));
             if (mid < nodeCount) {
                 std::uint8_t& edge = levels.edge[mid];
                 edge = edge == 0 ? level : std::min(edge, level);
@@ -86,7 +86,9 @@ double relativeSag(core::ElementType type, std::span<const Eigen::Vector3d> poin
     double d = 0.0;
     for (int s = 0; s < sides; ++s) {
         const Eigen::Vector3d chord = 0.5 * (vertex(s) + vertex(s + 1));
-        d = std::max(d, (points[static_cast<std::size_t>(sides + s)] - chord).norm());
+        d = std::max(
+            d,
+            (points[static_cast<std::size_t>(sides) + static_cast<std::size_t>(s)] - chord).norm());
     }
     if (type == ElementType::Quad9) {
         const Eigen::Vector3d mean = 0.25 * (vertex(0) + vertex(1) + vertex(2) + vertex(3));

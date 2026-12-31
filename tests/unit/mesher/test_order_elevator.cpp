@@ -375,6 +375,7 @@ TEST_CASE("REQ-028-14: a stop leaves the mesh as it was", "[mesher][elevation]")
     fem::core::Mesh mesh = oneElement(ElementType::Hex8);
     fem::mesher::LineMeshMap map;
     map.nodes.resize(static_cast<std::size_t>(mesh.nodeCount()));
+    // NOLINTNEXTLINE(misc-const-correctness): request_stop() is const only in libstdc++.
     std::stop_source stop;
     stop.request_stop();
     const auto report = elevateToQuadratic(mesh, map, kSerendipity, stop.get_token(), 0);
@@ -1088,6 +1089,7 @@ TEST_CASE("REQ-029-11: a stop leaves the mesh as it was (Lagrange)",
     fem::mesher::LineMeshMap map;
     map.nodes.resize(static_cast<std::size_t>(mesh.nodeCount()));
     map.borders.resize(static_cast<std::size_t>(mesh.nodeCount()));
+    // NOLINTNEXTLINE(misc-const-correctness): request_stop() is const only in libstdc++.
     std::stop_source stop;
     stop.request_stop();
     const auto report = elevateToQuadratic(mesh, map, kLagrange, stop.get_token(), 0);

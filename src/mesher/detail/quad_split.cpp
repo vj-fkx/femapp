@@ -384,7 +384,7 @@ double minAngle(const PlanarMesh& mesh)
     // REQ-023-06: the same angles as the MinAngle quality metric.
     double least = 180.0;
     const QVec3 up = QVec3::UnitZ();
-    std::array<QVec3, 4> corners;
+    std::array<QVec3, 4> corners{};
     for (const auto& element : mesh.elements) {
         const int n = cornerCount(element);
         for (int k = 0; k < n; ++k) {
