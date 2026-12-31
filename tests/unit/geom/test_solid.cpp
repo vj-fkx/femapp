@@ -502,12 +502,14 @@ TEST_CASE("the triangles of a solid cover its faces, the normals out", "[solid]"
         CHECK(std::abs(mesh.normals[i].norm() - 1.0) <= 1e-9);
         CHECK(mesh.normals[i].dot(mesh.positions[i] - centre) > 0.0);
     }
-    // The triangles turn counterclockwise about the outward normal.
+    // The triangles turn counterclockwise about the outward normal. The two at
+    // the poles have no area: rounding gives them either sign. The others are
+    // above 1e-3.
     for (std::size_t t = 0; t + 2 < mesh.indices.size(); t += 3) {
         const Vec3& a = mesh.positions[mesh.indices[t]];
         const Vec3& b = mesh.positions[mesh.indices[t + 1]];
         const Vec3& c = mesh.positions[mesh.indices[t + 2]];
-        CHECK((b - a).cross(c - a).dot((a + b + c) / 3.0 - centre) >= 0.0);
+        CHECK((b - a).cross(c - a).dot((a + b + c) / 3.0 - centre) >= -1e-9);
     }
 
     const SolidEntity box = checked(fem::geom::makeBox(frame, centre, Vec3(1.0, 2.0, 3.0), 1e-9));
