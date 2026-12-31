@@ -51,6 +51,7 @@ set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
 list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_LIST_DIR}/cmake")
 include(CompilerWarnings)
 include(FemappModule)
+include(StopToken)
 
 # --- Qt (installed separately, not through vcpkg) -----------------------------
 set(FEMAPP_QT_MIN_VERSION 6.7)
