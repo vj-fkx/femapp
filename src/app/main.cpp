@@ -1,3 +1,4 @@
+#include "background_threads.hpp"
 #include "cli_options.hpp"
 #include "language.hpp"
 #include "main_window.hpp"
@@ -8,6 +9,7 @@
 #include <QCoreApplication>
 #include <QFileInfo>
 #include <QObject>
+#include <QScopeGuard>
 #include <QSettings>
 #include <QString>
 #include <QTimer>
@@ -47,6 +49,8 @@ int run(int argc, char** argv)
     // REQ-014-11: the paths as the system gave them, every character kept.
     const fem::app::CliOptions options = fem::app::parseCliOptions(QCoreApplication::arguments());
 
+    // After the window is gone and has asked its workers to stop.
+    const auto workersEnd = qScopeGuard([] { fem::app::waitForWorkers(); });
     fem::app::MainWindow window;
     window.setQuietMessages(options.smokeTest);
     window.show();

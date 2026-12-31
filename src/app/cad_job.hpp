@@ -8,7 +8,9 @@
 #include <fem/geom/drawing.hpp>
 
 #include <QObject>
+#include <QPointer>
 #include <QString>
+#include <QThread>
 
 #include <atomic>
 #include <memory>
@@ -23,6 +25,11 @@ class CadJob : public QObject
 
 public:
     explicit CadJob(QObject* parent = nullptr);
+    ~CadJob() override;
+    CadJob(const CadJob&) = delete;
+    CadJob& operator=(const CadJob&) = delete;
+    CadJob(CadJob&&) = delete;
+    CadJob& operator=(CadJob&&) = delete;
 
     [[nodiscard]] bool isRunning() const noexcept { return m_running; }
 
@@ -48,6 +55,7 @@ private:
 
     bool m_running = false;
     std::stop_source m_stop;
+    QPointer<QThread> m_thread; // gone once finished
     // The last fraction sent, in thousandths, so that the queue is not
     // flooded.
     std::shared_ptr<std::atomic<int>> m_sent;

@@ -1,5 +1,6 @@
 #include "mesh_import.hpp"
 
+#include "background_threads.hpp"
 #include "engine_text.hpp"
 
 #include <fem/io/gmsh_reader.hpp>
@@ -67,8 +68,7 @@ void MeshImport::start(const QString& path)
             emit failed(path, result->error);
         }
     });
-    connect(thread, &QThread::finished, thread, &QObject::deleteLater);
-    thread->start();
+    startWorker(thread);
 }
 
 } // namespace fem::app

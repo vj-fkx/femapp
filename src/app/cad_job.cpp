@@ -1,5 +1,6 @@
 #include "cad_job.hpp"
 
+#include "background_threads.hpp"
 #include "cad_text.hpp"
 
 #include <QMetaObject>
@@ -45,6 +46,15 @@ CadJob::CadJob(QObject* parent)
     , m_sent(std::make_shared<std::atomic<int>>(0))
 {}
 
+CadJob::~CadJob()
+{
+    // The worker tells its progress through this object.
+    m_stop.request_stop();
+    if (m_thread) {
+        m_thread->wait();
+    }
+}
+
 template <typename Work, typename Done>
 void CadJob::run(Work work, Done done)
 {
@@ -84,8 +94,8 @@ void CadJob::run(Work work, Done done)
                 m_running = false;
                 done(std::move(*shared), *failure);
             });
-    connect(thread, &QThread::finished, thread, &QObject::deleteLater);
-    thread->start();
+    m_thread = thread;
+    startWorker(thread);
 }
 
 bool CadJob::import(const QString& path, double unit)

@@ -1,5 +1,6 @@
 #include "model_section_view.hpp"
 
+#include "background_threads.hpp"
 #include "model_controller.hpp"
 #include "result_view.hpp"
 #include "section_outlines.hpp"
@@ -119,8 +120,7 @@ void ModelSectionView::start()
     connect(
         thread, &QThread::finished, this, [this, id, out] { finished(id, *out); },
         Qt::QueuedConnection);
-    connect(thread, &QThread::finished, thread, &QObject::deleteLater);
-    thread->start();
+    startWorker(thread);
 }
 
 void ModelSectionView::finished(std::uint64_t id, std::shared_ptr<const render::SectionScene> scene)

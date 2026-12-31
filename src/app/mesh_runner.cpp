@@ -1,5 +1,7 @@
 #include "mesh_runner.hpp"
 
+#include "background_threads.hpp"
+
 #include <QThread>
 
 #include <memory>
@@ -134,8 +136,7 @@ bool MeshRunner::start(const geom::Drawing& drawing, const mesher::DrawingMeshOp
             emit failed(result->error.value_or(mesher::DrawingMeshError{}));
         }
     });
-    connect(thread, &QThread::finished, thread, &QObject::deleteLater);
-    thread->start();
+    startWorker(thread);
     emit started();
     return true;
 }

@@ -1,5 +1,7 @@
 #include "project_job.hpp"
 
+#include "background_threads.hpp"
+
 #include <fem/core/version.hpp>
 
 #include <QThread>
@@ -57,8 +59,7 @@ bool ProjectJob::run(std::function<void()> work, std::function<void(bool thrown)
         m_lastThread = state->id;
         done(state->thrown);
     });
-    connect(worker, &QThread::finished, worker, &QObject::deleteLater);
-    worker->start();
+    startWorker(worker);
     return true;
 }
 

@@ -657,6 +657,7 @@ add_executable(test_app
     unit/app/test_shell_results.cpp
     unit/app/test_analysis_job.cpp
     unit/app/test_analysis_text.cpp
+    unit/app/test_background_threads.cpp
     unit/app/test_check_issues.cpp
     unit/app/test_cli_options.cpp
     unit/app/test_fields.cpp

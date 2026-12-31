@@ -1,5 +1,6 @@
 #include "quality_controller.hpp"
 
+#include "background_threads.hpp"
 #include "quality_text.hpp"
 
 #include <fem/core/element_type.hpp>
@@ -176,8 +177,7 @@ void QualityController::startComputing()
         }
         accept(result->quality);
     });
-    connect(thread, &QThread::finished, thread, &QObject::deleteLater);
-    thread->start();
+    startWorker(thread);
 }
 
 void QualityController::accept(std::shared_ptr<const mesher::MeshQuality> quality)

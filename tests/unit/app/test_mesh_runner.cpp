@@ -313,7 +313,13 @@ TEST_CASE("a cancelled run keeps nothing", "[app][mesh][cancel]")
     }
     REQUIRE(outcome.failed);
     CHECK(outcome.error.kind == fem::mesher::DrawingMeshError::Kind::Cancelled);
+    // The limit is of an optimized build; without it (the coverage job) the
+    // work between two checks takes several times longer.
+#ifdef NDEBUG
     CHECK(sinceCancel.elapsed() <= 500);
+#else
+    CHECK(sinceCancel.elapsed() <= 5000);
+#endif
     CHECK(outcome.scene == nullptr);
     CHECK_FALSE(job.isRunning());
     // Free again after a cancel.

@@ -1,6 +1,7 @@
 #include "result_view.hpp"
 
 #include "analysis_text.hpp"
+#include "background_threads.hpp"
 #include "model_controller.hpp"
 #include "section_outlines.hpp"
 #include "shell_text.hpp"
@@ -861,8 +862,7 @@ void ResultView::start(Job job)
     connect(
         thread, &QThread::finished, this, [this, id, job, out] { finished(id, job, *out); },
         Qt::QueuedConnection);
-    connect(thread, &QThread::finished, thread, &QObject::deleteLater);
-    thread->start();
+    startWorker(thread);
 }
 
 void ResultView::finished(std::uint64_t id, Job job, std::shared_ptr<const PreparedResult> prepared)
@@ -1151,8 +1151,7 @@ void ResultView::startCut(const render::CutPlane& plane)
         thread, &QThread::finished, this,
         [this, id, prepared, out] { cutFinished(id, prepared, out->scene, out->values); },
         Qt::QueuedConnection);
-    connect(thread, &QThread::finished, thread, &QObject::deleteLater);
-    thread->start();
+    startWorker(thread);
 }
 
 void ResultView::cutFinished(std::uint64_t id,
