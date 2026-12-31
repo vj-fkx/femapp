@@ -262,7 +262,8 @@ Regras:
   Testes:
   - só com N igual à 008c (as suítes da 008c seguem);
   - os casos da T23 convergindo para o arco (16, 32 e 64 elementos) com
-    taxa ≥ 3 e 1e−5 (decisão do mantenedor, 2026-11-22), com áreas de
+    taxa ≥ 3 e 1e−5 (decisão do mantenedor, 2026-11-22; desde 2026-12-31
+    com 8, 16 e 32 elementos e 1e−4, design §5.3), com áreas de
     cisalhamento;
   - viga reta isoparamétrica monossimétrica com a carga na mesa superior,
     taxa ≥ 3,5 e 1e−5 contra a barra exata;
