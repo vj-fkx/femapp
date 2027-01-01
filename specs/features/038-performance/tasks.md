@@ -26,7 +26,9 @@ Design: [design.md](design.md)
 ## Fase 4 — Fechamento
 - [x] **T15** Benchmarks antes e depois, inclusive 30 FPS — NFR-038-01 a 08, 10
 - [ ] **T16** [M] Roteiro manual na tela — REQ-038-10, 11, 12
-- [ ] **T90** Build e testes verdes nas três plataformas (CI)
+- [x] **T90** Build e testes verdes nas três plataformas (CI)
+  Em 2026-12-31, os seis jobs do CI passaram (commit 94d2acc, execução 53044170007).
+  No macOS, o teste da placa de vídeo (REQ-038-04) foi pulado na execução anterior.
 - [x] **T91** `clang-format` e `clang-tidy` sem pendências; NFR-038-09
 - [x] **T92** Conferir os critérios de aceite
 - [x] **T93** Atualizar roadmap, arquitetura, produto e README

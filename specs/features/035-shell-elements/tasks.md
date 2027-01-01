@@ -37,7 +37,8 @@ Design: [design.md](design.md) · Requisitos: [requirements.md](requirements.md)
     15 s e 4 GB.
 - [x] **T08** `architecture.md`, `roadmap.md`, `README.md`.
 - [ ] **T09** [M] O roteiro do AC-7.
-- [ ] **T90** Build e testes nas três plataformas (CI).
+- [x] **T90** Build e testes nas três plataformas (CI).
+  Em 2026-12-31, os seis jobs do CI passaram (commit 94d2acc, execução 53044170007).
 - [x] **T91** `clang-format` e `clang-tidy` sem pendências.
 - [x] **T92** Conferir os critérios de aceite.
   - 2026-12-28, Windows (MSVC, Debug): 2365/2365 testes e os 3 de fumaça;

@@ -115,7 +115,8 @@ onde der.
     | Superfície, 1000 faces, 973 k Tri3 | 1,47 s | 0,08 s (+5,7%) | ok |
 - [x] **T15** `specs/architecture.md`, `README.md`, `specs/roadmap.md`.
 - [ ] **T16** [M] O roteiro do AC-8. Cobre: 23.
-- [ ] **T90** Build e testes verdes nas três plataformas (CI). Cobre: N05.
+- [x] **T90** Build e testes verdes nas três plataformas (CI). Cobre: N05.
+  Em 2026-12-31, os seis jobs do CI passaram (commit 94d2acc, execução 53044170007).
 - [x] **T91** `clang-format` e `clang-tidy` sem pendências.
 - [x] **T92** Conferir os critérios de aceite.
 

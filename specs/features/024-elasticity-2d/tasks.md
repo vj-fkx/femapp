@@ -144,7 +144,8 @@ approved… get it done today"), em paralelo onde der.
   por elemento 0,004 s (limite 0,5 s).
 - [x] **T15** Documentação: `architecture.md`, `README.md`, roadmap.
 - [ ] **T16** [M] Roteiro manual (AC-9).
-- [ ] **T90** CI nas três plataformas.
+- [x] **T90** CI nas três plataformas.
+  Em 2026-12-31, os seis jobs do CI passaram (commit 94d2acc, execução 53044170007).
 - [x] **T91** clang-tidy e clang-format nos arquivos novos e alterados;
   sem Qt em `core`, `geom`, `mesher`, `setup`.
   Nota: 64 arquivos, limpos. Suíte completa: 1549 de 1551; os 2 smoke tests

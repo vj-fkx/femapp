@@ -27,7 +27,8 @@ Design: [design.md](design.md) · Requisitos: [requirements.md](requirements.md)
     memória, não conferidos com o relatório da NAFEMS.
 - [x] **T07** `architecture.md`, `roadmap.md`, `README.md`.
 - [ ] **T08** [M] O roteiro do AC-7.
-- [ ] **T90** Build e testes nas três plataformas (CI).
+- [x] **T90** Build e testes nas três plataformas (CI).
+  Em 2026-12-31, os seis jobs do CI passaram (commit 94d2acc, execução 53044170007).
 - [x] **T91** `clang-format` e `clang-tidy` sem pendências.
 - [x] **T92** Conferir os critérios de aceite.
   - 2026-12-27, Windows (MSVC, Debug): 2187/2187 testes e os 3 de fumaça;

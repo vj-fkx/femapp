@@ -91,7 +91,8 @@ com o design e a ADR 0026, em paralelo onde der.
   várias threads).
 - [x] **T20** `specs/architecture.md`, `README.md`, `specs/roadmap.md`.
 - [ ] **T21** [M] O roteiro do AC-9. Cobre: N05.
-- [ ] **T90** Build e testes verdes nas três plataformas (CI). Cobre: N06.
+- [x] **T90** Build e testes verdes nas três plataformas (CI). Cobre: N06.
+  Em 2026-12-31, os seis jobs do CI passaram (commit 94d2acc, execução 53044170007).
 - [x] **T91** `clang-format` e `clang-tidy` sem pendências.
 - [x] **T92** Conferir os critérios de aceite.
 

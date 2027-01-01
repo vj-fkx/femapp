@@ -656,7 +656,8 @@ Regras:
 
 ## Fase 7 — Fechamento
 
-- [ ] **T90** Build e testes verdes nos presets das três plataformas (CI)
+- [x] **T90** Build e testes verdes nos presets das três plataformas (CI)
+  Em 2026-12-31, os seis jobs do CI passaram (commit 94d2acc, execução 53044170007).
 - [x] **T91** `clang-format` e `clang-tidy` sem pendências; `core`, `geom`,
   `mesher`, `setup` e `io` sem headers do Qt (`check_no_qt_includes`) e
   `geom` sem OCCT nos headers (`check_no_occt_in_public_headers`). Cobre: 27.

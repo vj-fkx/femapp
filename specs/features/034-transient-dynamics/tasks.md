@@ -28,7 +28,8 @@ Design: [design.md](design.md) · Requisitos: [requirements.md](requirements.md)
 - [x] **T06** Do desenho ao projeto salvo e reaberto. Cobre: AC-1, 3, 4.
 - [x] **T07** `architecture.md`, `roadmap.md`, `README.md`.
 - [ ] **T08** [M] O roteiro do AC-6.
-- [ ] **T90** Build e testes nas três plataformas (CI).
+- [x] **T90** Build e testes nas três plataformas (CI).
+  Em 2026-12-31, os seis jobs do CI passaram (commit 94d2acc, execução 53044170007).
 - [x] **T91** `clang-format` e `clang-tidy` sem pendências.
 - [x] **T92** Conferir os critérios de aceite.
   - 2026-12-27, Windows (MSVC, Debug): 2258/2258 testes e os 3 de fumaça;

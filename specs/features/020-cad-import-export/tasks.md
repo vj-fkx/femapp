@@ -478,8 +478,10 @@ Regras:
 
 ## Fase 7 — Fechamento
 
-- [ ] **T90** Build e testes verdes nos presets das três plataformas (CI),
+- [x] **T90** Build e testes verdes nos presets das três plataformas (CI),
   com o fuzzer e a auditoria do `ezdxf`
+  Em 2026-12-31, os seis jobs do CI passaram (commit 94d2acc, execução 53044170007).
+  O fuzzer e a auditoria do DXF saíram com o DXF (ADR 0029).
 - [x] **T91** `clang-format` e `clang-tidy` sem pendências; `geom` e `io`
   sem Qt; o OCCT fora dos headers públicos
   (`check_no_occt_in_public_headers`)

@@ -138,7 +138,8 @@ Regras:
     oca fica com os erros nos nós registrados (WARN) e as verificações nos
     centroides (decisão do mantenedor em 2026-12-24, design §5.10). Cobre: NFR-024-02, NFR-025-02, NFR-028-02,
   N02.
-- [ ] **T90** Build e testes verdes nas três plataformas (CI). Cobre: N05.
+- [x] **T90** Build e testes verdes nas três plataformas (CI). Cobre: N05.
+  Em 2026-12-31, os seis jobs do CI passaram (commit 94d2acc, execução 53044170007).
 - [x] **T91** `clang-format` e `clang-tidy` sem pendências.
 - [x] **T92** Conferir os critérios de aceite.
 

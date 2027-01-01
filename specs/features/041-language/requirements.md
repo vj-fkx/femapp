@@ -32,10 +32,10 @@ cada idioma aparece por inteiro.
 
 ## 4. Critérios de aceite
 
-- [ ] **AC-1** (REQ-041-01) Sem escolha guardada, em um sistema em português, os menus estão em inglês.
-- [ ] **AC-2** (REQ-041-02, 03) A escolha é guardada e volta marcada.
-- [ ] **AC-3** (REQ-041-04) Todo texto `tr()` do código tem tradução terminada no `.ts`.
-- [ ] **AC-4** (REQ-041-04) Mensagens reais do núcleo saem em português, com os nomes entre aspas intactos.
+- [x] **AC-1** (REQ-041-01) Sem escolha guardada, em um sistema em português, os menus estão em inglês.
+- [x] **AC-2** (REQ-041-02, 03) A escolha é guardada e volta marcada.
+- [x] **AC-3** (REQ-041-04) Todo texto `tr()` do código tem tradução terminada no `.ts`.
+- [x] **AC-4** (REQ-041-04) Mensagens reais do núcleo saem em português, com os nomes entre aspas intactos.
 
 ## 5. Fora de escopo
 

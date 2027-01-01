@@ -103,11 +103,12 @@ the tasks for this feature without stopping"), em paralelo onde der.
 
 ## Fase 5 — Fechamento
 
-- [ ] **T90** Build e testes verdes nos presets das três plataformas (CI)
+- [x] **T90** Build e testes verdes nos presets das três plataformas (CI)
   Local (windows-msvc, dev): 1434 testes verdes em 2026-12-18; depois das
   correções do clang-tidy e da suavização mais rápida, `test_mesher` e os
   testes de região do `test_app_widgets` refeitos, verdes. Falta o CI, que
   pede o push.
+  Em 2026-12-31, os seis jobs do CI passaram (commit 94d2acc, execução 53044170007).
 - [x] **T91** `clang-format` e `clang-tidy` sem pendências; `geom` e
   `mesher` sem Qt
 - [ ] **T92** Conferir todos os critérios de aceite de `requirements.md`,

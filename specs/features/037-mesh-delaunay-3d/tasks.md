@@ -18,7 +18,8 @@ Design: [design.md](design.md) · Requisitos: [requirements.md](requirements.md)
     milhão) e 247 MB. Limites: 90 s por milhão e 4 GB.
 - [x] **T11** `architecture.md`, `roadmap.md`, `README.md`.
 - [ ] **T12** [M] O roteiro do AC-6.
-- [ ] **T90** Build e testes nas três plataformas (CI).
+- [x] **T90** Build e testes nas três plataformas (CI).
+  Em 2026-12-31, os seis jobs do CI passaram (commit 94d2acc, execução 53044170007).
 - [x] **T91** `clang-format` e `clang-tidy` sem pendências.
 - [x] **T92** Conferir os critérios de aceite.
   - 2026-12-29, Windows (MSVC, Debug): 2410 de 2412 testes e os 3 de fumaça. As duas

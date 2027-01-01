@@ -1,6 +1,6 @@
 # Tarefas — 032 mass-matrices
 
-Status: em andamento
+Status: concluída
 Design: [design.md](design.md) · Requisitos: [requirements.md](requirements.md)
 
 - [x] **T01** Interface: `MassKind`, `mass()`, `assembleMass`, os dados de massa
@@ -20,7 +20,8 @@ Design: [design.md](design.md) · Requisitos: [requirements.md](requirements.md)
     68³ `Hex8`, 985.527 GDL. K 3,627 s; M consistente 2,535 s (0,70 K); M
     concentrada 1,249 s (0,34 K). Passa.
 - [x] **T06** `specs/architecture.md`, `specs/roadmap.md`, `README.md`.
-- [ ] **T90** Build e testes nas três plataformas (CI).
+- [x] **T90** Build e testes nas três plataformas (CI).
+  Em 2026-12-31, os seis jobs do CI passaram (commit 94d2acc, execução 53044170007).
 - [x] **T91** `clang-format` e `clang-tidy` sem pendências.
 - [x] **T92** Conferir os critérios de aceite.
   - 2026-12-27, Windows (MSVC, Debug): 2116/2116 testes e os 3 de fumaça, sem

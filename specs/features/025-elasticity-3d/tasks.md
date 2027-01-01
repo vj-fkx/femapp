@@ -103,7 +103,8 @@ my input"), junto com o design e a ADR 0024, em paralelo onde der.
   e é o mais robusto.
 - [x] **T15** Documentação: `architecture.md`, `README.md`, roadmap.
 - [ ] **T16** [M] Roteiro manual (AC-9).
-- [ ] **T90** CI nas três plataformas.
+- [x] **T90** CI nas três plataformas.
+  Em 2026-12-31, os seis jobs do CI passaram (commit 94d2acc, execução 53044170007).
 - [x] **T91** clang-tidy (em paralelo) e clang-format nos arquivos novos e
   alterados; sem Qt em `core`, `geom`, `mesher`, `setup`. Nota: 62 arquivos no clang-tidy em paralelo (11 threads), achados corrigidos e a nova passada limpa; suíte completa 1641 de 1641 (os dois testes de fumaça só estouram o tempo com `-j 8` e passam sozinhos, como na 024).
 

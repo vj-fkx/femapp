@@ -80,7 +80,8 @@ der.
   ligados, também 1 milhão de `Hex8`, em 0,56 s (limite: 15 s).
 - [x] **T21** `specs/architecture.md`, `README.md`, `specs/roadmap.md`.
 - [ ] **T22** [M] O roteiro do AC-9. Cobre: N05.
-- [ ] **T90** Build e testes verdes nas três plataformas (CI). Cobre: N06.
+- [x] **T90** Build e testes verdes nas três plataformas (CI). Cobre: N06.
+  Em 2026-12-31, os seis jobs do CI passaram (commit 94d2acc, execução 53044170007).
 - [x] **T91** `clang-format` e `clang-tidy` sem pendências.
   Em 2026-12-21, os 1822 testes e os três de fumaça passam no Windows (Debug).
 - [x] **T92** Conferir os critérios de aceite.
